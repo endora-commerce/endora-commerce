@@ -508,6 +508,14 @@ na `/c/drills` i nigdy nie jest wyświetlany. Każde przekierowanie prowadzi wpr
 obowiązujący kategorii, więc jest jeden skok. Nic z tego nie zależy od modułów `seo` ani
 `url_redirects`.
 
+Adres bez prefiksu języka, który najpierw jest przekierowywany do języka, jak opisano
+[dla produktów](#w-sklepie), też wymaga jednego przekierowania: sklep pyta o klucz w języku
+docelowym i kieruje odwiedzającego wprost na adres kategorii w tym języku, z filtrami, sortowaniem i
+stroną z żądania. Odpowiada **308** albo **307**, tak jak wyżej, a żadna współdzielona pamięć
+podręczna nie przechowuje tej odpowiedzi. Dwa rodzaje adresów bez prefiksu języka nadal wymagają
+dwóch przekierowań: strona filtrów pod innym kluczem jej kategorii oraz produkt pod kluczem z innego
+języka.
+
 Odczyty kategorii w sklepie zawierają `urlKey`, klucz obowiązujący w kanale i języku żądania, obok
 pola `slug`, które pozostaje kluczem globalnym; link do kategorii buduj przez
 `categoryLogicalPath(urlKey)`. Sklep, który nadal linkuje `/c/<slug>`, działa dalej, z jednym 308

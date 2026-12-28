@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ADDRESS_AUDIT_KEEP_KEYS,
   CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS,
-  CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS,
   ORGANIZATION_AUDIT_KEEP_KEYS,
   type AddressServicePort,
   type CartAnonymizationPort,
@@ -34,13 +33,12 @@ import type { CustomerAuthorityService } from './customer-authority-service.js';
  * `backend/test/integration/customers/customer-deletion-service.test.ts`.
  */
 
-type Step = 'org' | 'addresses' | 'retiredBook' | 'carts' | 'emailDeliveries' | 'account';
+type Step = 'org' | 'addresses' | 'carts' | 'emailDeliveries' | 'account';
 
 /** Step 3 (issue #844) with no history to name: the cases below are about the other steps. */
 const NO_HISTORY: AnonymizedHistoryDeps = {
   redaction: { redact: async () => ({ rowsInScope: 0, rowsChanged: 0, markerWritten: true }) },
   addressReads: { listIdsForOrganization: async () => [] },
-  retiredAddressBook: { listIdsForAccount: async () => [] },
 };
 
 function harness(failAt: { step: Step; error: Error } | null = null) {
@@ -80,14 +78,6 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
       return 1;
     },
   };
-  // Issue #927 — this module's own retired personal book, every row of the account.
-  const retiredBook = {
-    anonymizeForAccount: async (customerAccountId: string) => {
-      calls.push(['retiredBook', customerAccountId]);
-      fail('retiredBook');
-      return 1;
-    },
-  };
   // Issue #920 — `carts`' step: the reasons written about the account's carts.
   const carts: CartAnonymizationPort = {
     anonymizeForCustomerAccount: async (customerAccountId: string) => {
@@ -112,7 +102,6 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
     {} as CustomerAuthorityService,
     addresses,
     async () => 365,
-    retiredBook,
     carts,
     emailDeliveries,
     NO_HISTORY,
@@ -121,26 +110,24 @@ function harness(failAt: { step: Step; error: Error } | null = null) {
 }
 
 describe('CustomerDeletionService.sweep (issue #800)', () => {
-  it('U-1 — runs organisation, then addresses, then the retired book, then carts, then e-mail deliveries, then the account, per account', async () => {
+  it('U-1 — runs organisation, then addresses, then carts, then e-mail deliveries, then the account, per account', async () => {
     const { service, calls } = harness();
     expect(await service.sweep(0, new Date())).toBe(2);
     expect(calls).toEqual([
       ['org', 'acc-1'],
       ['addresses', 'org-acc-1'],
-      ['retiredBook', 'acc-1'],
       ['carts', 'acc-1'],
       ['emailDeliveries', 'acc-1@example.test'],
       ['account', 'acc-1'],
       ['org', 'acc-2'],
       ['addresses', 'org-acc-2'],
-      ['retiredBook', 'acc-2'],
       ['carts', 'acc-2'],
       ['emailDeliveries', 'acc-2@example.test'],
       ['account', 'acc-2'],
     ]);
   });
 
-  it.each<Step>(['org', 'addresses', 'retiredBook', 'carts', 'emailDeliveries'])(
+  it.each<Step>(['org', 'addresses', 'carts', 'emailDeliveries'])(
     'U-2 — a failure at the %s step leaves the account un-anonymised and the sweep goes on',
     async (step) => {
       const { service, calls } = harness({ step, error: new Error('boom') });
@@ -221,8 +208,6 @@ describe('CustomerDeletionService.sweep — subjects an earlier rule left unfini
       {} as CustomerAuthorityService,
       { anonymizeForOrganization: async () => 0 },
       async () => 365,
-      // Issue #927 — the retired personal book; these harnesses seed no row of it.
-      { anonymizeForAccount: async () => 0 },
       // Issue #920 — `carts`' step; these harnesses seed no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step.
@@ -355,8 +340,6 @@ describe('CustomerDeletionService.hasDue (issue #857)', () => {
       {} as CustomerAuthorityService,
       { anonymizeForOrganization: async () => 0 },
       async () => 365,
-      // Issue #927 — the retired personal book; these harnesses seed no row of it.
-      { anonymizeForAccount: async () => 0 },
       // Issue #920 — `carts`' step; these harnesses seed no cart.
       { anonymizeForCustomerAccount: async () => 0 },
       // Issue #928 — `email`'s step; a question runs no step.
@@ -407,12 +390,10 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
   const PERSONAL_ORG = '00000000-0000-4000-8000-000000844002';
   const ADDRESS_LIVE = '00000000-0000-4000-8000-000000844003';
   const ADDRESS_DELETED = '00000000-0000-4000-8000-000000844004';
-  const LEGACY_ADDRESS = '00000000-0000-4000-8000-000000844005';
 
   function historyHarness(options: {
     personal: boolean;
     addressIds?: string[];
-    legacyIds?: string[];
     redactFails?: Error;
   }) {
     const calls: string[] = [];
@@ -453,7 +434,6 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
           return options.addressIds ?? [];
         },
       },
-      retiredAddressBook: { listIdsForAccount: async () => options.legacyIds ?? [] },
     };
     const service = new CustomerDeletionService(
       // The work list is the read port's since `specs/186-aggregate-ports/`.
@@ -468,12 +448,6 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
         },
       },
       async () => 365,
-      {
-        anonymizeForAccount: async () => {
-          calls.push('retiredBook');
-          return 0;
-        },
-      },
       {
         anonymizeForCustomerAccount: async () => {
           calls.push('carts');
@@ -494,14 +468,13 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
   it('U-844-1 — redacts after every other scrub, and before the account', async () => {
     const { service, calls } = historyHarness({ personal: true });
     expect(await service.sweep(0, new Date())).toBe(1);
-    expect(calls).toEqual(['org', 'addresses', 'retiredBook', 'carts', 'emailDeliveries', 'redact', 'account']);
+    expect(calls).toEqual(['org', 'addresses', 'carts', 'emailDeliveries', 'redact', 'account']);
   });
 
-  it('U-844-2 — a personal subject names its account, organisation, every address (deleted ones too) and its retired book', async () => {
+  it('U-844-2 — a personal subject names its account, organisation and every address (deleted ones too)', async () => {
     const { service, redactions, addressQueries } = historyHarness({
       personal: true,
       addressIds: [ADDRESS_LIVE, ADDRESS_DELETED],
-      legacyIds: [LEGACY_ADDRESS],
     });
     await service.sweep(0, new Date());
     expect(addressQueries).toEqual([[PERSONAL_ORG, { includeDeleted: true }]]);
@@ -515,7 +488,6 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
           { objectType: 'customer_account', objectIds: [ACCOUNT], keepKeys: CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS },
           { objectType: 'organization', objectIds: [PERSONAL_ORG], keepKeys: ORGANIZATION_AUDIT_KEEP_KEYS },
           { objectType: 'address', objectIds: [ADDRESS_LIVE, ADDRESS_DELETED], keepKeys: ADDRESS_AUDIT_KEEP_KEYS },
-          { objectType: 'customer_address', objectIds: [LEGACY_ADDRESS], keepKeys: CUSTOMER_ADDRESS_AUDIT_KEEP_KEYS },
         ],
       },
     ]);
@@ -536,6 +508,6 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
     const error = await service.sweep(0, new Date()).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AggregateError);
     expect((error as AggregateError).message).toContain(ACCOUNT);
-    expect(calls).toEqual(['org', 'addresses', 'retiredBook', 'carts', 'emailDeliveries', 'redact']);
+    expect(calls).toEqual(['org', 'addresses', 'carts', 'emailDeliveries', 'redact']);
   });
 });

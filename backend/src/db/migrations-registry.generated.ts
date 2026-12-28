@@ -249,6 +249,7 @@ import { Migration20261113T082045CustomerNotificationsInit } from '@endora-comme
 // ── customers ───────────────────────────────────────────────────────────────
 import { Migration20260611T140404CustomersCustomerAddressesInit } from '@endora-commerce/mod-customers/migrations';
 import { Migration20261105T180317CustomersAddressBookRetirement } from '@endora-commerce/mod-customers/migrations';
+import { Migration20261227T163343CustomersDropCustomerAddresses } from '@endora-commerce/mod-customers/migrations';
 
 // ── delivery_methods ────────────────────────────────────────────────────────
 import { Migration20260611T140354DeliveryMethodsShippingMethodsAdapterAndShipments } from '@endora-commerce/mod-delivery-methods/migrations';
@@ -294,6 +295,7 @@ import { Migration20260912T125716InventoryOrganizationWarehouses } from '@endora
 import { Migration20261115T065605InventoryAvailabilityNotificationScope } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261227T170500InventorySharedVariantStock } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -350,6 +352,7 @@ import { Migration20261224T145117NewsletterPendingSignup } from '@endora-commerc
 import { Migration20261224T221500NewsletterAutomationStepIds } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261227T012515NewsletterCampaignSendClaim } from '@endora-commerce/mod-newsletter/migrations';
 import { Migration20261227T150000NewsletterConsentChannelAndLanguage } from '@endora-commerce/mod-newsletter/migrations';
+import { Migration20261227T210000NewsletterCampaignAudienceFilters } from '@endora-commerce/mod-newsletter/migrations';
 
 // ── orders ──────────────────────────────────────────────────────────────────
 import { Migration20260611T140355OrdersBusinessId } from '@endora-commerce/mod-orders/migrations';
@@ -816,6 +819,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── customers ───────────────────────────────────────────────────────────────
   migration('customers', Migration20260611T140404CustomersCustomerAddressesInit),
   migration('customers', Migration20261105T180317CustomersAddressBookRetirement),
+  migration('customers', Migration20261227T163343CustomersDropCustomerAddresses),
 
   // ── delivery_methods ────────────────────────────────────────────────────────
   migration('delivery_methods', Migration20260611T140354DeliveryMethodsShippingMethodsAdapterAndShipments),
@@ -861,6 +865,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20261115T065605InventoryAvailabilityNotificationScope),
   migration('inventory', Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus),
   migration('inventory', Migration20261222T140949InventoryStockSyncs),
+  migration('inventory', Migration20261227T170500InventorySharedVariantStock),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),
@@ -917,6 +922,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('newsletter', Migration20261224T221500NewsletterAutomationStepIds),
   migration('newsletter', Migration20261227T012515NewsletterCampaignSendClaim),
   migration('newsletter', Migration20261227T150000NewsletterConsentChannelAndLanguage),
+  migration('newsletter', Migration20261227T210000NewsletterCampaignAudienceFilters),
 
   // ── orders ──────────────────────────────────────────────────────────────────
   migration('orders', Migration20260611T140355OrdersBusinessId),

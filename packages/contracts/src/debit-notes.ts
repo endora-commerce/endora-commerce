@@ -97,7 +97,11 @@ export interface DebitNotePort {
    * operator has documents mailed on issue. Asked once the case is settled with
    * the note recorded on it, because the e-mail says that its amount was
    * already deducted. Asked again, it sends nothing new; a case without a note
-   * has nothing to send. Answers before the e-mail is sent, and never fails for it.
+   * has nothing to send.
+   *
+   * Issue #3513 — answers once the mail server has it, and fails when the e-mail
+   * could not be sent and is worth another attempt: ask from a job that is tried
+   * again, never from a request.
    *
    * `buyerReadsReturn` — whether that buyer can open the return in the
    * storefront. Otherwise the e-mail has no link, and always carries the PDF.

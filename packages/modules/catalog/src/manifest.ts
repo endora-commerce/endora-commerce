@@ -736,6 +736,8 @@ export const manifest = defineModuleManifest({
     { code: 'BULK_TOO_LARGE' },
     { code: 'BUNDLE_SLOT_NOT_FOUND' },
     { code: 'BUNDLE_SLOT_OPTION_NOT_FOUND' },
+    // A product listing or its filter counts that reached the 5 s statement time limit (issue #3576).
+    { code: 'CATALOG_LISTING_TIMED_OUT' },
     // Issue #624 (#86) — the category refusals, which were `VALIDATION_FAILED`.
     { code: 'CATEGORY_HAS_CHILDREN' },
     { code: 'CATEGORY_MOVE_CYCLE' },

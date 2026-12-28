@@ -12,6 +12,7 @@ import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql } from './admin-product-visibility.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { INVENTORY_SETTING_CODES } from '../../manifest.js';
+import { countedOnHand, countedRows, perVariantProducts, productStockMode } from './stock-scope.js';
 
 /**
  * Feature 047 — sending via the admin-editable templates: `transactional_emails`'
@@ -89,6 +90,8 @@ export interface AdjustedPayload {
   after: number;
   /** The stock synchronisation that made the change, when one did. */
   syncId?: string;
+  /** The product's total before, on the write that made it count stock per variant (issue #3558). */
+  cumulativeBefore?: number;
 }
 
 /** One alert, in both the forms it can be sent in. */
@@ -148,7 +151,7 @@ export class LowStockAlertService {
     // connection, so the report would answer from outside a transaction the
     // caller holds open (issue #207).
     const rows = (await em.execute(
-      `select sl.product_id, sum(sl.on_hand) as on_hand from stock_levels sl${only.sql} group by sl.product_id`,
+      `select sl.product_id, sum(sl.on_hand) filter (where ${countedRows('sl')}) as on_hand from stock_levels sl${only.sql} group by sl.product_id`,
       [...only.params],
     )) as Array<{ product_id: string; on_hand: string | null }>;
     if (rows.length === 0) return [];
@@ -191,20 +194,33 @@ export class LowStockAlertService {
     if (!product || !product.manageStock) return;
     const threshold = product.lowStockThreshold;
     if (threshold === null) return;
+    // Issue #3558 — a quantity that does not count crosses nothing: the product's own row once the
+    // product counts stock per variant.
+    if ((payload.variantId === null) !== ((await productStockMode(em, product.id)) === 'shared')) return;
 
     // Recompute cumulative across all warehouses (the event payload only
     // carries one warehouse's delta). before/after for the cumulative
     // crossing is `cumulativeBefore = (newCumulative - delta)`.
     // `em.execute`, not `em.getKnex()` — same reason as the report above.
     const sumRows = (await em.execute(
-      `select sum(on_hand) as on_hand from stock_levels where product_id = ?`,
+      `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
       [product.id],
     )) as Array<{ on_hand: string | null }>;
     const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
-    const cumulativeBefore = cumulativeAfter - (payload.after - payload.before);
+    const cumulativeBefore = payload.cumulativeBefore ?? cumulativeAfter - (payload.after - payload.before);
 
     if (cumulativeBefore > threshold && cumulativeAfter <= threshold) {
       await this.fireEmail(product, cumulativeAfter, threshold);
+    }
+  }
+
+  /** `inventory.product_stock_shared.v1` — the quantity an operator gave may be below the variants' total. */
+  async handleProductStockShared(payload: { productId: string; cumulativeBefore: number }): Promise<void> {
+    const product = await this.catalogProducts.findById(payload.productId);
+    if (!product || !product.manageStock || product.lowStockThreshold === null) return;
+    const after = await countedOnHand(this.emFactory(), product.id);
+    if (payload.cumulativeBefore > product.lowStockThreshold && after <= product.lowStockThreshold) {
+      await this.fireEmail(product, after, product.lowStockThreshold);
     }
   }
 
@@ -277,13 +293,15 @@ export class LowStockAlertService {
   private async crossedBy(
     changes: readonly { productId: string; before: number; after: number }[],
   ): Promise<LowStockSummaryRow[]> {
+    // The changes are of products' own rows, which do not count once a product counts per variant.
+    const perVariant = await perVariantProducts(this.emFactory(), changes.map((change) => change.productId));
     const products = (await this.catalogProducts.findByIds(changes.map((change) => change.productId))).filter(
-      (product) => product.manageStock && product.lowStockThreshold !== null,
+      (product) => product.manageStock && product.lowStockThreshold !== null && !perVariant.has(product.id),
     );
     if (products.length === 0) return [];
     const sums = (await this.emFactory().execute(
-      `select product_id, sum(on_hand) as on_hand from stock_levels
-        where product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) group by product_id`,
+      `select product_id, sum(on_hand) as on_hand from stock_levels sl
+        where ${countedRows('sl')} and product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) group by product_id`,
       [JSON.stringify(products.map((product) => product.id))],
     )) as Array<{ product_id: string; on_hand: string | null }>;
     const onHandById = new Map(sums.map((row) => [row.product_id, Number(row.on_hand ?? 0)]));
