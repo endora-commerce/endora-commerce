@@ -862,6 +862,9 @@ export class WebsiteRuleService {
     await this.#inTransaction(async (tx) => {
       await fence.assertCurrent(tx);
       if (!(await this.#governedBy(tx, g.salesChannelId, g.productRuleId))) return;
+      // command-coverage-ignore: a list the system's own check derives from the rule and the catalogue —
+      // no one's decision and no membership; the memberships it reports on are audited where they are
+      // written, through the kernel's batch mutator.
       await tx.nativeDelete(WebsiteRuleLeftOff, { salesChannelId: g.salesChannelId, productId: { $in: listed.map((row) => row.productId) } });
     });
   }
