@@ -104,6 +104,9 @@ function renderAt(path: string): RenderResult {
 
 const sidebarHrefs = (): (string | null)[] => [...document.querySelectorAll('.b2b-sidebar a')].map((a) => a.getAttribute('href'));
 const notFoundIsRendered = (): boolean => screen.queryAllByText(/app\.notFound/).length > 0;
+// Issue #3555: a screen of a module that is on, withheld by permission, names the permission
+// it needs instead of answering "not found".
+const noAccessIsRendered = (): boolean => screen.queryAllByText(/app\.noAccess\./).length > 0;
 
 /** The product editor's and the customer detail's strips, reduced to the tabs their zones hand them. */
 function ProductStrip(): ReactNode {
@@ -172,7 +175,7 @@ describe('product_reviews admin surface', () => {
     shell.unmount();
     for (const path of SCREENS) {
       const rendered = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(false));
+      await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered(), path).toBe(false));
       rendered.unmount();
     }
   });
@@ -198,7 +201,7 @@ describe('product_reviews admin surface', () => {
     shell.unmount();
     for (const path of SCREENS) {
       const deepLink = renderAt(path);
-      await waitFor(() => expect(notFoundIsRendered(), path).toBe(true));
+      await waitFor(() => expect(noAccessIsRendered(), path).toBe(true));
       deepLink.unmount();
     }
   });
@@ -240,7 +243,7 @@ describe('product_reviews admin surface', () => {
     expect(sidebarHrefs()).toEqual(expect.arrayContaining(SCREENS));
     shell.unmount();
     const list = renderAt('/product-reviews');
-    await waitFor(() => expect(notFoundIsRendered()).toBe(false));
+    await waitFor(() => expect(notFoundIsRendered() || noAccessIsRendered()).toBe(false));
     list.unmount();
   });
 });

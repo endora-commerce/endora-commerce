@@ -121,8 +121,12 @@ provider, which is nobody's buyer, so no organization's or customer group's cont
 reaches it. Each product is priced at quantity 1, in the feed's currency, by the price books
 (the `price_lists` module): its base price, or a catalogue price book for everyone on the channel,
 or a sale when it is lower. A product with no price in the feed's currency is skipped with
-`missing_price`. Feed items are products: a product with variants is published at the product's own
-price, not per variant.
+`missing_price`.
+
+A template that lists **one item per variant**, as the Google and Meta templates do, publishes each
+variant at its own price: the one the product page shows when the visitor picks that variant. A
+variant without a price is skipped with `missing_price`, and the product's other variants stay. A
+template with one item per product publishes the product's own price.
 
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
@@ -178,7 +182,8 @@ which permission it needs. The picker reads `GET /api/v1/admin/product-feeds/:id
 (`product_feeds:read` and `price_lists:read`): every book in the feed's currency, plus the pinned one
 whatever its currency, each with `unpublishableReason` (`null` when it would publish). A pinned feed then publishes that book's own lines — fixed prices, and percentages or
 adjustments taken off the catalogue price the channel would charge without that book — and **a
-product the book does not price is absent from the feed**. A base price book publishes its base prices. The pinned book publishes **only
+product, or a variant, the book does not price is absent from the feed**. A variant takes the book's
+row of its own, else the book's rows for its product over the variant's catalogue price. A base price book publishes its base prices. The pinned book publishes **only
 while it applies to anyone on the feed's channel at generation time**:
 
 - it is *Active* or *Scheduled*, and the run falls between its start and end dates;
@@ -197,7 +202,9 @@ not a failed run — no failed-run notification is raised, nothing is delivered 
 file is deliberately not kept serving. The withdrawn file is not deleted: it can still be downloaded
 from the run that produced it, and the usual retention removes it after the next publish. While the
 feed's last run is the withdrawal, the feed's page says the file was withdrawn. The live match count of
-*Criteria* and the price-range criterion use the same prices the next run will publish.
+*Criteria* and the price-range criterion use the same prices the next run will publish, read for the
+product itself: in a feed with one item per variant the criterion chooses products by the product's
+own price, and a chosen product lists every variant that has a price.
 
 ### Category mapping (Google and Meta)
 
@@ -724,11 +731,12 @@ fetcher that cannot fetch: no test in this repository may upload a priced catalo
 
 A run never reads another module's tables. An unpinned feed prices each batch through one
 `resolveLinePrices` call on `price_lists`' `pricingService` port, as a guest (`organization: null`,
-`customerGroupId: null`) on the feed's channel and currency, at quantity 1, without a variant. A
-pinned feed reads `namedListPrices({ priceListId, currencyCode, productIds, salesChannelId })` —
-the book's rows other than variant rows, at quantity 1, over the guest catalogue price of the
-channel resolved **without the pinned book**; a product the book does not price is absent from the
-answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
+`customerGroupId: null`) on the feed's channel and currency, at quantity 1: one line per variant where
+the template lists variants, else one per product. A pinned feed reads
+`namedListPrices({ priceListId, currencyCode, productIds, variantIds, salesChannelId })` — the book's
+rows at quantity 1, over the guest catalogue price of the channel resolved **without the pinned
+book**, by product id and by the id of each variant in `variantIds`; a product or a variant the book
+does not price is absent from the answer (`services/named-list-price-resolver.ts`). The answer is empty while the book does not
 publish: `namedListPublishability({ priceListId, currencyCode, salesChannelId })` on the same
 `FeedPricingPort` (`plugin.ts`) says whether it does, and why not — a reason of
 `pinnedPriceBookUnpublishableReasonSchema` in `@endora-commerce/contracts` (`not_found`,

@@ -432,6 +432,7 @@
   "inventoryTab.error.save": "Zapis nie powiódł się.",
   "inventoryTab.success.save": "Stan w magazynie {warehouse} ustawiony na {value}.",
   "inventoryTab.summary.line": "Łącznie na stanie: {onHand} · Aktywne magazyny: {warehouses}",
+  "inventoryTab.perVariant": "Stan tego produktu jest liczony osobno dla każdego wariantu. Poniżej są sumy jego wariantów. Na razie stan wariantu można zmienić importem stanów lub przez API.",
   "inventoryTab.table.title": "Stan po magazynach",
   "inventoryTab.column.warehouse": "Magazyn",
   "inventoryTab.column.code": "Kod",

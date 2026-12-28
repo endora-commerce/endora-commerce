@@ -12,12 +12,18 @@ import { randomUUID } from 'crypto';
  * `is_backorder = true` when the allocation was made against a
  * product with `backorder_enabled = true` and the chosen warehouse
  * could not satisfy the full quantity at order time.
+ *
+ * `stockLevelId` is the `stock_levels` row the pieces were reserved on, and
+ * `variantId` the variant the line names (issue #3558): the two differ while a
+ * product's variants share its stock. Both are null on an allocation made
+ * before they were recorded; that one was reserved on the row of its line's own
+ * (product, variant, warehouse).
  */
 @GlobalEntity()
 @Entity({ tableName: 'stock_allocations' })
 @Unique({ properties: ['orderItemId', 'warehouseId'] })
 export class StockAllocation {
-  [OptionalProps]?: 'id' | 'createdAt' | 'releasedAt' | 'isBackorder';
+  [OptionalProps]?: 'id' | 'createdAt' | 'releasedAt' | 'isBackorder' | 'stockLevelId' | 'variantId';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -29,6 +35,13 @@ export class StockAllocation {
   @Property({ type: 'uuid' })
   @Index()
   warehouseId!: string;
+
+  @Property({ type: 'uuid', nullable: true })
+  @Index()
+  stockLevelId?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  variantId?: string | null;
 
   @Property({ type: 'integer' })
   quantity!: number;

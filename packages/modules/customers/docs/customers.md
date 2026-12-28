@@ -212,9 +212,8 @@ reason existed.
 The audit history written earlier about the customer is erased in place as
 well. This covers the entry for the block with its reason, profile edits, and
 address changes. It applies to the rows about the account and, for an
-individual, about their personal organization, that organization's addresses
-(including the ones the customer deleted earlier) and their retired personal
-addresses. Every row keeps its action, actors, time and object, and every
+individual, about their personal organization and that organization's
+addresses (including the ones the customer deleted earlier). Every row keeps its action, actors, time and object, and every
 recorded field keeps its name. Names, e-mails, addresses, free text and every
 custom field value become `[erased]`, which the audit viewer shows as *Erased*.
 On the rows the customer wrote for themselves, the IP address and user agent
@@ -263,36 +262,37 @@ keeps the original anonymization date, and does not announce the anonymization
 again, so what other modules do on anonymization, such as Forms erasing the
 customer's entries, does not run a second time.
 
-## The personal address book is retired
+## The personal address book is removed
 
-Until release 1 of this change, this module kept a second, *personal* address
-book (`customer_addresses`). No order could be placed to one of its addresses.
-It is retired for everyone, in two releases:
+This module used to keep a second, *personal* address book
+(`customer_addresses`), and no order could be placed to one of its addresses.
+It was removed in two releases. Release 1 (0.110.0) retired it: its endpoints
+answered `410 Gone`, and a one-time background job moved an individual's rows
+into their personal organization's book and erased every other row. Release 2
+(0.118.0) dropped the table and the remaining code:
 
-- **Release 1 (this one).** Every former personal-book endpoint answers
-  `410 Gone` with `CUSTOMER_ADDRESS_BOOK_RETIRED`, in Polish or English. A
-  one-time background job, run by the worker process while this module is on,
-  processes the remaining rows:
-  - an individual's rows are **moved** into their personal organization's book.
-    An address the book already holds is not copied twice, and an existing
-    default stays the default. Each row is audited `customer_address.merge`;
-  - every other row (a company member's, an individual's whose personal
-    organization was already anonymized, or an account whose organization cannot
-    be found) is **erased**: blanked, soft-deleted and audited
-    `customer_address.erased`;
-  - a row the address book refuses — for example a country that is no longer
-    active — stays, marked with the reason (`customer_address.merge_refused`).
-    Only the operator sees it, in the customer's *Addresses* section.
-- **Release 2.** The table and the remaining code are removed. The upgrade
-  refuses while any row is left.
+- The former endpoints `GET` and `POST /api/v1/me/customer/addresses`,
+  `PATCH` and `DELETE /api/v1/me/customer/addresses/:addressId`,
+  `PUT /api/v1/me/customer/addresses/:addressId/default` and
+  `POST /api/v1/admin/customers/:id/addresses` answer `404`, like any unknown
+  route. The error code `CUSTOMER_ADDRESS_BOOK_RETIRED` is gone.
+- `PUT /api/v1/me/customer/defaults` accepts only the payment and delivery
+  method. A body naming `billingAddressId`, `shippingAddressId` or any other
+  field answers `400 VALIDATION_FAILED` and changes nothing.
+- The customer's *Addresses* section in the Admin UI lists the Organization
+  book only, and `GET /api/v1/admin/customers/:id/addresses` answers
+  `{ organization }`.
+- The upgrade to 0.118.0 refuses while any live row of the table is left, a row
+  the job refused included, and changes nothing. It names both counts and the
+  upgrade note *Personal address book removed (release 2 of 2)*, which says how
+  to clear them.
+- At each boot of a process that runs workers, the job's queue
+  (`customers.address-book-retirement`) is removed from Redis with whatever a
+  release-1 process left in it.
 
-The upgrade note *Personal address book retired (release 1 of 2)* covers the
-operator's side.
-
-When the anonymization sweep anonymizes an account, it also blanks every row of
-that account in this book the same way, whether the row was moved, erased,
-deleted by the customer or refused, with one `customer_address.anonymized`
-audit entry each. This applies to every account, a company member's included.
+The audit entries written about the table's rows (`customer_address.*`) stay,
+and the audit log still shows them. Their recorded values are ids, codes, dates
+and flags, never an address.
 
 ## Public surface
 
@@ -306,9 +306,8 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `GET /api/v1/me/customer` | customer | Own profile, with `organizationRole`, the effective `permissions` and `preferredLanguage` (`null` while unknown) |
 | `PATCH /api/v1/me/customer/preferred-language` | customer | Body `{ preferredLanguage }`: the customer's e-mail language. A language the request's sales channel offers, matched without regard to case and stored as the channel spells it; answers `{ data: { preferredLanguage } }`. Otherwise `422 PREFERRED_LANGUAGE_NOT_OFFERED`. Audited as `customer_account.set_preferred_language`, without the language |
 | `POST /api/v1/me/customer/change-password` | customer | Change password. Refused in a session an administrator opened on the customer's behalf (`403 IMPERSONATION_NOT_PERMITTED`), before the current password is checked. A successful change signs the account out of every other session (the one the request was made from is kept), retires its outstanding reset tokens and withdraws any sign-in it had begun and not finished. |
-| `GET/POST /api/v1/me/customer/addresses` · `PATCH/DELETE .../:id` · `PUT .../:id/default` | customer | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED`. Use `/api/v1/organizations/mine/addresses` |
 | `GET /api/v1/me/customer/defaults` | customer | Default payment/delivery method, and the Organization book's default addresses |
-| `PUT /api/v1/me/customer/defaults` | customer | Set the default payment/delivery method. A body naming `billingAddressId` or `shippingAddressId` answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `PUT /api/v1/me/customer/defaults` | customer | Set the default payment/delivery method. A body naming any other field, `billingAddressId` or `shippingAddressId` included, answers `400 VALIDATION_FAILED` |
 | `GET /api/v1/me/customer/orders` | customer | Own order history |
 | `GET /api/v1/me/customer/quote-requests` | customer | Own RFQ history |
 | `GET /api/v1/admin/customers` | admin | List (authority-scoped). `customFieldFilters` — the Customer custom fields marked as list filters, as JSON, the shape the Orders and Projects lists take; a field the list does not offer answers `400 CUSTOM_FIELD_FILTER_UNAVAILABLE`, naming it. A filter narrows what the caller reaches, never widens it |
@@ -321,8 +320,7 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
 | `POST/DELETE /api/v1/admin/customers/:id/organization` | admin | Assign / unassign organization. Assigning a customer to another customer's personal organization answers `422 ORGANIZATION_PERSONAL` (token `assign_member`) and writes nothing; the owner may be assigned back to their own |
 | `PUT /api/v1/admin/customers/:id/customer-group` | admin | Set / clear customer group |
 | `PATCH /api/v1/admin/customers/:id/custom-fields` | admin | Merge the customer's custom-field values (`customers:manage`); a refused value answers `422 CUSTOM_FIELD_VALUE_INVALID` and writes nothing. The body key `extensions` carries the values of the fields modules add to the customer page, per module id, handed to `customer.custom_fields.update`; a key no present module claims answers `422 COMMAND_EXTENSION_UNCLAIMED`. With no customer field keyed `extensions`, a value that is not such an object answers `422 VALIDATION_FAILED`. With a customer field keyed `extensions` (made before the key was reserved), the key means that field, and module values sent under it answer `422 CUSTOM_FIELD_EXTENSIONS_KEY_TAKEN`. Nothing is written on any refusal |
-| `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization, personal }` — the Organization book, and the personal-book rows the retirement job refused, each with `mergeRefusal` |
-| `POST /api/v1/admin/customers/:id/addresses` | admin | Retired: `410 CUSTOMER_ADDRESS_BOOK_RETIRED` |
+| `GET /api/v1/admin/customers/:id/addresses` | admin | Read-only: `{ organization }` — the customer's Organization book |
 | `POST /api/v1/admin/customers/:id/vat-validate` | admin | Validate a NIP/VAT number |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | admin | Read-only history panels |
 | `GET /api/v1/admin/customers/:id/communication-consents` | admin | Read-only: the customer's consents to e-mails, withdrawn ones included (`customers:read`) |
@@ -343,10 +341,15 @@ Admin routes are gated by `customers:read` (reads), `customers:manage`
   deletion/anonymization state (`deletion_requested_by_admin_user_id`,
   `anonymized_at`) to `customer_accounts`.
 - `20260611T140404_customers_customer_addresses_init.ts` — the `customer_addresses` table (one default
-  per `(customer, kind)`), the retired personal address book.
+  per `(customer, kind)`), the personal address book.
 - `20261105T180317_customers_address_book_retirement.ts` — the retirement job's provenance columns
-  (`merged_into_address_id`, `merged_at`, `merge_refusal`) and an index over the rows it has yet to
-  process. Release 2 drops the table.
+  (`merged_into_address_id`, `merged_at`, `merge_refusal`) and an index over the rows it had yet to
+  process.
+- `20261227T163343_customers_drop_customer_addresses.ts` — drops `customer_addresses`. It refuses,
+  changing nothing, while any live row is left, and names how many the job has not processed and how
+  many it refused. Its `down()` re-creates the table empty.
+
+Since that migration the module owns no table.
 
 Default payment/delivery preferences reuse the `quick_order_default_preferences`
 table; no new table is introduced for them.

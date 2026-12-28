@@ -26,7 +26,6 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { ReturnCaseService, organizationWasConsumerAt } from './services/return-case-service.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
-import { createDebitNoteEmail } from './services/debit-note-email.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import type { SettlementAttempts } from './services/settlement-attempts.js';
@@ -320,7 +319,11 @@ export function returnsModule(
     ...(options.enqueueNotification ? { enqueueNotification: options.enqueueNotification } : {}),
   });
 
-  const emailDebitNote = createDebitNoteEmail({ debitNote: options.debitNote, orderContext, scope: caseScope });
+  // Issue #3513 — a job of the notifications queue, so a mail server that does not
+  // answer is tried again. Not awaited, and never rejected: the case is settled.
+  const emailDebitNote = (rc: { readonly id: string }): void => {
+    void options.enqueueNotification?.({ kind: 'debit_note_issued', returnCaseId: rc.id });
+  };
   const settlementService = new ReturnSettlementService({
     emFactory,
     events: eventBus,

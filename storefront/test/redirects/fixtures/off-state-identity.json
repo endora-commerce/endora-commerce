@@ -16,7 +16,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -32,7 +33,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "accept-language": "en",
@@ -48,7 +50,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -64,7 +67,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "accept-language": "en",
@@ -102,7 +106,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -129,7 +134,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -145,7 +151,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "accept-language": "en",
@@ -161,7 +168,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -177,7 +185,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "accept-language": "en",
@@ -215,7 +224,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -231,7 +241,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "accept-language": "en",
@@ -268,7 +279,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -306,7 +318,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -333,7 +346,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -361,7 +375,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -388,7 +403,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -404,7 +420,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -421,7 +438,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -534,7 +552,8 @@
       "status": 200,
       "location": null,
       "headers": {
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "pl"
       },
       "forwarded": {
         "accept-language": "en",
@@ -681,7 +700,8 @@
       "location": null,
       "headers": {
         "x-robots-tag": "noindex",
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "x-pathname": "/",
@@ -710,7 +730,8 @@
       "location": null,
       "headers": {
         "x-robots-tag": "noindex",
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "x-pathname": "/p/drill",
@@ -802,7 +823,8 @@
       "location": null,
       "headers": {
         "x-robots-tag": "noindex",
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "x-pathname": "/c/tools",
@@ -831,7 +853,8 @@
       "location": null,
       "headers": {
         "x-robots-tag": "noindex",
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "x-pathname": "/about-us",
@@ -894,7 +917,8 @@
       "location": null,
       "headers": {
         "x-robots-tag": "noindex",
-        "x-storefront-anonymous-page": "1"
+        "x-storefront-anonymous-page": "1",
+        "x-storefront-anonymous-page-prefix": "en"
       },
       "forwarded": {
         "x-pathname": "/news/post",

@@ -105,6 +105,8 @@ import {
   createGuestRetentionReader,
 } from './services/guest/guest-erasure.js';
 import { trackingUrlOf } from './services/notifications/customer-message.js';
+import { createDebitNoteEmail } from './services/debit-note-email.js';
+import { ReturnCaseScope } from './services/return-case-scope.js';
 import { ReturnsNotificationDispatch, type ReturnsNotificationJob } from './services/notifications/dispatch.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createNotificationStore } from './services/notifications/store.js';
@@ -240,7 +242,8 @@ export interface ReturnsCradle {
  * Hand one notification job to the queue after the write it announces committed
  * (`specs/180-off-platform-complaints/` research R-2). A failure to enqueue is
  * logged and goes no further: the action it follows has already been answered
- * (FR-A50). This is the accepted loss window R-2 states.
+ * (FR-A50). This is the accepted loss window R-2 states. So is a job a
+ * composition without queues does not take.
  */
 function enqueueAfterCommit(
   ctx: ModuleContext,
@@ -248,7 +251,9 @@ function enqueueAfterCommit(
 ): (job: ReturnsNotificationJob) => Promise<void> {
   return async (job) => {
     try {
-      await producer().enqueue(job);
+      if (!(await producer().enqueue(job))) {
+        ctx.log.warn({ kind: job.kind }, '[returns] a notification was not sent: this process has no queue connection');
+      }
     } catch (error) {
       ctx.log.warn(
         { kind: job.kind, error: error instanceof Error ? error.message : String(error) },
@@ -457,6 +462,14 @@ export function registerModule(ctx: ModuleContext): void {
             // 181 FR-051 — a guest case's bell reaches only unrestricted administrators;
             // `organizations` is a binding dependency and `nonDeactivatable`.
             tenantScope: lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort'),
+          }),
+          // Issue #3513 — `invoices` is asked first, never caught as a refusal (`degrades-without`).
+          debitNoteEmail: createDebitNoteEmail({
+            debitNote: lazyPort<DebitNotePort>(ctx, 'debitNotePort'),
+            available: () => effectiveState.isPresent('invoices'),
+            log: (message, context) => ctx.log.warn(context, message),
+            orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+            scope: new ReturnCaseScope(lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort')),
           }),
           guestLinks: returnsGuestLinks,
           // 181 FR-050 — "{name} (guest)" in the e-mail's language, any enabled

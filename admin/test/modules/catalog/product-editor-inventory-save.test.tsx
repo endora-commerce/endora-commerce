@@ -40,6 +40,9 @@ const WH_A = '00000000-0000-4000-8000-0000000000a1';
 const WH_B = '00000000-0000-4000-8000-0000000000b2';
 const AT_INVENTORY = `/catalog/products/${PRODUCT_ID}?tab=inventory`;
 
+/** How the product counts its stock, as the roster answers it. */
+let stockMode: 'shared' | 'per_variant' = 'shared';
+
 function read(scope: ScopeRef) {
   return scopedValuesResponse({ scope, version: '9', validScopes: VALID_SCOPES });
 }
@@ -52,6 +55,7 @@ const productPatches = (): unknown[][] => api.patch.mock.calls.filter(([path]) =
 const saveButton = (): HTMLElement => screen.getByTestId('product-save');
 
 beforeEach(() => {
+  stockMode = 'shared';
   setUpEditorApi({
     read,
     extra: (path) => {
@@ -68,6 +72,7 @@ beforeEach(() => {
           items: [
             {
               productId: PRODUCT_ID,
+              stockMode,
               perWarehouse: [
                 { warehouseId: WH_A, onHand: 5, lowStockThreshold: null },
                 { warehouseId: WH_B, onHand: 2, lowStockThreshold: 1 },
@@ -113,6 +118,16 @@ describe('the Inventory tab saves with the product (feature 180, WP-4)', () => {
       product: { backorderEnabled: true, lowStockThreshold: 4, fulfilmentStrategy: 'lowest_stock_first' },
     });
     expect(productPatches()).toHaveLength(0);
+  });
+
+  it('takes no quantity for a product that counts stock per variant, and says why (issue #3558)', async () => {
+    stockMode = 'per_variant';
+    await openInventory();
+    const why = await screen.findByText(en['inventoryTab.perVariant']!);
+    const quantity = screen.getByRole('spinbutton', { name: 'New value for Warsaw' });
+    expect(quantity).toBeDisabled();
+    expect(quantity).toHaveAccessibleDescription(why.textContent!);
+    expect(screen.getByRole('button', { name: 'Apply stock for Warsaw' })).toBeDisabled();
   });
 
   it('a defined warehouse order travels with its strategy', async () => {

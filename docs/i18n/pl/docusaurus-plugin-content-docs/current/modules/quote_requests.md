@@ -1123,7 +1123,9 @@ a zapytanie ofertowe znajduje w wyszukiwaniu globalnym.
 
 `platform_admin` ma oba. **Istniejące role utworzone przez operatora nie dostają `rfqs:read`
 automatycznie**: rola tylko do odczytu utworzona, zanim ten kod powstał, nadal nie otworzy zapytań
-ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje *Nie znaleziono strony*. Aby dać
+ofertowych, a otwarcie zapytania z bezpośredniego linku pokazuje komunikat, że rola nie ma
+uprawnienia, z nazwą każdego uprawnienia, które otwiera ten ekran, w tym **Podgląd zapytań
+ofertowych**. Aby dać
 takiej roli dostęp do odczytu, otwórz **Dostęp → Role**, edytuj rolę i zaznacz
 **Podgląd zapytań ofertowych**.
 

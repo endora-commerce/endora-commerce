@@ -71,7 +71,6 @@ import { entities as crmEntities } from '@endora-commerce/mod-crm/backend';
 import { entities as currenciesEntities } from '@endora-commerce/mod-currencies/backend';
 import { entities as customFieldsEntities } from '@endora-commerce/mod-custom-fields/backend';
 import { entities as customerAccountsEntities } from '@endora-commerce/mod-customer-accounts/backend';
-import { entities as customersEntities } from '@endora-commerce/mod-customers/backend';
 import { entities as customerNotificationsEntities } from '@endora-commerce/mod-customer-notifications/backend';
 import { entities as invoicesEntities } from '@endora-commerce/mod-invoices/backend';
 import { entities as deliveryMethodsEntities } from '@endora-commerce/mod-delivery-methods/backend';
@@ -152,7 +151,6 @@ export const ALL_ENTITIES = [
   ...(currenciesEntities as readonly EntityClassLike[]),
   ...(customFieldsEntities as readonly EntityClassLike[]),
   ...(customerAccountsEntities as readonly EntityClassLike[]),
-  ...(customersEntities as readonly EntityClassLike[]),
   ...(customerNotificationsEntities as readonly EntityClassLike[]),
   ...(invoicesEntities as readonly EntityClassLike[]),
   ...(deliveryMethodsEntities as readonly EntityClassLike[]),
@@ -228,7 +226,6 @@ export const ENTITY_OWNERS: ReadonlyArray<readonly [moduleId: string, entities: 
   ['currencies', currenciesEntities as readonly EntityClassLike[]],
   ['custom_fields', customFieldsEntities as readonly EntityClassLike[]],
   ['customer_accounts', customerAccountsEntities as readonly EntityClassLike[]],
-  ['customers', customersEntities as readonly EntityClassLike[]],
   ['customer_notifications', customerNotificationsEntities as readonly EntityClassLike[]],
   ['invoices', invoicesEntities as readonly EntityClassLike[]],
   ['delivery_methods', deliveryMethodsEntities as readonly EntityClassLike[]],
