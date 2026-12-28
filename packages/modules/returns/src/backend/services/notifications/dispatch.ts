@@ -95,11 +95,13 @@ export interface NotificationStatement {
   readonly orderNumber: string;
   readonly wholeOrder: boolean;
   readonly lines: ReadonlyArray<{ productName: string; quantity: number }>;
+  /** What a withdrawal from the whole order left out, because it cannot be returned. */
+  readonly notIncluded: ReadonlyArray<{ productName: string; quantity: number }>;
   /** The account number sent with it was no valid one and was not kept. */
   readonly refundAccountRejected: boolean;
-  /** The end of the statutory period as it stood; `null` = it had not started. */
-  readonly periodEndsAt: Date | null;
   readonly acknowledgementSentAt: Date | null;
+  /** The copy to the account's own address. */
+  readonly copySentAt: Date | null;
 }
 
 export interface NotificationComment {
@@ -132,8 +134,8 @@ export interface NotificationStore {
   loadCase(returnCaseId: string): Promise<NotificationCase | null>;
   /** The case's withdrawal statement, when it was filed with one (issue #905). */
   loadStatement(returnCaseId: string): Promise<NotificationStatement | null>;
-  /** The acknowledgement reached the mail server at `at`; the first moment is kept. */
-  markAcknowledged(statementId: string, at: Date): Promise<void>;
+  /** The acknowledgement, or its `copy`, reached the mail server at `at`; the first moment is kept. */
+  markAcknowledged(statementId: string, copy: boolean, at: Date): Promise<void>;
   loadGuestVerification(verificationId: string): Promise<NotificationGuestVerification | null>;
   loadComment(returnCaseCommentId: string): Promise<NotificationComment | null>;
   loadStatus(code: string): Promise<NotificationStatus | null>;
@@ -153,6 +155,11 @@ export interface DispatchDeps {
   readonly filerLanguage: CaseLanguageResolver;
   /** `returns.time_zone` for the channel, for the filing date. */
   readonly timeZone: (salesChannelId: string) => Promise<string>;
+  /**
+   * The last instant of the order's statutory withdrawal period as it stands now, with the zone it
+   * is counted in: what the storefront shows for the order (issue #905). `null` = not started.
+   */
+  readonly withdrawalPeriodEnd: (orderId: string) => Promise<{ endsAt: Date; timeZone: string } | null>;
   readonly newCaseRecipients: (salesChannelId: string) => Promise<RecipientList>;
   readonly bell: AdminBell;
   /** Issue #3513 — asks `invoices` to mail the case's debit note; `false` when there is nothing to ask. */
@@ -219,6 +226,7 @@ const NOT_SENT = '[returns] the return e-mail was not sent';
 const CUSTOMER_KEY = 'customer';
 const CUSTOMER_COPY_KEY = 'customer-copy';
 const GUEST_KEY = 'guest';
+const UNSENT_ACKNOWLEDGEMENT_KEY = 'unsent-acknowledgement';
 
 /** A shop recipient's progress key — a digest, so neither Redis nor a log holds the address. */
 export function recipientKey(returnCaseId: string, address: string): string {
@@ -288,7 +296,6 @@ export class ReturnsNotificationDispatch {
       this.deps.store.loadStatement(returnCaseId),
     ]);
     if (!rc || !statement) return false;
-    if (statement.acknowledgementSentAt !== null) return true;
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
     const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
     return this.sendAcknowledgement(run, rc, statement, language, timeZone);
@@ -351,7 +358,8 @@ export class ReturnsNotificationDispatch {
     // The filer (FR-A10): the account that filed the case, not the order's placer — or
     // the guest, at the verified address, with the tracking link (181 FR-036).
     const statement = await this.deps.store.loadStatement(rc.id);
-    if (statement) {
+    const unaddressed = statement !== null && statement.confirmationEmail === null && !rc.personalDataErasedAt;
+    if (statement && !unaddressed) {
       // Issue #905 — a withdrawal has one message: the acknowledgement, in place of the confirmation.
       await this.sendAcknowledgement(run, rc, statement, filerLanguage, timeZone);
     } else {
@@ -370,6 +378,19 @@ export class ReturnsNotificationDispatch {
           variables: { caseReference: own.caseReference, productList: own.productList, submittedAt: own.submittedAt },
         },
       );
+    }
+
+    if (unaddressed && !run.done.has(UNSENT_ACKNOWLEDGEMENT_KEY)) {
+      // Nowhere to send the acknowledgement: the ordinary confirmation above is all the platform can
+      // try, and the administrators are told at once.
+      try {
+        await this.deps.bell.announceUnsentAcknowledgement({ id: rc.id, reference: common.caseReference });
+        run.done.add(UNSENT_ACKNOWLEDGEMENT_KEY);
+      } catch (error) {
+        if (attempt) await attempt.record([...run.done].sort());
+        rethrowIfModuleDisabled(error);
+        run.failures.push(error);
+      }
     }
 
     // The bell (FR-A03): after the e-mails, so its failure holds none of them back.
@@ -621,9 +642,10 @@ export class ReturnsNotificationDispatch {
     if (!rc || !statement) return { skipped: 'gone', messages: [] };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, attempt?.done ?? []);
     const code = 'return_withdrawal_cancelled' as const;
-    const [language, timeZone, account] = await Promise.all([
+    const [language, timeZone, period, account] = await Promise.all([
       this.deps.filerLanguage(rc),
       this.deps.timeZone(rc.salesChannelId),
+      rc.orderId ? this.deps.withdrawalPeriodEnd(rc.orderId) : Promise.resolve(null),
       rc.customerAccountId ? this.deps.customers.findById(rc.customerAccountId) : Promise.resolve(null),
     ]);
     const to = acknowledgementAddresses(statement.confirmationEmail, account);
@@ -640,7 +662,7 @@ export class ReturnsNotificationDispatch {
       submittedAt: formatReceivedAt(statement.submittedAt, language, timeZone),
       withdrawnItems: productList(statement.lines),
       withdrawUntil:
-        statement.periodEndsAt !== null && statement.periodEndsAt > now ? formatDay(statement.periodEndsAt, language, timeZone) : '',
+        period !== null && period.endsAt > now ? formatDay(period.endsAt, language, period.timeZone) : '',
       orderUrl: base === '' || rc.orderId === null ? '' : `${base}/orders/${rc.orderId}`,
       shopContact: await this.deps.shopContact(rc.salesChannelId),
     };
@@ -665,8 +687,8 @@ export class ReturnsNotificationDispatch {
   /**
    * The acknowledgement of a withdrawal on a durable medium (Directive 2011/83 art. 11a(4)): what
    * the consumer stated, and when it was received. To the address on the statement, and the same
-   * message to the account's own address when that is another one. Answers whether the first is
-   * out; only a mail server's answer counts, so an instance with no transport keeps it unsent.
+   * message to the account's own address when that is another one, each recorded and sent once. Answers whether
+   * the first is out; only a mail server's answer counts, so an instance with no transport keeps it unsent.
    */
   private async sendAcknowledgement(
     run: Run,
@@ -690,6 +712,7 @@ export class ReturnsNotificationDispatch {
       partOfOrder: statement.wholeOrder ? '' : 'yes',
       withdrawnItems: productList(statement.lines),
       refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
+      notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
       confirmationEmail: to.stated,
       caseReference: caseReference(rc),
       caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
@@ -705,14 +728,16 @@ export class ReturnsNotificationDispatch {
       meta: { returnCaseId: rc.id, kind: code },
     });
     const messageId = `${code}:${rc.id}`;
-    let sent = false;
-    if (!run.done.has(CUSTOMER_KEY)) {
-      sent = (await this.send(run, CUSTOMER_KEY, 'customer', message(to.stated, messageId))) === 'sent';
-      if (sent) await this.deps.store.markAcknowledged(statement.id, this.deps.now ? this.deps.now() : new Date());
-    }
-    if (to.account !== null && !run.done.has(CUSTOMER_COPY_KEY)) {
-      await this.send(run, CUSTOMER_COPY_KEY, 'customer', message(to.account, `${messageId}:account`));
-    }
+    const once = async (key: string, sentAt: Date | null, address: string, id: string): Promise<boolean> => {
+      if (sentAt !== null) return true;
+      if (run.done.has(key)) return false;
+      if ((await this.send(run, key, 'customer', message(address, id))) !== 'sent') return false;
+      const now = this.deps.now ? this.deps.now() : new Date();
+      await this.deps.store.markAcknowledged(statement.id, key === CUSTOMER_COPY_KEY, now);
+      return true;
+    };
+    const sent = await once(CUSTOMER_KEY, statement.acknowledgementSentAt, to.stated, messageId);
+    if (to.account !== null) await once(CUSTOMER_COPY_KEY, statement.copySentAt, to.account, `${messageId}:account`);
     return sent;
   }
 

@@ -484,6 +484,9 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
         subject: { objectType: 'customer_account', objectId: ACCOUNT },
         // Owner ruling on #844: the IP and user agent of the rows it wrote itself.
         subjectActorAccountId: ACCOUNT,
+        // Issue #3585: and of every row it caused, by the one rule, wherever it sits.
+        subjectPersonalOrganizationId: PERSONAL_ORG,
+        networkDetailsOutsideTargets: 'subject-caused',
         targets: [
           { objectType: 'customer_account', objectIds: [ACCOUNT], keepKeys: CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS },
           { objectType: 'organization', objectIds: [PERSONAL_ORG], keepKeys: ORGANIZATION_AUDIT_KEEP_KEYS },
@@ -500,6 +503,10 @@ describe("CustomerDeletionService.sweep — the subject's audit history (issue #
     expect(addressQueries).toEqual([]);
     expect(redactions.map((r) => r.targets)).toEqual([
       [{ objectType: 'customer_account', objectIds: [ACCOUNT], keepKeys: CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS }],
+    ]);
+    // A company is nobody's personal organization; the rows the member caused are still found.
+    expect(redactions.map((r) => [r.subjectPersonalOrganizationId, r.networkDetailsOutsideTargets])).toEqual([
+      [null, 'subject-caused'],
     ]);
   });
 

@@ -63,18 +63,21 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         orderNumber: row.orderNumber,
         wholeOrder: row.scope === 'whole_order',
         lines: row.lines,
+        notIncluded: row.notIncludedLines ?? [],
         refundAccountRejected: rc?.refundAccountRejected === true,
-        periodEndsAt: row.periodEndsAt ?? null,
         acknowledgementSentAt: row.acknowledgementSentAt ?? null,
+        copySentAt: row.acknowledgementCopySentAt ?? null,
       };
     },
-    async markAcknowledged(statementId, at) {
+    async markAcknowledged(statementId, copy, at) {
       // command-coverage-ignore: when the statement's own e-mail went out is a delivery record
       // written by the worker, not a change anybody made.
       await emFactory().nativeUpdate(
         ReturnWithdrawalStatement,
-        { id: statementId, acknowledgementSentAt: null },
-        { acknowledgementSentAt: at },
+        copy
+          ? { id: statementId, acknowledgementCopySentAt: null }
+          : { id: statementId, acknowledgementSentAt: null },
+        copy ? { acknowledgementCopySentAt: at } : { acknowledgementSentAt: at },
       );
     },
     async loadGuestVerification(verificationId) {

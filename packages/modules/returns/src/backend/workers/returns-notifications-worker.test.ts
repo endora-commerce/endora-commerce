@@ -45,6 +45,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     language: async () => 'en-US',
     filerLanguage: async () => 'en-US',
     timeZone: async () => 'Europe/Warsaw',
+    withdrawalPeriodEnd: async () => null,
     newCaseRecipients: async () => ({ recipients: [], invalid: [] }),
     bell: { announceUnsentAcknowledgement: vi.fn(async () => ({ status: 'not_present' as const })), announceNewCase: vi.fn(async () => ({ status: 'not_present' as const })) },
     debitNoteEmail: vi.fn(async () => true),

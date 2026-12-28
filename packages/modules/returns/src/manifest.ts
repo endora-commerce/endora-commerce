@@ -212,7 +212,9 @@ export const manifest = defineModuleManifest({
   // `specs/180-off-platform-complaints/` phase B adds `assets_library`, whose
   // `objectStoragePort` holds the attachments' bytes (research R-12), and `catalog`,
   // whose `catalogProductAvailabilityPort` judges a no-order line's product (R-17).
-  // Both declare `nonDeactivatable`, so neither bind costs an operator a control.
+  // Both declare `nonDeactivatable`, so neither bind costs an operator a control. So does
+  // `email`, whose `emailDeliveryAnonymizationPort` forgets the address a withdrawal
+  // statement gave (issue #905).
   dependencies: [
     '_i18n',
     'admin_users',
@@ -220,6 +222,7 @@ export const manifest = defineModuleManifest({
     'auth',
     'catalog',
     'customer_accounts',
+    'email',
     'orders',
     'organizations',
     'settings',
@@ -747,6 +750,9 @@ export const manifest = defineModuleManifest({
     // Issue #905 — `details.reason` says why; the sentence is one.
     { code: 'RETURN_WITHDRAWAL_UNAVAILABLE' },
     { code: 'RETURN_WITHDRAWAL_CANCELLED' },
+    { code: 'RETURN_WITHDRAWAL_SUBMISSION_ID_USED' },
+    { code: 'RETURN_WITHDRAWAL_CUSTOMER_ONLY' },
+    { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
@@ -767,7 +773,16 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_EARLIER_ATTEMPT_UNKNOWN', tokens: ['payments', 'credit_limits', 'invoices'] },
     {
       code: 'RETURN_REFUND_STATEMENT_REFUSED',
-      tokens: ['partly_reported', 'corrected', 'invoices_off', 'none_unconfirmed', 'future_date'],
+      tokens: [
+        'partly_reported',
+        'corrected',
+        'invoices_off',
+        'none_unconfirmed',
+        'future_date',
+        'case_open',
+        'before_request',
+        'already_stated',
+      ],
     },
     {
       code: 'RETURN_CORRECTION_WAIVER_REFUSED',

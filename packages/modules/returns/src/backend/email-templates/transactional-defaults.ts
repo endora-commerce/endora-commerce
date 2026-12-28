@@ -183,6 +183,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Name: {{var consumerName}}',
           'Order: {{var orderNumber}}',
           '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
           'E-mail address for this confirmation: {{var confirmationEmail}}',
           'Case: {{var caseReference}}',
           '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
@@ -201,6 +202,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Imię i nazwisko: {{var consumerName}}',
           'Zamówienie: {{var orderNumber}}',
           '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
+          '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
           'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
           'Sprawa: {{var caseReference}}',
           '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
@@ -258,6 +260,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
     },
   } as Record<string, unknown>,
   languages: LANGS,
+  nonDeactivatable: { reason: 'The consumer must have a record that the contract stands again.' },
 };
 
 export const RETURN_COMMENT_ADDED_DEFAULT = {

@@ -4,6 +4,8 @@ import type {
   AdminReturnsListResponse,
   BulkTransitionResult,
   ReturnCaseCommentDto,
+  ClosedCaseRefund,
+  ClosedCaseRefundStatementRequest,
   CorrectionReplacement,
   SettlementRequest,
   ReturnCaseCorrectiveInvoice,
@@ -102,6 +104,11 @@ export const returnsClient = {
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #3419 — the unconfirmed refund of a case that has ended; `null` when there is nothing to say. */
+  closedCaseRefund: (id: string): Promise<ClosedCaseRefund | null> =>
+    unwrap(apiClient.get<Wrap<ClosedCaseRefund | null>>(`/api/v1/admin/returns/${id}/refund-statement`)),
+  stateClosedCaseRefund: (id: string, body: ClosedCaseRefundStatementRequest): Promise<ClosedCaseRefund> =>
+    unwrap(apiClient.post<Wrap<ClosedCaseRefund>>(`/api/v1/admin/returns/${id}/refund-statement`, body)),
   /** Issue #2754 — issue a complaint's corrective invoice that failed after the order's VAT invoice. */
   issueCorrectiveInvoice: (id: string): Promise<ReturnCaseCorrectiveInvoice> =>
     unwrap(apiClient.post<Wrap<ReturnCaseCorrectiveInvoice>>(`/api/v1/admin/returns/${id}/corrective-invoice`, {})),

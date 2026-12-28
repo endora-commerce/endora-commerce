@@ -21,25 +21,34 @@ describe('refundableRemainder', () => {
   it('counts the issued and pending refunds of other keys when they exceed what the gateway reported', () => {
     expect(
       refundableRemainder({ amount: '300.00', refundedAmount: '50.00' }, [
-        { amount: '100.00', state: 'issued' },
-        { amount: '60.00', state: 'pending' },
+        { amount: '100.00', state: 'issued', result: null },
+        { amount: '60.00', state: 'pending', result: null },
       ]),
     ).toBe('140.00');
   });
 
   it('takes what the gateway reported when it exceeds the recorded refunds (a refund made outside a return)', () => {
     expect(
-      refundableRemainder({ amount: '300.00', refundedAmount: '250.00' }, [{ amount: '100.00', state: 'issued' }]),
+      refundableRemainder({ amount: '300.00', refundedAmount: '250.00' }, [{ amount: '100.00', state: 'issued', result: null }]),
     ).toBe('50.00');
   });
 
-  it('does not count a failed or a pending_manual refund of another key', () => {
+  it('does not count a refund confirmed as not made or a pending_manual refund of another key', () => {
     expect(
       refundableRemainder(payment, [
-        { amount: '100.00', state: 'failed' },
-        { amount: '100.00', state: 'pending_manual' },
+        { amount: '100.00', state: 'failed', result: { state: 'failed', nothingMoved: true } },
+        { amount: '100.00', state: 'pending_manual', result: null },
       ]),
     ).toBe('300.00');
+  });
+
+  // Issue #3419 — an older version stored a timeout as failed too.
+  it('counts a failure nothing confirms, and no refund twice that the gateway reported since', () => {
+    const old = [{ amount: '100.00', state: 'failed' as const, result: { state: 'failed' as const } }];
+    expect(refundableRemainder(payment, old)).toBe('200.00');
+    expect(refundableRemainder({ ...payment, refundedAmount: '100.00' }, old)).toBe('200.00');
+    expect(decideRefundClaim({ requested: 250, payment, record: null, others: old })).toEqual({ kind: 'exceeds', maximum: '200.00', heldByUnconfirmed: true });
+    expect(decideRefundClaim({ requested: 301, payment, record: null, others: old })).toEqual({ kind: 'exceeds', maximum: '200.00', heldByUnconfirmed: false });
   });
 
   it('is never below zero', () => {
@@ -71,7 +80,7 @@ describe('decideRefundClaim', () => {
         record: null,
         others: [],
       }),
-    ).toEqual({ kind: 'exceeds', maximum: '100.00' });
+    ).toEqual({ kind: 'exceeds', maximum: '100.00', heldByUnconfirmed: false });
   });
 
   it('refuses against the refunds other keys have issued or claimed', () => {
@@ -81,11 +90,11 @@ describe('decideRefundClaim', () => {
         payment,
         record: null,
         others: [
-          { amount: '100.00', state: 'issued' },
-          { amount: '100.00', state: 'pending' },
+          { amount: '100.00', state: 'issued', result: null },
+          { amount: '100.00', state: 'pending', result: null },
         ],
       }),
-    ).toEqual({ kind: 'exceeds', maximum: '100.00' });
+    ).toEqual({ kind: 'exceeds', maximum: '100.00', heldByUnconfirmed: true });
   });
 
   it('replays an issued refund of the same amount, uncapped, with its stored result', () => {
@@ -153,7 +162,7 @@ describe('decideRefundClaim', () => {
         record: failed,
         others: [],
       }),
-    ).toEqual({ kind: 'exceeds', maximum: '50.00' });
+    ).toEqual({ kind: 'exceeds', maximum: '50.00', heldByUnconfirmed: false });
   });
 
   it('claims without a cap when there is no paid payment, and still recognises the key (#2903)', () => {

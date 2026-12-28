@@ -31,6 +31,7 @@ import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
 import { ReturnCommentService } from './services/return-comment-service.js';
 import type { SettlementAttempts } from './services/settlement-attempts.js';
+import { ClosedCaseRefundService, type ClosedCaseRefundServiceDeps } from './services/closed-case-refund-service.js';
 import { ReturnSettlementService } from './services/return-settlement-service.js';
 import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/return-corrective-invoice-service.js';
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
@@ -106,6 +107,8 @@ export interface ReturnsModuleOptions {
   creditTopup: CreditTopupPort;
   /** Issue #2903 — what an unfinished settlement left behind. */
   attempts: SettlementAttempts;
+  /** Issue #3419 — how the unconfirmed refund of a case that has ended is read, and who stated its outcome. */
+  closedCaseRefund: Pick<ClosedCaseRefundServiceDeps, 'paymentsPresent' | 'refundRecords' | 'adminUsers'>;
   /**
    * Whether the order still waits for its first VAT invoice (issue #2754): a
    * complaint settled with money before it must have its correction, issued
@@ -352,6 +355,14 @@ export function returnsModule(
     debitNoteAvailable: options.debitNoteAvailable,
     emailDebitNote,
   });
+  // Issue #3419 — the unconfirmed refund of a case that has ended.
+  const closedCaseRefundService = new ClosedCaseRefundService({
+    emFactory,
+    graphService,
+    ...options.closedCaseRefund,
+    paymentRefund: options.paymentRefund,
+    resolveTimeZone,
+  });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
@@ -443,6 +454,7 @@ export function returnsModule(
     authorizationService,
     commentService,
     settlementService,
+    closedCaseRefundService,
     consentService,
     refundAccountService,
     deliveryRefusedService,
