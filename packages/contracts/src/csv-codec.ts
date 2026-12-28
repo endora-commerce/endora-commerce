@@ -92,9 +92,23 @@ export interface SerializeCsvOptions {
   readonly neutralise?: boolean;
 }
 
+/** U+FEFF; at the start of a UTF-8 file it tells a spreadsheet not to read the letters in the system's code page. */
+const BYTE_ORDER_MARK = '\uFEFF';
+
+/**
+ * The start of a CSV file for a person to download: `text` — the whole file, or the first part of a
+ * streamed one — after a UTF-8 byte order mark (issue #3046). `parseCsv` and `delimiterOf` read past
+ * it. Not for a file a program fetches, such as a product feed: that reader may take the mark for a
+ * part of the first column's name.
+ */
+export function csvDownload(text: string): string {
+  return BYTE_ORDER_MARK + text;
+}
+
+/** The rows as a file to download, {@link csvDownload}'s byte order mark first. */
 export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string>>, options: SerializeCsvOptions = {}): string {
   const cell = options.neutralise === false ? serializeField : (value: string) => csvCell(value);
-  return rows.map((r) => r.map(cell).join(',')).join('\n') + '\n';
+  return csvDownload(rows.map((r) => r.map(cell).join(',')).join('\n') + '\n');
 }
 
 function serializeField(value: string): string {

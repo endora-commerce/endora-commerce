@@ -87,7 +87,7 @@ describe('Import/Export — url-redirects (213 T078)', () => {
     const exported = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/url-redirects.csv', cookies: READER });
     expect(exported.statusCode, exported.body).toBe(200);
     expect(exported.headers['content-type']).toContain('text/csv');
-    expect(exported.body.split('\n')[0]).toBe('action,channel,language,match,source,query,applies,status,target_type,target,keep_remainder,enabled,note,origin,id');
+    expect(exported.body.split('\n')[0]).toBe('\uFEFFaction,channel,language,match,source,query,applies,status,target_type,target,keep_remainder,enabled,note,origin,id');
     expect(exported.headers['x-export-omitted-not-visible']).toBe('0');
 
     const imported = await importFile(`source,target_type,target\n/reader-${tag},path,/x\n`, READER);

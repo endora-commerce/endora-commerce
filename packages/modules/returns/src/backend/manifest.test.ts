@@ -49,7 +49,7 @@ describe('returns manifest — phase A', () => {
     const edge = (manifest.nonBindingDependencies ?? []).find((e) => e.moduleId === 'admin_notifications');
     expect(edge).toMatchObject({ name: 'adminNotificationRecordPort', kind: 'degrades-without' });
     expect(edge && 'whenAbsent' in edge ? edge.whenAbsent : '').toBe(
-      'no bell entry is recorded for a new return or complaint; the case, the shop e-mail and the customer e-mails are unaffected',
+      'no bell entry is recorded for a new return or complaint, nor for a refund due to a consumer until the module is back; the case, its deadline and the e-mails are unaffected',
     );
     expect(manifest.dependencies).not.toContain('admin_notifications');
   });

@@ -63,6 +63,10 @@ describe('DelimitedFeedSerializer — header row', () => {
     expect(csv(['id', 'title', 'price']).begin()).toBe('id,title,price\r\n');
   });
 
+  it('writes no byte order mark: a channel reads the file, not a spreadsheet (issue #3046)', () => {
+    for (const feed of [csv(['id']), tsv(['id']), txt(['id'])]) expect(feed.begin()).not.toContain('\uFEFF');
+  });
+
   it('quotes a header that itself needs quoting', () => {
     expect(csv(['id', 'a,b']).begin()).toBe('id,"a,b"\r\n');
   });

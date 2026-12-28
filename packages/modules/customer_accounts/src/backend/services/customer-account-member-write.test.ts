@@ -46,7 +46,14 @@ function world(options: { refuse?: boolean; roleGone?: boolean } = {}) {
   /** Issue #2234 — the rule, the target's share lock and the role read, in order. */
   const steps: string[] = [];
   let transactions = 0;
+  const marked: unknown[] = [];
   const tx = {
+    // Issue #3627 — a move marks the stored history values as from before it.
+    execute: async (sql: string, params: unknown[]) => {
+      expect(sql).toMatch(/^update "customer_account_value_changes" set "before_move" = true/);
+      marked.push(...params);
+      return [];
+    },
     findOne: async () => account,
     flush: async () => {
       flushed += 1;
@@ -111,7 +118,7 @@ function world(options: { refuse?: boolean; roleGone?: boolean } = {}) {
     async () => new Set<string>(),
     personalMembership,
   );
-  return { account, service, asked, audited, entries, within, steps, tx, flushed: () => flushed, transactions: () => transactions };
+  return { account, service, asked, audited, entries, within, steps, tx, marked, flushed: () => flushed, transactions: () => transactions };
 }
 
 const run = <T>(fn: () => Promise<T>) => withSystemScope('test: attachToOrganization', fn);
@@ -137,6 +144,7 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — a personal Org
     expect(w.flushed()).toBe(1);
     expect(w.audited).toEqual(['customer_account.attach_organization']);
     expect(record).toMatchObject({ organizationId: TARGET, organizationRoleId: TARGET_ROLE });
+    expect(w.marked).toEqual([ACCOUNT]);
   });
 
   it('asks on the transaction the write runs in, not on a connection of its own', async () => {
@@ -174,6 +182,8 @@ describe('CustomerAccountMemberWritePort.attachToOrganization — the lock order
     const w = world();
     await run(() => w.service.attachToOrganization(ACCOUNT, FROM, TARGET_ROLE));
     expect(w.steps).toEqual([`organization:${FROM}:for_share`, `role:${TARGET_ROLE}`, 'write']);
+    // No move, so the stored history values stay as they are.
+    expect(w.marked).toEqual([]);
   });
 
   it('refuses 404 when a role deletion committed while it waited, writing and auditing nothing', async () => {
