@@ -107,6 +107,22 @@ describe('CampaignEditor — audience filters', () => {
     expect(byLanguage()).toBeEnabled();
   });
 
+  it.each([
+    ['in a shop with one', ready({ id: PL, label: 'Poland' })],
+    ['while the channels load', { status: 'loading', retry: () => undefined, channels: [] }],
+    ['when they were not read', { status: 'error', retry: () => undefined, channels: [] }],
+  ])('shows a channel that is set, and takes it off: %s', async (_when, options) => {
+    const user = userEvent.setup();
+    api.channels.mockReturnValue(options);
+    await open(detail({ salesChannelId: PL }));
+    const field = screen.getByRole('combobox', { name: en['campaign.field.salesChannel'] });
+    expect(field).toHaveValue(PL);
+    await user.selectOptions(field, '');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(api.update).toHaveBeenCalled());
+    expect(api.update.mock.calls[0]![1]).toMatchObject({ salesChannelId: null });
+  });
+
   it('counts the audience as it is chosen, before it is saved, and names who is left out', async () => {
     const user = userEvent.setup();
     await open(detail({ salesChannelId: PL }));
