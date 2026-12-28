@@ -139,6 +139,7 @@ export function ProductCard(props: {
           minOrderQuantity={product.minOrderQuantity ?? null}
           addToCartMinimumLabel={cardAddToCartLabel(product.minOrderQuantity, locale)}
           locale={locale}
+          needsVariant={product.type === 'configurable'}
           presence={presence}
         />
       </div>

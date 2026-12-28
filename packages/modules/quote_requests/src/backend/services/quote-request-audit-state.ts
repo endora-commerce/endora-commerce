@@ -79,6 +79,10 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'sharedWithCustomer',
   'expiresAt',
   'version',
+  // Issue #3558 — a completed line: the line, its product and the variant set, by id.
+  'itemId',
+  'productId',
+  'variantId',
   // `specs/199-quote-request-parties/` — the payer, another record, by id. The branch and the
   // contact are the quote's tenant anchor and are named in `changedFields` only.
   'payerOrganizationId',

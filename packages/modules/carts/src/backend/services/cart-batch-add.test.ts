@@ -227,6 +227,8 @@ function rig(
     findById: vi.fn(options.findById ?? (async (id: string) => products.get(id) ?? null)),
     findPackagingUnitInProduct: async (productId: string, unitId: string) =>
       UNITS.find((u) => u.id === unitId && u.productId === productId) ?? null,
+    listVariantsByProductIds: async (ids: readonly string[]) =>
+      [RED, BLUE].filter(() => ids.includes(A)).map((id) => ({ id, parentProductId: A })),
     listPackagingUnitsByProductIds: vi.fn(async (ids: readonly string[]) =>
       UNITS.filter((u) => ids.includes(u.productId)),
     ),
@@ -480,6 +482,30 @@ describe('addItems — resolution first (F1, FR-035)', () => {
     expect(r.writes).toEqual({ flushes: 0, created: 0 });
   });
 
+  it('a batch refused as a whole writes nothing for a line without a price, nor past the line cap', async () => {
+    const unpriced = rig({
+      carts: [existingCart()],
+      resolveLinePrice: async ({ product: p }) =>
+        p.id === B
+          ? { amount: '10.00', currency: 'PLN', priceListId: 'pl-1', isSale: false, bracketStartQuantity: 1, displayMode: 'gross_only' }
+          : null,
+    });
+    const whole = { onLineError: 'throw', onBelowMinimum: 'throw' } as const;
+    const lines = [
+      { productId: B, quantity: 1 },
+      { productId: C, quantity: 10 },
+    ];
+    await expect(unpriced.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_PRODUCT_UNPRICED });
+    expect(unpriced.items).toHaveLength(0);
+
+    const held = Array.from({ length: CART_MAX_LINES - 1 }, (_, at) => ({
+      id: `held-${at}`, cartId: 'cart-1', productId: `other-${at}`, variantId: null, packagingUnitId: null, quantity: 1,
+    }));
+    const full = rig({ carts: [existingCart()], items: [...held] });
+    await expect(full.service.addItems(ACTOR, lines, whole)).rejects.toMatchObject({ code: ERROR_CODES.CART_LINE_CAP_EXCEEDED });
+    expect(full.items).toHaveLength(CART_MAX_LINES - 1);
+  });
+
   it('a quantity below one is a resolution failure like addItem\'s', async () => {
     const r = rig({ carts: [existingCart()] });
     const result = await r.service.addItems(ACTOR, [{ productId: B, quantity: 0 }], { onLineError: 'report' });
@@ -502,13 +528,15 @@ describe('addItems — resolution first (F1, FR-035)', () => {
 
 describe('addItems — a cart closed before a line is written', () => {
   /** The order of the cart closes it, which empties it, while the first line of `closesAt` is priced. */
-  function closingRig(closesAt: string): Rig {
+  function closingRig(closesAt: string, atPricing = 1): Rig {
     let closed = false;
+    let pricings = 0;
     const r: Rig = rig({
       carts: [existingCart()],
       items: [{ id: 'held', cartId: 'cart-1', productId: C, variantId: null, packagingUnitId: null, quantity: 5 }],
       resolveLinePrice: async ({ product: p }) => {
-        if (p.id === closesAt && !closed) {
+        if (p.id === closesAt) pricings += 1;
+        if (pricings === atPricing && !closed) {
           closed = true;
           r.carts[0]!['status'] = 'completed';
           r.items.splice(0, r.items.length, ...r.items.filter((i) => i['cartId'] !== 'cart-1'));
@@ -545,7 +573,8 @@ describe('addItems — a cart closed before a line is written', () => {
   });
 
   it("'throw' reports a line below a minimum there once a line was written", async () => {
-    const r = closingRig(C);
+    // Its first pricing is the whole batch's, asked before anything is written.
+    const r = closingRig(C, 2);
     const result = await r.service.addItems(
       ACTOR,
       [
@@ -705,7 +734,7 @@ describe('addItems — two passes with the cart (D1, FR-006a)', () => {
       ACTOR,
       [
         { productId: B, quantity: 1 },
-        { productId: A, quantity: 2 },
+        { productId: A, variantId: RED, quantity: 2 },
         { productId: UNKNOWN, quantity: 1 },
         { productId: B, quantity: 2 },
       ],
@@ -734,7 +763,7 @@ describe('addItems — the add step and the error modes', () => {
         [
           { productId: B, quantity: 1 },
           { productId: Q, quantity: 1 },
-          { productId: B, quantity: 1, variantId: RED },
+          { productId: A, quantity: 10, variantId: RED },
         ],
         { onLineError: 'throw' },
       ),
@@ -749,7 +778,7 @@ describe('addItems — the add step and the error modes', () => {
       [
         { productId: B, quantity: 1 },
         { productId: Q, quantity: 1 },
-        { productId: B, quantity: 1, variantId: RED },
+        { productId: A, quantity: 10, variantId: RED },
       ],
       { onLineError: 'report' },
     );
@@ -769,6 +798,25 @@ describe('addItems — the add step and the error modes', () => {
       },
       { index: 2, status: 'added' },
     ]);
+  });
+
+  it('a product sold in variants is refused without one, and so is a variant of another product (#3558)', async () => {
+    const r = rig({ carts: [existingCart()] });
+    const result = await r.service.addItems(
+      ACTOR,
+      [
+        { productId: A, quantity: 10 },
+        { productId: B, quantity: 1, variantId: RED },
+        { productId: B, quantity: 1 },
+      ],
+      { onLineError: 'report' },
+    );
+    expect(result.outcomes).toMatchObject([
+      { index: 0, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_REQUIRED, details: { productId: A } } },
+      { index: 1, status: 'failed', error: { status: 422, code: ERROR_CODES.PRODUCT_VARIANT_NOT_FOUND, details: { variantId: RED } } },
+      { index: 2, status: 'added' },
+    ]);
+    expect(r.items.map((i) => i.productId)).toEqual([B]);
   });
 
   it('a switched-off catalogue is rethrown in either mode, never reported as a line', async () => {

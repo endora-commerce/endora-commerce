@@ -109,6 +109,7 @@ const CENTRE_SENTENCES: Readonly<Record<QuoteRequestNotificationChange, (number:
   revised: (number) => `Your offer for quote request ${number} is ready`,
   approved: (number) => `Quote request ${number} was approved`,
   canceled: (number) => `Quote request ${number} was canceled`,
+  variant_completed: (number) => `Quote request ${number} has been completed by the seller`,
 };
 
 /** The changes the centre has a sentence for — every one the matrix writes a `customer_in_app` record for. */

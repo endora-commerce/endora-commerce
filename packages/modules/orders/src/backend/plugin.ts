@@ -672,6 +672,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.emFactory,
       () => options.getRfqService?.() ?? null,
       options.organizationPermissions,
+      options.catalogProductRead,
       options.productVisibility,
     );
     const orderCreationAdminService = new OrderCreationAdminService(

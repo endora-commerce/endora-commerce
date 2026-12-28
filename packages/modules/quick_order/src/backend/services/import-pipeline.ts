@@ -332,8 +332,9 @@ export class QuickOrderImportPipeline {
       }
       const variants = variantsByParent.get(product.id) ?? [];
       const resolution = resolveVariant(variants, c.attributes);
-      if (resolution.kind === 'no_variants' && hasVariants.has(product.id)) {
-        // Every variant it has is hidden from this administrator.
+      if (resolution.kind === 'no_variants' && (product.type === 'configurable' || hasVariants.has(product.id))) {
+        // Issue #3558 — sold in variants and none is left to name, or every variant it has is
+        // hidden from this administrator.
         rejected.push({ line: c.line, raw: c.raw, reason: 'variant_not_resolved' });
       } else if (resolution.kind === 'no_variants') {
         resolvedLines.push({

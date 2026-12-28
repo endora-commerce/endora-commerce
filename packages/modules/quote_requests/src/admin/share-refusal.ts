@@ -36,7 +36,7 @@ export interface ShareRefusal {
   /** The envelope's code — `RFQ_ALREADY_SHARED` and `VERSION_CONFLICT` re-read the quote. */
   code: string;
   message: string;
-  /** The unpriced lines of a `QUOTE_INCOMPLETE` / `share` refusal, in display order; else empty. */
+  /** The unpriced lines of a `QUOTE_INCOMPLETE` / `share` refusal, in display order; else empty (lines without a variant are marked on the screen itself). */
   lines: ShareRefusalLine[];
 }
 
