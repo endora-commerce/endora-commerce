@@ -191,6 +191,8 @@ describe('product_reviews — review requests', () => {
       expect(part).toMatch(new RegExp(`${SHOP}/pl/p/[^"\\s]+#reviews`));
       expect(part).toContain(`${SHOP}/pl/consent/withdraw/link?token=${token}`);
     }
+    // Issue #3029 — the mail program's own button: the same token, at the address that withdraws on a POST.
+    expect(email!.listUnsubscribe).toEqual({ url: `${SHOP}/pl/consent/withdraw/one-click?token=${token}` });
 
     await sweep(new Date(dueAt + 2000));
     expect(mailer.sent).toHaveLength(1);
@@ -199,6 +201,52 @@ describe('product_reviews — review requests', () => {
     expect(entries.map((entry) => entry.action)).toEqual(['product_review_request.schedule', 'product_review_request.close']);
     expectNoAuditValues(entries as never, [who.customerAccountId, organizationId, orderId, account!['email'] as string, token]);
   });
+
+  it.each(['on', ...AXES] as const)(
+    'the address of the mail program’s unsubscribe button withdraws that consent on that channel and nothing else (module %s)',
+    async (state) => {
+      const other = await channelIdOf(h, PR_CHANNEL_B);
+      await setConsentSender(h, [PR_CHANNEL_B]);
+      await switchOn();
+      const [who, neighbour] = [await customer(), await customer()];
+      for (const one of [who, neighbour]) {
+        await agree(one);
+        await agree(one, other);
+      }
+      await due(who, await purchase(who));
+      await sweep();
+      const url = new URL(mailer.sent[0]!.listUnsubscribe!.url);
+      const token = url.searchParams.get('token')!;
+      // What the storefront's one-click address hands on: the token, and no session.
+      const withdrawWith = (sent: string) =>
+        h.app.inject({ method: 'POST', url: '/api/v1/communication-consents/withdraw', payload: { token: sent } });
+      const active = async () =>
+        Promise.all(
+          [channelId, other].map(async (salesChannelId) =>
+            [...(await inSystem(() => consents().activeAmong([who.customerAccountId, neighbour.customerAccountId], PURPOSE, salesChannelId)))].sort(),
+          ),
+        );
+      const all = [who.customerAccountId, neighbour.customerAccountId].sort();
+
+      const work = async () => {
+        const altered = `${token.slice(0, -2)}${token.endsWith('AA') ? 'BB' : 'AA'}`;
+        expect((await withdrawWith(altered)).statusCode).toBe(422);
+        expect(await active()).toEqual([all, all]);
+
+        const res = await withdrawWith(token);
+        expect(res.statusCode).toBe(204);
+        expect(await active()).toEqual([[neighbour.customerAccountId], all]);
+      };
+      if (state === 'on') await work();
+      else await withModuleOff('product_reviews', state, work);
+      const [row] = await readRows(
+        h,
+        `select "withdrawal_source" from "customer_communication_consents" where "customer_account_id" = ? and "sales_channel_id" = ?`,
+        [who.customerAccountId, channelId],
+      );
+      expect(row!['withdrawal_source']).toBe('email_link');
+    },
+  );
 
   it('another language gets that language’s e-mail', async () => {
     await switchOn();
