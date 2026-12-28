@@ -154,7 +154,7 @@ A product's variants either **share** the product's stock or **each have their o
 
 **Open orders.** When a product begins to count per variant, the open reservations move to the variants they were made for. A variant can then have more reserved than it has in stock. That is the true state: it is shown as it is, and the variant is not for sale until its stock covers the reservations. An order line without a variant stays reserved on the product. A cancellation gives the pieces back where they are reserved at that time.
 
-**Two operators.** `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` (`shared` or `per_variant`): how the caller saw the product count its stock. When somebody changed that meanwhile, nothing is written and the answer is `409 STOCK_MODE_CHANGED`. The product editor always sends it. `split-stock` answers the same when each variant has its own stock already.
+**Two operators.** `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` (`shared` or `per_variant`): how the caller saw the product count its stock. When somebody changed that meanwhile, nothing is written and the answer is `409 STOCK_MODE_CHANGED`. The product editor always sends it. `split-stock` answers the same when each variant has its own stock already. When a variant was created or deleted meanwhile, it answers `409 STOCK_VARIANTS_CHANGED` and changes nothing.
 
 **Back to shared stock.** `POST /api/v1/admin/inventory/products/:productId/share-stock` takes the pieces the product has **now**, for all variants together:
 

@@ -269,6 +269,8 @@ export function makeSplitProductStockCommand(values: {
   productId: string;
   productSku: string;
   levels: ReadonlyArray<{ variantId: string; warehouseId: string; onHand: number }>;
+  /** The variants the product has now. Asked under its lock: `levels` has to name exactly these. */
+  variantIds: () => Promise<readonly string[]>;
 }): Command<SplitProductStockResult> {
   return {
     action: STOCK_LEVEL_SPLIT_ACTION,
@@ -282,6 +284,11 @@ export function makeSplitProductStockCommand(values: {
         throw new HttpError(404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found');
       }
       await lockProductsForSwitch(em, [productId]);
+      const variantIds = new Set(await values.variantIds());
+      const named = new Set(values.levels.map((level) => level.variantId.toLowerCase()));
+      if (named.size !== variantIds.size || [...named].some((id) => !variantIds.has(id))) {
+        throw new HttpError(409, ERROR_CODES.STOCK_VARIANTS_CHANGED, 'A variant of this product was created or deleted meanwhile. Nothing was changed.');
+      }
       const [switched] = await switchToPerVariant(em, [productId]);
       if (!switched) throw stockModeChanged('per_variant');
       const levels = await lockStockLevels(em, { productId });

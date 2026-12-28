@@ -609,7 +609,8 @@ export class StockLevelService {
   ): Promise<SplitProductStockResponse['data']> {
     const product = isUuidShape(productId) ? await this.catalogProducts.findById(productId, { liveOnly: true }) : null;
     if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
-    const variants = await this.catalogProducts.listVariantsByProductIds([product.id]);
+    const variantsNow = () => this.catalogProducts.listVariantsByProductIds([product.id]);
+    const variants = await variantsNow();
     const named = new Set(levels.map((level) => level.variantId.toLowerCase()));
     const missing = variants.filter((variant) => !named.has(variant.id)).map((variant) => variant.sku);
     if (missing.length > 0) {
@@ -617,7 +618,12 @@ export class StockLevelService {
     }
     if (named.size > variants.length) throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
     const { zeroedWarehouses } = await this.commandBus.run(
-      makeSplitProductStockCommand({ productId: product.id, productSku: product.sku, levels }),
+      makeSplitProductStockCommand({
+        productId: product.id,
+        productSku: product.sku,
+        levels,
+        variantIds: async () => (await variantsNow()).map((variant) => variant.id),
+      }),
     );
     return { productId: product.id, stockMode: 'per_variant', zeroedWarehouses };
   }

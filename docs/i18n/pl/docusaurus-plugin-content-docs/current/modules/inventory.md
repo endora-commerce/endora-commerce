@@ -147,7 +147,7 @@ Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To
 
 **Otwarte zamówienia.** Gdy produkt zaczyna liczyć stan osobno, otwarte rezerwacje przechodzą na warianty, dla których powstały. Wariant może mieć wtedy więcej rezerwacji niż sztuk. To stan prawdziwy: jest pokazywany bez zmian, a wariantu nie można kupić, dopóki stan nie pokryje rezerwacji. Pozycja zamówienia bez wariantu zostaje zarezerwowana na produkcie. Anulowanie oddaje sztuki tam, gdzie są w tej chwili zarezerwowane.
 
-**Dwóch operatorów.** `PUT /api/v1/admin/inventory/levels` przyjmuje opcjonalne `expectedStockMode` (`shared` albo `per_variant`), czyli sposób liczenia stanu, który widział wywołujący. Gdy ktoś go w tym czasie zmienił, nic nie jest zapisywane, a odpowiedź to `409 STOCK_MODE_CHANGED`. Edytor produktu zawsze wysyła to pole. `split-stock` odpowiada tak samo, gdy każdy wariant ma już własny stan.
+**Dwóch operatorów.** `PUT /api/v1/admin/inventory/levels` przyjmuje opcjonalne `expectedStockMode` (`shared` albo `per_variant`), czyli sposób liczenia stanu, który widział wywołujący. Gdy ktoś go w tym czasie zmienił, nic nie jest zapisywane, a odpowiedź to `409 STOCK_MODE_CHANGED`. Edytor produktu zawsze wysyła to pole. `split-stock` odpowiada tak samo, gdy każdy wariant ma już własny stan. Gdy w tym czasie dodano albo usunięto wariant, odpowiada `409 STOCK_VARIANTS_CHANGED` i niczego nie zmienia.
 
 **Powrót do stanu wspólnego.** `POST /api/v1/admin/inventory/products/:productId/share-stock` przyjmuje ilość, którą produkt ma **teraz**, łącznie dla wszystkich wariantów:
 

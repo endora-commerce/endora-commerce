@@ -333,6 +333,7 @@ export const manifest = defineModuleManifest({
     { code: 'STOCK_SYNC_NOT_FOUND' },
     { code: 'STOCK_SYNC_NOT_OPEN' },
     { code: 'STOCK_SYNC_SNAPSHOT_INVALID' },
+    { code: 'STOCK_VARIANTS_CHANGED' },
     { code: 'STOCK_UNAVAILABLE' },
     { code: 'THRESHOLDS_INVALID' },
     { code: 'WAREHOUSE_CANNOT_DELETE_DEFAULT' },

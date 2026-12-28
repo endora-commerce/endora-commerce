@@ -1054,6 +1054,24 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await levels(shirt)).slice(1).map((level) => level.on_hand)).toEqual([won, won]);
     });
 
+    it.each([
+      ['created', (shirt: Shirt) => createMinimumVariant(h.em(), shirt.id, `${shirt.sku}-G`)],
+      ['deleted', (shirt: Shirt) => sql(`delete from product_variants where id = ?`, [shirt.blue])],
+    ])('changes nothing when a variant is %s while the quantities are on their way', async (_name, change) => {
+      const { warehouse, shirt } = await shelf(9);
+      const release = await holdProduct(shirt);
+      const answer = split(shirt, [shirt.red, shirt.blue].map((variantId) => ({ variantId, warehouseId: warehouse.id, onHand: 1 })));
+      // An injected request is sent once somebody waits for it.
+      const refused = answer.then((response) => response);
+      await someoneWaits();
+      await change(shirt);
+      await release();
+      expect((await refused).statusCode).toBe(409);
+      expect((await refused).json()).toMatchObject({ error: { code: ERROR_CODES.STOCK_VARIANTS_CHANGED } });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 9, reserved: 0 }]);
+      expect((await roster(shirt)).stockMode).toBe('shared');
+    });
+
     it('refuses a list without one of the variants, a foreign variant, an unknown warehouse and a customer', async () => {
       const { warehouse, shirt } = await shelf(9);
       const red = { variantId: shirt.red, warehouseId: warehouse.id, onHand: 1 };

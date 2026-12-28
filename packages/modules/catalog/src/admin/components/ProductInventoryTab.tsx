@@ -26,7 +26,7 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useProductEditor, withoutStockDrafts, withStockDraft } from './editor/editor-context.js';
-import { ProductVariantStockSection, stockModeChanged } from './ProductVariantStockSection.js';
+import { ProductVariantStockSection, stockOutdated } from './ProductVariantStockSection.js';
 import { RowApplyButton } from './RowApplyButton.js';
 
 /**
@@ -275,7 +275,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
       status.show(t('inventoryTab.success.save', { warehouse: warehouse.name, value: res.data.after }));
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('inventoryTab.error.save'));
-      if (stockModeChanged(err)) await variantsChanged();
+      if (stockOutdated(err)) await variantsChanged();
     } finally {
       setSaving(null);
     }

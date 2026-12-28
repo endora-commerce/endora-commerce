@@ -1084,6 +1084,8 @@ export const ERROR_CODES = {
   STOCK_SYNC_NOT_OPEN: 'STOCK_SYNC_NOT_OPEN',
   /** 409 — the product counts its stock another way than the caller saw (`details.stockMode`); issue #3558. */
   STOCK_MODE_CHANGED: 'STOCK_MODE_CHANGED',
+  /** 409 — a variant of the product was created or deleted while its stock was being split; issue #3558. */
+  STOCK_VARIANTS_CHANGED: 'STOCK_VARIANTS_CHANGED',
   /** 409 — a declared batch is missing or one past the count arrived (`details.missingBatches`, `details.unexpectedBatches`). */
   STOCK_SYNC_INCOMPLETE: 'STOCK_SYNC_INCOMPLETE',
   /** 422 — the synchronisation recognised no product, so it would zero the whole warehouse. */

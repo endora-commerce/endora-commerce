@@ -40,7 +40,8 @@ function quantityOf(text: string): number | null {
 const messageOf = (error: unknown, fallback: string): string => (error instanceof ApiError ? error.envelope.error.message : fallback);
 
 /** The product counts its stock another way than this screen shows. */
-export const stockModeChanged = (error: unknown): boolean => error instanceof ApiError && error.envelope.error.code === 'STOCK_MODE_CHANGED';
+export const stockOutdated = (error: unknown): boolean =>
+  error instanceof ApiError && ['STOCK_MODE_CHANGED', 'STOCK_VARIANTS_CHANGED'].includes(error.envelope.error.code);
 
 /** `inventory` is switched off, or not installed. */
 const inventoryIsOff = (error: unknown): boolean =>
@@ -133,7 +134,7 @@ export function ProductVariantStockSection({
       status.show(t('inventoryTab.variants.saved', { variant: variant.label, warehouse: warehouse.name, value: onHand }));
     } catch (err) {
       setError(messageOf(err, t('inventoryTab.error.save')));
-      if (stockModeChanged(err)) {
+      if (stockOutdated(err)) {
         await load();
         onChanged();
       }
@@ -343,7 +344,7 @@ function SplitStockDialog({
       onSplit(response.data.zeroedWarehouses);
     } catch (err) {
       const message = messageOf(err, t('inventoryTab.error.save'));
-      if (stockModeChanged(err)) {
+      if (stockOutdated(err)) {
         onOutdated(message);
         return;
       }

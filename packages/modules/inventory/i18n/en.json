@@ -78,6 +78,7 @@
   "stockSyncVariants.email.variantsNotInRun": "Variants that were missing and kept their quantity: {skus}",
   "stockSyncVariants.email.ignoredProductQuantities": "Quantity not used, because it was sent for the product and each of its variants has its own stock: {skus}",
   "errors.STOCK_MODE_CHANGED": "Somebody else has just changed how this product counts its stock. Nothing was saved. Look at the quantities again.",
+  "errors.STOCK_VARIANTS_CHANGED": "A variant of this product has just been created or deleted. Nothing was saved. Look at the variants again.",
   "errors.STOCK_SYNC_NOT_FOUND": "Stock synchronisation not found.",
   "errors.STOCK_SYNC_NOT_OPEN": "This stock synchronisation is no longer open ({status}). Start a new one.",
   "errors.STOCK_SYNC_INCOMPLETE": "The stock synchronisation is missing batches or received batches above the declared count. Nothing was changed; send what is missing and complete it again.",

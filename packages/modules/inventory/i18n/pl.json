@@ -78,6 +78,7 @@
   "stockSyncVariants.email.variantsNotInRun": "Warianty, których brakowało, zachowały swój stan: {skus}",
   "stockSyncVariants.email.ignoredProductQuantities": "Stan pominięty, bo podano go dla produktu, a każdy jego wariant ma własny: {skus}",
   "errors.STOCK_MODE_CHANGED": "Ktoś inny właśnie zmienił sposób liczenia stanu tego produktu. Nic nie zapisano. Sprawdź stany jeszcze raz.",
+  "errors.STOCK_VARIANTS_CHANGED": "Właśnie dodano albo usunięto wariant tego produktu. Nic nie zapisano. Sprawdź warianty jeszcze raz.",
   "errors.STOCK_SYNC_NOT_FOUND": "Nie znaleziono synchronizacji stanów magazynowych.",
   "errors.STOCK_SYNC_NOT_OPEN": "Ta synchronizacja stanów nie jest już otwarta ({status}). Rozpocznij nową.",
   "errors.STOCK_SYNC_INCOMPLETE": "W synchronizacji stanów brakuje paczek albo przyszły paczki o numerach wyższych niż zadeklarowana liczba. Nic nie zostało zmienione; wyślij brakujące paczki i zakończ synchronizację ponownie.",

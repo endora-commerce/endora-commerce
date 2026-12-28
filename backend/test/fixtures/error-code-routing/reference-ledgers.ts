@@ -3728,6 +3728,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3558 for a quantity or a split written by a caller who saw the product count ' +
       'its stock another way (409, `details.stockMode`). The noun is the stock, which `inventory` owns and raises.',
   },
+  STOCK_VARIANTS_CHANGED: {
+    to: 'inventory',
+    reason:
+      'Minted by issue #3558 for a split of the stock among variants that are no longer the ones the ' +
+      'product has (409). The noun is the stock being split, which `inventory` owns and raises.',
+  },
   STOCK_SYNC_NOT_OPEN: {
     to: 'inventory',
     reason:

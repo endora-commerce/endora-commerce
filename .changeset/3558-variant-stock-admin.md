@@ -11,6 +11,7 @@
 - The summary of a synchronisation has the new `variantStock`, which names the products and variants that need attention. *Inventory* shows them with the last synchronisation, and the new transactional e-mail `stock_sync_variants` tells the recipient of the low-stock alerts, once for each new thing to report.
 - The *Inventory* tab of a product with variants has a section *Stock by variant*. *Give each variant its own stock* takes the quantities of all variants and writes them in one go, and *Return to shared stock* asks for the quantities the product has now. New: `GET /api/v1/admin/inventory/products/:productId/variant-levels` and `POST /api/v1/admin/inventory/products/:productId/split-stock`, with the event `inventory.product_stock_split.v1`.
 - `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` and answers `409 STOCK_MODE_CHANGED` when the product counts its stock another way by now.
+- `split-stock` answers `409 STOCK_VARIANTS_CHANGED` and changes nothing when a variant of the product was created or deleted while the request was on its way.
 - The product editor asks about quantities typed on the *Inventory* tab and not applied before the product is left, and keeps them when the tab is switched.
 - `inventory.adjusted.v1` for a variant changed by a synchronisation carries `cumulativeBefore`.
 - Migration: `stock_sync_items.variant_id` and `stock_syncs.variant_stock`.
