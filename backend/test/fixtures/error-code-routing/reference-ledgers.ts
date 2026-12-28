@@ -782,6 +782,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted with the archive of consent proofs (issue #3020): a proof belongs to no Organization, so an ' +
       'administrator limited to some of them cannot search. Raised by both of its admin routes.',
   },
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a search by address decrypts the whole ' +
+      'archive, so a process runs one at a time. Raised by the search of `customer_accounts`.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:

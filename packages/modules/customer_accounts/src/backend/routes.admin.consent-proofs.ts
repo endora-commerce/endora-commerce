@@ -1,10 +1,18 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { communicationConsentProofLookupBodySchema } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ConsentProofService } from './services/consent-proof-service.js';
 
-/** A search by address decrypts the whole archive. */
-export const CONSENT_PROOF_LOOKUP_RATE_LIMIT = { max: 10, timeWindow: '1 minute' };
+/** Counted per administrator, so it runs after the permission check. A search by address decrypts the whole archive. */
+export const CONSENT_PROOF_LOOKUP_RATE_LIMIT = {
+  max: 10,
+  timeWindow: '1 minute',
+  hook: 'preHandler' as const,
+  keyGenerator: (request: FastifyRequest): string => {
+    const actor = request.actor;
+    return `customer-accounts-consent-proofs:${actor?.kind === 'admin' ? actor.adminUserId : request.ip}`;
+  },
+};
 
 /**
  * The proof archive's two admin routes (`specs/215-product-reviews/contracts/consent-proofs.md` §4),

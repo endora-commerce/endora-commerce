@@ -24,8 +24,6 @@ import { anyRowExists, type ProbeExecutor } from './scheduled-work-probe.js';
 /** Rows decrypted between two questions to the database, each of which lets other requests run. */
 const ADDRESS_BATCH = 1_000;
 const EXPIRY_BATCH = 500;
-/** Order numbers that contain the one typed; the exact ones among them count. */
-const ORDER_CANDIDATES = 500;
 
 export interface ConsentProofServiceDeps {
   readonly emFactory: () => EntityManager;
@@ -33,7 +31,7 @@ export interface ConsentProofServiceDeps {
   /** The addresses' codec, or `null` without a configured key. Throws on a key that cannot be used. */
   readonly codec: () => ConsentProofAddressCodec | null;
   /** `null` while `orders` is not present. */
-  readonly orders: () => Pick<OrderReadPort, 'findIdsByBusinessIdLike' | 'findByIds'> | null;
+  readonly orders: () => Pick<OrderReadPort, 'findIdsByBusinessId'> | null;
   readonly namesOf: (
     proof: { readonly purposeCode: string; readonly salesChannelId: string },
     language: string,
@@ -56,9 +54,12 @@ interface Found {
 export class ConsentProofService {
   constructor(private readonly deps: ConsentProofServiceDeps) {}
 
+  /** A search by address decrypts the whole archive, so a process runs one at a time. */
+  private addressSearchRunning = false;
+
   searchOptions(): CommunicationConsentProofSearchOptions {
     this.assertReach();
-    return { byAddress: this.deps.codec() !== null, byOrder: this.deps.orders() !== null };
+    return { byAddress: this.deps.codec() !== null, byOrder: this.orderSearch() !== null };
   }
 
   /** Searches, records the search, and only then answers: a search that cannot be recorded tells nothing. */
@@ -138,6 +139,22 @@ export class ConsentProofService {
 
   /** Every kept address is decrypted and compared: neither it nor anything derived from it can be searched for. */
   private async byAddress(typed: string): Promise<Found> {
+    if (this.addressSearchRunning) {
+      throw new HttpError(
+        429,
+        ERROR_CODES.COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY,
+        'Another search by address is running. Try again in a moment.',
+      );
+    }
+    this.addressSearchRunning = true;
+    try {
+      return await this.searchAddresses(typed);
+    } finally {
+      this.addressSearchRunning = false;
+    }
+  }
+
+  private async searchAddresses(typed: string): Promise<Found> {
     const codec = this.deps.codec();
     if (codec === null) {
       throw new HttpError(
@@ -169,18 +186,22 @@ export class ConsentProofService {
     return { ...(await this.latest({ id: { $in: ids } })), unreadable, withoutAddress };
   }
 
-  private async byOrder(typed: string): Promise<Found> {
+  /** `null` without `orders`, or with an order port of a deployment's own that cannot answer. */
+  private orderSearch(): ((orderNumber: string) => Promise<string[]>) | null {
     const orders = this.deps.orders();
-    if (orders === null) {
+    return orders?.findIdsByBusinessId ? (orderNumber) => orders.findIdsByBusinessId!(orderNumber) : null;
+  }
+
+  private async byOrder(typed: string): Promise<Found> {
+    const search = this.orderSearch();
+    if (search === null) {
       throw new HttpError(
         422,
         ERROR_CODES.COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE,
         'Orders are not available on this instance, so proofs cannot be found by an order number.',
       );
     }
-    const wanted = typed.toLowerCase();
-    const candidates = await orders.findByIds(await orders.findIdsByBusinessIdLike(typed, ORDER_CANDIDATES));
-    const orderIds = candidates.filter((order) => order.businessId.toLowerCase() === wanted).map((order) => order.id);
+    const orderIds = await search(typed);
     const found = await this.latest({ provenanceKind: 'order', provenanceId: { $in: orderIds } });
     return { ...found, orderIds, unreadable: 0, withoutAddress: 0 };
   }

@@ -512,7 +512,7 @@ e-mail i żaden link go nie wycofuje.
 
 - **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód jest
   przechowywany bez adresu i można go znaleźć tylko po zamówieniu. Klucz, który jest ustawiony, ale nie działa,
-  wstrzymuje anonimizację do czasu poprawienia. Po zmianie klucza uruchom
+  wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
   `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
   którego klucz przepadł, nie da się już odczytać.
 - **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
@@ -539,7 +539,7 @@ można odczytać skonfigurowanymi kluczami, bo wynik może być wtedy niepełny.
 | Metoda i ścieżka | Cel |
 | --- | --- |
 | `GET /api/v1/admin/communication-consent-proofs/search-options` | Czy można szukać po adresie (`byAddress`) i po numerze zamówienia (`byOrder`) |
-| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` albo `{ by: 'order', orderNumber, reason }`; najwyżej 100 dowodów, od zgody zakończonej najpóźniej, i dziesięć wyszukań na minutę. `reason` to `customer_request`, `complaint`, `authority_request` albo `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` bez klucza, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` bez `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` dla administratora, który widzi tylko część klientów |
+| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` albo `{ by: 'order', orderNumber, reason }`; najwyżej 100 dowodów, od zgody zakończonej najpóźniej, i dziesięć wyszukań na minutę dla każdego administratora. `reason` to `customer_request`, `complaint`, `authority_request` albo `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` bez klucza, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` bez `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` dla administratora, który widzi tylko część klientów, `429 COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY`, gdy trwa inne wyszukiwanie po adresie |
 
 ### Prośba o zgodę z innego modułu
 

@@ -1041,6 +1041,8 @@ export const ERROR_CODES = {
   COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
   /** 422, admin: `orders` is not present, so a proof cannot be found by an order number. */
   COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+  /** 429, admin: another search by address is running; try again in a moment. */
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: 'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
   /** 403, admin: a proof belongs to no Organization, and the administrator is limited to some of them. */
   COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
   /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */

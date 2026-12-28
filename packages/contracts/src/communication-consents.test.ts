@@ -111,6 +111,7 @@ describe('the error codes', () => {
     'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
     'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
     'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
+    'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
   ])('declares %s', (code) => {
     expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
   });

@@ -62,7 +62,8 @@ A rollback leaves no proof and no scrub. The audit state stays list-1 only. `bef
 keeps its meaning (how many consents left the register), and the Command adds `before.consentProofAddress:
 'encrypted' | 'not_kept'`. **`consentProofAddress` must be added to `CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS`**
 (`packages/contracts/src/customer-accounts.ts`), or a later history re-redaction (#3585) erases it. A configured
-key that cannot be used (`EncryptionKeyInvalid`) **throws**. The account stays due, and the sweep logs it and
+key that cannot be used (`EncryptionKeyInvalid`) **throws** when the account has consents; without any, no key is
+asked for. The account stays due, and the sweep logs it and
 retries it on the next tick (`customer-deletion-service.ts`, `sweep`). An unusable key is a misconfiguration,
 not the documented "no key" state, so it must not silently lose the address. The residue branch archives
 nothing, because those consents went with the first scrub.
@@ -100,7 +101,8 @@ column of §1 except `address_envelope`, plus `addressKept: boolean`. **The addr
 and it travels only in a POST body, never in a URL. Error codes, which go in the manifest `errorCodes` with
 sentences in both bundles: `COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` (403);
 `COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` (422, no key); `…_ORDER_SEARCH_UNAVAILABLE` (422,
-`orders` absent); a malformed body (400); `429` from a per-route limiter of 10 lookups a minute per client.
+`orders` absent); a malformed body (400); `429` from a per-route limiter of 10 lookups a minute per administrator;
+`COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY` (429) while another search by address runs in the process.
 Rows a configured key cannot open are **counted, never an error**: `unreadable: n`, and the screen warns that the
 result may be incomplete. `withoutAddress` counts the proofs that only an order search can find.
 
@@ -111,8 +113,8 @@ Each batch awaits the database, which yields the event loop. It opens each envel
 **By order.** `customer_accounts` cannot depend on `orders` (`orders` depends on it). It therefore declares a
 `nonBindingDependencies` entry `{ moduleId: 'orders', name: 'orderReadPort', kind: 'degrades-without' }`
 (the `mfa` precedent), probes presence first and then resolves `lazyPort<OrderReadPort>`.
-`findIdsByBusinessIdLike(n, 500)` followed by `findByIds` keeps the exact (case-insensitive) matches: the port
-matches part of a number, newest first, so a small limit could miss the exact one. The proofs then come from
+`findIdsByBusinessId(n)` answers the orders with exactly that number, whatever its case. It is an optional
+member of the port: without it the search by order is unavailable, as it is without `orders`. The proofs then come from
 `provenance_kind = 'order'` and those orders' ids. An unknown number answers an empty list.
 
 ### 4.1 `communication_consent_proof.lookup` (Command, audit only)

@@ -523,7 +523,7 @@ from a proof, and no link withdraws it.
 
 - **The address is encrypted** with `SETTINGS_SECRET_ENCRYPTION_KEY`. Without that key the proof is kept
   without the address, and is found by its order only. A key that is set but cannot be used holds the
-  anonymisation back until it is corrected. When you change the key, run
+  anonymisation of an account with consents back until it is corrected. When you change the key, run
   `settings reencrypt-secrets`, as *Encryption keys and re-encryption* in the operations guide describes: it covers these addresses too. An address
   whose key is lost cannot be read again.
 - **A proof is kept for six years** after the end of the calendar year in which the consent ended or, if later,
@@ -549,7 +549,7 @@ addresses cannot be read with the configured keys, because the result may then b
 | Verb + Path | Purpose |
 | --- | --- |
 | `GET /api/v1/admin/communication-consent-proofs/search-options` | Whether a search by address (`byAddress`) and by order number (`byOrder`) is available |
-| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` or `{ by: 'order', orderNumber, reason }`; at most 100 proofs, the one that ended last first, and ten searches a minute. `reason` is `customer_request`, `complaint`, `authority_request` or `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` without a key, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` without `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` for an administrator who sees only some customers |
+| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` or `{ by: 'order', orderNumber, reason }`; at most 100 proofs, the one that ended last first, and ten searches a minute for each administrator. `reason` is `customer_request`, `complaint`, `authority_request` or `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` without a key, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` without `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` for an administrator who sees only some customers, `429 COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY` while another search by address is running |
 
 ### Asking for a consent from another module
 

@@ -76,7 +76,8 @@ export function makeAnonymizeCustomerAccountCommand(input: {
   readonly erasure?: ErasureGrant | undefined;
   /**
    * Encrypts the address kept with the proofs of the account's consents; `null` or absent where no key is
-   * configured. It throws on a key that cannot be used, and the account then stays due.
+   * configured. It throws on a key that cannot be used, and an account with consents
+   * then stays due.
    */
   readonly proofAddressCodec?: (() => ConsentProofAddressCodec | null) | undefined;
 }): Command<AnonymizeOutcome> {
@@ -113,7 +114,6 @@ export function makeAnonymizeCustomerAccountCommand(input: {
         };
       }
       const address = normalizeEmailAddress(row.email);
-      const codec = input.proofAddressCodec?.() ?? null;
       row.email = `deleted+${row.id}@anonymized.invalid`;
       row.firstName = ANONYMIZED_CUSTOMER_NAME;
       row.lastName = ANONYMIZED_CUSTOMER_NAME;
@@ -133,10 +133,10 @@ export function makeAnonymizeCustomerAccountCommand(input: {
       await deleteAccountValueChanges(em, row.id);
       // `specs/215-product-reviews/contracts/consent-proofs.md` §2 — nobody is left to write to, and the shop
       // may still have to show that the customer had agreed.
-      const communicationConsentCount = await archiveConsents(
+      const archived = await archiveConsents(
         em,
         { id: row.id, address, anonymizedAt: row.anonymizedAt },
-        codec,
+        () => input.proofAddressCodec?.() ?? null,
       );
       return {
         result: { account: row, transitioned: true },
@@ -144,8 +144,8 @@ export function makeAnonymizeCustomerAccountCommand(input: {
           anonymizedAt: null,
           customFieldKeys,
           hadBlockReason,
-          communicationConsentCount,
-          ...(communicationConsentCount > 0 ? { consentProofAddress: codec === null ? 'not_kept' : 'encrypted' } : {}),
+          communicationConsentCount: archived.count,
+          ...(archived.count > 0 ? { consentProofAddress: archived.addressKept ? 'encrypted' : 'not_kept' } : {}),
         },
         after: { anonymizedAt: row.anonymizedAt.toISOString() },
       };

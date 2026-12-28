@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { describe, expect, it } from 'vitest';
 import {
@@ -97,9 +98,11 @@ function harness(
     flush: async () => {
       steps.push('flush');
     },
-    find: async (entity: unknown, where: unknown) => {
+    find: async (entity: unknown, where: unknown, findOptions: unknown) => {
       if (entity !== CustomerCommunicationConsent) throw new Error('unexpected entity');
       expect(where).toEqual({ customerAccountId: ACCOUNT_ID });
+      // An e-mail or a withdrawal recorded meanwhile waits, or is in the proof.
+      expect(findOptions).toMatchObject({ lockMode: LockMode.PESSIMISTIC_WRITE });
       return options.consents ?? [];
     },
     persist: (row: unknown) => {
@@ -188,7 +191,7 @@ describe('customer_account.anonymized — the anonymisation event', () => {
   });
 
   it('emits once on the transition, after the scrub and its audit row commit, with the account and its organisation', async () => {
-    const { service, steps, emitted, audited } = harness();
+    const { service, steps, emitted, audited } = harness({ consents: consents() });
 
     await service.anonymize(ACCOUNT_ID);
 
@@ -305,14 +308,22 @@ describe('customer_account.anonymized — the proofs of the consents (#3020)', (
   });
 
   it('changes nothing when the key cannot be used: the address could not be put back later', async () => {
-    const { service, account, proofs, emitted } = harness({
+    const { service, steps, proofs, emitted } = harness({
       consents: consents(),
       proofAddressCodec: () => ConsentProofAddressCodec.from('not-a-key', []),
     });
     await expect(service.anonymize(ACCOUNT_ID)).rejects.toThrow(/SETTINGS_SECRET_ENCRYPTION_KEY/);
-    expect(account.email).toBe('ada@example.com');
+    expect(steps).not.toContain('commit');
     expect(proofs).toEqual([]);
     expect(emitted).toEqual([]);
+  });
+
+  it('asks for no key when the account has no consents, so one that cannot be used holds nothing up', async () => {
+    const { service, steps, account } = harness({ proofAddressCodec: () => ConsentProofAddressCodec.from('not-a-key', []) });
+    await service.anonymize(ACCOUNT_ID);
+    expect(account.anonymizedAt).not.toBeNull();
+    expect(steps).toContain('commit');
+    expect(steps).not.toContain('delete-consents');
   });
 });
 

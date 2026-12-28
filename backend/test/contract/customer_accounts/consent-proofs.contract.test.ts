@@ -49,7 +49,7 @@ describe('the proofs of an anonymised customer’s consents', () => {
   let channelId: string;
   let channelCode: string;
   let order: { id: string; businessId: string };
-  let caller = 0;
+  let searcher: Awaited<ReturnType<typeof newSearcher>>;
 
   const inScope = <T>(work: () => Promise<T>) => withSystemScope('consent proof contract test', work);
   const sql = async <T extends Row = Row>(query: string, params: unknown[] = []): Promise<T[]> =>
@@ -103,9 +103,32 @@ describe('the proofs of an anonymised customer’s consents', () => {
     return id;
   }
 
-  /** Each request comes from an address of its own, so that only the test of the limit meets it. */
-  const lookup = (body: Partial<CommunicationConsentProofLookupBody> | Row, cookies = ADMIN, remoteAddress = `10.30.20.${++caller}`) =>
-    h.app.inject({ method: 'POST', url: LOOKUP, cookies, payload: { reason: 'complaint', ...body }, remoteAddress });
+  /** An administrator with full access of the test's own, so that only the test of the limit meets it. */
+  async function newSearcher(): Promise<{ id: string; cookies: { b2b_session: string } }> {
+    const cookie = `stub-proof-searcher-${randomUUID()}`;
+    const id = await inScope(async () => {
+      const em = h.em().fork();
+      const role =
+        (await em.findOne(AdminRole, { code: 'consent_proof_searcher' })) ??
+        em.create(AdminRole, { code: 'consent_proof_searcher', name: 'Consent proof searcher', permissions: ['*'] });
+      // The user names the role by its id, so the role has to be there first.
+      await em.persist(role).flush();
+      const admin = em.create(AdminUser, {
+        email: `${cookie}@example.test`,
+        passwordHash: 'x'.repeat(60),
+        adminRoleId: role.id,
+        firstName: 'Proof',
+        lastName: 'Searcher',
+      });
+      await em.persist(admin).flush();
+      return admin.id;
+    });
+    ADMIN_COOKIES[cookie] = { adminUserId: id };
+    return { id, cookies: { b2b_session: cookie } };
+  }
+
+  const lookup = (body: Partial<CommunicationConsentProofLookupBody> | Row, cookies: Row = searcher.cookies, remoteAddress = '10.30.20.1') =>
+    h.app.inject({ method: 'POST', url: LOOKUP, cookies: cookies as Record<string, string>, payload: { reason: 'complaint', ...body }, remoteAddress });
   const found = async (body: Row) => {
     const res = await lookup(body);
     expect(res.statusCode, res.body).toBe(200);
@@ -138,9 +161,11 @@ describe('the proofs of an anonymised customer’s consents', () => {
   beforeEach(async () => {
     await sql(`delete from customer_communication_consent_proofs`);
     await sql(`delete from audit_log_entries where action like 'communication_consent%' or action = 'customer_account.anonymized'`);
+    searcher = await newSearcher();
   });
 
   afterEach(() => {
+    delete ADMIN_COOKIES[searcher.cookies.b2b_session];
     vi.unstubAllEnvs();
   });
 
@@ -221,6 +246,17 @@ describe('the proofs of an anonymised customer’s consents', () => {
     });
   });
 
+  it('an unusable key holds back an account with a consent, and no other', async () => {
+    const without = await customer('no.consent@example.test');
+    const held = await customer('has.consent@example.test');
+    await grant(held);
+    vi.stubEnv(KEY, 'not-a-key');
+    await anonymize(without);
+    await expect(anonymize(held)).rejects.toThrow(/SETTINGS_SECRET_ENCRYPTION_KEY/);
+    const emails = await sql(`select email from customer_accounts where id in (?, ?) order by email`, [without, held]);
+    expect(emails.map((row) => row['email'])).toEqual([`deleted+${without}@anonymized.invalid`, 'has.consent@example.test']);
+  });
+
   describe('the search', () => {
     it('finds by the address whatever its case, and by the exact order number; the answer never holds the address', async () => {
       await archived('find.me@example.test', { kind: 'order', id: order.id });
@@ -256,7 +292,7 @@ describe('the proofs of an anonymised customer’s consents', () => {
         { reason: 'authority_request', searchedBy: 'address', ...common },
         { reason: 'legal_claim', searchedBy: 'order', orderIds: [order.id], ...common },
       ]);
-      expect(written[0]!['actor_admin_user_id']).toBe(ADMIN_COOKIES['stub-admin-session']!.adminUserId);
+      expect(written[0]!['actor_admin_user_id']).toBe(searcher.id);
       const text = JSON.stringify(written);
       expect(text).not.toContain('audited@example.test');
       expect(text).not.toContain(order.businessId);
@@ -265,7 +301,7 @@ describe('the proofs of an anonymised customer’s consents', () => {
     it('is never cached, and asks for a session, the permission, an address and a known reason', async () => {
       const query = { by: 'address', address: 'a@example.test' };
       expect((await lookup(query)).headers['cache-control']).toBe('private, no-store');
-      expect((await lookup(query, {} as typeof ADMIN)).statusCode).toBe(401);
+      expect((await lookup(query, {})).statusCode).toBe(401);
       expect((await lookup(query, RESTRICTED)).statusCode).toBe(403);
       expect((await h.app.inject({ method: 'GET', url: OPTIONS, cookies: RESTRICTED })).statusCode).toBe(403);
       for (const wrong of [{ ...query, address: 'not an address' }, { ...query, reason: 'curiosity' }, { ...query, reason: undefined }, { by: 'order', orderNumber: ' ' }]) {
@@ -308,10 +344,32 @@ describe('the proofs of an anonymised customer’s consents', () => {
       }
     });
 
-    it('is answered at most ten times a minute to one client', async () => {
-      const once = () => lookup({ by: 'address', address: 'a@example.test' }, ADMIN, '10.30.21.1');
-      for (let i = 0; i < 10; i += 1) expect((await once()).statusCode).toBe(200);
-      expect((await once()).statusCode).toBe(429);
+    it('is answered at most ten times a minute to one administrator, wherever they are', async () => {
+      const once = (cookies: Row, from: string) => lookup({ by: 'address', address: 'a@example.test' }, cookies, from);
+      for (let i = 0; i < 10; i += 1) expect((await once(searcher.cookies, `10.30.21.${i}`)).statusCode).toBe(200);
+      expect((await once(searcher.cookies, '10.30.21.99')).statusCode).toBe(429);
+      const other = await newSearcher();
+      expect((await once(other.cookies, '10.30.21.99')).statusCode).toBe(200);
+      delete ADMIN_COOKIES[other.cookies.b2b_session];
+    });
+
+    it('finds the order with exactly the number typed behind more than 500 newer ones that contain it', async () => {
+      await archived('old.order@example.test', { kind: 'order', id: order.id });
+      await sql(
+        `insert into orders
+         select (jsonb_populate_record(o, jsonb_build_object(
+           'id', gen_random_uuid(), 'business_id', o.business_id || n, 'placed_at', now() + interval '1 day'))).*
+         from orders o, generate_series(1000, 1500) n where o.id = ?`,
+        [order.id],
+      );
+      try {
+        expect(await found({ by: 'order', orderNumber: order.businessId })).toMatchObject({
+          proofs: [{ provenanceId: order.id }],
+          truncated: false,
+        });
+      } finally {
+        await sql(`delete from orders where business_id like ? and id <> ?`, [`${order.businessId}%`, order.id]);
+      }
     });
 
     it('says which searches it can answer, and refuses the others', async () => {
