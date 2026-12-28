@@ -31,12 +31,11 @@ export async function variantAxesBySet(
   em: EntityManager,
   attributes: Pick<CatalogAttributeReadService, 'listByFlag'>,
   setIds: ReadonlyArray<string | null | undefined>,
-  options: { fresh?: boolean } = {},
 ): Promise<Map<string, CatalogAttributeView[]>> {
   const ids = [...new Set(setIds.filter((id): id is string => id != null))];
   if (ids.length === 0) return new Map();
   const views = new Map(
-    (await attributes.listByFlag('isVariantAxis', options))
+    (await attributes.listByFlag('isVariantAxis'))
       .filter((view) => view.valueType !== 'page_builder')
       .map((view) => [view.customFieldDefinitionId, view]),
   );
@@ -89,6 +88,15 @@ export function assertVariantValues(axes: readonly VariantAxis[], sent: Values, 
       value,
     });
   }
+}
+
+/** Whether {@link assertVariantValues} refused a key or an option, which a definition changed a moment ago may have by now. */
+export function namesUnknownKeyOrOption(axes: readonly VariantAxis[], refusal: unknown): boolean {
+  if (!(refusal instanceof HttpError)) return false;
+  const { code, attributeKey } = refusal.details as { code: string; attributeKey?: string };
+  if (code === 'not_variant_axis') return true;
+  const axis = axes.find(({ key }) => key === attributeKey);
+  return axis !== undefined && (SELECT_STYLE_VALUE_TYPES as readonly string[]).includes(axis.valueType);
 }
 
 /** Refuses values that another complete variant of the product has. */
