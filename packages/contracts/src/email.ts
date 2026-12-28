@@ -139,6 +139,15 @@ export interface EmailAttachment {
   contentType?: string;
 }
 
+/** The body a mail program POSTs to a one-click unsubscribe address (RFC 8058 §3.2). */
+export const LIST_UNSUBSCRIBE_ONE_CLICK_BODY = 'List-Unsubscribe=One-Click';
+
+/** The unsubscribe address of one message: one address, and no header of the sender's own. */
+export interface EmailListUnsubscribe {
+  /** Absolute `https` address; it carries what it ends, so it needs no sign-in. */
+  url: string;
+}
+
 export interface EmailMailerSendInput {
   /** Stable id, idempotency key for retries. Every send is idempotent on it. */
   messageId: string;
@@ -155,6 +164,13 @@ export interface EmailMailerSendInput {
    * written to the delivery record, which keeps the recipient, the kind and the subject only.
    */
   replyTo?: string;
+  /**
+   * Issue #3029 — where a mail program's own unsubscribe button leads: sent as `List-Unsubscribe`,
+   * and over `https` with `List-Unsubscribe-Post` beside it (RFC 8058), so the button ends the
+   * subscription with one POST of {@link LIST_UNSUBSCRIBE_ONE_CLICK_BODY}. The address takes no other
+   * POST, and a GET of it changes nothing. Absent, or not an `http(s)` address: neither header.
+   */
+  listUnsubscribe?: EmailListUnsubscribe;
   /**
    * What this message is — the transactional-email code, or a legacy in-code
    * builder's own name for it (D-59). Absent, the delivery record falls back to
