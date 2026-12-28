@@ -40,14 +40,19 @@ export function createStockImportNoticesQueue(redis: Redis | undefined): StockIm
 export function startStockImportNotices(input: {
   readonly processRunsWorkers: boolean;
   readonly moduleQueueRedis: Redis | undefined;
-  readonly deliver: (notices: StockImportNotices) => Promise<void>;
+  /** Answers what failed; the job is tried again when anything did. */
+  readonly deliver: (notices: StockImportNotices) => Promise<unknown[]>;
   readonly log: PlatformLogger;
   readonly attach: (worker: Worker<StockImportNotices>) => void;
 }): boolean {
   if (!input.processRunsWorkers || input.moduleQueueRedis === undefined) return false;
   const worker = new Worker<StockImportNotices>(
     STOCK_IMPORT_NOTICES_QUEUE,
-    (job) => enterSystemScope(SCOPE_REASON, () => input.deliver(job.data)),
+    (job) =>
+      enterSystemScope(SCOPE_REASON, async () => {
+        const [failure] = await input.deliver(job.data);
+        if (failure !== undefined) throw failure;
+      }),
     { connection: input.moduleQueueRedis, concurrency: 1 },
   );
   worker.on('failed', (job, err) => {

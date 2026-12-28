@@ -202,7 +202,7 @@ export function registerModule(ctx: ModuleContext): void {
     }),
   );
 
-  const deliverImportNotices = (notices: StockImportNotices): Promise<void> => {
+  const sendImportNotices = (notices: StockImportNotices): Promise<unknown[]> => {
     const { availabilityWorker, lowStockAlertService } = ctx.cradle<InventoryCradle>().inventory.handle;
     return deliverStockImportNotices({ availability: availabilityWorker, lowStock: lowStockAlertService }, notices);
   };
@@ -291,7 +291,7 @@ export function registerModule(ctx: ModuleContext): void {
     stockImportNotifier: ctx
       .asFunction(
         ({ emFactory, stockImportNoticesQueue }: InventoryCradle) =>
-          new StockImportNotifier({ emFactory, queue: stockImportNoticesQueue, deliver: deliverImportNotices, log: ctx.log }),
+          new StockImportNotifier({ emFactory, queue: stockImportNoticesQueue, sendNotices: sendImportNotices, log: ctx.log }),
       )
       .singleton(),
   });
@@ -530,7 +530,7 @@ export function registerModule(ctx: ModuleContext): void {
     startStockImportNotices({
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
-      deliver: deliverImportNotices,
+      deliver: sendImportNotices,
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });

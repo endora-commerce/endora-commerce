@@ -42,9 +42,9 @@ describe('what a file tells', () => {
 
 describe('the hand-over', () => {
   const setup = (add: (notices: StockImportNotices) => Promise<boolean>) => {
-    const deliver = vi.fn<(notices: StockImportNotices) => Promise<void>>(() => Promise.resolve());
+    const deliver = vi.fn<(notices: StockImportNotices) => Promise<unknown[]>>(() => Promise.resolve([]));
     const log = { error: vi.fn() };
-    const notifier = new StockImportNotifier({ emFactory: () => ({ find: async () => [] }) as never, queue: { add }, deliver, log });
+    const notifier = new StockImportNotifier({ emFactory: () => ({ find: async () => [] }) as never, queue: { add }, sendNotices: deliver, log });
     return { deliver, log, notifier };
   };
 
@@ -69,18 +69,18 @@ describe('the hand-over', () => {
 
   it('sends the messages itself, without the import waiting, when the queue does not take them', async () => {
     const { deliver, log, notifier } = setup(() => Promise.reject(new Error('no redis')));
-    let send!: () => void;
+    let send!: (failures: unknown[]) => void;
     deliver.mockImplementation(() => new Promise((resolve) => (send = resolve)));
     await notifier.announce([product('a', 9, 1)], [tracked('a')], 'file-3');
     expect(deliver).toHaveBeenCalledOnce();
     expect(log.error).toHaveBeenCalledOnce();
-    send();
+    send([]);
     await notifier.settled();
   });
 
   it('never fails the import', async () => {
     const { deliver, log, notifier } = setup(async () => false);
-    deliver.mockRejectedValue(new Error('no mail server'));
+    deliver.mockResolvedValue([new Error('no mail server')]);
     await notifier.announce([product('a', 9, 1)], [tracked('a')]);
     await notifier.settled();
     expect(log.error).toHaveBeenCalledOnce();
@@ -88,13 +88,14 @@ describe('the hand-over', () => {
 });
 
 describe('the job', () => {
-  it('goes on after a product that fails, and fails at the end so that the queue tries again', async () => {
+  it('goes on after a product that fails, and answers what failed', async () => {
     const sendDigest = vi.fn(async () => undefined);
     const handleRestocked = vi.fn(async (stock: { productId: string }) => {
       if (stock.productId === 'a') throw new Error('mail server');
     });
     const notices = { importId: 'file-4', lowered: [], restocked: [{ productId: 'a', variantId: null }, { productId: 'b', variantId: null }] };
-    await expect(deliverStockImportNotices({ lowStock: { sendDigest }, availability: { handleRestocked } }, notices)).rejects.toThrow('mail server');
+    const services = { lowStock: { sendDigest }, availability: { handleRestocked } };
+    expect(await deliverStockImportNotices(services, notices)).toEqual([new Error('mail server')]);
     expect(sendDigest).toHaveBeenCalledExactlyOnceWith('file-4', []);
     expect(handleRestocked).toHaveBeenCalledTimes(2);
   });

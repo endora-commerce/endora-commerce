@@ -215,7 +215,7 @@ describe('the queue of the messages (real Redis and BullMQ)', () => {
   const workers: Worker[] = [];
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
   const notices = (): StockImportNotices => ({ importId: randomUUID(), lowered: [], restocked: [{ productId: randomUUID(), variantId: null }] });
-  const start = (deliver: (told: StockImportNotices) => Promise<void>, processRunsWorkers = true) =>
+  const start = (deliver: (told: StockImportNotices) => Promise<unknown[]>, processRunsWorkers = true) =>
     startStockImportNotices({ processRunsWorkers, moduleQueueRedis: redis, deliver, log, attach: (worker) => void workers.push(worker) });
 
   beforeAll(() => {
@@ -242,14 +242,14 @@ describe('the queue of the messages (real Redis and BullMQ)', () => {
     expect(await producer.add(told)).toBe(true);
     expect(await queue.getJobCounts('waiting')).toEqual({ waiting: 1 });
 
-    const deliver = vi.fn(async () => undefined);
+    const deliver = vi.fn(async () => []);
     expect(start(deliver, false)).toBe(false);
     expect(start(deliver)).toBe(true);
     await vi.waitFor(() => expect(deliver).toHaveBeenCalledExactlyOnceWith(told), { timeout: 10_000 });
   });
 
   it('keeps a job that failed for another try', async () => {
-    const deliver = vi.fn(async () => Promise.reject(new Error('mail server')));
+    const deliver = vi.fn(async () => [new Error('mail server')]);
     start(deliver);
     await producer.add(notices());
     await vi.waitFor(async () => expect(await queue.getJobCounts('delayed')).toEqual({ delayed: 1 }), { timeout: 10_000 });

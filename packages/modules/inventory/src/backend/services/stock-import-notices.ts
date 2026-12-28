@@ -133,7 +133,8 @@ export class StockImportNotifier {
     private readonly deps: {
       readonly emFactory: () => EntityManager;
       readonly queue: StockImportNoticesQueue;
-      readonly deliver: (notices: StockImportNotices) => Promise<void>;
+      /** Answers what failed, and never rejects. */
+      readonly sendNotices: (notices: StockImportNotices) => Promise<unknown[]>;
       readonly log: Pick<PlatformLogger, 'error'>;
     },
   ) {}
@@ -144,24 +145,36 @@ export class StockImportNotifier {
    * Without a queue, or when it cannot be reached, this process sends them without being waited for.
    */
   async announce(products: readonly ImportedProduct[], catalog: readonly Thresholds[], importId: string = randomUUID()): Promise<void> {
-    const failed = (err: unknown): void =>
-      this.deps.log.error({ module: 'inventory', event: 'inventory.stock_import.notices_failed', importId, err }, 'inventory: the messages of a stock import were not sent');
+    const notices = await this.#untold(products, catalog, importId);
+    if (!notices) return;
+    const sending = this.deps
+      .sendNotices(notices)
+      .then((failures) => failures.forEach((err) => this.#failed(importId, err)))
+      .finally(() => this.#sending.delete(sending));
+    this.#sending.add(sending);
+  }
+
+  /** The notices this process has to send itself; `null` when there are none, or the queue has them. */
+  async #untold(products: readonly ImportedProduct[], catalog: readonly Thresholds[], importId: string): Promise<StockImportNotices | null> {
+    let notices: StockImportNotices;
     try {
       const { lowered, restocked } = noticesOf(products, catalog);
-      const notices = { importId, lowered, restocked: await this.#awaited(restocked) };
-      if (notices.lowered.length === 0 && notices.restocked.length === 0) return;
-      let queued = false;
-      try {
-        queued = await this.deps.queue.add(notices);
-      } catch (err) {
-        this.deps.log.error({ module: 'inventory', event: 'inventory.stock_import.queue_failed', importId, err }, 'inventory: the queue did not take the messages of a stock import; this process sends them');
-      }
-      if (queued) return;
-      const sending = this.deps.deliver(notices).catch(failed).finally(() => this.#sending.delete(sending));
-      this.#sending.add(sending);
+      notices = { importId, lowered, restocked: await this.#awaited(restocked) };
     } catch (err) {
-      failed(err);
+      this.#failed(importId, err);
+      return null;
     }
+    if (notices.lowered.length === 0 && notices.restocked.length === 0) return null;
+    try {
+      return (await this.deps.queue.add(notices)) ? null : notices;
+    } catch (err) {
+      this.deps.log.error({ module: 'inventory', event: 'inventory.stock_import.queue_failed', importId, err }, 'inventory: the queue did not take the messages of a stock import; this process sends them');
+      return notices;
+    }
+  }
+
+  #failed(importId: string, err: unknown): void {
+    this.deps.log.error({ module: 'inventory', event: 'inventory.stock_import.notices_failed', importId, err }, 'inventory: the messages of a stock import were not all sent');
   }
 
   /** Resolves when this process has sent what it is sending; a server that stops waits for it. */
@@ -189,8 +202,8 @@ export class StockImportNotifier {
 
 /**
  * Sends the messages of one file. Safe to repeat: the low-stock message carries the file's id, and a
- * customer who was told is not waiting any more. One product that fails does not hold back the others;
- * the first failure is thrown at the end, so that the queue tries again.
+ * customer who was told is not waiting any more. One product that fails does not hold back the others:
+ * the failures are answered at the end, and the queue tries again when there are any.
  */
 export async function deliverStockImportNotices(
   services: {
@@ -198,7 +211,7 @@ export async function deliverStockImportNotices(
     readonly availability: Pick<AvailabilityWorker, 'handleRestocked'>;
   },
   notices: StockImportNotices,
-): Promise<void> {
+): Promise<unknown[]> {
   const failures: unknown[] = [];
   const attempt = async (send: () => Promise<unknown>): Promise<void> => {
     try {
@@ -209,5 +222,5 @@ export async function deliverStockImportNotices(
   };
   await attempt(() => services.lowStock.sendDigest(notices.importId, notices.lowered));
   for (const stock of notices.restocked) await attempt(() => services.availability.handleRestocked(stock));
-  if (failures.length > 0) throw failures[0];
+  return failures;
 }
