@@ -139,6 +139,14 @@ target leads back to itself — `/shop/*` → `/shop/$1` — is a loop; any othe
 may reach is the warning `PATTERN_TARGET_MAY_CHAIN`, because the real addresses are only known
 when visited.
 
+Deleting a rule, switching it off or moving it to another address can leave a redirect behind that
+takes two steps: a prefix rule that keeps the rest of the address, whose own old address the removed
+rule answered. Nothing refuses that. The form, the confirmation in the rule list and an import's
+report warn with `KEEP_REMAINDER_CHAIN_LEFT` and name the old address left. Add an exact rule from it
+to the final page, or make the next redirect keep the rest of the address too. The rule list asks
+before switching rules off only when there is such a warning. When the check cannot be made, a delete
+says so, and can be confirmed all the same.
+
 A loop can also form without a save, for example when a product moves to another address. The next
 compile then leaves out one rule of the loop and keeps the others in force. It is chosen in this
 order: a rule at the address of a live page, so the page is shown to everyone who may see it; a rule
@@ -620,6 +628,7 @@ values before and after.
 | `PATCH /rules/:id` | `url_redirects:write` | Update a rule; `expectedVersion` is required |
 | `DELETE /rules/:id` | `url_redirects:write` | Delete a rule |
 | `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id: `{ affected, operationId }`, where `operationId` is the bulk deletion a delete recorded for its undo and `null` otherwise |
+| `POST /rules/bulk/validate` | `url_redirects:read` | What disabling or deleting up to 1 000 rules by id would leave behind: `{ warnings }`; writes nothing |
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
