@@ -58,7 +58,7 @@ collected. They write those lines into a separate basket in status `working`
 and place the order from it; the customer's active basket — including one
 filled from an accepted quote request — is not read, emptied or closed. A
 working basket ends `completed` with `completed_order_id` naming its order, or
-[ working ]              ──(placement refused)──▶ (deleted)
+is deleted when the placement is refused. It never appears in a cart list, in
 the customer's carts panel or among the baskets the abandonment sweep marks
 abandoned. A working basket is left behind only when the process stops between
 writing it and placing the order; the abandonment sweep deletes every working
