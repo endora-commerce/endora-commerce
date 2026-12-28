@@ -113,6 +113,13 @@ module's switch, either way, drops every channel's serving maps in each process 
 the next read compiles (issue #3068): a rule with a target of that module is out of force while it is
 off and in force again when it is back.
 
+A `changeEvents` event asks for a compile of every channel unless every present source naming it answers
+`false` to the optional `mayChangeCompiled(event, payload)` (T144). A source answers `false` only for a
+change it knows to be harmless and `true` for one it does not know. The `product` source reads
+`changedFields` of `product.updated.v1` against a list of harmless fields, held by a test that fails for a
+field nobody has classified. A publication window that opens or closes needs no trigger of its own (T145):
+catalog's five-minute sweep announces it as `product.updated.v1` `['publicationWindow']`, which compiles.
+
 The optional `labels(ids, viewer, languageCode)` (T159) answers entity **names** — never addresses —
 for the ids the administrator may see under the owner's own admin read rule, the rule
 `visibleToAdmin` and `resolveKeys` apply too. `url_redirects` asks it once per entity type present on

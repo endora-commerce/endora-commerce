@@ -1,4 +1,3 @@
-import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type {
@@ -15,6 +14,7 @@ import type {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgConstraintFor, orgInScope, orgScopeWhere } from '@endora-commerce/platform/tenancy';
+import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import { CartAuditEntry } from '../entities/cart-audit-entry.entity.js';
@@ -430,7 +430,7 @@ export class CartAdminService {
         adminUserId,
         reason,
         load: async (em) => {
-          const cart = await em.findOne(Cart, { id: cartId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+          const cart = await lockCart(em, { id: cartId });
           if (!cart) {
             throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'cart_not_found');
           }

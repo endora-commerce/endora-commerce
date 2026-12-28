@@ -333,6 +333,8 @@ export interface FeedPricingPort extends NamedListPricePort {
   }): Promise<Map<string, { amount: string; isSale: boolean } | null>>;
 }
 
+type FeedPriceLine = Parameters<FeedPricingPort['resolveLinePrices']>[0]['lines'][number];
+
 export interface ProductFeedsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
@@ -575,8 +577,17 @@ export function productFeedsModule(
   const resolveAnonymousPrice: AnonymousPriceResolver = async (input) => {
     const out = new Map<string, { amount: string; isSale: boolean }>();
     if (input.products.length === 0) return out;
+    // Issue #3571 — one line per variant where the feed lists variants, else one per product.
+    const variantIds = new Map<string, string[]>();
+    for (const variant of input.variants ?? []) {
+      variantIds.set(variant.parentProductId, [...(variantIds.get(variant.parentProductId) ?? []), variant.id]);
+    }
     const resolved = await options.pricingService.resolveLinePrices({
-      lines: input.products.map((product) => ({ key: product.id, product, variantId: null, quantity: 1 })),
+      lines: input.products.flatMap((product): FeedPriceLine[] => {
+        const own = variantIds.get(product.id);
+        if (!own) return [{ key: product.id, product, variantId: null, quantity: 1 }];
+        return own.map((variantId) => ({ key: variantId, product, variantId, quantity: 1 }));
+      }),
       context: {
         organization: null,
         customerGroupId: null,
@@ -584,8 +595,8 @@ export function productFeedsModule(
         currencyCode: input.currencyCode,
       },
     });
-    for (const [productId, price] of resolved) {
-      if (price) out.set(productId, { amount: price.amount, isSale: price.isSale });
+    for (const [id, price] of resolved) {
+      if (price) out.set(id, { amount: price.amount, isSale: price.isSale });
     }
     return out;
   };

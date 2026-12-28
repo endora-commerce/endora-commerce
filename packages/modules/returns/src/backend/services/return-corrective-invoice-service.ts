@@ -6,6 +6,7 @@ import {
   type AggregateCommandOptions,
   type CorrectiveInvoiceInput,
   type CorrectiveInvoicePort,
+  type CorrectionReplacement,
   type OrderReturnContextPort,
   type PendingCorrectiveInvoices,
   type ReturnCaseCommandPort,
@@ -18,6 +19,7 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { approvedAmount, returnedLineDiscount } from '../domain/refund-math.js';
+import { correctionWaiverRefused } from '../domain/settlement-decision.js';
 import { storedDeduction, withheldOnReturnLines } from '../domain/deduction-split.js';
 import { planPreInvoiceCorrections, type PlanAbsorbed, type PlanCase } from '../domain/pre-invoice-corrections.js';
 import {
@@ -25,7 +27,7 @@ import {
   type CorrectiveInvoiceTrigger,
   type RecordCorrectiveInvoiceInput,
 } from '../commands/return-case-corrective-invoice-record.command.js';
-import { buildCorrectionInput } from './correction-input.js';
+import { buildCorrectionInput, isoDay } from './correction-input.js';
 import { refundOrderOf } from './default-refund-service.js';
 
 type Outcome = Refund['correctiveInvoiceOutcome'];
@@ -176,20 +178,7 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     if (rc.orderId == null) throw notPending();
     const orderId = rc.orderId;
-    const connection = em.getConnection();
-    return connection.transactional(async (lock) => {
-      await connection.execute(`select set_config('lock_timeout', ?, true)`, [LOCK_TIMEOUT], 'all', lock);
-      try {
-        await connection.execute('select pg_advisory_xact_lock(hashtext(?))', [returnCaseOrderLockKey(orderId)], 'all', lock);
-      } catch (err) {
-        if ((err as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw err;
-        throw new HttpError(
-          409,
-          ERROR_CODES.RETURN_SETTLEMENT_IN_PROGRESS,
-          'Another return of this order is being settled. Try again in a moment.',
-          { orderId },
-        );
-      }
+    return this.#underOrderLock(orderId, async () => {
       // Read again under the lock: an issuance that held it may have issued it.
       const fresh = this.deps.emFactory();
       const order = await loadOrderRefunds(fresh, orderId);
@@ -224,6 +213,57 @@ export class ReturnCorrectiveInvoiceService implements ReturnCaseCommandPort {
       if (!result || result.outcome === 'waiting') return { outcome: 'awaiting_invoice', invoiceId: null };
       if (result.outcome === 'failed') throw result.error;
       return { outcome: 'issued', invoiceId: result.invoiceId };
+    });
+  }
+
+  /**
+   * Issue #3412 — the operator enters the document that stands in for a
+   * correction still to be issued: nothing is issued for the case any more.
+   * Entered again, it corrects the number or the date.
+   */
+  async replaceForCase(caseId: string, document: CorrectionReplacement): Promise<ReturnCaseCorrectiveInvoice> {
+    if (!isUuidShape(caseId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+    const rc = await this.deps.emFactory().findOne(ReturnCase, { id: caseId });
+    if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
+    if (document.date > isoDay(new Date(), await this.deps.resolveTimeZone(rc.salesChannelId))) {
+      throw correctionWaiverRefused(rc, 'future_date');
+    }
+    if (rc.orderId == null) throw correctionWaiverRefused(rc, 'not_to_issue');
+    const orderId = rc.orderId;
+    return this.#underOrderLock(orderId, async () => {
+      const refund = (await loadOrderRefunds(this.deps.emFactory(), orderId)).refunds.get(rc.id);
+      if (refund?.correctiveInvoiceOutcome !== 'failed' && refund?.correctiveInvoiceOutcome !== 'replaced') {
+        throw correctionWaiverRefused(rc, 'not_to_issue');
+      }
+      await this.deps.commandBus.run<void>(
+        makeRecordCorrectiveInvoiceCommand({
+          returnCaseId: rc.id,
+          refundId: refund.id,
+          next: { outcome: 'replaced', document },
+          trigger: 'operator',
+        }),
+      );
+      return { outcome: 'replaced', invoiceId: null, replacedBy: document };
+    });
+  }
+
+  /** Runs `work` while no settlement and no issuance of the order does; refused as retryable after {@link LOCK_TIMEOUT}. */
+  async #underOrderLock<T>(orderId: string, work: () => Promise<T>): Promise<T> {
+    const connection = this.deps.emFactory().getConnection();
+    return connection.transactional(async (lock) => {
+      await connection.execute(`select set_config('lock_timeout', ?, true)`, [LOCK_TIMEOUT], 'all', lock);
+      try {
+        await connection.execute('select pg_advisory_xact_lock(hashtext(?))', [returnCaseOrderLockKey(orderId)], 'all', lock);
+      } catch (err) {
+        if ((err as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw err;
+        throw new HttpError(
+          409,
+          ERROR_CODES.RETURN_SETTLEMENT_IN_PROGRESS,
+          'Another return of this order is being settled. Try again in a moment.',
+          { orderId },
+        );
+      }
+      return work();
     });
   }
 

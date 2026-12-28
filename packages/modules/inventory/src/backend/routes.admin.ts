@@ -8,6 +8,7 @@ import {
   patchWarehouseChannelAssignmentRequestSchema,
   setProductWarehouseLowStockThresholdsRequestSchema,
   setStockLevelRequestSchema,
+  shareProductStockRequestSchema,
   updateWarehouseRequestSchema,
   type CatalogProductReadPort,
   type VisibilityPredicate,
@@ -176,6 +177,17 @@ export async function registerInventoryAdminRoutes(
         },
       );
       return { data };
+    },
+  );
+
+  // Issue #3558 — the product's own stock serves all its variants again, with the quantities given
+  // here. The variants' quantities are set to 0; the audit entry keeps them.
+  app.post<{ Params: { productId: string } }>(
+    '/api/v1/admin/inventory/products/:productId/share-stock',
+    { preHandler: requireAdmin('inventory:write'), schema: { body: shareProductStockRequestSchema } },
+    async (request) => {
+      const { levels } = shareProductStockRequestSchema.parse(request.body);
+      return { data: await stockLevelService.shareProductStock(request.params.productId, levels) };
     },
   );
 

@@ -128,7 +128,7 @@ beforeEach(() => {
     if (url === WITH_SLOTS) return { data: customer({ acme_erp: { erpCode: 'E-0' } }) };
     if (url === DETAIL_URL) return { data: customer() };
     if (url === '/api/v1/admin/custom-fields/definitions?entityType=customer') return { data: [DEFINITION] };
-    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [], personal: [] } };
+    if (url === `${DETAIL_URL}/addresses`) return { data: { organization: [] } };
     return { data: [], meta: { total: 0, page: 1, pageSize: 20 } };
   });
   patchSpy.mockReset().mockResolvedValue({ data: customer() });

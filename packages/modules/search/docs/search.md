@@ -441,8 +441,10 @@ The `/search` page (`storefront/app/(catalog)/search/page.tsx`)
 re-exports `CatalogPage` — the listing, filters, sort, pagination,
 and empty state are identical to `/catalog`. The only search-specific
 behaviour is the analytics fire-and-forget: when `?q=` is present,
-the page awaits `listProducts` (so `resultCount` is meaningful), then
-`void recordPhrase(...)` BEFORE delegating to `CatalogPage`.
+the page records the phrase with the number of products its own listing
+read returned, at most one page of them. A listing that failed is not
+recorded, and neither is a next page of the results or the results under
+a filter or a price range: they show only a part of what the phrase found.
 
 ## Reindex CLI
 

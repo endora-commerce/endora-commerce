@@ -124,6 +124,8 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
   >(new Map());
   const [thresholdDraft, setThresholdDraft] = useState<Map<string, string>>(new Map());
   const [draft, setDraft] = useState<Map<string, string>>(new Map());
+  /** Each variant has its own stock, so a quantity set for the product would not count (issue #3558). */
+  const [perVariant, setPerVariant] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | typeof LOAD_FAILED | null>(null);
   const status = useInlineStatus();
@@ -153,6 +155,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
       const onHandMap = new Map<string, number>();
       const thresholdMap = new Map<string, number | null>();
       const row = rosterRes.items[0];
+      setPerVariant(row?.stockMode === 'per_variant');
       if (row) {
         for (const pw of row.perWarehouse) {
           onHandMap.set(pw.warehouseId, pw.onHand);
@@ -370,6 +373,9 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
         // Mounted before it has text, so the result of a row's Apply is announced (WCAG 4.1.3).
         action={<InlineStatus {...status.props} />}
       >
+        {perVariant ? (
+          <Alert id={`product-${productId}-per-variant`}>{t('inventoryTab.perVariant')}</Alert>
+        ) : null}
         <Table>
           <TableHeader>
             <TableRow>
@@ -406,6 +412,8 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                       min="0"
                       aria-label={t('inventoryTab.column.newValueFor', { warehouse: w.name })}
                       value={onHandDraft}
+                      disabled={perVariant}
+                      {...(perVariant ? { 'aria-describedby': `product-${productId}-per-variant` } : {})}
                       onChange={(e): void =>
                         setDraft((prev) => {
                           const next = new Map(prev);
@@ -420,7 +428,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                       label={t('inventoryTab.action.applyStockFor', { warehouse: w.name })}
                       text={t('inventoryTab.action.apply')}
                       busy={saving === w.id}
-                      disabled={!stockChanged}
+                      disabled={perVariant || !stockChanged}
                       onApply={(): void => { void handleSave(w); }}
                     />
                   </TableCell>

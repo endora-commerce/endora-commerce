@@ -140,6 +140,11 @@ const KEPT_REFERENCES: Readonly<Record<string, string>> = {
   // administrator was really shown.
   'email_deliveries.document_id': 'delivery log of messages already sent',
   'admin_notifications.subject_id': 'notification history of events that happened',
+  // What a placement left for a handler to do (issue #3448). The row holds ids only, a handler
+  // that finds no such order does nothing, and it is purged a week after it was delivered.
+  'command_outbox.object_id': 'outbox row of a delivery, purged by its own retention',
+  'command_outbox.organization_id': 'outbox row of a delivery, purged by its own retention',
+  'command_outbox.actor_customer_account_id': 'outbox row of a delivery, purged by its own retention',
   // Another organisation's Opportunity or Project whose text names the demo's
   // Order or Quote Request (issue #466): the token stays in that text, and the
   // row the reference index derives from it stays with it.
@@ -716,7 +721,6 @@ describe('demo reset on a demo that has been used (issue #143)', () => {
     // ── the account's own belongings ───────────────────────────────────────
     for (const accountId of [customerAccountId, colleagueId]) {
       await add('sessions', { customer_account_id: accountId });
-      await add('customer_addresses', { customer_account_id: accountId, kind: 'delivery' });
     }
     await add('password_reset_tokens', { customer_account_id: customerAccountId });
     await add('email_verification_tokens', { customer_account_id: customerAccountId });

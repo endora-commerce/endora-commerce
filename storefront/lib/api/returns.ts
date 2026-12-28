@@ -53,6 +53,8 @@ export interface ReturnCaseItem {
   quantity: number;
   defaultRefundAmount: number;
   approvedRefundAmount: number;
+  /** Issue #3284 — what the settlement withheld on the line, and why. */
+  deduction?: { kind: 'fee' | 'damages'; amount: number; reason: string | null };
 }
 
 export interface ReturnCaseComment {
@@ -71,6 +73,11 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   comments: ReturnCaseComment[];
   /** Issue #3395 — on a settled case that lowered a debt on a credit limit; the rest was paid out or credited. */
   creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
+  /** Issue #3284 — the documents of a settled return. The backend opens them only to a reader of its order. */
+  correctiveInvoice?: ContractReturnCaseDetail['correctiveInvoice'];
+  debitNote?: ContractReturnCaseDetail['debitNote'];
+  /** Something was withheld because the parcel was not collected. */
+  deliveryRefused?: boolean;
   /**
    * Issue #876 — what the case refunds of the order's delivery and payment surcharge: a
    * consumer's withdrawal from the whole order refunds both. Absent from an older backend.

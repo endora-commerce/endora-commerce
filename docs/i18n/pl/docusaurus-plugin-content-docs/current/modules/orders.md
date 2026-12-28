@@ -181,6 +181,24 @@ uprawnienie *Składanie zamówień bez akceptacji* (*Administrator* ma je zawsze
 składanych z koszyka roboczego — tworzenia zamówienia w panelu administracyjnym, zakupu jednym
 kliknięciem i zewnętrznego API zamówień — które nie składają koszyka członka.
 
+## Koszyk zmieniony w trakcie składania zamówienia
+
+Przed otwarciem płatności składanie zamówienia blokuje koszyk i porównuje go z tym, na podstawie
+którego zamówienie dopuszczono i wyceniono: pozycje, kupon, płatnika, akceptację i ofertę. Zmieniony
+koszyk jest odrzucany z `409 VERSION_CONFLICT` (`details.code: 'cart_changed'`). Nic nie zostaje
+zapisane, płatność się nie rozpoczyna, a koszyk pozostaje taki, jak po zmianie. Sklep o tym informuje,
+pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
+
+- **Produkt dodany w tym czasie** nie zatrzymuje zamówienia. Trafia do następnego koszyka kupującego,
+  z ceną z chwili dodania; tamten koszyk jest sprawdzany i wyceniany osobno.
+- **Dwa zamówienia z jednego koszyka** złożone jednocześnie dają jedno zamówienie i jedną płatność.
+  Drugie jest odrzucane z `409 VERSION_CONFLICT` (`details.code: 'cart_ordered'`). Sklep informuje,
+  że zamówienie jest już złożone, i prowadzi do listy zamówień kupującego.
+- **Zmiana wykonana przez kupującego lub operatora w chwili rozpoczynania płatności** czeka na
+  zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
+  z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
+  nigdy nie czeka.
+
 ## Listy dozwolonych metod przy składaniu zamówienia
 
 Organizację można ograniczyć do wybranych metod dostawy i płatności (zob. moduł `organizations`,
@@ -1080,7 +1098,7 @@ Wiersz płatności jest generowany przez rejestr szablonów e-mail płatności
 szablon platformy.
 
 Zamówienie, które czeka na przelew, ma pod metodą płatności informację, jak zapłacić: numer gotowej
-proformy, a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
+proformy (wystawionej tuż przed e-mailem, jeśli sklep robi to sam, zob. *Faktury*), a bez niej konto sprzedawcy z ustawień faktur kanału sprzedaży zamówienia i numer
 zamówienia jako tytuł przelewu, a gdy konta nie ma — że dane do przelewu prześle sklep. Odpowiada na
 to moduł `invoices` przez `orderTransferDetailsPort`; gdy jest wyłączony, e-mail mówi, że dane
 prześle sklep. Informacja jest częścią `order.paymentLine`, więc pokazuje ją także zmieniony szablon,
