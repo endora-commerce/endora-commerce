@@ -53,6 +53,7 @@ import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGrap
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
+import { refundPayoutOf } from './return-refund-payout-service.js';
 import { isWithinStatutoryPeriod, withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
 import { approvedAmount } from '../domain/refund-math.js';
@@ -1401,6 +1402,7 @@ export class ReturnCaseService {
       em.findOne(Refund, { returnCaseId: id }),
     ]);
     const creditDebt = creditDebtOf(refund);
+    const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1487,6 +1489,7 @@ export class ReturnCaseService {
             ...(!opts.customerView && replacementOf(refund) ? { replacedBy: replacementOf(refund)! } : {}),
           }
         : null,
+      ...(refundPayout ? { refundPayout } : {}),
       ...(creditDebt
         ? {
             creditDebt: {

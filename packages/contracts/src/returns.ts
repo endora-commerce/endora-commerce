@@ -465,6 +465,23 @@ export const returnCreditDebtSchema = z.object({
 });
 export type ReturnCreditDebt = z.infer<typeof returnCreditDebtSchema>;
 
+/**
+ * Issue #905 — a settled case whose money a person at the shop sends: a bank
+ * transfer, or anything no payment gateway sent. `amount` is what goes out,
+ * without what only lowered a debt. `paidOutAt`: when an operator confirmed
+ * that they sent it, `null` until then; `by` names them.
+ */
+export const returnRefundPayoutSchema = z.object({
+  amount: z.number().finite().positive(),
+  paidOutAt: isoDateTimeSchema.nullable(),
+  by: z.string().nullable(),
+});
+export type ReturnRefundPayout = z.infer<typeof returnRefundPayoutSchema>;
+
+/** `PUT /admin/returns/:id/refund-payout`: `true` confirms the payout, `false` takes the confirmation back. */
+export const refundPayoutRequestSchema = z.object({ paidOut: z.boolean() }).strict();
+export type RefundPayoutRequest = z.infer<typeof refundPayoutRequestSchema>;
+
 export const withdrawalScopeSchema = z.enum(['whole_order', 'lines']);
 export type WithdrawalScope = z.infer<typeof withdrawalScopeSchema>;
 
@@ -520,6 +537,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * "not requested" (D-92).
    */
   correctiveInvoice: returnCaseCorrectiveInvoiceSchema.nullable(),
+  /** Issue #905 — set when a person sends the case's money. The operator's view only. */
+  refundPayout: returnRefundPayoutSchema.optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -1287,7 +1306,17 @@ export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
  * `null` when there is nothing to say. For the administrator only.
  */
 export const closedCaseRefundSchema = z.object({
-  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  /** `settled`: the return was settled with this refund; answered only with `excess` (issue #3342). */
+  outcome: z.enum(['unconfirmed', 'made', 'not_made', 'settled']),
+  /** Issue #3342 — see {@link PaymentRefundRecordView.excess}. */
+  excess: z.object({ refunded: z.number().finite(), accounted: z.number().finite() }).optional(),
+  /** Issue #3342 — the case is open: nothing is settled, and the statement took a started settlement back. */
+  open: z.literal(true).optional(),
+  /**
+   * Issue #3342 — it was stated that no refund was made, and the provider has
+   * reported one since (`reported`) that no other refund explains.
+   */
+  reportedAfterStatement: z.literal(true).optional(),
   amount: z.number().finite().nonnegative(),
   currency: z.string().length(3),
   /** When the gateway was first asked. */
@@ -1814,9 +1843,28 @@ export interface PaymentRefundResult {
    * duplicate, or has an expired key does not say it.
    */
   nothingMoved?: true;
+  /**
+   * Issue #905 — with `issued`: the money went out, so nobody has to send it. The
+   * platform's `payments` sets it for every refund a gateway made; the gateway's
+   * handler does not. Without it an `issued` refund is one that a person sends,
+   * and the case asks the operator to confirm the payout.
+   */
+  moneySent?: true;
   externalReference?: string | null;
   providerDetails?: Record<string, unknown>;
   failureReason?: string;
+}
+
+/**
+ * A Command of the module that owns a settlement's money, which `returns` hands
+ * unchanged to `ctx.run` as a child of its own (issue #3342). Named structurally,
+ * because this package names no `EntityManager`; its `run` belongs to the bus.
+ */
+export interface SettlementChildCommand<TResult> {
+  readonly action: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  run(ctx: never): Promise<{ readonly result: TResult }>;
 }
 
 /**
@@ -1845,6 +1893,17 @@ export interface PaymentRefundPort {
    * without it, refuses the statement: `false`, and nothing is changed.
    */
   stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<boolean>;
+  /**
+   * Issue #3342 — {@link stateNotMade} as a Command, for `returns` to run as a
+   * child of its own, so that the statement and the settlement it takes back
+   * commit together. `null` when no refund is recorded under the key.
+   *
+   * It also takes a refund already known not to have been made, and answers `true`:
+   * the settlement may have been started again since, so the statement is kept in
+   * place of an earlier one. `false` once the provider has reported a refund
+   * nothing explains.
+   */
+  stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<SettlementChildCommand<boolean> | null>;
   /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with
@@ -1899,6 +1958,19 @@ export interface PaymentRefundRecordView {
   otherStatedMade: boolean;
   /** Issue #3419 — when the gateway was first asked, ISO-8601. Absent from an older implementation. */
   askedAt?: string;
+  /**
+   * Issue #3342 — an operator stated that the refund was not made, and the
+   * provider has reported one since that no other refund explains: `state` is
+   * `pending` again, never `issued`, and `reported` is what came since.
+   */
+  reportedAfterStatement?: true;
+  /**
+   * Issue #3342 — on an `issued` refund: the provider has reported more refunded
+   * on its payment (`refunded`) than the refunds known on the platform and what
+   * was reported before this one was asked for (`accounted`). The money may have
+   * gone out twice.
+   */
+  excess?: { refunded: number; accounted: number };
   /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
   reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
   /**
@@ -2270,6 +2342,8 @@ export interface CreditTopupPort {
    * (`owedOrderId: null`). Does nothing for a case that lowered none.
    */
   restoreDebtFromReturn(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): Promise<void>;
+  /** Issue #3342 — {@link restoreDebtFromReturn} as a Command, to run as a child through `ctx.run`. */
+  restoreDebtFromReturnCommand(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): SettlementChildCommand<void>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */

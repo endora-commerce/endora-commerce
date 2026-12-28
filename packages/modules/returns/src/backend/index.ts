@@ -664,7 +664,7 @@ export function registerModule(ctx: ModuleContext): void {
             {
               scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
               hasWork: (now) => refundAccounts.hasExpired(now),
-              run: (now) => refundAccounts.clearExpired(now),
+              run: (now) => refundAccounts.clearExpired(now, ctx.log),
             },
           ],
           log: ctx.log,

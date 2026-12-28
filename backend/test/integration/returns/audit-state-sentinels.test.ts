@@ -60,6 +60,7 @@ const EXPECTED_ACTIONS = [
   'return_case.comment.add_by_guest',
   'return_case.merge_reassign',
   'return_case.debit_note.record',
+  'return_case.refund_payout.record',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -321,6 +322,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     });
     const issued = dataOf<{ outcome: string; id: string; number: string }>(await ok(admin('POST', `/api/v1/admin/returns/${caseId}/debit-note`)));
     expect(issued.outcome).toBe('issued');
+    await ok(admin('PUT', `/api/v1/admin/returns/${caseId}/refund-payout`, { paidOut: true }));
 
     const entries = await entriesOf([caseId]);
     expectCaseEntriesClean(entries, [lineAmount]);

@@ -122,6 +122,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // document that replaces the correction, which the entry has to name (owner decision).
   'correctionRefusedWith',
   'refundStatedPaidByHand',
+  // Issue #905, `return_case.refund_payout.record`: whether the payout is confirmed, a boolean.
+  'paidOut',
   'replacedByNumber',
   'replacedByDate',
 ]);
