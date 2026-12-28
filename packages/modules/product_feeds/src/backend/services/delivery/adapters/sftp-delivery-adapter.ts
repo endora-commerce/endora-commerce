@@ -151,6 +151,11 @@ export class SftpDeliveryAdapter implements FeedDeliveryAdapter {
     const client = this.createClient();
     try {
       try {
+        // One attempt: the caller already retries with backoff (FR-104), and a
+        // library-level retry would multiply into a lockout on a target that
+        // counts failed logins. `ssh2-sftp-client` has made a single attempt
+        // since 12.0, which removed its `retries` option; 13 types `connect`
+        // as `ssh2`'s own options, so none is passed.
         await client.connect({
           host: resolved.address,
           port: target.port ?? 22,
@@ -158,10 +163,6 @@ export class SftpDeliveryAdapter implements FeedDeliveryAdapter {
           ...(target.password ? { password: target.password } : {}),
           ...(target.privateKey ? { privateKey: target.privateKey } : {}),
           readyTimeout: this.connectTimeoutMs,
-          // One attempt: the caller already retries with backoff (FR-104), and a
-          // library-level retry would multiply into a lockout on a target that
-          // counts failed logins.
-          retries: 0,
         });
       } catch (err) {
         throw new FeedDeliveryError(

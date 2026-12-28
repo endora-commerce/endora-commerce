@@ -33,6 +33,7 @@ import {
 import type { Bundle, TranslationLanguage } from '@endora-commerce/admin-kit/i18n';
 import { useDocumentLanguage } from './lib/use-document-language.js';
 import { useReportNotFound } from './lib/not-found-context.js';
+import { permissionLabel } from './lib/permission-label.js';
 import { HomePage } from './modules/home/HomePage.js';
 import { ModulesPage as PlatformModulesPage } from './modules/platform/ModulesPage.js';
 import { ApiDescriptionPage } from './modules/platform/ApiDescriptionPage.js';
@@ -47,6 +48,33 @@ function NotFoundPage(): ReactNode {
   return (
     <div className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-amber-900">
       {t('app.notFound')}
+    </div>
+  );
+}
+
+/**
+ * A screen that exists and whose module is on, but which the operator's role may not open
+ * (issue #3555). It names the permission the screen's route enforces, by the label the role
+ * editor shows, so the operator knows what to ask for instead of looking for a typo in the
+ * address; where any one of several codes opens it, it names each. Telling "hidden" from
+ * "unknown" is fine for a signed-in operator: the names of screens are not secret from them.
+ *
+ * Like "not found", the screen is not shown, so the breadcrumb must not name it (issue #3214).
+ */
+function NoAccessPage({ requirement }: { requirement: PermissionRequirement }): ReactNode {
+  const t = useTranslation('core');
+  const { language, bundle, fallbackBundle } = useTranslationContext();
+  useReportNotFound();
+  const codes = typeof requirement === 'string' ? [requirement] : [...requirement];
+  const labels = codes.map((code) => permissionLabel({ code, language, bundle, fallbackBundle }));
+  return (
+    <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-50 p-4 text-amber-900">
+      <p>
+        {labels.length === 1
+          ? t('app.noAccess.one', { permission: labels[0]! })
+          : t('app.noAccess.anyOf', { permissions: labels.join(', ') })}
+      </p>
+      <p className="mt-1">{t('app.noAccess.ask')}</p>
     </div>
   );
 }
@@ -76,11 +104,12 @@ function SignedInLoginRedirect(): ReactNode {
  * own screen would be a fourth answer, in a package, where nothing could see it
  * drift.
  *
- * A hidden route renders the admin's own not-found treatment rather than a
- * blank frame: an operator following a stale deep-link into a module their role
- * cannot open, or into one that is switched off, gets the same answer as any
- * other unknown path — which is what the surface is already telling them by not
- * listing it.
+ * A route of a module that is switched off or not installed renders the
+ * admin's own not-found treatment, the same answer as any other unknown path:
+ * a module that is off behaves as if never installed (principle XVII). A route
+ * whose module is on but whose permission the role lacks says so instead, and
+ * names the permission (issue #3555) — before, it read as "not found" too, and
+ * the operator looked for a typo rather than asking for the permission.
  */
 function ModuleRoute({
   module,
@@ -106,7 +135,12 @@ function ModuleRoute({
     module,
     ...(requiredPermission === undefined ? {} : { requiredPermission }),
   };
-  if (!isVisible(surface)) return <NotFoundPage />;
+  if (!isVisible(surface)) {
+    // Whether the screen would open with the permission: the module is on. Only then is the
+    // permission the reason, and only then may the answer differ from an unknown address.
+    const presentWithoutPermission = requiredPermission !== undefined && isVisible({ module });
+    return presentWithoutPermission ? <NoAccessPage requirement={requiredPermission} /> : <NotFoundPage />;
+  }
   return (
     <Suspense fallback={<ModuleScreenFallback />}>
       <Screen />

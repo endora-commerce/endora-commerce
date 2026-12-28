@@ -47,6 +47,7 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
     timeZone: async () => 'Europe/Warsaw',
     newCaseRecipients: async () => ({ recipients: [], invalid: [] }),
     bell: { announceUnsentAcknowledgement: vi.fn(async () => ({ status: 'not_present' as const })), announceNewCase: vi.fn(async () => ({ status: 'not_present' as const })) },
+    debitNoteEmail: vi.fn(async () => true),
     guestLinks: { verificationToken: (id: string) => `sealed-${id}`, trackingToken: (id: string, v: number) => `track-${id}-${v}` },
     storefrontOrigin: async () => '',
     adminBaseUrl: null,

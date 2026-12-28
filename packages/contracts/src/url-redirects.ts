@@ -311,6 +311,19 @@ export const urlRedirectIssueSchema = z.object({
 });
 export type UrlRedirectIssue = z.infer<typeof urlRedirectIssueSchema>;
 
+/** `POST /rules/bulk/validate` (213 T140): the rules a disable or a delete would take out. */
+export const urlRedirectBulkValidateBodySchema = z
+  .object({
+    ids: z.array(uuidSchema).min(1).max(1000),
+    action: z.enum(['disable', 'delete']),
+  })
+  .strict();
+export type UrlRedirectBulkValidateBody = z.infer<typeof urlRedirectBulkValidateBodySchema>;
+
+/** What that change would leave behind. Warnings only: the change itself refuses what it must. */
+export const urlRedirectBulkValidateResponseSchema = z.object({ warnings: z.array(urlRedirectIssueSchema) });
+export type UrlRedirectBulkValidateResponse = z.infer<typeof urlRedirectBulkValidateResponseSchema>;
+
 /** The target a rule resolves to, per language, from the last compile (or the validator). */
 export const urlRedirectResolvedTargetSchema = z.object({
   languageCode: z.string().nullable(),
@@ -858,6 +871,8 @@ export const urlRedirectChannelStatusSchema = z
     /** `null` until the channel first compiles. */
     revision: z.number().int().min(0).nullable(),
     compiledAt: z.string().nullable(),
+    /** Since when the channel's compile fails; `null` once one succeeds (T150). The rules of `compiledAt` stay in force, and the compile is tried again every 15 minutes. */
+    failedSince: z.string().nullable(),
     ruleCount: z.number().int().min(0),
     exactCount: z.number().int().min(0),
     patternCount: z.number().int().min(0),
@@ -985,6 +1000,14 @@ export interface UrlAddressSource {
    * channel. Without it, every change event reconciles the whole type.
    */
   changedIds?(event: string, payload: unknown): ChangedAddresses;
+  /**
+   * Optional (T144): whether one of {@link UrlAddressSource.changeEvents} may have changed what
+   * {@link UrlAddressSource.compileAddresses} answers, an address or who may see it. `false` only for
+   * a change the owner knows to be harmless; a change it does not know answers `true`. The rules are
+   * not compiled for an event every source naming it answers `false` for. Without it, every change
+   * event compiles.
+   */
+  mayChangeCompiled?(event: string, payload: unknown): boolean;
   /** `true` ⇒ `url_redirects` records automatic redirects for this type (research R-8). */
   readonly tracksMoves: boolean;
   /** Per id, its addresses and visibility on the channel; an id not on the channel is absent. */
@@ -1056,6 +1079,7 @@ export function parseUrlAddressSource<T extends UrlAddressSource>(source: T): T 
   }
   if (source.labels !== undefined && !isFunction(source.labels)) problems.push('labels (a method when present)');
   if (source.changedIds !== undefined && !isFunction(source.changedIds)) problems.push('changedIds (a method when present)');
+  if (source.mayChangeCompiled !== undefined && !isFunction(source.mayChangeCompiled)) problems.push('mayChangeCompiled (a method when present)');
   if (source.redirectsFormerKeys !== undefined && !isFunction(source.redirectsFormerKeys)) problems.push('redirectsFormerKeys (a method when present)');
   if (source.formerKeyTargets !== undefined && !isFunction(source.formerKeyTargets)) problems.push('formerKeyTargets (a method when present)');
   if (source.tracksMoves) {

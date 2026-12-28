@@ -163,6 +163,8 @@ export interface OrganizationsModuleOptions {
    * usable: {@link storefrontBaseUrl}.
    */
   readChannelStorefrontUrl?: (salesChannelId: string) => Promise<string | null>;
+  /** The time zone a sales channel writes its dates in (issue #2991). Absent, the setting's default. */
+  channelTimeZone?: (salesChannelId: string | null) => Promise<string>;
   /**
    * Issue #1422 — the queue a self-service password-reset request is put on;
    * the worker process looks the address up, mints the token and sends the link.
@@ -328,6 +330,7 @@ export function organizationsModule(options: OrganizationsModuleOptions) {
       commandBus: options.commandBus,
       mailer,
       acceptBaseUrlFor: storefrontOriginFor,
+      ...(options.channelTimeZone ? { timeZone: options.channelTimeZone } : {}),
       templateEmail: orgTemplateEmail,
       ...(options.translate ? { translate: options.translate } : {}),
       companyChannel: options.companyChannel,

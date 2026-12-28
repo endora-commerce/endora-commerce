@@ -65,7 +65,7 @@ describe('migration:new resolves a module wherever it lives (spawned over a spli
     // `backend/src/modules` to move, and the fixture copies every real module
     // package to `packages/modules/<id>/` regardless — which is the tree the
     // defect was found on.
-    fixture = createSplitModuleTreeFixture({ packaged: [] });
+    fixture = createSplitModuleTreeFixture();
   }, 120_000);
 
   afterAll(() => disposeFixtures(fixture), FIXTURE_DISPOSAL_BUDGET);

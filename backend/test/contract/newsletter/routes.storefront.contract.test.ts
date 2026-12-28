@@ -170,6 +170,61 @@ describe('Newsletter storefront routes (feature 048)', () => {
       expect((await row(email)).status).toBe('pending');
     });
 
+    describe('a link in an e-mail sent long ago', () => {
+      const tokens = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET);
+      /** A token of a purpose, a year past the end of its own year. */
+      const old = (purpose: 'confirm' | 'unsubscribe' | 'open' | 'click', id: string) =>
+        encodeURIComponent(tokens.mint(purpose, { id }, -365 * 24 * 3600));
+      const subscribed = async (name: string) => {
+        const email = await signedUp(name);
+        await followConfirmationLink(h, email);
+        return { email, id: (await row(email)).id };
+      };
+      const press = (token: string) =>
+        h.app.inject({
+          method: 'POST',
+          url: `/api/v1/newsletter/unsubscribe?token=${token}`,
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          payload: 'List-Unsubscribe=One-Click',
+        });
+      const send = async (token: string) =>
+        (await h.app.inject({ method: 'POST', url: '/api/v1/newsletter/unsubscribe', payload: { token: decodeURIComponent(token) } })).json();
+
+      it('ends the subscription through the button of the mail program', async () => {
+        const { email, id } = await subscribed('old-button');
+        expect((await press(old('unsubscribe', id))).statusCode).toBe(200);
+        expect((await row(email)).status).toBe('unsubscribed');
+      });
+
+      it('opens the page as a valid link, and ends the subscription from it', async () => {
+        const { email, id } = await subscribed('old-page');
+        const opened = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/unsubscribe?token=${old('unsubscribe', id)}` });
+        const page = new URL(opened.headers.location as string).searchParams;
+        expect(page.get('valid')).toBe('true');
+        expect(await send(encodeURIComponent(page.get('token')!))).toEqual({ data: { ok: true } });
+        expect((await row(email)).status).toBe('unsubscribed');
+      });
+
+      it('does not confirm a sign-up, count an open or follow a click any more', async () => {
+        const email = await signedUp('old-confirm');
+        const { id } = await row(email);
+        await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/confirm?token=${old('confirm', id)}` });
+        expect((await row(email)).status).toBe('pending');
+        const click = await h.app.inject({ method: 'GET', url: `/api/v1/newsletter/click?token=${old('click', id)}` });
+        expect(click.statusCode).toBe(410);
+        expect(tokens.verify(decodeURIComponent(old('open', id)), 'open')).toBeNull();
+      });
+
+      it.each(['confirm', 'open', 'click'] as const)('is not ended by a token for another purpose (%s)', async (purpose) => {
+        const { email, id } = await subscribed(`old-other-${purpose}`);
+        for (const token of [old(purpose, id), encodeURIComponent(tokens.mint(purpose, { id }, 3600))]) {
+          await press(token);
+          expect(await send(token)).toEqual({ data: { ok: false } });
+        }
+        expect((await row(email)).status).toBe('active');
+      });
+    });
+
     describe('the one-click unsubscribe of a mail program (issue #3175)', () => {
       const FORM = 'application/x-www-form-urlencoded';
       const MULTIPART =
@@ -195,10 +250,9 @@ describe('Newsletter storefront routes (feature 048)', () => {
         expect([again.statusCode, again.body]).toEqual([200, first.body]);
       });
 
-      it('answers an unknown and an expired link, and one of a deleted subscriber, as a valid one', async () => {
+      it('answers an unknown link, and one of a deleted subscriber, as a valid one', async () => {
         const { email, token } = await active('one-click-neutral');
-        const expired = new NewsletterTokenHelper(HARNESS_NEWSLETTER_TOKEN_SECRET).mint('unsubscribe', { id: (await row(email)).id }, -1);
-        const refused = [await press('not-a-token'), await press(expired), await press(mint('unsubscribe', { id: randomUUID() }))];
+        const refused = [await press('not-a-token'), await press(mint('unsubscribe', { id: randomUUID() }))];
         expect((await row(email)).status).toBe('active');
         const valid = await press(token);
         for (const answer of refused) expect([answer.statusCode, answer.body]).toEqual([valid.statusCode, valid.body]);
@@ -552,6 +606,30 @@ describe('Newsletter public subscribe — consents (feature 196)', () => {
     expect(refused.statusCode, refused.body).toBe(422);
     expect(refused.json().error.details).toEqual({ missingConsentCodes: [codes.marketing, codes.privacy] });
     await nothingWrittenFor(email, before);
+  });
+
+  it('records the consents in the channel of the request, never the one in `channelCode` (issue #3176)', async () => {
+    const consentChannels = async (email: string) => {
+      await followConfirmationLink(h, email);
+      const rows = (await h.em().getConnection().execute(
+        `select distinct c.sales_channel_id from newsletter_subscriber_consents c
+           join newsletter_subscribers s on s.id = c.subscriber_id where s.email = ?`,
+        [email],
+      )) as Array<{ sales_channel_id: string | null }>;
+      return rows.map((row) => row.sales_channel_id);
+    };
+    const { id: defaultId } = await h.em().findOneOrFail(SalesChannel, { code: 'default' });
+
+    const onDefault = await subscribe({ consents: ['newsletter_marketing'] }, { requestChannel: 'default' });
+    expect(onDefault.res.statusCode, onDefault.res.body).toBe(200);
+    expect(await consentChannels(onDefault.email)).toEqual([defaultId]);
+
+    const onThis = await subscribe({
+      channelCode: 'default',
+      consents: ['newsletter_marketing', codes.marketing, codes.privacy],
+    });
+    expect(onThis.res.statusCode, onThis.res.body).toBe(200);
+    expect(await consentChannels(onThis.email)).toEqual([channelId]);
   });
 
   it('records one consent per given applicable code, in the request language, with the server\u2019s text (US1-3, US1-4, US1-5)', async () => {

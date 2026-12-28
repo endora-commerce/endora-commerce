@@ -81,9 +81,6 @@ describe('customers off-state (Constitution XVII)', () => {
         },
         // Issue #756 — the read the registration page renders from.
         { url: '/api/v1/storefront/settings/customer-registration', headers: channel },
-        // `specs/173-b2c-address-book-merge/` — the retired book's 410 stub is
-        // this module's too, and goes with it.
-        { url: '/api/v1/me/customer/addresses', headers: channel },
       ],
       adminPresence: { cookies: admin },
       settingWrite: {

@@ -9,11 +9,13 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogTagPage({
   payload,
   locale,
+  timeZone,
   origin,
 }: {
   payload: BlogTagByCodeResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  timeZone: string;
   /** The page's origin (`pageOrigin()`), for the trail's structured data. */
   origin: string;
 }): ReactNode {
@@ -37,7 +39,7 @@ export function BlogTagPage({
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {posts.data.map((post) => (
-            <PostCard key={post.id} post={post} locale={locale} />
+            <PostCard key={post.id} post={post} locale={locale} timeZone={timeZone} />
           ))}
         </div>
       )}

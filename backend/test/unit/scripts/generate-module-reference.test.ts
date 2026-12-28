@@ -123,6 +123,20 @@ describe('the reference page reads the manifest', () => {
     );
   });
 
+  it('says which codes a palette action is offered to, any one of them (issue #3451)', () => {
+    const page = emitModuleReference(
+      referenceFor(
+        manifestModule({
+          ...CATALOG.manifest,
+          actions: [
+            { id: 'open-products', targetRoute: '/products', requiredPermission: ['catalog:read', 'catalog:write'] },
+          ],
+        }),
+      ),
+    );
+    expect(page).toContain('| `open-products` | `/products` | one of `catalog:read`, `catalog:write` |');
+  });
+
   it('says an activation default is off when the manifest says so', () => {
     // The default is asserted, never assumed — a page that read "on" for every
     // module would be a sentence nobody could rely on, which is worse than no

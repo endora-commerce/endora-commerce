@@ -195,6 +195,9 @@ beforeEach(() => {
   writes.length = 0;
   getSpy.mockReset().mockImplementation(async (url: string) => {
     if (url.startsWith('/api/v1/admin/dictionary/')) return { data: [] };
+    if (url === '/api/v1/admin/settings/sales_channels.time_zone') {
+      return { defaultValue: 'Europe/Warsaw', globalValue: null, valuesByChannel: [] };
+    }
     if (url.startsWith('/api/v1/admin/warehouses?')) {
       return {
         items: [{ id: WAREHOUSE_ID, code: 'wh-b', name: 'Warehouse B' }],

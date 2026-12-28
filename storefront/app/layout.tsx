@@ -10,6 +10,7 @@ import { MobileTabBar } from '../components/mobile/MobileTabBar';
 import { tForLocale } from '../lib/i18n/messages';
 import { Hook } from '../components/Hook';
 import { PwaRegister } from '../components/PwaRegister';
+import { ScrollTopAfterSubmit } from '../components/ScrollTopAfterSubmit';
 import { InstallPrompt } from '../components/pwa/InstallPrompt';
 import { PushOptIn } from '../components/pwa/PushOptIn';
 import { SpeculationRules } from '../components/SpeculationRules';
@@ -331,6 +332,7 @@ export default async function RootLayout({
           `LocalizedLink` / `useLocalizedPath`, which read this. */}
       <LocalePathProvider value={urlState}>
       <ReloadOnLanguageChange />
+      <ScrollTopAfterSubmit />
       {/* Spec 206 — client components read the operator's wording through `useTranslator`,
           which reads this: the overridden entries only, never the catalogue. */}
       <TranslationOverridesProvider value={translationOverrides}>

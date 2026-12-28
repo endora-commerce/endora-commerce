@@ -125,12 +125,16 @@ export interface GraphReport {
    * `PATTERN_TARGET_MAY_CHAIN`: a pattern target whose sentinel substitution matches a rule — the
    * concrete values are unknown. `KEEP_REMAINDER_CHAIN_LEFT`: a removal leaves a stored keep-the-rest
    * prefix whose bare source reaches a non-prefix rule (`via`), the chain amendment N2 refuses on a
-   * save; a removal is refused only for a loop (amendment N1), so this one is only reported.
+   * save; a removal is refused only for a loop (amendment N1), so this one is only reported. It
+   * names the rule left by its source and language (`left`), and the removed or moved rules that
+   * answered for it (`exposedBy`), so an import can report it on their rows (T140).
    */
   readonly warnings: {
     readonly ruleId: string;
     readonly code: 'PATTERN_TARGET_MAY_CHAIN' | 'KEEP_REMAINDER_CHAIN_LEFT';
     readonly via?: readonly string[];
+    readonly left?: LoopSource;
+    readonly exposedBy?: readonly string[];
   }[];
 }
 
@@ -299,10 +303,10 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
 
   // What to walk: each changed rule on its channels, and each stored rule feeding a changed rule's
   // source. An `exposure` start feeds only a previous state (amendment N1): it is walked for loops.
-  const starts = new Map<string, { rule: GraphRule; context: GraphChannel; exposure: boolean }>();
+  const starts = new Map<string, { rule: GraphRule; context: GraphChannel; exposure: boolean; exposedBy: readonly string[] }>();
   for (const rule of drafts.values()) {
     if (!rule.enabled) continue;
-    for (const context of contextsOf(rule)) starts.set(`${rule.id}@${context.id}`, { rule, context, exposure: false });
+    for (const context of contextsOf(rule)) starts.set(`${rule.id}@${context.id}`, { rule, context, exposure: false, exposedBy: [] });
   }
   /**
    * Adds every stored rule whose static target one of `sources`' states answers on its channels:
@@ -324,11 +328,15 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
           const first = firstLocation(candidate, target, from);
           const step = first === null ? null : locate(first, from, channelByHost);
           if (step === null || step.channel.id !== context.id) continue;
-          const reaches = hopLanguages(step.path, step.channel, step.search).some(
-            (language) => answeringRuleIds(map, { rawPath: step.path, search: step.search, language }).length > 0,
+          const reached = new Set(
+            hopLanguages(step.path, step.channel, step.search).flatMap((language) =>
+              answeringRuleIds(map, { rawPath: step.path, search: step.search, language }),
+            ),
           );
           const key = `${candidate.id}@${from.id}`;
-          if (reaches && !(exposure && starts.has(key))) starts.set(key, { rule: candidate, context: from, exposure });
+          if (reached.size > 0 && !(exposure && starts.has(key))) {
+            starts.set(key, { rule: candidate, context: from, exposure, exposedBy: exposure ? [...reached] : [] });
+          }
         }
       }
     }
@@ -342,10 +350,12 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
    * (review of #2726, finding 1): a loop through a capture target or a keep-the-rest prefix has no
    * feeder the search above can find, but it starts at the address the previous state gave up.
    */
-  const addressStarts = new Map<string, { address: string; context: GraphChannel }>();
-  const addAddressStart = (address: string, context: GraphChannel) => {
+  const addressStarts = new Map<string, { address: string; context: GraphChannel; exposedBy: Set<string> }>();
+  const addAddressStart = (address: string, context: GraphChannel, before: GraphRule) => {
     const key = `${address}@${context.id}`;
-    if (!addressStarts.has(key)) addressStarts.set(key, { address, context });
+    const start = addressStarts.get(key) ?? { address, context, exposedBy: new Set<string>() };
+    start.exposedBy.add(before.id);
+    addressStarts.set(key, start);
   };
   // A stored rule that was off answered nothing; one whose matching state is unchanged takes nothing away.
   const exposed = (input.previous ?? []).filter((before) => {
@@ -358,9 +368,9 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     for (const context of contextsOf(before)) {
       for (const address of answeredAddresses(before)) {
         const location = firstLocation(before, address, context);
-        if (location !== null) addAddressStart(location, context);
+        if (location !== null) addAddressStart(location, context, before);
       }
-      for (const location of await shadowedAddresses(before, context)) addAddressStart(location, context);
+      for (const location of await shadowedAddresses(before, context)) addAddressStart(location, context, before);
     }
   }
 
@@ -383,13 +393,17 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
   };
 
   /** Stored keep-the-rest prefixes a removal may leave answering their bare source into a non-prefix rule. */
-  const leftBehind = new Map<string, { rule: GraphRule; context: GraphChannel }>();
-  const mayBeLeft = (rule: GraphRule, context: GraphChannel) => {
-    if (rule.matchType === 'prefix' && rule.keepRemainder && !changed.has(rule.id)) leftBehind.set(`${rule.id}@${context.id}`, { rule, context });
+  const leftBehind = new Map<string, { rule: GraphRule; context: GraphChannel; exposedBy: Set<string> }>();
+  const mayBeLeft = (rule: GraphRule, context: GraphChannel, exposedBy: Iterable<string>) => {
+    if (rule.matchType !== 'prefix' || !rule.keepRemainder || changed.has(rule.id)) return;
+    const key = `${rule.id}@${context.id}`;
+    const left = leftBehind.get(key) ?? { rule, context, exposedBy: new Set<string>() };
+    for (const id of exposedBy) left.exposedBy.add(id);
+    leftBehind.set(key, left);
   };
 
-  for (const { rule, context, exposure } of starts.values()) {
-    if (exposure) mayBeLeft(rule, context);
+  for (const { rule, context, exposure, exposedBy } of starts.values()) {
+    if (exposure) mayBeLeft(rule, context, exposedBy);
     const target = staticTarget(rule);
     if (target === null) continue;
     if (highestCaptureReference(target) > 0) {
@@ -452,19 +466,32 @@ export async function checkRuleGraph(input: GraphCheckInput): Promise<GraphRepor
     }
   }
   // After the rule starts, so a loop they find keeps the order they give it.
-  for (const { address, context } of addressStarts.values()) {
+  for (const { address, context, exposedBy } of addressStarts.values()) {
     // Only loops: whatever else the address now reaches, the operator meant to take it away.
     for (const walk of await follow(null, address, context)) {
       if (walk.cycle !== null) addLoop(walk);
       // A keep-the-rest prefix now answering the address may be answering its own bare source.
       const first = walk.hops[0];
-      if (first !== undefined) mayBeLeft(first, context);
+      if (first !== undefined) mayBeLeft(first, context, exposedBy);
     }
   }
-  for (const { rule, context } of leftBehind.values()) {
-    if (warnings.some((w) => w.ruleId === rule.id && w.code === 'KEEP_REMAINDER_CHAIN_LEFT')) continue;
+  /** Each rule left once, whatever the number of channels it is left on, with every rule that exposed it. */
+  const left = new Map<string, { rule: GraphRule; via: string; exposedBy: Set<string> }>();
+  for (const { rule, context, exposedBy } of leftBehind.values()) {
     const via = await keepRemainderChainOf(rule, context);
-    if (via !== null) warnings.push({ ruleId: rule.id, code: 'KEEP_REMAINDER_CHAIN_LEFT', via: [via] });
+    if (via === null) continue;
+    const known = left.get(rule.id) ?? { rule, via, exposedBy: new Set<string>() };
+    for (const id of exposedBy) known.exposedBy.add(id);
+    left.set(rule.id, known);
+  }
+  for (const { rule, via, exposedBy } of left.values()) {
+    warnings.push({
+      ruleId: rule.id,
+      code: 'KEEP_REMAINDER_CHAIN_LEFT',
+      via: [via],
+      left: { source: rule.sourceDisplay ?? rule.sourcePath, languageCode: rule.languageCode },
+      exposedBy: [...exposedBy],
+    });
   }
   const preexisting: string[][] = [];
   for (const [key, loop] of loops) {

@@ -187,6 +187,12 @@ oświadczy przy zwrocie towaru, co się z nim stało: że go wykonano, z numerem
 (`stateNotMade`, `payment.refund_stated_not_made`). To drugie nie jest przyjmowane, dopóki operator
 płatności zgłasza zwrot, który może być właśnie tym.
 
+Operator, który kończy zwrot bez faktury korygującej, może oświadczyć, że wypłacił pieniądze ręcznie
+(`paymentRefundPort.statePaidByHand`, `payment.refund_stated_paid_by_hand`). Zwrot przez bramkę, który
+czekał na ręczną wypłatę, nie miał zapisu albo nie został wykonany, liczy się wtedy jako wykonany:
+nikt nie wypłaci go drugi raz, a kwota pomniejsza to, co z płatności można jeszcze zwrócić.
+Oświadczenie nie jest przyjmowane, dopóki bramka mogła ten zwrot wykonać.
+
 Do niczego z tego nie jest potrzebny moduł bramki. Gdy jest wyłączony lub odinstalowany, zwrot już
 wykonany nadal jest odczytywany z zapisu. Oczekujący zwrot odinstalowanej bramki pozostaje oczekujący i nie
 trafia do rozliczenia ręcznego, gdzie można by go wypłacić drugi raz.
@@ -203,6 +209,22 @@ rozpoznane, a gdy zamówienie ma już opłaconą płatność, zwrot się do niej
 
 `payment.received.v1`, `payment.failed.v1`, `payment.refunded.v1`. Są to zdarzenia działającej w
 procesie szyny zdarzeń; żadne z nich nie jest dostarczane do webhooków wychodzących.
+
+## Zamówienia bez kwoty do zapłaty {#nothing-to-pay}
+
+Zamówienie z sumą 0, na przykład po rabacie na cały koszyk, jest opłacone w chwili złożenia, przy
+każdej metodzie płatności:
+
+- jego płatność jest zapisana z kwotą 0 i statusem `paid`;
+- zamówienie ma status `statusOnSuccess` metody, jeśli cykl życia zamówienia prowadzi do niego ze
+  `statusOnPending`, a w przeciwnym razie `statusOnPending`;
+- adapter płatności nie jest wywoływany, limit kredytowy nie jest obciążany, a kupujący nie dostaje
+  danych do przelewu. Metoda z limitem kredytowym nadal wymaga limitu w walucie zamówienia;
+- `payment.received.v1` jest emitowane po zapisaniu zamówienia, więc przesyłka, która czeka na
+  płatność, zostaje utworzona. E-mail o płatności nie jest wysyłany;
+- kupujący może je anulować tylko wtedy, gdy ma ono początkowy status zamówienia. Metoda przenosi
+  opłacone zamówienie do statusu **paid**, chyba że ustawisz inny `statusOnSuccess`, a stamtąd może je
+  anulować tylko sklep.
 
 ## Punkty rozszerzenia
 

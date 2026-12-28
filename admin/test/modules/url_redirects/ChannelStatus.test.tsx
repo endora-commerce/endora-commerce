@@ -37,6 +37,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     anonymousAccess: true,
     revision: 7,
     compiledAt: '2026-12-18T09:30:00.000Z',
+    failedSince: null,
     ruleCount: 1250,
     exactCount: 1200,
     patternCount: 30,
@@ -60,6 +61,7 @@ const CHANNELS: UrlRedirectChannelStatus[] = [
     anonymousAccess: false,
     revision: null,
     compiledAt: null,
+    failedSince: null,
     ruleCount: 0,
     exactCount: 0,
     patternCount: 0,
@@ -133,6 +135,22 @@ describe('ChannelStatus (T066)', () => {
     expect(within(retail).getByTestId('limit-rules').textContent).toBe('1,250 / 100,000');
     expect(within(retail).getByTestId('limit-patterns').textContent).toBe('50 / 1,000');
     expect(within(retail).getByTestId('count-exact').textContent).toBe('1,200');
+  });
+
+  it('says that the last compile failed, on that channel only, and differently where none has succeeded (T150)', async () => {
+    const at = '2026-12-26T10:00:00.000Z';
+    state.channels = [{ ...CHANNELS[0]!, failedSince: at }, CHANNELS[1]!];
+    render();
+    const retail = await channelSection('Retail shop');
+    expect(within(retail).getByRole('alert')).toHaveTextContent(k('status.failed'));
+    // What was applied before is still in force, so it stays on the card.
+    expect(within(retail).getByTestId('compiled-at').textContent).not.toBe('');
+    expect(within(await channelSection('Wholesale')).queryByRole('alert')).toBeNull();
+
+    cleanup();
+    state.channels = [{ ...CHANNELS[1]!, failedSince: at }];
+    render();
+    expect(within(await channelSection('Wholesale')).getByRole('alert')).toHaveTextContent(k('status.failedNeverApplied'));
   });
 
   it('lists the warnings, each naming the rule it is about as a link', async () => {

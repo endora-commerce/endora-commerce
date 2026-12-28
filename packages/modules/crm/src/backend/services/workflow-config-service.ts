@@ -64,6 +64,44 @@ function closedKindNotOffered(code: string): HttpError {
   );
 }
 
+/**
+ * `specs/224-crm-stalled-opportunities/` FR-010, FR-014 — an idle threshold and a win
+ * probability belong to an open status only; the database refuses them too.
+ */
+function stallThresholdNotOpen(code: string): HttpError {
+  return workflowInvalid(
+    'stall_threshold_not_open',
+    `Only an open status can have an alert threshold or a win probability; "${code}" is not open.`,
+  );
+}
+
+/**
+ * The idle threshold and the win probability a write leaves on `status`, whose kind is already
+ * the resulting one: refused on a status that is not open, cleared when the kind moves away
+ * from open (FR-013), and the moment the threshold took its value moved only when it changes
+ * (FR-012).
+ */
+function applyStallSettings(
+  status: CrmOpportunityStatus,
+  patch: { stallThresholdDays?: number | null | undefined; winProbability?: number | null | undefined },
+  now: Date,
+): void {
+  if (status.kind !== 'open') {
+    if ((patch.stallThresholdDays ?? null) !== null || (patch.winProbability ?? null) !== null) {
+      throw stallThresholdNotOpen(status.code);
+    }
+    status.stallThresholdDays = null;
+    status.stallThresholdSetAt = null;
+    status.winProbability = null;
+    return;
+  }
+  if (patch.stallThresholdDays !== undefined && patch.stallThresholdDays !== (status.stallThresholdDays ?? null)) {
+    status.stallThresholdDays = patch.stallThresholdDays;
+    status.stallThresholdSetAt = patch.stallThresholdDays === null ? null : now;
+  }
+  if (patch.winProbability !== undefined) status.winProbability = patch.winProbability;
+}
+
 function statusNotFound(code: string): HttpError {
   return new HttpError(404, ERROR_CODES.NOT_FOUND, `Opportunity status "${code}" not found.`);
 }
@@ -77,6 +115,10 @@ function snapshot(status: CrmOpportunityStatus): Record<string, unknown> {
     isInitial: status.isInitial,
     weight: status.weight,
     color: status.color,
+    // `specs/224-crm-stalled-opportunities/` — configuration values (audit-state.md §5). The
+    // moment the threshold took its value is derived bookkeeping and stays out (§7).
+    stallThresholdDays: status.stallThresholdDays ?? null,
+    winProbability: status.winProbability ?? null,
   };
 }
 
@@ -201,6 +243,7 @@ export class WorkflowConfigService {
           ...(input.weight !== undefined ? { weight: input.weight } : {}),
           ...(input.color !== undefined ? { color: input.color } : {}),
         });
+        applyStallSettings(status, input, new Date());
         let previousInitial: string | null = null;
         if (input.isInitial) {
           await em.flush();
@@ -218,11 +261,17 @@ export class WorkflowConfigService {
     const fields = Object.keys(patch).filter(
       (key) => patch[key as keyof UpdateOpportunityStatusRequest] !== undefined,
     );
-    // Moving the start status is its own audited act when it is all the request asks for.
+    // Moving the start status is its own audited act when it is all the request asks for; so is
+    // setting the idle threshold (`specs/224-crm-stalled-opportunities/` FR-011).
     const onlyInitial = fields.length === 1 && fields[0] === 'isInitial' && patch.isInitial === true;
+    const onlyThreshold = fields.length === 1 && fields[0] === 'stallThresholdDays';
     await this.#configure(
       {
-        action: onlyInitial ? 'crm.status.set_initial' : 'crm.status.update',
+        action: onlyInitial
+          ? 'crm.status.set_initial'
+          : onlyThreshold
+            ? 'crm.status.set_stall_threshold'
+            : 'crm.status.update',
         objectType: 'crm_opportunity_status',
         objectId: code,
       },
@@ -255,6 +304,7 @@ export class WorkflowConfigService {
           }
           status.kind = patch.kind;
         }
+        applyStallSettings(status, patch, new Date());
 
         let previousInitial: string | null = null;
         if (patch.isInitial === false && status.isInitial) {

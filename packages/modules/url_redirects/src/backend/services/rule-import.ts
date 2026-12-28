@@ -38,7 +38,7 @@ import { redirectsFormerKeys } from './former-key-lookup.js';
 import type { FlattenedTarget, GraphReport, GraphRule } from './graph-check.js';
 import { hopLanguages } from './hop-language.js';
 import { pagesAtSource, pageToCheck } from './source-page.js';
-import { loopRefusal, refusalError, refusalSentence, warningSentence, type RuleMessageTranslate } from './issues.js';
+import { chainLeftDetails, loopRefusal, refusalError, refusalSentence, warningSentence, type RuleMessageTranslate } from './issues.js';
 import { lockRules } from './natural-key.js';
 import { draftOf, formerKeyId, graphRule, languagesOf, type GraphRemoval } from './rule.service.js';
 import type { NormalizedRule, RuleValidator, RuleValidatorChannel, RuleValidatorDeps, RuleValidatorStore } from './rule-validator.js';
@@ -785,6 +785,13 @@ export class RuleImportService {
         for (const warning of report.warnings) {
           const state = byId.get(warning.ruleId);
           if (state !== undefined && !state.warnings.includes(warning.code)) state.warnings.push(warning.code);
+          // A stored rule a removal leaves is on no row: the rows that took its answer away say it (T140).
+          if (warning.via === undefined || warning.left === undefined) continue;
+          for (const removal of removals) {
+            if (warning.exposedBy?.includes(removal.id) !== true || removal.warnings.includes(warning.code)) continue;
+            removal.warnings.push(warning.code);
+            removal.warningDetails.set(warning.code, chainLeftDetails([warning.ruleId, ...warning.via].map(name), warning.left));
+          }
         }
         return [...rewrites.values()];
       }

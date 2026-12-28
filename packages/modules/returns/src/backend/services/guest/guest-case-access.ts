@@ -158,6 +158,7 @@ export class GuestCaseAccess {
       linkValidUntil: until ? until.toISOString() : null,
       // Customer-visible, as on the account case page (owner ruling O-1, FR-041).
       rejectionReason: rc.rejectionReason ?? null,
+      resolutionType: rc.resolutionType ?? null,
     };
   }
 

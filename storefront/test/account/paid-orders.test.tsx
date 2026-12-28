@@ -57,18 +57,18 @@ const DETAIL: PaidOrderDetail = {
 
 describe('Orders we pay for (FR-070)', () => {
   it('lists each order with its buyer and links to its read-only detail', () => {
-    const html = renderToString(<PaidOrdersTable orders={[SUMMARY]} locale="en-US" />);
+    const html = renderToString(<PaidOrdersTable timeZone="Europe/Warsaw" orders={[SUMMARY]} locale="en-US" />);
     expect(html).toContain('ORD-182');
     expect(html).toContain('Buyer X');
     expect(html).toContain(`/paid-orders/${SUMMARY.id}`);
   });
 
   it('says so when there is nothing to pay for', () => {
-    expect(renderToString(<PaidOrdersTable orders={[]} locale="en-US" />)).toContain('No orders');
+    expect(renderToString(<PaidOrdersTable timeZone="Europe/Warsaw" orders={[]} locale="en-US" />)).toContain('No orders');
   });
 
   it('shows the detail read-only, with the invoice download through the paid-order route (RP-13)', () => {
-    const html = renderToString(<PaidOrderDetailView order={DETAIL} locale="en-US" />);
+    const html = renderToString(<PaidOrderDetailView timeZone="Europe/Warsaw" order={DETAIL} locale="en-US" />);
     expect(html).toContain('Screw');
     expect(html).toContain('Buyer X');
     expect(html).toContain('PL1234567890');

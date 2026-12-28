@@ -29,6 +29,7 @@ describe('product feed price ports carry decimal strings', () => {
       catalogUrlKeys: { effectiveKeys: async () => new Map() },
       resolvePublicImageUrls: async () => new Map(),
       resolveAvailability: async () => new Map(),
+      resolveVariantAvailability: async () => new Map(),
       resolveNamedListPrice: createNamedListPriceResolver(port).many,
       resolveTaxRate: async () => 23,
     } as never);

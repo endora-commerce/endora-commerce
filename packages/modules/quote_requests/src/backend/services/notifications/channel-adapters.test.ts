@@ -105,7 +105,7 @@ function rfq(overrides: Partial<QuoteRequest> = {}): QuoteRequest {
     customerAccountId: REQUESTER_ID,
     businessId: 'QR-000153',
     salesChannelId: CHANNEL_ID,
-    expiresAt: new Date('2026-12-01T12:00:00.000Z'),
+    expiresAt: new Date('2026-12-01T23:30:00.000Z'),
     currentRevisionNumber: 2,
     ...overrides,
   });
@@ -178,6 +178,7 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
     orgWideViewerRoleIds: vi.fn(async () => [ADMIN_ROLE]),
     organizations: { findById: vi.fn(async () => ({ id: ORG, name: 'Acme Sp. z o.o.' }) as never) },
     rootOf: vi.fn(async () => ROOT_ORG),
+    timeZone: vi.fn(async () => 'Europe/Warsaw'),
     bell: {
       record: vi.fn(),
       recordWithin: vi.fn((em: unknown, input: RecordAdminNotificationInput) => {
@@ -352,7 +353,7 @@ describe('customer_email (FR-020 – FR-022, FR-024, T042)', () => {
         number: 'QR-000153',
         // Issue #2003 — in the e-mail's language, as every storefront link a message carries.
         url: `https://shop.example.com/pl/quote-requests/${RFQ_ID}`,
-        validUntil: new Intl.DateTimeFormat('pl-PL', { dateStyle: 'long' }).format(new Date('2026-12-01T12:00:00.000Z')),
+        validUntil: '2 grudnia 2026',
       },
       customer: { name: 'Anna Buyer' },
       organization: { name: 'Acme Sp. z o.o.' },

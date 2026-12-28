@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   createCampaignRequestSchema,
+  estimateCampaignAudienceRequestSchema,
   updateCampaignRequestSchema,
   setCampaignGroupRequestSchema,
   sendCampaignRequestSchema,
@@ -54,8 +55,15 @@ export interface NewsletterAdminDeps {
   consentDefinitions: NewsletterConsentDefinitionService;
   /** Feature 196 — every sales channel, for the consent editor's channel field. */
   salesChannelOptions: () => Promise<SalesChannelOption[]>;
+  /** Inactive ones too. */
+  channelExists: (salesChannelId: string) => Promise<boolean>;
+  languageExists: (code: string) => Promise<boolean>;
   resolveAuditContext: (req: FastifyRequest) => AdminAuditContext;
   requireAdmin: (permission?: string) => (req: FastifyRequest, reply: FastifyReply) => Promise<void>;
+}
+
+function unknownValue(path: string, issue: string): HttpError {
+  return new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `The platform does not have this ${path}.`, [{ path, issue }]);
 }
 
 const READ = 'newsletter:read';
@@ -81,6 +89,9 @@ export async function registerNewsletterAdminRoutes(
   );
   app.put(`${base}/campaigns/:id`, write, async (req, reply) =>
     reply.send({ data: await deps.campaigns.update(idOf(req), updateCampaignRequestSchema.parse(req.body)) }),
+  );
+  app.post(`${base}/campaigns/audience-estimate`, read, async (req, reply) =>
+    reply.send({ data: await deps.campaigns.estimateAudience(estimateCampaignAudienceRequestSchema.parse(req.body)) }),
   );
   app.get(`${base}/campaigns/:id/group`, read, async (req, reply) =>
     reply.send({ data: await deps.campaigns.getGroup(idOf(req)) }),
@@ -133,10 +144,15 @@ export async function registerNewsletterAdminRoutes(
     // elsewhere: the given codes are recorded, in the platform default
     // language, and the required set is not enforced.
     const body = createSubscriberRequestSchema.parse(req.body);
+    // Both are kept as facts about the subscriber and the consents, so a channel
+    // or a language the platform does not have is refused.
+    if (body.salesChannelId && !(await deps.channelExists(body.salesChannelId))) throw unknownValue('salesChannelId', 'unknown_channel');
+    if (body.language && !(await deps.languageExists(body.language))) throw unknownValue('language', 'unknown_language');
     const result = await deps.subscribers.subscribe({
       email: body.email,
       salesChannelId: body.salesChannelId ?? null,
       source: body.source ?? 'api',
+      ...(body.language ? { language: body.language } : {}),
       entry: 'operator',
       ...(body.tags ? { tags: body.tags } : {}),
       ...(body.customFields ? { customFields: body.customFields } : {}),

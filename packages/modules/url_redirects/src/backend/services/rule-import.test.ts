@@ -534,6 +534,41 @@ describe('importRules — dry run (213 T075)', () => {
   });
 });
 
+describe('importRules — a removal that leaves a keep-the-rest rule into another redirect (213 T140)', () => {
+  const [K, Y, C, D] = ['8401', '8402', '8403', '8404'].map((tail) => `21300000-0000-4000-8000-00000000${tail}`) as [string, string, string, string];
+  // K keeps the rest of `/left/old` → `/left/mid`; C answers the bare `/left/old`, so nobody takes K → Y.
+  const seed = () => [
+    Object.assign(storedRule(K, { source: '/left/old', target: '/left/mid', matchType: 'prefix' }), { keepRemainder: true }),
+    storedRule(Y, { source: '/left/mid', target: '/left/new' }),
+    storedRule(C, { source: '/left/old', target: '/left/new' }),
+    storedRule(D, { source: '/left/other', target: '/left/new' }),
+  ];
+  const CODE = 'KEEP_REMAINDER_CHAIN_LEFT';
+
+  it('says it on the row that deletes the rule, naming the address left, and on no other; the row still applies', async () => {
+    const rows = [csvRow({ channel: 'retail', source: '/left/other', action: 'delete' }), csvRow({ channel: 'retail', source: '/left/old', action: 'delete' })];
+    const dry = await run(world({ rules: seed() }), rows, { dryRun: true, language: 'pl' });
+    expect(dry).toMatchObject({ deleted: 2, refused: 0 });
+    expect(dry.rows.find((row) => row.line === 1)?.warnings).toBeUndefined();
+    expect(dry.rows.find((row) => row.line === 2)?.warningMessages).toEqual([
+      { code: CODE, message: fill(BUNDLES['pl']?.[`warnings.${CODE}`] as string, { source: '/left/old' }) },
+    ]);
+    const w = world({ rules: seed() });
+    expect(await run(w, rows, { dryRun: false })).toMatchObject({ deleted: 2, refused: 0 });
+    expect(w.db.rules.map((rule) => rule.id).sort()).toEqual([K, Y].sort());
+  });
+
+  it('says it on a row that switches the rule off, and not when the rule left goes with it', async () => {
+    const off = csvRow({ channel: 'retail', source: '/left/old', target: '/left/new', enabled: 'false' });
+    const report = await run(world({ rules: seed() }), [off], { dryRun: true });
+    expect(report.rows).toMatchObject([{ line: 1, outcome: 'updated', warnings: [CODE] }]);
+    const both = [csvRow({ channel: 'retail', source: '/left/old', action: 'delete' }), csvRow({ channel: 'retail', source: '/left/old', match: 'prefix', action: 'delete' })];
+    const together = await run(world({ rules: seed() }), both, { dryRun: true });
+    expect(together).toMatchObject({ deleted: 2, refused: 0 });
+    expect(together.rows.flatMap((row) => row.warnings ?? [])).toEqual([]);
+  });
+});
+
 describe('importRules — apply (213 T075)', () => {
   it('writes one url_redirect.import entry with the import id and the counts, and the pre-state of what it changed', async () => {
     const w = world();

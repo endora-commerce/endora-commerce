@@ -25,6 +25,8 @@ export interface ReturnDebitNoteServiceDeps {
   commandBus: Pick<CommandBus, 'run'>;
   /** `invoices`' debit notes, resolved per call (`degrades-without` in the manifest). */
   debitNote: DebitNotePort;
+  /** Issue #3284 — has the note mailed to the buyer, once it is on the case. Absent: no mail. */
+  emailDebitNote?: (rc: ReturnCase) => void;
   /** Whether `invoices` is present: off, the note cannot be issued, and nothing asks. */
   available: () => boolean;
   /** `returns.time_zone` for a sales channel: the settlement's day is a calendar day in it. */
@@ -117,6 +119,7 @@ export class ReturnDebitNoteService {
       if (!input) throw notPending();
       const note = await this.deps.debitNote.issueForReturn(input);
       await this.deps.commandBus.run<void>(makeRecordDebitNoteCommand({ returnCaseId: caseId, debitNoteId: note.id, number: note.number }));
+      this.deps.emailDebitNote?.(current);
       return { outcome: 'issued', id: note.id, number: note.number };
     });
   }

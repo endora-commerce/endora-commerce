@@ -392,7 +392,7 @@ version 0.115.0 keep what they recorded then.
 - **The external catalogue API** prices the API key's organization with that organization's
   customer group, not the bound customer account's own group, and its bulk pricing request names
   product SKUs only.
-- **Product feeds price products, not variants**, at quantity 1; a feed is pinned to a price
+- **Product feeds price at quantity 1**, each variant at its own price where the feed lists variants; a feed is pinned to a price
   book on the feed's *Settings* tab, which offers only the books that would publish for it.
 
 ## Upgrading from the old price lists (migration note)

@@ -555,7 +555,7 @@ To, czy nowa organizacja zostaje zatwierdzona automatycznie, jest **punktem poli
 `organizations.moderation` (`specs/188-policy-points/`; mechanizm opisuje sekcja *Punkty polityki*
 w przewodniku po jądrze). Jest oceniany po zatwierdzeniu samodzielnej rejestracji i ponownie, gdy
 odroczone (`deferred`) sprawdzenie w rejestrze organizacji czekającej na weryfikację rozstrzygnie się
-po ponowieniu przez administratora — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
+— automatycznie albo po **Weryfikuj teraz** — ta druga ocena jest zapisywana i stosowana tylko wtedy, gdy
 bierze w niej udział co najmniej jedna dodana reguła, więc bez nich rozstrzygnięte sprawdzenie, jak
 dotąd, niczego nie zmienia. Inaczej samo ustawienie zatwierdziłoby organizację zarejestrowaną w
 trybie `manual`, gdy ustawienie zmieniło się na `auto`. Gdy dodana reguła bierze udział, ponowna
@@ -815,12 +815,42 @@ Port `VatValidator` mają dwie produkcyjne implementacje klienta HTTP:
 Wszystkie adaptery bezpiecznie obsługują awarię dostawcy: `outcome: 'deferred'`. Zapis organizacji
 nigdy nie kończy się błędem z powodu problemu zewnętrznego.
 
+#### Gdy rejestr nie odpowiada {#tax-id-retry}
+
+Sprawdzenie, które kończy się jako `deferred`, jest powtarzane automatycznie po 5 minutach,
+30 minutach, 2 godzinach i 12 godzinach, za każdym razem licząc od poprzedniej próby. *Nie
+zarejestrowano* jest odpowiedzią i nie jest powtarzane. Panel walidacji VAT na karcie **Podatki** mówi,
+kiedy będzie następna próba i która to z kolei; w historii taka próba ma pochodzenie *Automatycznie*.
+Po ostatniej próbie, a najpóźniej 72 godziny po pierwszym sprawdzeniu, panel informuje, że automatyczne
+sprawdzanie się zakończyło i ile prób wykonano: użyj **Weryfikuj teraz**. Czas, gdy moduł albo proces
+roboczy był wyłączony, wlicza się do 72 godzin.
+
+- **Polski numer nie jest sprawdzany ponownie**, gdy ustawienie
+  *Rejestracja — rejestry dla polskich NIP-ów* wskazuje samo GUS REGON: to ustawienie wyklucza Białą listę, a GUS nie podaje, czy firma płaci VAT.
+- **Próba nie jest zużywana**, gdy VIES zgłasza kraj firmy jako niedostępny albo odpowiada, że jest
+  niedostępny lub przeciążony (kolejne sprawdzenie po 30 minutach), gdy trwa przerwa techniczna Białej listy (tak samo) albo wyczerpano jej dzienny limit
+  (po północy czasu warszawskiego) oraz gdy wyczerpano własny budżet platformy dla tego rejestru (od
+  następnej godziny, a dla Białej listy od następnego dnia).
+- **Rejestry są mało obciążone:** jedno zapytanie naraz, najwyżej 20 organizacji co 5 minut i najwyżej
+  jedna trzecia budżetu wyszukiwania przy rejestracji (*Limity i pamięć podręczna*, niżej), który te
+  zapytania obejmuje. Automatyczna próba czeka na odpowiedź 10 sekund.
+- **Decyzja operatora ma pierwszeństwo.** Zatwierdzenie, odrzucenie, zablokowanie albo edycja
+  organizacji, a także poprawienie jej numeru podatkowego, kończy automatyczne próby, a odpowiedź,
+  która przyjdzie później, nie jest zapisywana. **Weryfikuj teraz** też je kończy, gdy rejestr
+  odpowie, a gdy nie odpowie, zaczyna je od nowa. Automatyczne zatwierdzenie ich nie kończy: numer
+  nadal nie jest sprawdzony.
+- **Niczego nie uzupełnia.** Automatyczna próba zapisuje wynik, nigdy nazwę firmy. Gdy organizacja
+  nadal czeka na weryfikację, po odpowiedzi polityka moderacji jest oceniana ponownie, jak wyżej.
+
+Czasy i limity są stałymi (`registry-lookup/retry-schedule.ts`), nie ustawieniami. API panelu podaje
+ten stan w polu `vatValidation.retry` organizacji.
+
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `POST /api/v1/admin/organizations/:id/vat-validations` | Jedna próba walidacji (`providerHint`, `applyAutoFill`) |
 | `GET /api/v1/admin/organizations/:id/vat-validations` | Historia, od najnowszych |
 
-Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Zweryfikuj teraz”, `'registration'` dla
+Każdy wpis historii mówi, skąd pochodzi: `origin: 'admin'` dla „Weryfikuj teraz”, `'registration'` dla
 danych z rejestru, które przyniosła samodzielna rejestracja (zobacz niżej). Wpis z rejestracji ma też
 `registryDetails`, `submittedValues` i `divergence`; wpis administratora ma we wszystkich trzech `null`.
 Kształt opisuje `organizationTaxIdValidationRecordSchema` w `@endora-commerce/contracts`.
@@ -895,7 +925,7 @@ albo kraj spoza UE nie powodują żadnego zapytania.
     Finansów równolegle. GUS dostarcza pełną nazwę, REGON i uporządkowany adres; Biała lista — status
     VAT, a także dane, gdy GUS nie jest skonfigurowany, nie odpowiada albo nie zna numeru.
   - `gus` — wyłącznie GUS REGON. Biała lista nie jest odpytywana, więc jej dzienny limit zostaje dla
-    „Zweryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
+    „Weryfikuj teraz”; status VAT jest pokazywany jako *niesprawdzony*. **Bez działających danych
     dostępowych GUS ustawienie `gus` oznacza, że dla polskich NIP-ów nie ma wyszukiwania wcale** — każde
     polskie wyszukiwanie odpowiada „rejestr niedostępny”. Wybierz je dopiero wtedy, gdy dane dostępowe
     GUS działają.
@@ -944,8 +974,8 @@ by nadal im ufało.
   sklepowi jako pośrednikowi (`TRUSTED_PROXY_HOPS` / `TRUSTED_PROXY_ADDRESSES`); bez tego wszyscy
   kupujący sklepu renderowanego po stronie serwera dzielą jeden limit.
 - **Na rejestr, dla całej platformy:** GUS i VIES — 300 zapytań na godzinę (UTC); Biała lista — 60 na
-  dobę według czasu warszawskiego, co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
-  `search`) dla „Zweryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
+  dobę według czasu warszawskiego (razem z automatycznymi powtórzeniami), co zostawia resztę jej dziennego limitu na adres IP (100 zapytań
+  `search`) dla „Weryfikuj teraz”. Po wyczerpaniu limitu rejestr jest traktowany jako niedostępny;
   rejestr wyłączony ustawieniem dla Polski nie zużywa limitu wcale.
 - **Pamięć podręczna:** odpowiedzi są zapamiętywane według kraju, wyboru rejestrów dla Polski i numeru
   — znalezione na 6 godzin, nieznalezione na 30 minut, niedostępne na 60 sekund — więc powtórne
@@ -968,6 +998,12 @@ w wielkości liter, znakach diakrytycznych, odstępach, interpunkcji albo popula
 prawnej (`sp. z o.o.`, `S.A.` …) się nie liczą. Organizacja oczekująca na weryfikację, której dane się
 różnią, pokazuje komunikat w akcjach moderacji. Pola samej organizacji zawierają to, co wpisał klient —
 pełną nazwę z rejestru można przejąć wyłącznie przez „Zweryfikuj i uzupełnij pełną nazwę”.
+
+**To, co wpisał kupujący, zostaje.** Odpowiedź uzupełnia tylko pola, których kupujący nie zmienił od
+chwili zapytania, a gdy w tym czasie zmienił się NIP lub kraj, jest pomijana bez komunikatu. Zmiana
+jednego z nich po udanym pobraniu czyści nazwę i adres uzupełnione wyłącznie przez rejestr, więc adres
+jednej firmy nigdy nie stoi obok numeru innej. Ten sam numer zapisany inaczej (spacje, myślniki, kropki,
+prefiks `PL`) nie jest zmianą.
 
 **Bez JavaScriptu.** Przycisk *Pobierz dane firmy* wysyła formularz na serwer, a strona wraca z
 uzupełnionymi polami firmy i wszystkim innym, co wpisał kupujący — poza hasłem, które nigdy nie jest

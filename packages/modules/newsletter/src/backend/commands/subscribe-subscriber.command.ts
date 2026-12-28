@@ -59,6 +59,8 @@ export interface SubscribeSubscriberPlan {
   readonly email: string;
   readonly salesChannelId: string | null;
   readonly mode: 'single' | 'double';
+  /** Exact expiry epoch second handed to the confirmation job, when double opt-in is due. */
+  readonly confirmationExpiresAt?: number | undefined;
   readonly entry: SubscribeEntry;
   /** The account that has verified the address, whoever enters it; `anonymous` when none has. */
   readonly owner: ResolvedSubscriberOwner;
@@ -67,6 +69,8 @@ export interface SubscribeSubscriberPlan {
   readonly source: string | null;
   readonly tags?: readonly string[] | undefined;
   readonly customFields?: Readonly<Record<string, CustomFieldValue>> | undefined;
+  /** The subscriber's language, `null` when the submission does not say it. */
+  readonly language: string | null;
   /**
    * Feature 196 — the consents this submission gave, resolved by
    * `NewsletterConsentCatalog.resolveSubmission` before the write: the given
@@ -78,6 +82,8 @@ export interface SubscribeSubscriberPlan {
     /** The submission time (D8): every record's `grantedAt`, and `consentAt` when one is written. */
     readonly grantedAt: Date;
     readonly grants: readonly ConsentGrant[];
+    /** The channel whose consents were asked; `null` when nobody named one. */
+    readonly salesChannelId: string | null;
   };
 }
 
@@ -90,7 +96,7 @@ export interface SubscribeSubscriberResult {
    */
   readonly applied: boolean;
   /** The confirmation e-mail to send, `null` when none is due, may be sent, or is left of the address's share. */
-  readonly confirmation: { readonly signupId: string | null } | null;
+  readonly confirmation: { readonly signupId: string | null; readonly expiresAt: number } | null;
 }
 
 /**
@@ -118,7 +124,8 @@ export interface SubscribeSubscriberResult {
  * least one record is written, and each granted definition's
  * `first_granted_at` is stamped once (FR-002, research R-5). The entry adds the
  * consent source and the granted codes — never a text, a language or the
- * address (FR-011). Hook and outbox data are unchanged.
+ * address (FR-011) — and the channel they were given in, and the subscriber's
+ * language when it changed: both are codes. Hook and outbox data are unchanged.
  *
  * A form's sign-up that waits for its link records none of that yet: what it
  * asked is kept as `pendingSignup.proposal`, and the confirm Command writes it.
@@ -202,8 +209,17 @@ export function makeSubscribeSubscriberCommand(
           if (subscriber.status !== 'pending') subscriber.pendingSignup = { id: randomUUID() };
           subscriber.status = 'pending';
         }
-        if (sends) subscriber.pendingSignup = waitingSignup(subscriber.pendingSignup, plan);
-        const confirmation = sends ? { signupId: subscriber.pendingSignup!.id } : null;
+        if (sends) {
+          const waiting = waitingSignup(subscriber.pendingSignup, plan);
+          subscriber.pendingSignup = {
+            ...waiting,
+            proposal: {
+              ...waiting.proposal!,
+              expiresAt: Math.max(waiting.proposal?.expiresAt ?? 0, confirmationExpiry(plan)),
+            },
+          };
+        }
+        const confirmation = sends ? { signupId: subscriber.pendingSignup!.id, expiresAt: confirmationExpiry(plan) } : null;
         await em.flush();
         return {
           result: {
@@ -236,13 +252,15 @@ export function makeSubscribeSubscriberCommand(
         // An operator's entry, recorded below at once. A first one needs no id, and
         // one still waiting keeps the id its links carry — but not one a form
         // began: this link must not confirm what the form asked.
-        if (subscriber.status !== 'pending' || subscriber.pendingSignup?.proposal) {
+        if (subscriber.status !== 'pending' || subscriber.pendingSignup?.proposal || subscriber.pendingSignup?.expired) {
           subscriber.pendingSignup = { id: randomUUID() };
         }
         subscriber.status = 'pending';
       }
       const confirmation =
-        subscriber.status === 'pending' && mayConfirm ? { signupId: subscriber.pendingSignup?.id ?? null } : null;
+        subscriber.status === 'pending' && mayConfirm
+          ? { signupId: subscriber.pendingSignup?.id ?? null, expiresAt: confirmationExpiry(plan) }
+          : null;
       // FR-012 — the grant time of the latest submission that recorded a
       // consent; a submission that records none leaves it as it was.
       if (grants.length > 0) subscriber.consentAt = plan.consents.grantedAt;
@@ -252,6 +270,10 @@ export function makeSubscribeSubscriberCommand(
         em.remove(suppressed);
       }
 
+      // A public form does not say who fills it in: it names a language where none
+      // is known, and changes a known one only through a confirmation link.
+      const language =
+        plan.entry === 'public' && subscriber.language ? {} : applyLanguage(subscriber, plan.language);
       await mergeCustomFields(em, subscriber, plan.customFields);
       // The subscriber first: the tag bridge references it by a plain column,
       // so the unit of work has no relation to order the two inserts by.
@@ -269,6 +291,8 @@ export function makeSubscribeSubscriberCommand(
           source: plan.source,
           consentSource: plan.consents.source,
           consentCodes,
+          ...consentChannel(plan.consents),
+          ...language,
           ...(plan.byAddressHolder ? { byAddressHolder: true } : {}),
         },
       };
@@ -287,9 +311,21 @@ function waitingSignup(waiting: NewsletterPendingSignup | null, plan: SubscribeS
     grants: plan.consents.grants.map(({ code, type, text, language }) => ({ code, type, text, language })),
     tags: [...(plan.tags ?? [])],
     customFields: { ...(plan.customFields ?? {}) },
+    salesChannelId: plan.consents.salesChannelId,
+    subscriberLanguage: plan.language,
   };
-  const same = waiting?.proposal && isDeepStrictEqual({ ...waiting.proposal, grantedAt: proposal.grantedAt }, proposal);
-  return same ? waiting : { id: randomUUID(), proposal };
+  // Delivery metadata does not change what the address asked or invalidate its signup ID.
+  const previous = waiting?.proposal && { ...waiting.proposal };
+  if (previous) {
+    delete previous.expiresAt;
+  }
+  const same = previous && isDeepStrictEqual({ ...previous, grantedAt: proposal.grantedAt }, proposal);
+  return same && !waiting?.expired ? waiting! : { id: randomUUID(), proposal };
+}
+
+function confirmationExpiry(plan: SubscribeSubscriberPlan): number {
+  if (plan.confirmationExpiresAt === undefined) throw new Error('newsletter confirmation expiry was not resolved before the write');
+  return plan.confirmationExpiresAt;
 }
 
 /** Counts one confirmation e-mail against the address's limit; `false` when it had its share. */
@@ -300,6 +336,25 @@ function takeConfirmationSend(subscriber: NewsletterSubscriber, at: Date): boole
   if (recent.length >= CONFIRMATION_SEND_LIMIT) return false;
   subscriber.confirmationSends = [...recent, at.toISOString()];
   return true;
+}
+
+/** Sets a language that is known and new; answers what the audit entry says of it. */
+export function applyLanguage(
+  subscriber: NewsletterSubscriber,
+  language: string | null | undefined,
+): { language?: string; previousLanguage?: string | null } {
+  const previous = subscriber.language ?? null;
+  if (!language || language === previous) return {};
+  subscriber.language = language;
+  return { language, previousLanguage: previous };
+}
+
+/** The channel of the consents a write recorded, for its audit entry. */
+export function consentChannel(consents: {
+  readonly grants: readonly unknown[];
+  readonly salesChannelId: string | null;
+}): { consentSalesChannelId?: string | null } {
+  return consents.grants.length > 0 ? { consentSalesChannelId: consents.salesChannelId } : {};
 }
 
 export async function mergeCustomFields(
@@ -342,6 +397,7 @@ export async function recordConsents(
       type: grant.type,
       text: grant.text,
       language: grant.language,
+      salesChannelId: consents.salesChannelId,
       grantedAt: consents.grantedAt,
       source: consents.source,
     });

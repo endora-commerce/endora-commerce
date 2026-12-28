@@ -98,7 +98,7 @@ beforeEach(() => {
   navigateSpy.mockReset();
   assigned = [RETAIL.id];
   getSpy.mockImplementation((path: string) => {
-    if (path.includes('/addresses')) return Promise.resolve({ data: { personal: [], organization: [ORG_ADDRESS] } });
+    if (path.includes('/addresses')) return Promise.resolve({ data: { organization: [ORG_ADDRESS] } });
     if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
@@ -257,7 +257,7 @@ describe('OrderCreatePage — the sales channel (#515)', () => {
   it('names the channel and the methods in the admin language, German included (#2602)', async () => {
     const german = { ...RETAIL, name: { 'en-US': 'Retail', 'de-DE': 'Einzelhandel' } };
     getSpy.mockImplementation((path: string) => {
-      if (path.includes('/addresses')) return Promise.resolve({ data: { personal: [], organization: [ORG_ADDRESS] } });
+      if (path.includes('/addresses')) return Promise.resolve({ data: { organization: [ORG_ADDRESS] } });
       if (path === '/api/v1/admin/customers/cust-1') return Promise.resolve({ data: CUSTOMER });
       if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
       if (path === CHANNELS_URL) return Promise.resolve(orgSalesChannels([german], [german.id], ORG));

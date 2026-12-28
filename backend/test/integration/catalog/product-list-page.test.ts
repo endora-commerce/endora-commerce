@@ -153,7 +153,9 @@ describe('GET /api/v1/catalog/products?page= — positions, audience and the tim
         url: `/api/v1/catalog/products?filter%5Bcategory%5D=${SLOW_CATEGORY}&limit=24&page=2`,
         headers: RETAIL,
       });
-      expect(res.statusCode).toBe(500);
+      expect(res.statusCode).toBe(503);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('CATALOG_LISTING_TIMED_OUT');
+      expect(res.headers).toMatchObject({ 'retry-after': '10', 'cache-control': 'private, no-store' });
       expect(Date.now() - started).toBeGreaterThanOrEqual(4_500);
       expect(Date.now() - started).toBeLessThan(15_000);
     } finally {
