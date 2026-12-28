@@ -38,6 +38,7 @@ const PAYER = '00000000-0000-4000-8000-0000000000f1';
 const PAYER_FIXED = '00000000-0000-4000-8000-0000000000f2';
 const PAYER_BILL_1 = '00000000-0000-4000-8000-0000000000f3';
 const PAYER_BILL_2 = '00000000-0000-4000-8000-0000000000f4';
+const PAYER_OTHER = '00000000-0000-4000-8000-0000000000f5';
 
 let cart: CartSummary;
 let addresses: AddressSummary[];
@@ -51,6 +52,8 @@ let placementReply: () => Response;
 let picker: { pointId: string; target: string } | null;
 /** The buyer's Organization is a personal (B2C) one: company data is opt-in (`companyInvoice`). */
 let personal: boolean;
+/** The payer the preview says a quote names (#3309), or none. */
+let quotePayer: { payerOrganizationId: string | null; refusal: null } | null;
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'sess',
@@ -90,7 +93,7 @@ vi.mock('../../lib/api/methods', () => ({
   listDeliveryMethods: async () => deliveryMethods,
   listPaymentMethods: async () => [payment(CARD, 'Card'), payment(TRANSFER, 'Bank transfer')],
   listPaymentMethodsForPayer: async (_s: string, _c: unknown, payerId: string) =>
-    payerId === PAYER || payerId === PAYER_FIXED ? [payment(TRANSFER, 'Bank transfer'), payment(PAYER_TERMS, 'Payer terms')] : [],
+    payerId === PAYER || payerId === PAYER_FIXED || payerId === PAYER_OTHER ? [payment(TRANSFER, 'Bank transfer'), payment(PAYER_TERMS, 'Payer terms')] : [],
 }));
 vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavailable', getProductDisplayMode: async () => ({ displayMode: 'net_only' }) }));
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [{ code: 'PL', label: 'Poland' }] }));
@@ -133,7 +136,7 @@ const fetchBackend = vi.fn(async (url: string | URL | Request, init?: RequestIni
   if (path === DRAFT_PATH && method === 'DELETE') return new Response(null, { status: 204 });
   if (path === '/api/v1/orders/preview-total') {
     return Response.json({ data: { subtotal: 30, taxTotal: 0, deliveryTotal: 0, paymentSurcharge: 0, discountTotal: 0,
-      total: 30, currency: 'PLN', belowMinimumLines: [], quoteCommitmentRefusal: null } });
+      total: 30, currency: 'PLN', belowMinimumLines: [], quoteCommitmentRefusal: null, ...(quotePayer ? { quotePayer } : {}) } });
   }
   if (path === '/api/v1/orders' && method === 'POST') return placementReply();
   throw new Error(`Unexpected checkout test request: ${method} ${path}`);
@@ -232,6 +235,7 @@ beforeEach(() => {
   placementReply = refused;
   picker = null;
   personal = false;
+  quotePayer = null;
   requests.length = 0;
   vi.stubEnv('BACKEND_BASE_URL', 'http://backend.test');
   vi.stubGlobal('fetch', fetchBackend);
@@ -503,5 +507,81 @@ describe('additions for #3654, which reuses the draft (issue #3642)', () => {
     expect(valueOf(root, 'input[name="billingCompanyName"]')).toBe('Kept Company sp. z o.o.');
     // Only the draft was read to get there: nothing about where the buyer came from.
     expect(requests.filter(({ path }) => path === DRAFT_PATH).map(({ method }) => method)).toEqual(['GET']);
+  });
+});
+
+describe('a payer the page fixes keeps what was kept for it (issue #3642, last review round)', () => {
+  const previewBodies = () => requests
+    .filter(({ path }) => path === '/api/v1/orders/preview-total')
+    .map(({ body }) => body as Record<string, unknown>);
+
+  beforeEach(() => {
+    payers = [payerOf(PAYER, 'Acme Payer'), { ...payerOf(PAYER_FIXED, 'Fixed Payer'), commercialTerms: 'payer' } as CheckoutPayer];
+    cart = { ...basket(), buyingFor: { organizationId: PAYER_FIXED, name: 'Fixed Payer', terms: 'payer' } };
+  });
+
+  it('ticks the kept payment method, and the first preview is counted for it', async () => {
+    storedDraft = draftWith({ payerOrganizationId: PAYER_FIXED, payerBillingAddressId: PAYER_BILL_2, paymentMethodId: PAYER_TERMS,
+      labels: { payer: 'Fixed Payer', paymentMethod: 'Payer terms' } });
+    const { root } = await host();
+    expect(checkedRadio(root, 'paymentMethodId')).toBe(PAYER_TERMS);
+    expect(previewBodies()[0]).toMatchObject({ paymentMethodId: PAYER_TERMS, payerOrganizationId: PAYER_FIXED });
+  });
+
+  it('selects the fixed payer’s kept billing address again', async () => {
+    storedDraft = draftWith({ payerOrganizationId: PAYER_FIXED, payerBillingAddressId: PAYER_BILL_2, paymentMethodId: PAYER_TERMS,
+      labels: { payer: 'Fixed Payer' } });
+    const { root } = await host();
+    expect(valueOf(root, 'select[name="payerBillingAddressId"]')).toBe(PAYER_BILL_2);
+    expect(previewBodies()[0]).toMatchObject({ billingAddressId: PAYER_BILL_2 });
+  });
+
+  it('names the fixed payer’s kept billing address when it is gone', async () => {
+    storedDraft = draftWith({ payerOrganizationId: PAYER_FIXED, payerBillingAddressId: '00000000-0000-4000-8000-0000000000f9',
+      paymentMethodId: PAYER_TERMS, labels: { payer: 'Fixed Payer' } });
+    const { root } = await host();
+    expect(valueOf(root, 'select[name="payerBillingAddressId"]')).toBe(PAYER_BILL_1);
+    expect(statusText(root)).toContain('The billing address you chose is no longer available. Another one is selected, please check it.');
+  });
+
+  it('a kept payer other than the fixed one leaves the payer’s first address, with no notice', async () => {
+    storedDraft = draftWith({ payerOrganizationId: PAYER, payerBillingAddressId: PAYER_BILL_2, paymentMethodId: PAYER_TERMS,
+      labels: { payer: 'Acme Payer' } });
+    const { root } = await host();
+    expect(valueOf(root, 'select[name="payerBillingAddressId"]')).toBe(PAYER_BILL_1);
+    expect(statusText(root)).not.toContain('no longer available');
+  });
+
+  it('the quote’s payer wins over a kept one, and its kept payment method comes back', async () => {
+    cart = basket();
+    payers = [payerOf(PAYER, 'Quote Payer'), payerOf(PAYER_OTHER, 'Other Payer')];
+    quotePayer = { payerOrganizationId: PAYER, refusal: null };
+    storedDraft = draftWith({ payerOrganizationId: PAYER_OTHER, payerBillingAddressId: PAYER_BILL_2, paymentMethodId: PAYER_TERMS,
+      labels: { payer: 'Other Payer', paymentMethod: 'Payer terms' } });
+    const { root } = await host();
+    expect(formDataOf(root).get('payerOrganizationId')).toBe(PAYER);
+    expect(checkedRadio(root, 'paymentMethodId')).toBe(PAYER_TERMS);
+    expect(previewBodies().at(-1)).toMatchObject({ payerOrganizationId: PAYER, paymentMethodId: PAYER_TERMS });
+    expect(statusText(root)).not.toContain('no longer available');
+  });
+});
+
+describe('carrier data too long for the draft (issue #3642, last review round)', () => {
+  it.each([
+    ['a value over 1000 characters', 'targetPoint', 'x'.repeat(1001)],
+    ['a key over 100 characters', 'k'.repeat(101), 'KRA010'],
+  ])('%s leaves out the adapter data only', async (_case, key, value) => {
+    await submit(form({
+      deliveryMethodId: LOCKERS, paymentMethodId: TRANSFER, deliveryAddressId: ADDR_OTHER, billingSameAsShipping: 'on',
+      customerNote: 'Kept despite the carrier.',
+      deliveryPointProvider: 'lockers', deliveryPointId: 'KRA010', deliveryPointMethodId: LOCKERS,
+      [`shippingAdapterData.${key}`]: value,
+    }));
+    const body = draftWrites()[0]!.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty('shippingAdapterData');
+    expect(body).toMatchObject({
+      customerNote: 'Kept despite the carrier.', deliveryMethodId: LOCKERS, deliveryAddressId: ADDR_OTHER,
+      deliveryPoint: { methodId: LOCKERS, provider: 'lockers', pointId: 'KRA010' },
+    });
   });
 });
