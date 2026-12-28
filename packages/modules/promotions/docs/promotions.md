@@ -120,6 +120,14 @@ never both succeed. The buyer reads a sentence that names the coupon they applie
 when no coupon was applied — never the promotion's id, which travels only as
 `details.promotionId`.
 
+A cart and an order leave out a promotion whose limit is already used up, for
+this customer, their organization or everybody. A visitor who has not signed in
+has no limit per customer yet, so the promotion can go when they sign in. The
+refusal above is for the one order that lost the last use to another at the same
+moment. For a promotion without a coupon it carries what the order costs now, in
+`details.total` and `details.currency`; placed again, the order goes through at
+that total.
+
 ## Public surface (admin, gated by `promotions:read|write|delete`)
 
 | Verb + Path | Purpose |
@@ -221,7 +229,7 @@ token in front of the message until issue #628; the status is unchanged.
 
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
-| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode` |
+| `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode`; without one, `total` and `currency`: what the order costs without the promotion |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — another coupon has this code | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — the length and format hold fewer unique codes than asked for | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — another rule has this name | `name` |

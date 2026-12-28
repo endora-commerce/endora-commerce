@@ -16,6 +16,8 @@ import { readAmount, readCount, readCurrency, writeAmount, writeCount, writeCurr
  *   minimum. Never the product's or the packaging unit's name: a name is free text;
  * - `ORDER_BELOW_MINIMUM_VALUE` — `minValue`, `subtotal` and `currency` (#832): the store's
  *   minimum order value and the basket's subtotal, as the backend rounds them;
+ * - `PROMOTION_USAGE_LIMIT_REACHED` — `total` and `currency`: what the refused order costs
+ *   without the promotion whose last use went to another order;
  * - `ORDER_TOTAL_INCREASED` — `total` and `currency`: what the refused order costs now, more
  *   than the checkout showed (#3654).
  *
@@ -86,7 +88,7 @@ export function errorFiguresQuery(err: unknown): string {
       qs.set('subtotal', subtotal);
       qs.set('currency', currency);
     }
-  } else if (found.code === 'ORDER_TOTAL_INCREASED') {
+  } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED' || found.code === 'ORDER_TOTAL_INCREASED') {
     const total = writeAmount(found.details['total']);
     const currency = writeCurrency(found.details['currency']);
     if (total !== null && currency !== null) {
@@ -133,11 +135,15 @@ export function urlErrorText(
         subtotal: formatMoney(subtotal, currency, locale),
       });
     }
-  } else if (key === 'commerce.error.ORDER_TOTAL_INCREASED') {
+  } else if (key === 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED' || key === 'commerce.error.ORDER_TOTAL_INCREASED') {
     const total = readAmount(figures.total);
     const currency = readCurrency(figures.currency);
     if (total !== null && currency !== null) {
-      return format(t('commerce.errorFigures.ORDER_TOTAL_INCREASED'), { total: formatMoney(total, currency, locale) });
+      const worded = key === 'commerce.error.ORDER_TOTAL_INCREASED'
+        ? 'commerce.errorFigures.ORDER_TOTAL_INCREASED' : 'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED';
+      return format(t(worded), {
+        total: formatMoney(total, currency, locale),
+      });
     }
   } else if (key === 'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY' || key === 'commerce.error.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY') {
     const minimum = readCount(figures.min);

@@ -121,6 +121,9 @@ describe.each(['en', 'pl'] as const)('quote request status labels (%s)', (langua
     }
   });
 
+  // `Created from admin` names who made the quote: the list says that in its Origin column and
+  // names the open quote by where it stands (`rfq-list-status.test.ts`); the detail keeps it.
+  const LIST_KEYS: Record<string, string> = { ...STATUS_KEYS, 'Created from admin': 'rfq.list.badge.awaitingCustomer' };
   it.each(RAW)('labels the %s badge in the list', async (status) => {
     getSpy.mockImplementation(async (path: string) =>
       path.startsWith('/api/v1/admin/quote-requests/list-views') ||
@@ -140,7 +143,7 @@ describe.each(['en', 'pl'] as const)('quote request status labels (%s)', (langua
       { language },
     );
     const table = await screen.findByRole('table');
-    expect(within(table).getByText(core[STATUS_KEYS[status]!]!)).toBeInTheDocument();
+    expect(within(table).getByText(core[LIST_KEYS[status]!]!)).toBeInTheDocument();
     expect(rawStatusesOnScreen().filter((text) => text !== core[STATUS_KEYS[text]!])).toEqual([]);
   });
 
