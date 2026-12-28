@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AuditLogEntry } from './audit-log-entry.entity.js';
 import {
   RECORD_HISTORY_REACH,
+  readCallerSource,
   readRecordHistory,
   withStoredValues,
   withoutCustomFields,
@@ -59,6 +60,17 @@ function read(entries: AuditLogEntry[], over: Partial<RecordHistoryInput> = {}) 
   return { page, asked };
 }
 
+describe('readCallerSource', () => {
+  it.each(['crm.opportunity.create', 'organization.merge.start', 'projects.project.merge.finalize', 'projects.project.merge_reassign'])(
+    'leaves the `source` of %s to the record: it is a field of its own there',
+    (action) => {
+      const stateAfter = { source: 'manual' };
+      expect(readCallerSource({ action, stateAfter })).toEqual({ callerSource: null, after: stateAfter });
+      expect(readCallerSource({ action, stateAfter, callerSource: 'erp' })).toEqual({ callerSource: 'erp', after: stateAfter });
+    },
+  );
+});
+
 describe('readRecordHistory', () => {
   it('names the administrator, a removed one, a customer without a name, and the system', async () => {
     const { page } = read([
@@ -73,6 +85,22 @@ describe('readRecordHistory', () => {
       { kind: 'customer', id: null, name: null },
       { kind: 'system', id: null, name: null },
     ]);
+  });
+
+  it('serves the code the caller named itself with, from its own field or from an entry recorded before 0.116.0', async () => {
+    const { page } = read([
+      entry(1, { callerSource: 'erp.sync', stateAfter: { status: 'active' } }),
+      entry(2, { stateBefore: { status: 'new' }, stateAfter: { status: 'active', source: 'erp.sync' } }),
+      entry(3, { stateAfter: null }),
+      // Not a code: a value the record holds.
+      entry(4, { stateAfter: { source: 'Trade fair' } }),
+    ]);
+    const { data } = await page;
+    expect(data.map((row) => row.callerSource)).toEqual(['erp.sync', 'erp.sync', null, null]);
+    // Read from the state, the code is no field of the record and is not shown twice.
+    expect(data[1]).toMatchObject({ before: { status: 'new' }, after: { status: 'active' } });
+    expect(data[1]?.after).not.toHaveProperty('source');
+    expect(data[3]?.after).toEqual({ source: 'Trade fair' });
   });
 
   it('pages by a cursor it issued, and refuses one it did not', async () => {

@@ -509,6 +509,7 @@ function toWriteValues(request: CreateProductFeedRequest): FeedWriteValues {
     scheduleCron: request.schedule?.cron ?? null,
     scheduleTimezone: request.schedule?.timezone ?? null,
     enabled: request.enabled,
+    earlyRunOnChange: request.earlyRunOnChange,
   };
 }
 
@@ -527,6 +528,7 @@ function toPartialWriteValues(request: UpdateProductFeedRequest): Partial<FeedWr
   }
   if (request.selectionRule !== undefined) patch.selectionRule = request.selectionRule;
   if (request.enabled !== undefined) patch.enabled = request.enabled;
+  if (request.earlyRunOnChange !== undefined) patch.earlyRunOnChange = request.earlyRunOnChange;
   if (request.schedule !== undefined) {
     patch.scheduleCron = request.schedule?.cron ?? null;
     patch.scheduleTimezone = request.schedule?.timezone ?? null;

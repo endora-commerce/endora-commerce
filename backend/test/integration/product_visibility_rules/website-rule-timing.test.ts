@@ -220,6 +220,7 @@ describe('website rule steady state (spec 202, T059)', () => {
           enqueueEvaluate: async () => undefined,
           enqueueReconcileAt: async (at, key) => void scheduled.push({ at: at.toISOString(), key }),
         },
+        current: async () => true,
         now: () => now,
       });
       try {
