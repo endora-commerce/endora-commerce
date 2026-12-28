@@ -216,6 +216,11 @@ export default async function OrganizationCartPage({
       )}
 
       <h2>{t('account.orgCart.decision')}</h2>
+      {cart.approvalReturn ? (
+        <p className="text-[13px]" role="status">
+          {format(t('account.orgCart.couponDropped'), { code: cart.approvalReturn.code })}
+        </p>
+      ) : null}
       {pending && ownCart ? (
         <p className="text-[13px] text-muted">{t('account.orgCart.ownCart')}</p>
       ) : pending ? (

@@ -317,6 +317,19 @@ const couponDroppedThisReadSchema = z
   .nullable();
 
 /**
+ * Why a cart that awaits approval is back with its approver: the system took
+ * its coupon off after the approval, because it no longer counts, and the
+ * amount to pay rose. `null` for a cart the buyer sent or changed.
+ */
+export const cartApprovalReturnSchema = z.object({
+  cause: z.literal('coupon_dropped'),
+  code: z.string(),
+  reason: couponDropReasonSchema,
+  returnedAt: isoDateTimeSchema,
+});
+export type CartApprovalReturn = z.infer<typeof cartApprovalReturnSchema>;
+
+/**
  * Issue #650 — the rejection of the buyer's previous basket on this channel.
  *
  * A rejection closes the basket it rejects (`status = 'rejected'`), so the
@@ -430,6 +443,8 @@ export const cartFullPayloadSchema = z.object({
    * without the key parses as `null`.
    */
   previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -727,6 +742,8 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   approvedAt: isoDateTimeSchema.nullable(),
   rejectedAt: isoDateTimeSchema.nullable(),
   rejectedReason: z.string().nullable(),
+  /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
+  approvalReturn: cartApprovalReturnSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;
