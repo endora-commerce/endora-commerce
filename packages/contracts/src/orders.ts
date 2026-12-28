@@ -640,6 +640,8 @@ export const checkoutDraftSchema = z.object({
   deliveryAddressId: uuidSchema.optional(),
   billingAddressId: uuidSchema.optional(),
   billingSameAsShipping: z.boolean().optional(),
+  /** A personal account's choice of a company invoice, with which it types the two fields below. */
+  companyInvoice: z.boolean().optional(),
   /** The same caps as {@link placeOrderRequestSchema}'s billing overrides. */
   billingCompanyName: z.string().max(255).optional(),
   billingTaxId: z.string().max(32).optional(),

@@ -222,6 +222,7 @@ describe('a refused placement keeps the buyer’s checkout choices (issue #3642)
       deliveryAddressId: 'a1',
       billingAddressId: 'a1',
       billingSameAsShipping: true,
+      companyInvoice: false,
       // The labels are the methods' names in the page language, read from the method lists.
       labels: { deliveryMethod: 'Parcel locker', paymentMethod: 'Bank transfer' },
     });

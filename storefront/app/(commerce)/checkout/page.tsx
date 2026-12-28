@@ -364,7 +364,8 @@ export default async function CheckoutPage(_props: {
             initialBillingSame={restored?.billingSameAsShipping ?? undefined}
             initialBillingCompanyName={restored?.billingCompanyName ?? undefined}
             initialBillingTaxId={restored?.billingTaxId ?? undefined}
-            initialCompanyInvoice={Boolean(restored?.billingCompanyName || restored?.billingTaxId)}
+            initialCompanyInvoice={restored?.companyInvoice
+              ?? Boolean(restored?.billingCompanyName || restored?.billingTaxId)}
             preferredPayerBillingAddressId={preferredPayerBillingAddressId}
             organizationName={me?.organization?.legalName || me?.organization?.name || null}
             // A personal Organization's tax id is a placeholder, never a default (#757, #767).

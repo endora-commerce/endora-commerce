@@ -64,6 +64,8 @@ export function checkoutDraftFromForm(
   // With a payer, billing is the payer's: no own billing address and no invoice override (FR-061).
   const billingSameAsShipping = payerOrganizationId ? undefined : formData.get('billingSameAsShipping') != null;
   const billingAddressId = payerOrganizationId ? '' : resolved.billingAddressId ?? field('billingAddressId');
+  // A personal account's company invoice is opt-in; the field exists only on its checkout.
+  const companyInvoice = payerOrganizationId ? undefined : formData.get('companyInvoice') != null;
   const billingCompanyName = payerOrganizationId ? '' : field('billingCompanyName');
   const billingTaxId = payerOrganizationId ? '' : field('billingTaxId');
 
@@ -77,6 +79,7 @@ export function checkoutDraftFromForm(
     ...(deliveryAddressId ? { deliveryAddressId } : {}),
     ...(billingAddressId ? { billingAddressId } : {}),
     ...(billingSameAsShipping !== undefined ? { billingSameAsShipping } : {}),
+    ...(companyInvoice !== undefined ? { companyInvoice } : {}),
     ...(billingCompanyName ? { billingCompanyName } : {}),
     ...(billingTaxId ? { billingTaxId } : {}),
     ...(payerOrganizationId ? { payerOrganizationId } : {}),
@@ -105,6 +108,8 @@ export interface RestoredCheckout {
   billingAddressId: string | null;
   /** `null` when the draft did not say (a payer's billing, or an older draft). */
   billingSameAsShipping: boolean | null;
+  /** A personal account's company-invoice choice; `null` when the draft did not say. */
+  companyInvoice: boolean | null;
   billingCompanyName: string | null;
   billingTaxId: string | null;
   /** The names of what was kept but is no longer available, or whether it was, for addresses. */
@@ -179,6 +184,7 @@ export function restoreCheckoutDraft(
     deliveryAddressId,
     billingAddressId,
     billingSameAsShipping,
+    companyInvoice: effectivePayerId ? null : draft.companyInvoice ?? null,
     billingCompanyName: effectivePayerId ? null : draft.billingCompanyName ?? null,
     billingTaxId: effectivePayerId ? null : draft.billingTaxId ?? null,
     unavailable: {

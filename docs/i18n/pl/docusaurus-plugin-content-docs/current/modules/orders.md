@@ -206,9 +206,10 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
 
 Gdy złożenie zamówienia zostaje odrzucone, z jakiegokolwiek powodu, sklep zachowuje to, co kupujący
 wybrał w kasie: uwagę, metodę dostawy i płatności, punkt odbioru i dane dostawy przewoźnika, adres
-dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP do faktury oraz
-płatnika z jego adresem rozliczeniowym. *Spróbuj ponownie* otwiera wtedy kasę tak, jak kupujący ją
-zostawił. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
+dostawy i adres rozliczeniowy, wybór „taki sam jak adres dostawy”, nazwę firmy i NIP wpisane do
+faktury za to zamówienie (a na koncie prywatnym także wybór faktury na firmę) oraz płatnika z jego
+adresem rozliczeniowym. Kasa otwiera się z nimi zawsze, gdy zostaje otwarta w czasie ich
+przechowywania, z *Spróbuj ponownie* albo bezpośrednio. Adres wpisany przez kupującego jest już wtedy w książce adresowej, więc zostaje ponownie
 zaznaczony, a nie utworzony drugi raz. Punkt odbioru przewoźnika jest wysyłany ponownie tylko z jego
 metodą dostawy, a nowy wybór w module wyboru przewoźnika go zastępuje.
 

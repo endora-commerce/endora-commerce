@@ -213,10 +213,11 @@ buyer can order again.
 When placement refuses an order, whatever the reason, the storefront keeps what the
 buyer chose at checkout: the note, the delivery and payment methods, the pickup point
 and a carrier's own delivery details, the delivery and billing addresses, whether
-billing is the same as delivery, the invoice company name and tax ID, and the payer
-with its billing address. *Try again* then opens checkout as the buyer left it. An
-address the buyer typed is in the address book by then, so it is selected again and
-not created a second time. A carrier's pickup point is sent again only with its own
+billing is the same as delivery, the invoice company name and tax ID typed for this
+order (and, for a personal account, the choice of a company invoice), and the payer
+with its billing address. Checkout reopens with them whenever it is opened while they
+are kept, from *Try again* or directly. An address the buyer typed is in the address
+book by then, so it is selected again and not created a second time. A carrier's pickup point is sent again only with its own
 delivery method, and a new choice in the carrier's picker replaces it.
 
 A method, an address or a payer that is no longer offered is not restored: checkout
