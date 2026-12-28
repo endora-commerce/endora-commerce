@@ -9,7 +9,8 @@ import { Cart } from '../entities/cart.entity.js';
  * holds. An order holds its cart until it is placed, a payment provider's
  * answer included, so the wait needs an end of its own.
  */
-export const CART_LOCK_WAIT = '10s';
+export const CART_LOCK_WAIT_MS = 10_000;
+export const CART_LOCK_WAIT = `${CART_LOCK_WAIT_MS}ms`;
 
 /** `409 VERSION_CONFLICT` (`cart_busy`): the cart was held for longer than {@link CART_LOCK_WAIT}. */
 export class CartBusy extends HttpError {
@@ -17,7 +18,7 @@ export class CartBusy extends HttpError {
     super(
       409,
       ERROR_CODES.VERSION_CONFLICT,
-      'An order is being placed from this cart. Nothing was changed; try again in a moment.',
+      'This cart is being ordered or sent as a quote request right now. Try again in a moment.',
       { code: 'cart_busy' },
     );
   }

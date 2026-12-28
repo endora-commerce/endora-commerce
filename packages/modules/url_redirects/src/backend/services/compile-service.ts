@@ -7,7 +7,7 @@ import {
 import type { SettingsReadResult } from '@endora-commerce/platform/kernel';
 import { randomUUID } from 'node:crypto';
 import { AUTOMATIC_OVERFLOW } from '../commands/automatic.commands.js';
-import { UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
+import { NEVER_COMPILED_HASH, UrlRedirectChannelState } from '../entities/url-redirect-channel-state.entity.js';
 import { UrlRedirectRule } from '../entities/url-redirect-rule.entity.js';
 import { compileChannel, emptyRedirectMap, type CompilerSources, type CompileResult } from './compiler.js';
 import { URL_REDIRECT_SETTING_CODES } from './host-list-validator.js';
@@ -130,6 +130,33 @@ export class RedirectCompileService {
     return changed;
   }
 
+  /**
+   * T150 — keeps that the channel's compile failed for good, until one succeeds. The channel status
+   * shows it, and the periodic pass compiles the channel again ({@link failedChannels}). Answers since
+   * when the channel fails: `at` for the first failure, which later ones leave as it is.
+   */
+  async recordFailure(channelId: string, at: Date): Promise<Date> {
+    if (!(await this.deps.channels()).some((c) => c.id === channelId)) return at;
+    // command-coverage-ignore: derived compile state, like the row #compile writes.
+    const [row] = await this.deps.emFactory().execute<Array<{ failed_since: Date | string }>>(
+      `insert into url_redirect_channel_states
+              (sales_channel_id, revision, public_hash, lazy_hash, compiled_at, rule_count, exact_count, pattern_count, prefix_count, byte_size, warnings, failed_since)
+       values (?, 0, ?, ?, to_timestamp(0), 0, 0, 0, 0, 0, '[]'::jsonb, ?)
+       on conflict (sales_channel_id) do update set failed_since = coalesce(url_redirect_channel_states.failed_since, excluded.failed_since)
+       returning failed_since`,
+      [channelId, NEVER_COMPILED_HASH, NEVER_COMPILED_HASH, at],
+    );
+    return row === undefined ? at : new Date(row.failed_since);
+  }
+
+  /** The channels whose last compile failed for good. */
+  async failedChannels(): Promise<string[]> {
+    const rows = await this.deps
+      .emFactory()
+      .execute<Array<{ id: string }>>(`select sales_channel_id::text as id from url_redirect_channel_states where failed_since is not null order by 1`);
+    return rows.map((row) => row.id);
+  }
+
   async #read(tier: 'public' | 'lazy', channelId: string): Promise<CompiledRedirectMap> {
     const channel = (await this.deps.channels()).find((c) => c.id === channelId);
     if (channel === undefined || !channel.active) {
@@ -194,6 +221,7 @@ export class RedirectCompileService {
       row.publicHash = compiled.publicHash;
       row.lazyHash = compiled.lazyHash;
       row.compiledAt = compiledAt;
+      row.failedSince = null;
       row.ruleCount = compiled.counts.rules;
       row.exactCount = compiled.counts.exact;
       row.patternCount = compiled.counts.pattern;

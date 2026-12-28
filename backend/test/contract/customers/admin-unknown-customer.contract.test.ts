@@ -96,38 +96,28 @@ describe('admin sub-resources of an unknown customer (issue #794)', () => {
     },
   );
 
-  it('still reads the address card of a customer that exists, in its `{ organization, personal }` shape', async () => {
+  it('still reads the address card of a customer that exists, in its `{ organization }` shape', async () => {
     const res = await call({ method: 'GET', suffix: 'addresses' }, TEST_CUSTOMER_ID, ADMIN);
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { data: { organization: unknown[]; personal: unknown[] } };
-    expect(Array.isArray(body.data.organization)).toBe(true);
-    expect(Array.isArray(body.data.personal)).toBe(true);
+    const body = res.json() as { data: Record<string, unknown> };
+    expect(Object.keys(body.data)).toEqual(['organization']);
+    expect(Array.isArray(body.data['organization'])).toBe(true);
   });
 
   /**
-   * `specs/173-b2c-address-book-merge/` FR-005 (architect ruling on #812,
-   * 2026-11-06) — the retired write answers `410 CUSTOMER_ADDRESS_BOOK_RETIRED`
-   * to every caller who holds `customers:manage`, whatever the id names: a
-   * customer, nothing, or nothing a UUID could name.
+   * `specs/173-b2c-address-book-merge/` release 2 — the retired address write
+   * release 1 answered `410` is no route any more: the platform's ordinary
+   * `404`, whatever the id names and whoever asks.
    */
   it.each([
-    ['an existing customer', TEST_CUSTOMER_ID],
-    ['an unknown customer', UNKNOWN_CUSTOMER_ID],
-    ['a malformed id', '1c0785cf'],
-  ])('answers the retired address write 410 for %s', async (_name, customerId) => {
-    const res = await call({ method: 'POST', suffix: 'addresses', payload: {} }, customerId, ADMIN);
-    expect({ status: res.statusCode, code: (res.json() as { error?: { code?: string } }).error?.code }).toEqual({
-      status: 410,
-      code: ERROR_CODES.CUSTOMER_ADDRESS_BOOK_RETIRED,
-    });
-  });
-
-  it('refuses the retired address write 403 to a caller without `customers:manage`', async () => {
-    const res = await call({ method: 'POST', suffix: 'addresses', payload: {} }, UNKNOWN_CUSTOMER_ID, READER);
-    expect({ status: res.statusCode, code: (res.json() as { error?: { code?: string } }).error?.code }).toEqual({
-      status: 403,
-      code: ERROR_CODES.FORBIDDEN,
-    });
+    ['an existing customer', TEST_CUSTOMER_ID, ADMIN],
+    ['an unknown customer', UNKNOWN_CUSTOMER_ID, ADMIN],
+    ['a malformed id', '1c0785cf', ADMIN],
+    ['a caller without `customers:manage`', UNKNOWN_CUSTOMER_ID, READER],
+  ])('answers the removed address write 404 for %s', async (_name, customerId, who) => {
+    const res = await call({ method: 'POST', suffix: 'addresses', payload: {} }, customerId, who);
+    expect(res.statusCode).toBe(404);
+    expect(res.body).not.toContain('CUSTOMER_ADDRESS_BOOK_RETIRED');
   });
 
   it.each(['orders', 'quote-requests', 'carts', 'communication-consents'])('still lists %s of a customer that exists', async (suffix) => {

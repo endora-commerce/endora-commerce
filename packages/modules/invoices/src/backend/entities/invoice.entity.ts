@@ -226,7 +226,8 @@ export class Invoice {
 
   /**
    * Issue #3448 — when the document's e-mail was last sent, or taken up to be sent. The proforma of
-   * a placed order is e-mailed only while it is empty, so a repeated event sends no second one.
+   * a placed order, and a document whose vendor reports its number again (issue #3513), is
+   * e-mailed only while it is empty, so a repeated event sends no second one.
    * Empty on a document sent before this column existed.
    */
   @Property({ type: 'datetime', nullable: true })

@@ -67,6 +67,15 @@ describe('/search reads its listing once and records what it lists', () => {
     expect(shop.listProducts).toHaveBeenCalledTimes(1);
     expect(recordPhrase).not.toHaveBeenCalled();
   });
+
+  it.each([['sort', '-createdAt'], ['limit', '48'], ['view', 'list']])(
+    'a chosen %s shows the same search again, so it is not recorded a second time (issue #3605)',
+    async (param, value) => {
+      await open({ q: 'drill', [param]: value });
+      expect(shop.listProducts).toHaveBeenCalledTimes(1);
+      expect(recordPhrase).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('filters that could not be counted', () => {

@@ -32,6 +32,8 @@ export interface UpdateCampaignInput {
   readonly language?: string | undefined;
   readonly targetType?: NewsletterCampaign['targetType'] | undefined;
   readonly targetTagIds?: string[] | undefined;
+  readonly audienceByChannel?: boolean | undefined;
+  readonly audienceByLanguage?: boolean | undefined;
   readonly trackingEnabled?: boolean | undefined;
 }
 
@@ -50,8 +52,11 @@ export function makeCreateCampaignCommand(input: CreateCampaignInput): Command<N
         language: input.language,
         targetType: input.targetType,
         targetTagIds: input.targetTagIds ?? [],
+        audienceByChannel: input.audienceByChannel ?? false,
+        audienceByLanguage: input.audienceByLanguage ?? false,
         trackingEnabled: input.trackingEnabled ?? true,
       });
+      assertChannelNamed(campaign);
       await em.flush();
       return { result: campaign, before: null, after: campaignSnapshot(campaign) };
     },
@@ -104,6 +109,15 @@ export function makeUpdateCampaignCommand(input: UpdateCampaignInput): Command<N
         changed.note('targetTagIds', campaign.targetTagIds, input.targetTagIds);
         campaign.targetTagIds = input.targetTagIds;
       }
+      if (input.audienceByChannel !== undefined) {
+        changed.note('audienceByChannel', campaign.audienceByChannel, input.audienceByChannel);
+        campaign.audienceByChannel = input.audienceByChannel;
+      }
+      if (input.audienceByLanguage !== undefined) {
+        changed.note('audienceByLanguage', campaign.audienceByLanguage, input.audienceByLanguage);
+        campaign.audienceByLanguage = input.audienceByLanguage;
+      }
+      assertChannelNamed(campaign);
       if (input.trackingEnabled !== undefined) {
         changed.note('trackingEnabled', campaign.trackingEnabled, input.trackingEnabled);
         campaign.trackingEnabled = input.trackingEnabled;
@@ -225,6 +239,14 @@ export function assertSendable(campaign: NewsletterCampaign): void {
     campaignId: campaign.id,
     status: campaign.status,
   });
+}
+
+/** The channel filter asks for the campaign's own channel, so there has to be one. */
+function assertChannelNamed(campaign: NewsletterCampaign): void {
+  if (!campaign.audienceByChannel || campaign.salesChannelId) return;
+  throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The channel filter needs a sales channel.', [
+    { path: 'salesChannelId', issue: 'required' },
+  ]);
 }
 
 export function assertVersion(campaign: NewsletterCampaign, expected: number): void {
