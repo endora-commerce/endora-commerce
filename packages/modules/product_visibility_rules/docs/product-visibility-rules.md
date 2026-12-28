@@ -180,7 +180,7 @@ All routes are under `/api/v1/admin/product-visibility`, and exist only while th
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /overview` | currencies with their designation and its status, categories, every role's effect, whether it handles quote requests (`handlesQuoteRequests`) and its warnings, product rules and their channels, each with the number of products left off (`leftOffCount`) |
+| `GET /overview` | currencies with their designation and its status, categories, every role's effect, whether it handles quote requests (`handlesQuoteRequests`) and its warnings, product rules and their channels, each with the number of products left off and the time of the check (`leftOff`, `null` until checked) |
 | `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id` | categories (`If-Match` on the version) |
 | `PUT /role-mappings/:roleId` | `{ "target": { "kind": "category", "categoryId": "…" } }`, `{ "target": { "kind": "unrestricted" } }` or `{ "target": null }` |
 | `PUT /designations/:currencyCode`, `DELETE /designations/:currencyCode` | designate `{ "priceListId", "salesChannelId" }`, or go back to the base book |
@@ -258,7 +258,9 @@ On a governed channel the rule is the only writer of product membership:
 - A product that meets the rule stays off the channel while its URL key is another product's there. The
   rule adds the others. The channel on the *Website rules* page then says how many products were left
   off, and opens a list of them with the key, the other product and a link to where the key is changed;
-  a product you are not allowed to see is counted but not named. The server's log gets a warning with
+  a product you are not allowed to see is counted but not named. It also says when all products were
+  last checked, or "not checked yet" until the first check after an upgrade, a new or changed rule, or
+  the module being switched on again. The server's log gets a warning with
   the number and the first few. Give the product its own key on that channel, which is possible before it is added, and the rule
   adds it. If the other product's key is changed instead, the hourly check adds the one left off.
 

@@ -199,19 +199,26 @@ export function WebsiteRulesPage({ pollIntervalMs = 2000, slowAfterMs = PREVIEW_
                       <p className="text-xs text-muted-foreground">
                         {t('rules.channels.since')} {formatDateTime(attachment.attachedAt, language)}
                       </p>
-                      {attachment.leftOffCount > 0 ? (
+                      {attachment.leftOff !== null && attachment.leftOff.count > 0 ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="link"
                           className="h-auto p-0 text-foreground pointer-coarse:min-h-11"
-                          aria-label={t('rules.channels.leftOffNamed', { count: attachment.leftOffCount, channel: nameOfChannel(attachment.salesChannelId) })}
+                          aria-label={t('rules.channels.leftOffNamed', { count: attachment.leftOff.count, channel: nameOfChannel(attachment.salesChannelId) })}
                           onClick={(): void => setDialog({ leftOff: attachment.salesChannelId })}
                         >
                           <TriangleAlert aria-hidden="true" />
-                          {t('rules.channels.leftOff', { count: attachment.leftOffCount })}
+                          {t('rules.channels.leftOff', { count: attachment.leftOff.count })}
                         </Button>
                       ) : null}
+                      <p className="text-xs text-muted-foreground">
+                        {attachment.leftOff === null
+                          ? t('rules.channels.leftOffUnknown')
+                          : t(attachment.leftOff.count === 0 ? 'rules.channels.leftOffNone' : 'rules.channels.checked', {
+                              time: formatDateTime(attachment.leftOff.checkedAt, language),
+                            })}
+                      </p>
                     </div>
                     {writable ? (
                       <Button

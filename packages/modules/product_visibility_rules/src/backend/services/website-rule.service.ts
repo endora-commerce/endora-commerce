@@ -119,6 +119,8 @@ export interface WebsiteRuleServiceDeps {
   /** Holds the write token; kept in the module's closure, never the container (TM-10). */
   readonly governor: WebsiteRuleGovernorHandle;
   readonly jobs: WebsiteRuleJobs;
+  /** Whether the rules were evaluated since the module was last switched off or on. */
+  readonly current: () => Promise<boolean>;
   /** Told of the products a rule could not add to its channel. */
   readonly log?: { warn(details: object, message: string): void };
   readonly now?: () => Date;
@@ -130,6 +132,8 @@ export interface GovernedChannel {
   readonly salesChannelId: string;
   readonly productRuleId: string;
   readonly productRuleName: string;
+  /** The rule version applied to the channel. */
+  readonly ruleVersion: number;
   readonly definition: ProductRuleDefinition;
 }
 
@@ -138,11 +142,12 @@ interface GovernedRow {
   readonly sales_channel_id: string;
   readonly product_rule_id: string;
   readonly name: string;
+  readonly applied_rule_version: number;
   readonly definition: ProductRuleDefinition;
 }
 
 function toGovernedChannel(r: GovernedRow): GovernedChannel {
-  return { salesChannelId: r.sales_channel_id, productRuleId: r.product_rule_id, productRuleName: r.name, definition: r.definition };
+  return { salesChannelId: r.sales_channel_id, productRuleId: r.product_rule_id, productRuleName: r.name, ruleVersion: r.applied_rule_version, definition: r.definition };
 }
 
 /** What the facts of one evaluation read: the attribute catalogue and the usable price flags. */
@@ -474,6 +479,7 @@ export class WebsiteRuleService {
         return changed;
       });
     }
+    await this.#checked(Object.keys(preview.counts ?? {}), ruleId, (preview.ruleVersion ?? 0) + (preview.kind === 'change' ? 1 : 0));
     return { applied };
   }
 
@@ -496,8 +502,12 @@ export class WebsiteRuleService {
     const notGoverned = () => new HttpError(404, ERROR_CODES.NOT_FOUND, 'No product rule governs this sales channel.');
     if (!isUuidShape(salesChannelId)) throw notGoverned();
     const em = this.#em();
-    if ((await em.count(WebsiteRuleAttachment, { salesChannelId })) === 0) throw notGoverned();
+    const attachment = await em.findOne(WebsiteRuleAttachment, { salesChannelId });
+    if (attachment === null) throw notGoverned();
     const { page, pageSize } = query;
+    if (!attachment.leftOffsCheckedAt || !(await this.deps.current())) {
+      return { items: [], hidden: 0, checkedAt: null, page, pageSize, total: 0 };
+    }
     const [rows, total] = await em.findAndCount(
       WebsiteRuleLeftOff,
       { salesChannelId },
@@ -515,7 +525,7 @@ export class WebsiteRuleService {
       });
       return [{ productId: product.id, name: product.name, sku: product.sku, conflicts }];
     });
-    return { items, hidden: rows.length - items.length, page, pageSize, total };
+    return { items, hidden: rows.length - items.length, checkedAt: attachment.leftOffsCheckedAt.toISOString(), page, pageSize, total };
   }
 
   // ── Steady state (R-11, SC-005, Q2 A) ───────────────────────────────────────────
@@ -676,6 +686,7 @@ export class WebsiteRuleService {
     if (governed.length > 0) {
       const ids = (await this.deps.products().listPricingRefs()).map((p) => p.id);
       for (const batch of chunks(ids, EVALUATION_BATCH)) changed += await this.#reconcile(governed, batch, fence);
+      for (const g of governed) await this.#checked([g.salesChannelId], g.productRuleId, g.ruleVersion);
     }
     const em = this.#em();
     const unapplied = await em.getConnection().execute<Array<{ id: string }>>(
@@ -755,7 +766,7 @@ export class WebsiteRuleService {
    */
   async governedChannels(): Promise<GovernedChannel[]> {
     const rows = await this.#em().getConnection().execute<GovernedRow[]>(
-      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+      `select a."sales_channel_id", a."product_rule_id", a."applied_rule_version", r."name", r."definition"
          from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
         order by a."sales_channel_id"`,
     );
@@ -768,7 +779,7 @@ export class WebsiteRuleService {
   async governingFor(salesChannelId: string): Promise<GovernedChannel | null> {
     if (!isUuidShape(salesChannelId)) return null;
     const [row] = await this.#em().getConnection().execute<GovernedRow[]>(
-      `select a."sales_channel_id", a."product_rule_id", r."name", r."definition"
+      `select a."sales_channel_id", a."product_rule_id", a."applied_rule_version", r."name", r."definition"
          from "website_rule_attachments" a join "product_rules" r on r."id" = a."product_rule_id"
         where a."sales_channel_id" = ?`,
       [salesChannelId],
@@ -828,6 +839,20 @@ export class WebsiteRuleService {
       }
     }
     return changed;
+  }
+
+  /**
+   * Issue #3495 — every product was evaluated on these channels under this version of the rule. A
+   * version applied meanwhile has its own evaluation still to come.
+   */
+  async #checked(channelIds: readonly string[], ruleId: string, ruleVersion: number): Promise<void> {
+    await this.#em()
+      .getConnection()
+      .execute(
+        `update "website_rule_attachments" set "left_offs_checked_at" = now()
+          where "sales_channel_id" = any(?::uuid[]) and "product_rule_id" = ? and "applied_rule_version" = ?`,
+        [uuidArray(channelIds), ruleId, ruleVersion],
+      );
   }
 
   /** Issue #3495 — products the rule does not have to add any more are no longer listed as left off. */

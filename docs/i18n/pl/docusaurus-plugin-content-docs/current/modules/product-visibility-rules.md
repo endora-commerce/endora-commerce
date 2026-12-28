@@ -189,7 +189,7 @@ włączony.
 
 | Metoda i ścieżka | Co robi |
 | --- | --- |
-| `GET /overview` | waluty ze wskazaniem i jego stanem, kategorie, skutek każdej roli, to, czy obsługuje zapytania ofertowe (`handlesQuoteRequests`), i jej ostrzeżenia, reguły produktów i ich kanały, każdy z liczbą pominiętych produktów (`leftOffCount`) |
+| `GET /overview` | waluty ze wskazaniem i jego stanem, kategorie, skutek każdej roli, to, czy obsługuje zapytania ofertowe (`handlesQuoteRequests`), i jej ostrzeżenia, reguły produktów i ich kanały, każdy z liczbą pominiętych produktów i czasem sprawdzenia (`leftOff`, `null` do pierwszego sprawdzenia) |
 | `POST /categories`, `PATCH /categories/:id`, `DELETE /categories/:id` | kategorie (`If-Match` z wersją) |
 | `PUT /role-mappings/:roleId` | `{ "target": { "kind": "category", "categoryId": "…" } }`, `{ "target": { "kind": "unrestricted" } }` albo `{ "target": null }` |
 | `PUT /designations/:currencyCode`, `DELETE /designations/:currencyCode` | wskazanie `{ "priceListId", "salesChannelId" }` albo powrót do cennika bazowego |
@@ -268,7 +268,9 @@ W kanale z regułą reguła jest jedynym, kto zapisuje przynależność produkt�
 - Produkt spełniający regułę pozostaje poza kanałem, dopóki jego klucz URL ma tam inny produkt. Reguła
   dodaje pozostałe. Przy kanale na stronie *Reguły witryn* widać wtedy liczbę pominiętych produktów
   i można otworzyć ich listę z kluczem, drugim produktem i odnośnikiem do miejsca, w którym zmienia się
-  klucz; produkt, którego nie możesz zobaczyć, jest policzony, ale nie nazwany. Dziennik serwera dostaje
+  klucz; produkt, którego nie możesz zobaczyć, jest policzony, ale nie nazwany. Widać też,
+  kiedy ostatnio sprawdzono wszystkie produkty, albo „jeszcze nie sprawdzono”: do pierwszego sprawdzenia
+  po aktualizacji, dołączeniu lub zmianie reguły albo ponownym włączeniu modułu. Dziennik serwera dostaje
   ostrzeżenie z liczbą pominiętych i kilkoma pierwszymi.
   Nadaj produktowi własny klucz w tym kanale (można to zrobić przed dodaniem), a reguła go doda. Gdy
   zmieni się zamiast tego klucz drugiego produktu, pominięty doda cogodzinne sprawdzenie.

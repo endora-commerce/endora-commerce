@@ -604,8 +604,12 @@ export const productVisibilityOverviewResponseSchema = z.object({
       salesChannelId: uuidSchema,
       productRuleId: uuidSchema,
       attachedAt: isoDateTimeSchema,
-      /** Issue #3495 — products that meet the rule and could not be added to the channel. */
-      leftOffCount: z.number().int().nonnegative(),
+      /**
+       * Issue #3495 — how many products meet the rule and could not be added to the channel, and when
+       * every product was last checked. `null` until that has been done: after an attach, a change of
+       * the rule, an upgrade, or the module being switched on again.
+       */
+      leftOff: z.object({ count: z.number().int().nonnegative(), checkedAt: isoDateTimeSchema }).nullable(),
     }),
   ),
 });
@@ -691,8 +695,8 @@ export const websiteRuleLeftOffQuerySchema = z.object({
 export type WebsiteRuleLeftOffQuery = z.infer<typeof websiteRuleLeftOffQuerySchema>;
 
 /**
- * The products that meet a channel's rule and could not be added to it, with the reason. `total`
- * counts all of them. A product the caller may not see is not in `items`: `hidden` is how many such
+ * The products that meet a channel's rule and could not be added to it, with the reason; none while
+ * `checkedAt` is `null` (not checked yet). `total` counts all of them. A product the caller may not see is not in `items`: `hidden` is how many such
  * products the page holds.
  */
 export const websiteRuleLeftOffResponseSchema = z.object({
@@ -716,6 +720,7 @@ export const websiteRuleLeftOffResponseSchema = z.object({
     }),
   ),
   hidden: z.number().int().nonnegative(),
+  checkedAt: isoDateTimeSchema.nullable(),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
   total: z.number().int().nonnegative(),

@@ -22,8 +22,8 @@ function product(id: string, overrides: Partial<CatalogProductRecord> = {}): Cat
 function deps(overrides: Partial<ProductRuleGovernanceDeps> = {}): ProductRuleGovernanceDeps {
   return {
     rules: {
-      governedChannels: async () => [{ salesChannelId: G, productRuleId: 'r1', productRuleName: 'Featured', definition: DEF }],
-      governingFor: async (channelId) => (channelId === G ? { salesChannelId: G, productRuleId: 'r1', productRuleName: 'Featured', definition: DEF } : null),
+      governedChannels: async () => [{ salesChannelId: G, productRuleId: 'r1', productRuleName: 'Featured', ruleVersion: 1, definition: DEF }],
+      governingFor: async (channelId) => (channelId === G ? { salesChannelId: G, productRuleId: 'r1', productRuleName: 'Featured', ruleVersion: 1, definition: DEF } : null),
       meetsRule: async (channelId, ids) => (channelId === G ? new Map(ids.map((id) => [id, id === P1])) : null),
     },
     membership: () => ({ filterEntityIdsInChannel: async (_c, _t, ids) => ids.filter((id) => id === P1) }),

@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { WebsiteRuleLeftOffResponse } from '@endora-commerce/contracts';
 import { ModalDialog, PaginationFooter } from '@endora-commerce/admin-kit/components';
-import type { PageSizeOption } from '@endora-commerce/admin-kit/lib';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { formatDateTime, type PageSizeOption } from '@endora-commerce/admin-kit/lib';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Button, DetailSkeleton } from '@endora-commerce/admin-kit/ui';
 import { productVisibilityClient } from '../api.js';
 
@@ -31,6 +31,7 @@ export interface LeftOffDialogProps {
  */
 export function LeftOffDialog({ salesChannelId, channelName, onClose }: LeftOffDialogProps): ReactNode {
   const t = useTranslation('product_visibility_rules');
+  const { language } = useTranslationContext();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(FIRST_PAGE_SIZE);
   const [attempt, setAttempt] = useState(0);
@@ -84,7 +85,10 @@ export function LeftOffDialog({ salesChannelId, channelName, onClose }: LeftOffD
           ) : null
         ) : (
           <>
-            {data.total === 0 ? <p className="text-sm">{t('rules.leftOff.none')}</p> : null}
+            <p className="text-xs text-muted-foreground">
+              {data.checkedAt === null ? t('rules.channels.leftOffUnknown') : t('rules.channels.checked', { time: formatDateTime(data.checkedAt, language) })}
+            </p>
+            {data.checkedAt !== null && data.total === 0 ? <p className="text-sm">{t('rules.leftOff.none')}</p> : null}
             {data.items.length > 0 ? (
               <ul className="divide-y divide-border">
                 {data.items.map((item) => (

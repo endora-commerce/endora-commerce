@@ -263,8 +263,11 @@ export function websiteRuleChangeCommand(
       rule.definition = preview.definition;
       rule.version += 1;
       const attachments = await em.find(WebsiteRuleAttachment, { productRuleId: rule.id });
-      for (const a of attachments) a.appliedRuleVersion = rule.version;
-      // What the former conditions left off; the apply job writes what the new ones do.
+      for (const a of attachments) {
+        a.appliedRuleVersion = rule.version;
+        // What the former conditions left off goes; the apply job writes what the new ones do.
+        a.leftOffsCheckedAt = null;
+      }
       await em.nativeDelete(WebsiteRuleLeftOff, { salesChannelId: { $in: channelIds } });
       preview.status = 'applied';
       await em.flush();

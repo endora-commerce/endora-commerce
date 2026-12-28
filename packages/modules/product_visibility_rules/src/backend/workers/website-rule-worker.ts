@@ -157,6 +157,17 @@ export function createPresenceEpochs(redis: Redis | undefined): PresenceEpochs {
 }
 
 /**
+ * Whether the memberships and the left-off products were evaluated since the module's presence last
+ * changed. Without a queue connection nothing evaluates in the background and nothing is recorded:
+ * what is stored is what there is.
+ */
+export async function evaluatedSincePresenceChange(redis: Redis | undefined): Promise<boolean> {
+  if (redis === undefined) return true;
+  const epochs = createPresenceEpochs(redis);
+  return (await epochs.reconciledEpoch()) === (await epochs.presenceEpoch());
+}
+
+/**
  * One website-rule pass at a time across processes. `exclusive` runs `work` while this process holds
  * the lock, handing it the pass's fence, and answers `{ ran: false }` without running it when
  * another process holds it.

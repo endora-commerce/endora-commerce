@@ -67,11 +67,13 @@ function overview(): ProductVisibilityOverviewResponse {
       { id: RULE_EVIL, name: EVIL, version: 1 },
     ],
     websiteRuleAttachments: [
-      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z', leftOffCount: state.leftOff === null ? 0 : state.leftOff.total },
-      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z', leftOffCount: 0 }] : []),
+      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z', leftOff: state.notChecked ? null : { count: state.leftOff?.total ?? 0, checkedAt: CHECKED } },
+      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z', leftOff: { count: 0, checkedAt: CHECKED } }] : []),
     ],
   };
 }
+
+const CHECKED = '2026-11-22T10:00:00.000Z';
 
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown; headers?: unknown }>,
@@ -88,6 +90,7 @@ const state = vi.hoisted(() => ({
   attributes: 'listed' as 'listed' | 'empty',
   attributesGate: null as null | Promise<void>,
   /** What the channel's rule could not add to it; `null`: nothing. */
+  notChecked: false,
   leftOff: null as null | { items: unknown[]; hidden: number; total: number },
 }));
 
@@ -130,7 +133,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
         }
         if (url.includes('/left-off?')) {
           const query = new URL(url, 'http://x').searchParams;
-          return { data: { ...state.leftOff, page: Number(query.get('page')), pageSize: Number(query.get('pageSize')) } };
+          return { data: { ...state.leftOff, checkedAt: CHECKED, page: Number(query.get('page')), pageSize: Number(query.get('pageSize')) } };
         }
         const rule = /\/product-rules\/([^/]+)$/.exec(url);
         if (rule) return { data: savedRules[rule[1]!] };
@@ -221,6 +224,7 @@ describe('WebsiteRulesPage (T073)', () => {
     setMobileViewport(false);
     state.calls.length = 0;
     state.leftOff = null;
+    state.notChecked = false;
     state.previewAnswers = [
       { status: 'pending', counts: {} },
       { status: 'ready', counts: { [CHANNEL_Y]: { join: 12, leave: 3 } } },
@@ -438,9 +442,17 @@ describe('WebsiteRulesPage (T073)', () => {
       return screen.findByRole('dialog');
     }
 
-    it('says nothing while the rule added every product', async () => {
+    it('says that the channel was not checked yet, not that nothing is left off', async () => {
+      state.notChecked = true;
       render();
-      await screen.findByRole('region', { name: k('rules.channels.title') });
+      expect(await screen.findByText(k('rules.channels.leftOffUnknown'))).toBeInTheDocument();
+      expect(screen.queryByText(k('rules.channels.leftOffNone'))).toBeNull();
+      expect(screen.queryByRole('button', { name: k('rules.channels.leftOffNamed') })).toBeNull();
+    });
+
+    it('says when the check found nothing left off', async () => {
+      render();
+      expect(await screen.findByText(k('rules.channels.leftOffNone'))).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: k('rules.channels.leftOffNamed') })).toBeNull();
     });
 
@@ -448,6 +460,7 @@ describe('WebsiteRulesPage (T073)', () => {
       state.leftOff = { items: [row(), row({ productId: HOLDER, name: 'Saw', conflicts: [{ key: 'pila', languageCode: 'pl-PL', former: true }] })], hidden: 0, total: 2 };
       const dialog = await openLeftOff();
       expect(await within(dialog).findByText('drill')).toBeInTheDocument();
+      expect(within(dialog).getByText(k('rules.channels.checked'))).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Old drill' })).toHaveAttribute('href', `/catalog/products/${HOLDER}?scope=channel&channel=${CHANNEL_X}&field=urlKey`);
       const change = within(dialog).getAllByRole('link', { name: k('rules.leftOff.changeNamed') });
       expect(change.map((link) => link.getAttribute('href'))).toEqual([

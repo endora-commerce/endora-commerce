@@ -42,6 +42,7 @@ import {
   createPresenceEpochs,
   createWebsiteRulePassLock,
   createWebsiteRuleProducer,
+  evaluatedSincePresenceChange,
   recordPresenceTransitions,
   startWebsiteRuleWorker,
   type WebsiteRuleProducer,
@@ -143,7 +144,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     productVisibilityConfig: ctx
       .asFunction(
-        ({ emFactory, commandBus, productVisibilityFlagsScheduler }: ProductVisibilityRulesCradle) =>
+        ({ emFactory, commandBus, redis, productVisibilityFlagsScheduler }: ProductVisibilityRulesCradle) =>
           new VisibilityConfigService({
             emFactory,
             commandBus,
@@ -151,6 +152,7 @@ export function registerModule(ctx: ModuleContext): void {
             roles: () => lazyPort<AdminRolePort>(ctx, 'adminRolePort'),
             prices: () => lazyPort<CatalogueReferencePricePort>(ctx, 'catalogueReferencePricePort'),
             flagsScheduler: productVisibilityFlagsScheduler,
+            websiteRulesCurrent: () => evaluatedSincePresenceChange(redis),
           }),
       )
       .singleton(),
@@ -161,7 +163,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     productVisibilityWebsiteRules: ctx
       .asFunction(
-        ({ emFactory, commandBus, eventBus, productVisibilityWebsiteRulesProducer }: ProductVisibilityRulesCradle) =>
+        ({ emFactory, commandBus, eventBus, redis, productVisibilityWebsiteRulesProducer }: ProductVisibilityRulesCradle) =>
           new WebsiteRuleService({
             emFactory,
             commandBus,
@@ -173,6 +175,7 @@ export function registerModule(ctx: ModuleContext): void {
             prices: () => lazyPort<CatalogueReferencePricePort>(ctx, 'catalogueReferencePricePort'),
             governor: websiteRuleGovernor,
             jobs: productVisibilityWebsiteRulesProducer,
+            current: () => evaluatedSincePresenceChange(redis),
             log: ctx.log,
           }),
       )
