@@ -2780,6 +2780,7 @@
   "history.loadedMore": "Do listy dodano wcześniejsze zmiany: {count}.",
   "history.error.load": "Nie udało się wczytać historii zmian. Spróbuj ponownie.",
   "history.actor.system": "System",
+  "history.actor.customer": "Klient",
   "history.actor.deleted": "Były administrator",
   "history.status.from": "z",
   "history.status.to": "na",

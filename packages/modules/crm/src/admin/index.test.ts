@@ -54,6 +54,8 @@ describe('crm admin contributions', () => {
     ).toEqual([
       ['/crm/opportunities', 'crm:read'],
       ['/crm/opportunities/new', 'crm:write'],
+      // `specs/224-crm-stalled-opportunities/` — the list with *Stalled only* fixed on.
+      ['/crm/opportunities/stalled', 'crm:read'],
       ['/crm/opportunities/:id', 'crm:read'],
       ['/crm/workflow', 'crm:configure'],
       // Issue #1559: the workflow configuration's tabs are routes of their own.
@@ -125,7 +127,7 @@ describe('crm admin contributions', () => {
       expect(nav.get(key)?.whenSetting, key).toBeUndefined();
     }
     const actions = new Map((manifest.actions ?? []).map((action) => [action.id, action]));
-    for (const id of ['open-opportunities', 'new-opportunity', 'open-opportunity-board']) {
+    for (const id of ['open-opportunities', 'new-opportunity', 'open-opportunity-board', 'open-stalled-opportunities']) {
       expect(actions.get(id)?.whenSetting, id).toEqual(mode(false));
     }
     expect(actions.get('open-quotes-board')).toMatchObject({
@@ -140,6 +142,19 @@ describe('crm admin contributions', () => {
     // The flag every condition names is declared a surface flag, or the composition refuses it.
     const setting = manifest.settings?.settings.find((entry) => entry.code === 'crm.quote_led_mode');
     expect(setting).toMatchObject({ valueType: 'boolean', surfaceFlag: true });
+  });
+
+  it('offers the stalled list in the palette, under Hourglass, after the workflow (`specs/224-crm-stalled-opportunities/`)', () => {
+    const action = (manifest.actions ?? []).find((entry) => entry.id === 'open-stalled-opportunities');
+    expect(action).toMatchObject({
+      labelKey: 'actions.openStalledOpportunities.label',
+      descriptionKey: 'actions.openStalledOpportunities.description',
+      keywordsKey: 'actions.openStalledOpportunities.keywords',
+      icon: 'Hourglass',
+      targetRoute: '/crm/opportunities/stalled',
+      requiredPermission: 'crm:read',
+      weight: 327,
+    });
   });
 
   it('points every sidebar row and every palette action at a route it declares', () => {
@@ -164,6 +179,8 @@ describe('crm admin contributions', () => {
       // The two configuration screens the sidebar lists (issue #516).
       'open-crm-tags',
       'open-crm-workflow',
+      // `specs/224-crm-stalled-opportunities/` — the stalled list; absent in quote-led mode (OQ-9).
+      'open-stalled-opportunities',
     ]);
     for (const action of actions) {
       expect(paths.has(action.targetRoute), action.id).toBe(true);

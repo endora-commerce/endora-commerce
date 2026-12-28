@@ -36,7 +36,7 @@ import type {
   CustomerAccountCommandPort,
   PersonalOrganizationPort,
 } from '@endora-commerce/contracts';
-import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
+import { withSystemScope, withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 // `dist`, not `src` (feature 146): see `test/helpers/customer-account-ports.ts` —
 // a source-evaluated `CustomerAccount` makes `QuoteRequestAccountPolicy`'s
 // transitive parent ambiguous and the ORM refuses to initialise.
@@ -1688,7 +1688,7 @@ describe('CustomerDeletionService', () => {
       expect(marker.objectType).toBe('customer_account');
       expect([marker.actorAdminUserId ?? null, marker.actorCustomerAccountId ?? null]).toEqual([null, null]);
       expect(Object.keys(marker.stateAfter ?? {}).sort()).toEqual(
-        ['byObjectType', 'objectIds', 'reason', 'rowsChanged', 'rowsInScope'],
+        ['byObjectType', 'objectIds', 'outsideTargets', 'reason', 'rowsChanged', 'rowsInScope'],
       );
       expect(marker.stateAfter).toMatchObject({
         reason: 'anonymization',
@@ -1707,7 +1707,7 @@ describe('CustomerDeletionService', () => {
       expect(await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id })).toHaveLength(1);
     });
 
-    it('I-844-3 — rows about other objects are byte-identical, the subject’s own actions on them included (AC-844-3)', async () => {
+    it('I-844-3 — rows about other objects keep their state byte-identical; on them only the subject’s IP address and browser are erased (AC-844-3, #3585)', async () => {
       const svc = redactingService();
       const { c } = await subjectWithHistory();
       const other = await makePersonalCustomer();
@@ -1720,6 +1720,7 @@ describe('CustomerDeletionService', () => {
       audit.recordWithin(em, {
         actorAdminUserId: actor.adminUserId, action: 'customer_account.profile_updated',
         objectType: 'customer_account', objectId: other.id, stateAfter: { email: other.email },
+        ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA,
       });
       await em.flush();
       const untouched = await rowsAbout([elsewhere, other.id]);
@@ -1728,10 +1729,159 @@ describe('CustomerDeletionService', () => {
       await svc.sweep(0, new Date(Date.now() + 60_000));
 
       em.clear();
-      expect(await rowsAbout([elsewhere, other.id])).toEqual(untouched);
+      const after = await rowsAbout([elsewhere, other.id]);
+      // The order's row keeps its state, action, object and time; the subject's
+      // IP address and browser are erased. The other account's row is the operator's.
+      expect(after).toEqual(
+        untouched.map((r) =>
+          r.object_id === elsewhere ? { ...r, ip_address: AUDIT_ERASED_MARKER, user_agent: AUDIT_ERASED_MARKER } : r,
+        ),
+      );
+      expect(after.find((r) => r.object_id === elsewhere)!.state_after).toEqual({
+        deliveryAddress: { street: PERSONAL.street },
+        email: PERSONAL.email,
+      });
       // Scope, said once: these stores keep their own copies and are follow-ups
       // of #844, one per owner. Widening the scope is a change to this list.
       expect(['webhook_deliveries', 'cart_audit_entries', 'return_*', 'newsletter_*', 'form_entries']).toHaveLength(5);
+    });
+
+    /**
+     * Issue #3585 — the rows a customer caused that name it in a column the
+     * redaction did not read before: no actor (0.109.0 and earlier), the
+     * impersonated column, an escape-hatch row's state, and its own Commands
+     * about objects that are not its own (0.111.0 to 0.116.0).
+     */
+    it('I-3585-1 — the network details of the rows the subject caused are erased wherever they sit; an operator’s and another subject’s stay', async () => {
+      const svc = redactingService();
+      const { c, org } = await subjectWithHistory();
+      const company = await makeCustomer();
+      const stranger = await makePersonalCustomer();
+      const hatch = (actorId: string, organizationId: string | null) => ({
+        scope: organizationId === null ? 'system' : 'organization',
+        reason: 'customers: resolve the signed-in account across organizations',
+        organizationId,
+        module: 'customers',
+        entryPoint: 'GET /api/v1/me',
+        actor: { kind: 'customer', id: actorId, context: null },
+        occurrences: 1,
+      });
+      const net = { ipAddress: SUBJECT_IP, userAgent: SUBJECT_UA };
+      const preferenceId = randomUUID();
+      const orderId = randomUUID();
+      const impersonatedOrderId = randomUUID();
+      const strangerPreferenceId = randomUUID();
+      const writes = [
+        { ...net, impersonatedCustomerAccountId: c.id, action: 'quick_order.default_preference.update',
+          objectType: 'QuickOrderDefaultPreference', objectId: preferenceId,
+          stateAfter: { scope: 'customer', scopeId: c.id, mode: 'last_used' } },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'tenant_scope', objectId: 'system', requestId: 'req-3585-hatch-system',
+          stateAfter: hatch(c.id, null) },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'organization', objectId: org.id, stateAfter: hatch(c.id, org.id) },
+        { ipAddress: SUBJECT_IP, action: 'customer_account.authentication_throttled', objectType: 'customer_account', objectId: c.id,
+          stateAfter: { attempts: 5 } },
+        { ipAddress: SUBJECT_IP, action: 'mfa.enabled', objectType: 'customer_account', objectId: c.id },
+        { ipAddress: SUBJECT_IP, action: 'mfa.org_enforced', objectType: 'organization', objectId: org.id, stateAfter: { enforced: true } },
+        { ipAddress: SUBJECT_IP, action: 'mfa.org_enforced', objectType: 'organization', objectId: company.organizationId, stateAfter: { enforced: true } },
+        { ...net, actorCustomerAccountId: c.id, action: 'order.placed', objectType: 'order', objectId: orderId,
+          stateAfter: { email: PERSONAL.email } },
+        { actorAdminUserId: actor.adminUserId, impersonatedCustomerAccountId: c.id, ipAddress: OPERATOR_IP, userAgent: OPERATOR_UA,
+          action: 'order.placed', objectType: 'order', objectId: impersonatedOrderId, stateAfter: { email: PERSONAL.email } },
+        // Another subject's rows of the same shapes.
+        { ...net, impersonatedCustomerAccountId: stranger.id, action: 'quick_order.default_preference.update',
+          objectType: 'QuickOrderDefaultPreference', objectId: strangerPreferenceId, stateAfter: { scopeId: stranger.id } },
+        { ...net, action: 'tenant.escape_hatch', objectType: 'tenant_scope', objectId: 'system', requestId: 'req-3585-hatch-stranger',
+          stateAfter: hatch(stranger.id, null) },
+      ];
+      for (const write of writes) audit.recordWithin(em, write);
+      await em.flush();
+      const watched = [preferenceId, orderId, impersonatedOrderId, strangerPreferenceId, company.organizationId, c.id, org.id];
+      const hatchRows = async () =>
+        em.execute<Row[]>(
+          `select "id", "action", "object_type", "object_id", "acted_at", "actor_admin_user_id",
+                  "actor_customer_account_id", "request_id", "state_before", "state_after", "ip_address", "user_agent"
+             from "audit_log_entries" where "request_id" in ('req-3585-hatch-system', 'req-3585-hatch-stranger') order by "request_id"`,
+        );
+      const before = [...(await rowsAbout(watched)), ...(await hatchRows())];
+      await svc.softDelete(c.id, actor);
+
+      await svc.sweep(0, new Date(Date.now() + 60_000));
+
+      em.clear();
+      const after = [...(await rowsAbout(watched)), ...(await hatchRows())];
+      const one = (rows: Row[], action: string, objectId: string, requestId?: string) =>
+        rows.find((r) => r.action === action && r.object_id === objectId && (requestId === undefined || r.request_id === requestId))!;
+      const net3 = (r: Row) => [r.ip_address, r.user_agent];
+      const E = AUDIT_ERASED_MARKER;
+      // Beyond the targets: the state byte-identical, the network details erased.
+      for (const [action, objectId, requestId] of [
+        ['quick_order.default_preference.update', preferenceId],
+        ['tenant.escape_hatch', 'system', 'req-3585-hatch-system'],
+        ['order.placed', orderId],
+      ] as const) {
+        const was = one(before, action, objectId, requestId);
+        expect(one(after, action, objectId, requestId), action).toEqual({ ...was, ip_address: E, user_agent: E });
+      }
+      // The escape-hatch reason and module survive.
+      expect(one(after, 'tenant.escape_hatch', 'system', 'req-3585-hatch-system').state_after).toMatchObject({
+        reason: 'customers: resolve the signed-in account across organizations',
+        module: 'customers',
+      });
+      // About the subject's account and personal organization.
+      expect(net3(one(after, 'tenant.escape_hatch', org.id))).toEqual([E, E]);
+      expect(net3(one(after, 'customer_account.authentication_throttled', c.id))).toEqual([E, null]);
+      expect(net3(one(after, 'mfa.enabled', c.id))).toEqual([E, null]);
+      expect(net3(one(after, 'mfa.org_enforced', org.id))).toEqual([E, null]);
+      // A company organization is not the subject's.
+      expect(one(after, 'mfa.org_enforced', company.organizationId)).toEqual(one(before, 'mfa.org_enforced', company.organizationId));
+      // An operator named as the actor keeps the operator's address.
+      expect(one(after, 'order.placed', impersonatedOrderId)).toEqual(one(before, 'order.placed', impersonatedOrderId));
+      expect(net3(one(after, 'customer_account.blocked', c.id))).toEqual([OPERATOR_IP, OPERATOR_UA]);
+      // Another subject's rows are byte-identical.
+      expect(one(after, 'quick_order.default_preference.update', strangerPreferenceId)).toEqual(
+        one(before, 'quick_order.default_preference.update', strangerPreferenceId),
+      );
+      expect(one(after, 'tenant.escape_hatch', 'system', 'req-3585-hatch-stranger')).toEqual(
+        one(before, 'tenant.escape_hatch', 'system', 'req-3585-hatch-stranger'),
+      );
+      const [marker] = await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id });
+      expect(marker!.stateAfter).toMatchObject({ outsideTargets: { rowsInScope: 3, rowsChanged: 3 } });
+    });
+
+    it('I-3585-2 — the redaction writes audit_log_entries and no other table: consents and withdrawal statements stay in their own stores', async () => {
+      const svc = redactingService();
+      const { c } = await subjectWithHistory();
+      await svc.softDelete(c.id, actor);
+      // Per-table write counts of this test's own transaction, which every
+      // statement below runs in.
+      const writesByTable = async () =>
+        new Map(
+          (
+            await em.execute<Array<{ relname: string; n: string }>>(
+              `select "relname", ("n_tup_ins" + "n_tup_upd" + "n_tup_del")::text as "n" from "pg_stat_xact_user_tables"`,
+            )
+          ).map((r) => [r.relname, Number(r.n)]),
+        );
+      await em.flush();
+      const before = await writesByTable();
+
+      await withSystemScope('test: #3585', () =>
+        new AuditRedactionService(() => em, audit).redact({
+          reason: 'anonymization',
+          subject: { objectType: 'customer_account', objectId: c.id },
+          subjectActorAccountId: c.id,
+          subjectPersonalOrganizationId: c.organizationId,
+          networkDetailsOutsideTargets: 'subject-caused',
+          targets: [
+            { objectType: 'customer_account', objectIds: [c.id] },
+            { objectType: 'organization', objectIds: [c.organizationId] },
+          ],
+        }),
+      );
+
+      const after = await writesByTable();
+      const written = [...after].filter(([table, n]) => n !== (before.get(table) ?? 0)).map(([table]) => table);
+      expect(written).toEqual(['audit_log_entries']);
     });
 
     it('I-844-4 — the organization.anonymized and address.anonymized rows the same sweep wrote are left as their owners wrote them', async () => {
@@ -1777,7 +1927,11 @@ describe('CustomerDeletionService', () => {
 
       em.clear();
       expect(textOf(await rowsAbout([c.id]))).not.toContain(PERSONAL.email);
-      expect(await rowsAbout([company.id])).toEqual(companyRows);
+      // The company's rows keep their state; the IP address the member's own
+      // Command recorded on them is the member's, and is erased (#3585).
+      expect(await rowsAbout([company.id])).toEqual(
+        companyRows.map((r) => (r.actor_customer_account_id === c.id ? { ...r, ip_address: AUDIT_ERASED_MARKER } : r)),
+      );
       const [marker] = await em.find(AuditLogEntry, { action: 'audit.redacted', objectId: c.id });
       expect(Object.keys((marker!.stateAfter as { objectIds: object }).objectIds)).toEqual(['customer_account']);
     });

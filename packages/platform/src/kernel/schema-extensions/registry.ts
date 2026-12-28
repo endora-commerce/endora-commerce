@@ -22,11 +22,21 @@ import type { MigrationOwnership } from '../../lifecycle/services/migration-owne
  */
 const projections = new WeakMap<ColumnExtension, { readonly name: string; readonly entity: object }>();
 
+/** Which deployment a migration order was computed for, and where every deployment's tree is. */
+export interface MigratedDeployment {
+  /** The directory holding `apps/`. */
+  readonly deploymentRoot: string;
+  /** `null` for bare core. */
+  readonly deployment: string | null;
+}
+
 /** What the verifier needs beside the declarations: who owns each host, and their chains. */
 export interface SchemaExtensionContext {
   readonly declarations: readonly ColumnExtension[];
   readonly hosts: ExtensibleHostSet;
   readonly ownership: MigrationOwnership | null;
+  /** Absent when the configuration was given no deployment root. */
+  readonly migrated?: MigratedDeployment | undefined;
 }
 
 let active: SchemaExtensionContext = { declarations: [], hosts: new Map(), ownership: null };

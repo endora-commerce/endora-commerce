@@ -163,6 +163,8 @@ import { OpportunityListViewService } from './services/opportunity-list-view-ser
 import { WorkflowConfigService } from './services/workflow-config-service.js';
 import { WorkflowReadService } from './services/workflow-read-service.js';
 import { eventReminderTick, startEventReminders } from './workers/event-reminder-worker.js';
+import { opportunityStallTick, startOpportunityStalls } from './workers/opportunity-stall-worker.js';
+import { OpportunityStallService } from './services/opportunity-stall-service.js';
 import {
   createValueRecalculationProducer,
   startValueRecalculation,
@@ -179,6 +181,8 @@ import { CrmMessageReadBaseline } from './entities/crm-message-read-baseline.ent
 import { CrmOpportunityMessageRead } from './entities/crm-opportunity-message-read.entity.js';
 import { CrmOpportunityLink } from './entities/crm-opportunity-link.entity.js';
 import { CrmOpportunityReference } from './entities/crm-opportunity-reference.entity.js';
+import { CrmOpportunityStall } from './entities/crm-opportunity-stall.entity.js';
+import { OpportunityStallMarks } from './services/opportunity-stall-marks.js';
 import { CrmOpportunityStatus } from './entities/crm-opportunity-status.entity.js';
 import { CrmOpportunityStatusHistory } from './entities/crm-opportunity-status-history.entity.js';
 import { CrmOpportunityStatusTransition } from './entities/crm-opportunity-status-transition.entity.js';
@@ -270,6 +274,19 @@ export function registerModule(ctx: ModuleContext): void {
       withSystemScopeActingFor(adminUserId, "crm: whether a message's recipient sees the quote", async () =>
         (await crmQuotePort.findById(quoteRequestId)) !== null,
       ),
+  });
+  // `analytics`' reporting time zone, or UTC while it is off (`degrades-without`, #474) — one
+  // reader for the analytics figures, overdue and the list's date filters
+  // (`specs/224-crm-stalled-opportunities/` FR-004, FR-035).
+  const crmReportingTimeZone = reportingTimeZoneOf({
+    present: () => effectiveState.isPresent('analytics'),
+    port: lazyPort<ReportingTimeZonePort>(ctx, 'reportingTimeZonePort'),
+  });
+  // `specs/224-crm-stalled-opportunities/` FR-030 – FR-033 — the stalled and overdue marks and
+  // filters of the list and the board, from the one definition.
+  const crmStallMarks = new OpportunityStallMarks({
+    reportingTimeZone: crmReportingTimeZone,
+    quoteLedOn: () => crmQuoteLedGuard.modeOn(),
   });
   // --- What another module owns (research N-R3, N-R13) ----------------------
   // A linked Order or Quote Request, and a mentioned Order or Product, are
@@ -613,6 +630,7 @@ export function registerModule(ctx: ModuleContext): void {
           new OpportunityService({
             quoteLedQuotes: crmQuoteLedQuotes,
             quoteLed: crmQuoteLedGuard,
+            stallMarks: crmStallMarks,
             emFactory,
             commandBus,
             workflowRead: crmWorkflowReadService,
@@ -718,6 +736,7 @@ export function registerModule(ctx: ModuleContext): void {
             carryingEveryTag: (tagIds) => crmTagService.carryingEvery(tagIds),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            stallMarks: crmStallMarks,
           }),
       )
       .singleton(),
@@ -1358,10 +1377,7 @@ export function registerModule(ctx: ModuleContext): void {
             adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
             summarize: (rows) => crmOpportunityService.summarize(rows),
             // `analytics`' reporting time zone, or UTC while it is off (`degrades-without`, #474).
-            reportingTimeZone: reportingTimeZoneOf({
-              present: () => effectiveState.isPresent('analytics'),
-              port: lazyPort<ReportingTimeZonePort>(ctx, 'reportingTimeZonePort'),
-            }),
+            reportingTimeZone: crmReportingTimeZone,
           }),
       )
       .singleton(),
@@ -1648,6 +1664,59 @@ export function registerModule(ctx: ModuleContext): void {
   });
   // --- end of Events, the Calendar and reminders ---------------------------------
 
+  // --- Stalled opportunities (`specs/224-crm-stalled-opportunities/`) ---------------
+  // A sweep, as the reminders are: the opportunities, their statuses and their history are the
+  // schedule, and a pass records one fact per stay that passed its status's idle threshold before
+  // it tells anybody. Who is told is read when it is told — the assignee, else the representative
+  // the default-assignee rule picks for the Organization today, each only if `admin_users` says
+  // they are active, `admin_roles` that they hold `crm:read` and `organizations` that they reach
+  // the Organization. The bell is this module's notifier, which decides `admin_notifications`'
+  // presence itself. No new port and no new manifest edge.
+  ctx.di.register({
+    crmOpportunityStallService: ctx
+      .asFunction(
+        ({ emFactory, commandBus, crmNotifier, crmOpportunityAssignmentService }: CrmCradle) =>
+          new OpportunityStallService({
+            emFactory,
+            commandBus,
+            adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+            permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+            canReach: createAdminReach(lazyPort<AdminTenantScopePort>(ctx, 'adminTenantScopePort')),
+            defaultRepresentative: (organizationId) =>
+              crmOpportunityAssignmentService.resolveDefault(organizationId, null),
+            notifier: crmNotifier,
+            quoteLedOn: () => crmQuoteLedGuard.modeOn(),
+            log: (message, context) => ctx.log.warn(context, message),
+          }),
+      )
+      .singleton(),
+    // What one tick of the clock runs — registered, so that what a test drives is what the
+    // consumer runs: presence first, then one pass.
+    crmOpportunityStallTick: ctx
+      .asFunction(({ crmOpportunityStallService }: StallsCradle) =>
+        opportunityStallTick({
+          stalls: crmOpportunityStallService,
+          isPresent: () => effectiveState.isPresent('crm'),
+          log: ctx.log,
+        }),
+      )
+      .singleton(),
+  });
+  // The clock, on the reminders' terms: `ctx.worker`, and only where the host consumes queues.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<StallsCradle & ValueCradle>();
+    await startOpportunityStalls({
+      tick: cradle.crmOpportunityStallTick,
+      isPresent: () => effectiveState.isPresent('crm'),
+      hasWork: () => cradle.crmOpportunityStallService.hasStallWork(),
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+  });
+  // --- end of Stalled opportunities ------------------------------------------------
+
   /**
    * The Sales Opportunity record type for admin global search
    * (`specs/150-admin-global-search/`, T037) — a **contribution** hook: it
@@ -1782,6 +1851,12 @@ interface EventsCradle {
   readonly crmCalendarService: CalendarService;
 }
 
+/** What the stalled-opportunities section registers (`specs/224-crm-stalled-opportunities/`). */
+interface StallsCradle {
+  readonly crmOpportunityStallService: OpportunityStallService;
+  readonly crmOpportunityStallTick: () => Promise<void>;
+}
+
 /** What the reminders half of the events section registers and reads. */
 interface RemindersCradle {
   readonly crmEventReminderService: EventReminderService;
@@ -1889,7 +1964,9 @@ function readOrderStatusChange(payload: unknown): OrderStatusChange | null {
  * Quote-led mode (`specs/209-quote-led-crm/`) brought four: the pairing
  * `CrmQuoteOpportunity` (`@OrgScoped` on the quote's buyer), an eleventh child,
  * `CrmQuoteTriggerOutcome`, and two global tables, the trigger mapping
- * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`.
+ * `CrmQuoteTriggerMapping` and the one-off `CrmSeedMark`. Stalled opportunities
+ * (`specs/224-crm-stalled-opportunities/`) brought a twelfth child, the stall facts
+ * `CrmOpportunityStall`.
  */
 export const entities = [
   CrmMessageReadBaseline,
@@ -1901,6 +1978,7 @@ export const entities = [
   CrmOpportunityListSavedView,
   CrmOpportunityMessageRead,
   CrmOpportunityReference,
+  CrmOpportunityStall,
   CrmOpportunityStatus,
   CrmOpportunityStatusHistory,
   CrmOpportunityStatusTransition,

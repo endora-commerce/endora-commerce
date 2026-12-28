@@ -5,6 +5,7 @@ import {
   createModuleContext,
   createModuleRegistrationSink,
   createRootContainer,
+  ErasureGrantRegistry,
 } from '@endora-commerce/platform/composition';
 import { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '../../../src/kernel/index.js';
@@ -29,6 +30,7 @@ function compose(id: string, registerModule: (ctx: ModuleContext) => void) {
       container,
       eventBus: new EventBus(),
       sink: createModuleRegistrationSink(),
+      erasureGrantRegistry: new ErasureGrantRegistry(),
       log: { info: () => {}, warn: () => {}, error: () => {} },
     }),
   );

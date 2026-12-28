@@ -282,6 +282,16 @@ export class CustomerDeletionService {
    * it writes. The entries a customer wrote about the book (before 0.110.0)
    * carry no IP address or user agent and no acting customer, so there was
    * nothing else on them for the redaction to erase.
+   *
+   * Issue #3585 — beyond the named targets, the redaction also erases the IP
+   * address and the user agent of every row the subject caused, wherever it
+   * sits, by the one rule the platform applies: no operator named, and the
+   * subject as the acting customer, the impersonated customer or an
+   * escape-hatch row's customer actor — or, naming nobody, a row about the
+   * account or the personal organization, which is passed for that reason. On
+   * those rows the state, the action, the object and the time stay. The
+   * redaction writes audit rows only; consents and withdrawal statements stay
+   * in their own stores.
    */
   private async redactHistory(customerAccountId: string, organizationId: string | null): Promise<void> {
     const targets: AuditRedactionTarget[] = [
@@ -308,6 +318,10 @@ export class CustomerDeletionService {
       subject: { objectType: 'customer_account', objectId: customerAccountId },
       // Owner ruling on #844: the IP and user agent of the rows it wrote itself.
       subjectActorAccountId: customerAccountId,
+      // Issue #3585: and of every row it caused, wherever the row sits. A
+      // company organization is nobody's personal one, so `null` for a member.
+      subjectPersonalOrganizationId: organizationId,
+      networkDetailsOutsideTargets: 'subject-caused',
       targets: targets.filter((target) => target.objectIds.length > 0),
     });
   }

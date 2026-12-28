@@ -22,6 +22,7 @@ import {
   FileUp,
   Flag,
   FolderPlus,
+  Hourglass,
   Image as ImageIcon,
   Inbox,
   KeyRound,
@@ -189,6 +190,8 @@ const ICON_MAP: Record<KnownIconName, LucideIcon> = {
   // actions: the moderation queue and the reported reviews.
   Star,
   Flag,
+  // `specs/224-crm-stalled-opportunities/` — `crm`'s *Stalled opportunities* palette action.
+  Hourglass,
 };
 
 export function resolveIcon(name: string): LucideIcon {
