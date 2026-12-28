@@ -192,6 +192,23 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A total that went up
+
+The order request can say what the buyer was shown: `expectedTotal`, an `amount` as a
+decimal string and a `currency`. It is the total to pay, with VAT, delivery and the
+payment surcharge, as `POST /api/v1/orders/preview-total` answers it. When the order
+costs more by the time it is placed, or is in another currency, it is refused with
+`409 ORDER_TOTAL_INCREASED`, before anything is reserved or written. A promotion
+ended, or a delivery price rose. `details` carries `expectedTotal`,
+`expectedCurrency`, `total`, `currency` and `cartId`. The same request with the new
+total goes through. An order that costs less goes through as well.
+
+The storefront's checkout always sends the total its summary shows. After the refusal
+the buyer comes back to the checkout and reads the new total there; the order goes
+again only when they place it. A request without the field is not compared, so an
+integration that does not send it is not affected. `orderCommandPort.place` takes the
+field too.
+
 ## A cart changed while it is ordered
 
 Before the payment is opened, placement locks the cart and compares it with the

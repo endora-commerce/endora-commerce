@@ -173,6 +173,8 @@ export interface PlaceOrderPayload {
    * the keys mean is the delivery adapter's business, not this client's.
    */
   shippingAdapterData?: Record<string, unknown>;
+  /** Issue #3654 — the total the buyer was shown: an order that costs more is refused. */
+  expectedTotal?: { amount: string; currency: string };
 }
 
 /** The VAT of an order at one rate, a fraction (`0.23`). */

@@ -7,7 +7,7 @@ import { readAmount, readCount, readCurrency, writeAmount, writeCount, writeCurr
 
 /**
  * Issue #791 — the figures the backend's sentences carried, brought back beside a URL-borne
- * error code as typed values (`specs/conventions/module-i18n.md`). Two refusals carry them:
+ * error code as typed values (`specs/conventions/module-i18n.md`). These refusals carry them:
  *
  * - `LIMIT_INSUFFICIENT` — `available`, `total` and `currency`: the credit limit still
  *   available and the refused order's total, both the placing organization's own figures
@@ -15,7 +15,9 @@ import { readAmount, readCount, readCurrency, writeAmount, writeCount, writeCurr
  * - `PRODUCT_BELOW_MINIMUM_QUANTITY` / `PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY` — `min`, the
  *   minimum. Never the product's or the packaging unit's name: a name is free text;
  * - `ORDER_BELOW_MINIMUM_VALUE` — `minValue`, `subtotal` and `currency` (#832): the store's
- *   minimum order value and the basket's subtotal, as the backend rounds them.
+ *   minimum order value and the basket's subtotal, as the backend rounds them;
+ * - `ORDER_TOTAL_INCREASED` — `total` and `currency`: what the refused order costs now, more
+ *   than the checkout showed (#3654).
  *
  * Every amount is a display figure rounded to two places: the page formats it and never does
  * arithmetic with it.
@@ -84,6 +86,13 @@ export function errorFiguresQuery(err: unknown): string {
       qs.set('subtotal', subtotal);
       qs.set('currency', currency);
     }
+  } else if (found.code === 'ORDER_TOTAL_INCREASED') {
+    const total = writeAmount(found.details['total']);
+    const currency = writeCurrency(found.details['currency']);
+    if (total !== null && currency !== null) {
+      qs.set('total', total);
+      qs.set('currency', currency);
+    }
   }
   const tail = qs.toString();
   return tail === '' ? '' : `&${tail}`;
@@ -123,6 +132,12 @@ export function urlErrorText(
         minimum: formatMoney(minimum, currency, locale),
         subtotal: formatMoney(subtotal, currency, locale),
       });
+    }
+  } else if (key === 'commerce.error.ORDER_TOTAL_INCREASED') {
+    const total = readAmount(figures.total);
+    const currency = readCurrency(figures.currency);
+    if (total !== null && currency !== null) {
+      return format(t('commerce.errorFigures.ORDER_TOTAL_INCREASED'), { total: formatMoney(total, currency, locale) });
     }
   } else if (key === 'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY' || key === 'commerce.error.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY') {
     const minimum = readCount(figures.min);

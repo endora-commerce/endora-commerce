@@ -555,6 +555,21 @@ function cartApprovalRequired(
   );
 }
 
+/** Issue #3654 — nobody is charged more than they were shown. Without `shown` nothing is compared. */
+function assertTotalAsShown(
+  shown: PlaceOrderRequest['expectedTotal'],
+  now: { total: string; currency: string },
+  cartId: string,
+): void {
+  if (!shown || (shown.currency === now.currency && compareDecimals(now.total, shown.amount) <= 0)) return;
+  throw new HttpError(
+    409,
+    ERROR_CODES.ORDER_TOTAL_INCREASED,
+    `The order now costs ${now.total} ${now.currency}, more than the ${shown.amount} ${shown.currency} shown, so it was not placed.`,
+    { expectedTotal: shown.amount, expectedCurrency: shown.currency, ...now, cartId },
+  );
+}
+
 /**
  * Issue #3375 — a basket of an Organization the buyer has left is ordered by
  * nobody. The buyer was moved while the checkout was open: the next cart read
@@ -3019,6 +3034,7 @@ export class OrderService {
           organizationId: promotionBuyer.organizationId,
           customerGroupId,
         });
+        assertTotalAsShown(req.expectedTotal, { total: money.total, currency }, cart.id);
         const total = Number(money.total);
         // Issue #3575 — an order with nothing to pay is settled here: no adapter is asked, no
         // credit is drawn, and it stands where a payment would have moved it.

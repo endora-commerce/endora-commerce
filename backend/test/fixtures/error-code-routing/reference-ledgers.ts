@@ -2342,6 +2342,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'approved. The raise site is `orders`\' placement, which asks `carts` through ' +
       '`CartPlacementApplyPort.awaitsApproval`; the noun is the order being placed.',
   },
+  ORDER_TOTAL_INCREASED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3654 for the refusal order placement earns when the order costs more than the ' +
+      'total its request says the buyer was shown. The noun is the order being placed. ' +
+      '`CART_PRICE_CHANGED` is not reused: it names lines whose price moved, and here the lines may be unchanged.',
+  },
   ORGANIZATION_PERSONAL: {
     to: 'organizations',
     reason:

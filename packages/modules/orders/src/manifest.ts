@@ -762,6 +762,7 @@ export const manifest = defineModuleManifest({
       code: 'ORDER_CART_APPROVAL_REQUIRED',
       tokens: ['cart_approval_not_submitted', 'cart_approval_pending', 'cart_approval_rejected'],
     },
+    { code: 'ORDER_TOTAL_INCREASED' },
     { code: 'ORDER_SAVED_VIEW_NAME_TAKEN' },
     // Issue #86 — order-path refusals that were `VALIDATION_FAILED` with an
     // English sentence. The method pair keeps the `details.code` tokens its
