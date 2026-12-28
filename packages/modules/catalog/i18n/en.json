@@ -436,7 +436,7 @@
   "inventoryTab.variants.title": "Stock by variant",
   "inventoryTab.variants.loadError": "Could not load the stock of the variants.",
   "inventoryTab.variants.none": "This product has no variants yet.",
-  "inventoryTab.variants.sharedHelp": "All variants use the product’s stock above. You can give each variant its own stock instead.",
+  "inventoryTab.variants.sharedHelp": "All variants use the product’s stock above. Each can have its own instead.",
   "inventoryTab.variants.perVariantHelp": "Each variant has its own stock. A variant without a quantity is out of stock.",
   "inventoryTab.variants.column.variant": "Variant",
   "inventoryTab.variants.column.reserved": "Reserved",

@@ -436,7 +436,7 @@
   "inventoryTab.variants.title": "Stan według wariantów",
   "inventoryTab.variants.loadError": "Nie udało się wczytać stanu wariantów.",
   "inventoryTab.variants.none": "Ten produkt nie ma jeszcze wariantów.",
-  "inventoryTab.variants.sharedHelp": "Wszystkie warianty korzystają ze stanu produktu powyżej. Możesz zamiast tego nadać każdemu wariantowi własny stan.",
+  "inventoryTab.variants.sharedHelp": "Wszystkie warianty używają stanu produktu powyżej. Każdy może mieć własny.",
   "inventoryTab.variants.perVariantHelp": "Każdy wariant ma własny stan. Wariant bez podanej ilości jest niedostępny.",
   "inventoryTab.variants.column.variant": "Wariant",
   "inventoryTab.variants.column.reserved": "Zarezerwowane",
