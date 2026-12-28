@@ -114,7 +114,7 @@ const input = (label: string): HTMLInputElement => screen.getByLabelText(en[labe
 const type = (label: string, value: string): void => {
   fireEvent.change(input(label), { target: { value } });
 };
-const fetchButton = (): HTMLElement => screen.getByRole('button', { name: en['create.lookup.button'] });
+const fetchButton = (): HTMLElement => screen.getByRole('button', { name: msg('create.lookup.button') });
 /** The lookup's own status region: the page has others (the declared form's notices). */
 const statusRegion = (): HTMLElement => {
   const region = screen.getAllByRole('status').find((element) => element.id === 'org-new-lookup-status');
