@@ -599,9 +599,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   zwrot tej pozycji nadal dostaje pełną kwotę domyślną, dopóki zwroty pozycji razem z reklamacją nie
   osiągną tego, co za nią zapłacono; od tej chwili sprawa pokazuje, a formularz rozliczenia proponuje,
   najwyżej to, co z niej zostało, a wpis w dzienniku audytu wymienia pozycję, której dotyczy to ograniczenie (`ceilingBoundItemIds`). Platforma
-  nie wie, która sztuka wróciła. Przed rozliczeniem zwrotu sprawdź inne sprawy zamówienia pod kątem
-  wcześniejszej reklamacji tej samej pozycji: jeśli wraca właśnie wadliwa sztuka, za którą
-  zrekompensowano reklamację, obniż kwotę ręcznie.
+  nie wie, która sztuka wróciła, dlatego formularz rozliczenia zwrotu wymienia pod produktem każdą
+  wcześniejszą reklamację, w której zwrócono pieniądze za tę samą pozycję, z kwotą i linkiem: jeśli
+  wraca właśnie wadliwa sztuka, za którą zrekompensowano reklamację, obniż kwotę ręcznie.
 - **Odstąpienie konsumenta od umowy zwraca koszt dostawy i dopłatę za płatność**
   (art. 13 ust. 1 dyrektywy 2011/83/UE, art. 32 ust. 1 ustawy o prawach konsumenta).
   Sprawa, z którą wraca ostatnia zwracana sztuka zamówienia B2C (organizacja zamówienia jest
