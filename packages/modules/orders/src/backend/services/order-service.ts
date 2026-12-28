@@ -232,12 +232,11 @@ import {
   type OrganizationMethodChoice,
 } from './organization-method-allow-list-gate.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
-import type { OrdersTranslate } from '../orders-prose.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from '../orders-prose.js';
 import {
   orderLinesLeftOut,
   resolveOrderMoreLines,
   type OrderMoreLines,
-  type OrderMoreLinesReader,
 } from '../email-templates/order-more-lines.js';
 
 
@@ -773,7 +772,10 @@ export class OrderService {
   private readonly translate: OrdersTranslate | undefined;
   /** The `core` bundle, for the order e-mail's totals and address labels (issue #2457). */
   private readonly translateCore: OrdersTranslate | undefined;
-  private readonly moreLines: OrderMoreLinesReader | undefined;
+  private readonly translatePlural: OrdersTranslatePlural | undefined;
+  private readonly orderPageUrl:
+    | ((orderId: string, channelId: string | null, language: string) => Promise<string | null>)
+    | undefined;
   private readonly displayModes: ProductDisplayModePort | undefined;
 
   constructor(
@@ -849,8 +851,10 @@ export class OrderService {
        * (issue #2457). Absent, `email-components`' English or Polish.
        */
       translateCore?: OrdersTranslate;
-      /** The sentence and the link under the first lines of a long order (issue #3670). Absent, English and no link. */
-      moreLines?: OrderMoreLinesReader;
+      /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+      translatePlural?: OrdersTranslatePlural;
+      /** The order's page in the shop it was placed in. Absent, the e-mail has no link to it (issue #3670). */
+      orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
       /**
        * `price_lists`' display mode, by which the order e-mail shows net or gross
        * rows (issue #904). Absent, net.
@@ -894,7 +898,8 @@ export class OrderService {
     this.creditAvailability = paymentDeps?.creditAvailability;
     this.translate = paymentDeps?.translate;
     this.translateCore = paymentDeps?.translateCore;
-    this.moreLines = paymentDeps?.moreLines;
+    this.translatePlural = paymentDeps?.translatePlural;
+    this.orderPageUrl = paymentDeps?.orderPageUrl;
     this.displayModes = paymentDeps?.displayModes;
     this.log = paymentDeps?.log;
     this.resolveMinOrderValue = paymentDeps?.resolveMinOrderValue;
@@ -1042,10 +1047,10 @@ export class OrderService {
   private async confirmationMoreLines(order: Order, lineCount: number, language: string): Promise<OrderMoreLines | null> {
     const leftOut = orderLinesLeftOut(lineCount, order.placedByPersonalAccount);
     if (leftOut === 0) return null;
-    return (
-      (await this.moreLines?.(order, leftOut, language)) ??
-      resolveOrderMoreLines(leftOut, language, undefined, null)
-    );
+    const channelId = order.salesChannelId ?? null;
+    const url = (await this.orderPageUrl?.(order.id, channelId, language)) ?? null;
+    const { translate, translatePlural } = this;
+    return resolveOrderMoreLines(leftOut, language, { translate, translatePlural }, channelId, url);
   }
 
   private async sendOrderConfirmation(order: Order): Promise<OrderEmailResult> {

@@ -51,6 +51,15 @@ export type OrdersTranslate = (
   options?: TranslateOptions,
 ) => Promise<string>;
 
+/** The same service's `translatePlural`: the form of `<key>.<category>` that `count` takes. */
+export type OrdersTranslatePlural = (
+  key: string,
+  count: number,
+  language: TranslationLanguage,
+  params?: ProseParams,
+  options?: TranslateOptions,
+) => Promise<string>;
+
 /**
  * Every key's template in `language`, English for a key the bundle cannot
  * answer. `options.channel` names the wording's scope (spec 206, FR-008);

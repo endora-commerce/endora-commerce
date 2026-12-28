@@ -1,5 +1,11 @@
 import { pluralCategoryOf, type TranslationLanguage } from '@endora-commerce/contracts';
-import { fillPlaceholders, ORDERS_PROSE_EN, type ProseParams } from '../orders-prose.js';
+import {
+  fillPlaceholders,
+  ORDERS_PROSE_EN,
+  ordersProseTable,
+  type OrdersTranslate,
+  type OrdersTranslatePlural,
+} from '../orders-prose.js';
 
 /**
  * A long order in the confirmation e-mail (issue #3670). Some mail programs stop showing a message
@@ -8,7 +14,7 @@ import { fillPlaceholders, ORDERS_PROSE_EN, type ProseParams } from '../orders-p
  * more there are, and a link to the whole order. An order placed on a personal account always
  * shows every line.
  *
- * `order-confirmation-size.test.ts` holds the rendered size.
+ * `order-more-lines.test.ts` holds the rendered size.
  */
 export const ORDER_EMAIL_LINES_SHOWN = 100;
 
@@ -27,51 +33,34 @@ export function orderLinesLeftOut(lineCount: number, placedByPersonalAccount: bo
   return Math.max(0, lineCount - ORDER_EMAIL_LINES_SHOWN);
 }
 
-/** The two lookups of `_i18n`, bound to this module's bundle and the order's channel. */
+/** The two lookups of this module's bundle; absent, English. */
 export interface MoreLinesTranslate {
-  readonly text: (key: string, language: TranslationLanguage) => Promise<string>;
-  readonly plural: (
-    key: string,
-    count: number,
-    language: TranslationLanguage,
-    params: ProseParams,
-  ) => Promise<string>;
+  readonly translate?: OrdersTranslate | undefined;
+  readonly translatePlural?: OrdersTranslatePlural | undefined;
 }
-
-/** As the composition answers it for one order: worded on the order's channel, linked to its shop. */
-export type OrderMoreLinesReader = (
-  order: { readonly id: string; readonly salesChannelId?: string | null },
-  leftOut: number,
-  language: string,
-) => Promise<OrderMoreLines>;
 
 const COUNT_KEY = 'email.moreLines.count';
 const LINK_KEY = 'email.moreLines.link';
 
-/** The sentence and the link, in English where the bundle cannot answer. */
+/** The sentence and the link, worded on the order's channel; in English where the bundle cannot answer. */
 export async function resolveOrderMoreLines(
   leftOut: number,
   language: TranslationLanguage,
-  translate: MoreLinesTranslate | undefined,
+  { translate, translatePlural }: MoreLinesTranslate,
+  channel: string | null,
   url: string | null,
 ): Promise<OrderMoreLines> {
-  const english = fillPlaceholders(
+  const params = { count: leftOut };
+  let text = fillPlaceholders(
     ORDERS_PROSE_EN[pluralCategoryOf(leftOut, 'en') === 'one' ? `${COUNT_KEY}.one` : `${COUNT_KEY}.other`],
-    { count: leftOut },
+    params,
   );
-  return {
-    text: await answered(COUNT_KEY, english, () => translate?.plural(COUNT_KEY, leftOut, language, { count: leftOut })),
-    linkText: await answered(LINK_KEY, ORDERS_PROSE_EN[LINK_KEY], () => translate?.text(LINK_KEY, language)),
-    url,
-  };
-}
-
-async function answered(key: string, english: string, read: () => Promise<string> | undefined): Promise<string> {
   try {
-    const text = await read();
-    return text && text !== `orders.${key}` ? text : english;
+    const answer = await translatePlural?.(COUNT_KEY, leftOut, language, params, { channel });
+    if (answer && answer !== `orders.${COUNT_KEY}`) text = answer;
   } catch {
     // The English tier is the answer to an unreachable bundle.
-    return english;
   }
+  const link = await ordersProseTable(translate, [LINK_KEY], language, { channel });
+  return { text, linkText: link[LINK_KEY], url };
 }

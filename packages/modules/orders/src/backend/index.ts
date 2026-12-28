@@ -137,7 +137,6 @@ import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { createOrderLineVisibility } from './services/admin-product-visibility.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
-import { resolveOrderMoreLines } from './email-templates/order-more-lines.js';
 import {
   noCarrierShippingLineRenderer,
   noGatewayPaymentLineRenderer,
@@ -662,21 +661,17 @@ export function registerModule(ctx: ModuleContext): void {
                 options,
               ),
             // Issue #3670 — under the first lines of a long order: how many more there are, and the
-            // order's page in its own shop, in the e-mail's language.
-            moreLines: async (order, leftOut, language) => {
-              const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
-              const channelId = order.salesChannelId ?? null;
-              return resolveOrderMoreLines(
-                leftOut,
+            // order's page in its own shop.
+            translatePlural: (key, count, language, params, options) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translatePlural(
+                'orders',
+                key,
+                count,
                 language,
-                {
-                  text: (key, lang) => i18n.translate('orders', key, lang, undefined, { channel: channelId }),
-                  plural: (key, count, lang, params) =>
-                    i18n.translatePlural('orders', key, count, lang, params, { channel: channelId }),
-                },
-                await orderPageUrl(order.id, channelId, language),
-              );
-            },
+                params,
+                options,
+              ),
+            orderPageUrl,
             // Ports, every one of them read lazily: this registration is a
             // singleton and a gate may not be frozen inside one.
             cartWritePort: lazyPort<CartWritePort>(ctx, 'cartWritePort'),

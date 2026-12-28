@@ -79,8 +79,7 @@ import type { PurchaseConversionService } from './services/purchase-conversion-s
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
 // Feature 035 — shipping-method adapter framework + shipment lifecycle.
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { OrdersTranslate } from './orders-prose.js';
-import type { OrderMoreLinesReader } from './email-templates/order-more-lines.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from './orders-prose.js';
 
 /**
  * Composition root for the commerce surface — carts + orders + invoice
@@ -403,8 +402,10 @@ export interface OrdersModuleOptions {
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
-  /** The sentence and the link under the first lines of a long order's e-mail (issue #3670). */
-  moreLines?: OrderMoreLinesReader;
+  /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+  translatePlural?: OrdersTranslatePlural;
+  /** The order's page in the shop it was placed in, `null` when its address is not known (issue #3670). */
+  orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
   /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
   displayModes?: ProductDisplayModePort;
   /**
@@ -563,7 +564,8 @@ export function commerceModule(options: OrdersModuleOptions) {
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),
-        ...(options.moreLines ? { moreLines: options.moreLines } : {}),
+        ...(options.translatePlural ? { translatePlural: options.translatePlural } : {}),
+        ...(options.orderPageUrl ? { orderPageUrl: options.orderPageUrl } : {}),
         ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,

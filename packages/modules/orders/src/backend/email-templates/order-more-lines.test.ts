@@ -41,8 +41,8 @@ const bundle = (language: string): Record<string, string> =>
 
 const FORMS: PluralCategory[] = ['zero', 'one', 'two', 'few', 'many', 'other'];
 const translate: MoreLinesTranslate = {
-  text: async (key, language) => bundle(language.slice(0, 2))[key] ?? `orders.${key}`,
-  plural: async (key, count, language) =>
+  translate: async (key, language) => bundle(language.slice(0, 2))[key] ?? `orders.${key}`,
+  translatePlural: async (key, count, language) =>
     resolvePluralGroup(
       [language],
       (code) => {
@@ -100,7 +100,7 @@ const input = (lines: number, moreLines: OrderMoreLines | null, name = 'Widget')
 
 const moreFor = async (lines: number, personal: boolean | null, language = 'en-US'): Promise<OrderMoreLines | null> => {
   const leftOut = orderLinesLeftOut(lines, personal);
-  return leftOut === 0 ? null : resolveOrderMoreLines(leftOut, language, translate, URL_OF_ORDER);
+  return leftOut === 0 ? null : resolveOrderMoreLines(leftOut, language, translate, null, URL_OF_ORDER);
 };
 
 const embeds = {
@@ -166,7 +166,7 @@ describe('a long order in the confirmation e-mail (#3670)', () => {
   });
 
   it('says it without a link when the address of the shop is not known', async () => {
-    const more = await resolveOrderMoreLines(1, 'en-US', translate, null);
+    const more = await resolveOrderMoreLines(1, 'en-US', translate, null, null);
     const { html, text } = rendered(input(101, more));
     expect(html + text).toContain('There is 1 more line.');
     expect(html + text).not.toContain('See the whole order');
@@ -179,7 +179,7 @@ describe('a long order in the confirmation e-mail (#3670)', () => {
     [22, 'Są jeszcze 22 pozycje.'],
     [200, 'Jest jeszcze 200 pozycji.'],
   ])('counts %i lines in Polish', async (count, sentence) => {
-    expect(await resolveOrderMoreLines(count, 'pl-PL', translate, null)).toMatchObject({
+    expect(await resolveOrderMoreLines(count, 'pl-PL', translate, null, null)).toMatchObject({
       text: sentence,
       linkText: 'Zobacz całe zamówienie',
     });
@@ -187,14 +187,14 @@ describe('a long order in the confirmation e-mail (#3670)', () => {
 
   it('says it in English when the bundle cannot answer', async () => {
     const broken: MoreLinesTranslate = {
-      text: async (key) => `orders.${key}`,
-      plural: () => Promise.reject(new Error('unreachable')),
+      translate: async (key) => `orders.${key}`,
+      translatePlural: () => Promise.reject(new Error('unreachable')),
     };
-    expect(await resolveOrderMoreLines(1, 'pl-PL', broken, null)).toMatchObject({
+    expect(await resolveOrderMoreLines(1, 'pl-PL', broken, null, null)).toMatchObject({
       text: 'There is 1 more line.',
       linkText: 'See the whole order',
     });
-    expect((await resolveOrderMoreLines(2, 'pl-PL', undefined, null)).text).toBe('There are 2 more lines.');
+    expect((await resolveOrderMoreLines(2, 'pl-PL', {}, null, null)).text).toBe('There are 2 more lines.');
   });
 
   it('holds the English beside the code equal to the bundle', () => {
