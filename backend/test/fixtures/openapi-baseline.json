@@ -7206,6 +7206,15 @@
         }
       }
     },
+    "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}/left-off": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/product-visibility/website-rules/previews": {
       "post": {
         "responses": {
