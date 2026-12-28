@@ -161,13 +161,14 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     const confirmButton = within(dialog).getByRole('button', { name: 'Send to 1,240 subscribers' });
     await userEvent.click(confirmButton);
 
-    await waitFor(() => expect(confirmButton).toBeDisabled());
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(confirmButton);
     reject(new Error('boom'));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('campaign.send.failed');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(confirmButton).toBeEnabled();
+    expect(confirmButton).not.toHaveAttribute('aria-disabled');
     expect(sendCampaign).toHaveBeenCalledTimes(1);
   });
 
