@@ -629,7 +629,7 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close: () => Promise<void>) => void app.addHook('onClose', close),
     };
     await startReturnsMaintenance({ ...clock, deps: cradle.returnsMaintenanceDeps });
-    await startReturnsHousekeeping({ ...clock, deps: cradle.returnsHousekeepingDeps });
+    await startReturnsHousekeeping(clock, cradle.returnsHousekeepingDeps);
   });
   // --- end of Erasure and maintenance --------------------------------------------------
 

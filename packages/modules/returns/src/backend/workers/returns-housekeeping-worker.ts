@@ -22,11 +22,11 @@ export function runReturnsHousekeepingJob(deps: ReturnsHousekeepingJobDeps, now:
   return runReturnsPasses(deps, deps.passes, now);
 }
 
-export function startReturnsHousekeeping(input: ReturnsClockInput & { readonly deps: ReturnsHousekeepingJobDeps }): Promise<boolean> {
+export function startReturnsHousekeeping(input: ReturnsClockInput, housekeeping: ReturnsHousekeepingJobDeps): Promise<boolean> {
   return startReturnsClock(input, {
     queue: RETURNS_HOUSEKEEPING_QUEUE,
     everyMs: RETURNS_HOUSEKEEPING_EVERY_MS,
-    deps: input.deps,
-    passes: input.deps.passes,
+    job: housekeeping,
+    passes: housekeeping.passes,
   });
 }
