@@ -23,6 +23,8 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `GET /api/v1/admin/orders/:id` | admin | Order detail (bypasses customer scope) |
 | `POST /api/v1/admin/orders/:id/status` | admin | Status transition (audited) |
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
+| `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
+| `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -355,7 +357,8 @@ Two actors move it: an **operator** through
 
 - `awaiting_payment` and `deferred` are set when the order is placed (`deferred`
   for an order placed against a credit limit) and are never reached later.
-- `refunded` is final: nothing moves an order out of it.
+- `refunded` is final: no move of this graph leaves it. A mark an operator set
+  by hand is withdrawn instead (*The refunded mark*, below).
 - Only a paid order can be refunded.
 - `failed` is set only by settlement, when a gateway declines a payment. The
   operator route accepts only `paid` and `refunded`; any other value is `400`
@@ -373,12 +376,46 @@ refusal never confirms that such an order exists.
 | --- | --- | --- |
 | `payment_refunded` | The order is refunded, so its payment status can no longer change | `from`, `to` |
 | `payment_not_paid` | `refunded` was asked for an order that was never paid | `from`, `to` |
+| `payment_not_refunded` | The mark was to be withdrawn from an order that is not refunded | `from`, `to` |
+| `payment_refund_recorded` | The mark was to be withdrawn, but a payment of the order was refunded in full | `from`, `to` |
 
 Settlement follows the same graph through `orderPaymentStatusApplyPort`, whose
 answer carries `outcome` — `applied`, `unchanged` or `refused`. A refused move is
 an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
+
+### The refunded mark
+
+An operator who marks an order **refunded** states that the whole amount
+received was given back. No money moves. A VAT invoice not issued yet may be
+refused on the strength of it (see the `invoices` page), so the dialog shows,
+before the mark is confirmed:
+
+- what was received: the captured payments, or the order's total when a person
+  recorded it as paid;
+- what was refunded so far: by the payment gateway, and by settled returns once
+  their transfer is confirmed, each refund once;
+- what a return kept, as damages and as a fee;
+- what the mark records as refunded beyond that.
+
+It warns when a return kept part of the money, and when goods were sent (the
+order's status is *Shipment Sent* or *Completed*, or a return was settled) and
+not all of them came back. A shop with a status of its own for sent goods gets
+the figures and the first warning only. The warnings do not block the mark. The
+same figures are answered by `GET /api/v1/admin/orders/:id/refund-mark`. With
+`payments` or `returns` switched off, they leave out what that module recorded.
+
+A mark set by mistake is **withdrawn** on the order page, by whoever may set it
+(`orders:write`). The order is paid again, the history records who withdrew it
+(`order.refund_mark_withdraw`), and `order.payment_status_changed.v1` is
+announced with `from: refunded`, `to: paid`. No credit is released or taken. The
+mark can be set again afterwards.
+
+An order whose payment was **refunded in full through the gateway** carries no
+mark of an operator's, so there is nothing to withdraw: `409`
+`payment_refund_recorded`, and the page offers no button. With `payments`
+switched off that record cannot be asked, and the withdrawal is allowed.
 
 ## What a transition owes: follow-ups
 

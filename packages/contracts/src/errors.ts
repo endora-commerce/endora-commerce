@@ -586,7 +586,9 @@ export const ERROR_CODES = {
   /**
    * 409 — the order's payment status may not move to the one asked for (issue
    * #1574): token `payment_refunded` (nothing follows a refund) or
-   * `payment_not_paid` (only a paid order is refunded); `details.from`, `details.to`.
+   * `payment_not_paid` (only a paid order is refunded), and for the withdrawal of a
+   * mark (issue #2904) `payment_not_refunded` or `payment_refund_recorded`;
+   * `details.from`, `details.to`.
    */
   ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED',
   /**

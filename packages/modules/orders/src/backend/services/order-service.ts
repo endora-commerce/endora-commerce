@@ -3,7 +3,6 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   ORDER_STATUS_INITIAL,
-  ORDER_PAYMENT_STATUS_CHANGED_EVENT,
   accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
@@ -57,6 +56,7 @@ import { orderEmailLanguage } from './order-email-language.js';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withCallerOptions, type CallerOptions } from '../commands/caller-options.js';
+import { announcePaymentStatusChange } from './payment-status-announcement.js';
 import { makeOrderPaymentStatusTransitionCommand } from '../commands/order-payment-status-transition.command.js';
 import { getTenantContext, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { NoSystemDefaultChannel } from '@endora-commerce/platform/kernel';
@@ -3771,24 +3771,7 @@ export class OrderService {
       ),
     );
 
-    // `specs/215-product-reviews/` §1d (review S3) — announced here, once
-    // `run` has returned: a Command has no after-commit step of its own, so a
-    // refused or rolled-back change, which makes `run` throw, announces
-    // nothing. A request for the status the order already has moved nothing
-    // and announces nothing either. Ids, both statuses and the kind of the
-    // ambient actor — never the actor's id.
-    if (from !== order.paymentStatus) {
-      this.events.emit(ORDER_PAYMENT_STATUS_CHANGED_EVENT, {
-        eventId: randomUUID(),
-        occurredAt: new Date().toISOString(),
-        orderId: order.id,
-        organizationId: order.organizationId,
-        salesChannelId: order.salesChannelId,
-        from,
-        to: order.paymentStatus,
-        actor: getTenantContext()?.actor.kind === 'admin' ? 'admin' : 'system',
-      });
-    }
+    announcePaymentStatusChange(this.events, order, from);
 
     if (owes && this.transitionEffects) {
       try {

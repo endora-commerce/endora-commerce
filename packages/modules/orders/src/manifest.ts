@@ -517,6 +517,28 @@ export const manifest = defineModuleManifest({
         '`effectiveState.isPresent` per send and falls back to this module’s own baseline.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the figures shown before an order is marked refunded count no payment records, and a ' +
+        'refunded mark can be withdrawn without asking them',
+      reason:
+        'Issue #2904 — the figures behind the *refunded* mark, and whether a payment record says ' +
+        'the money went back, which an operator may then not undo. `effectiveState.isPresent` is ' +
+        'asked per call. Not `dependencies`: `payments` declares this module.',
+    },
+    {
+      moduleId: 'returns',
+      name: 'returnRefundReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'the figures shown before an order is marked refunded count no returns',
+      reason:
+        'Issue #2904 — what the settled returns of an order refunded, withheld and took back, for ' +
+        'the same figures. `effectiveState.isPresent` is asked per call. Not `dependencies`: ' +
+        '`returns` declares this module.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shippingEmailRendererPort',
       kind: 'degrades-without',
@@ -766,7 +788,7 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_TERMINAL_HAS_TRANSITIONS', tokens: ['mark_terminal', 'add_transition'] },
     { code: 'ORDER_STATUS_NOT_DELETABLE', tokens: ['initial', 'system'] },
     // Issue #1574 — the money axis's transition graph refuses the move.
-    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid'] },
+    { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded'] },
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
