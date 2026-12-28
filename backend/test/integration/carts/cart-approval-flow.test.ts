@@ -264,9 +264,12 @@ describe('cart approval, end to end (issue #619)', () => {
     expect((twice.json() as { error: { code: string } }).error.code).toBe(ERROR_CODES.CART_APPROVAL_NOT_PENDING);
   });
 
-  it('a member who changes an approved cart sends it back to pending (re-arm), stored', async () => {
+  it('a member who changes an approved cart withdraws the approval, stored, and sends it again', async () => {
     await addLine(MEMBER);
-    expect((await stored(memberCartId)).approval_status).toBe('pending');
+    expect((await stored(memberCartId)).approval_status).toBe('not_required');
+    expect(await listedIds(ADMIN_A, '?approvalStatus=pending')).not.toContain(memberCartId);
+    const again = await call(MEMBER, 'POST', '/api/v1/cart/submit-for-approval');
+    expect(again.statusCode, again.body).toBe(200);
     expect(await auditActions(memberCartId)).toContain('approval_resubmission_required');
     expect(await listedIds(ADMIN_A, '?approvalStatus=pending')).toContain(memberCartId);
   });

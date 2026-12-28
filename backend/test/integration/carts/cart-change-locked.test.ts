@@ -274,7 +274,7 @@ describe('carts — a change and an approval that meet', () => {
 
   describe.each(CHANGES)('$name', ({ coupon, change, shown, before }) => {
     it.each([
-      ['approved', 'pending'],
+      ['approved', 'not_required'],
       ['pending', 'not_required'],
     ] as const)('that meets a cart becoming %s takes it to %s, once', async (state, to) => {
       const cartId = await basket(coupon);
