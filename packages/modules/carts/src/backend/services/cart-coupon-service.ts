@@ -219,6 +219,7 @@ export class CartCouponService {
       }),
       deliveryTotal: 0,
       promotionCode: code,
+      customerAccountId: cart.customerAccountId ?? null,
     };
 
     const application = await this.promotionService.applyToCart(snapshot);
@@ -277,6 +278,8 @@ export class CartCouponService {
       deliveryTotal: 0,
       promotionCode: cart.appliedPromotionCode ?? null,
       salesChannelId: cart.salesChannelId ?? null,
+      // For the usage limits per customer, which placement counts for the account on a payer's terms too.
+      customerAccountId: cart.customerAccountId ?? null,
     };
     return this.promotionService.applyToCart(snapshot);
   }
