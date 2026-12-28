@@ -270,6 +270,8 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       salesChannelId: input.salesChannelId,
       ...(input.document ? { document: input.document } : {}),
       ...(input.attachments ? { attachments: input.attachments } : {}),
+      // Issue #3029 — the address of the mail program's unsubscribe button, as the sender gave it.
+      ...(input.listUnsubscribe ? { listUnsubscribe: input.listUnsubscribe } : {}),
       ...(input.meta ? { meta: input.meta } : {}),
     });
     return transportOutcome.status === 'logged' ? { status: 'logged' } : { status: 'sent' };
