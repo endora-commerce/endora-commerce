@@ -252,6 +252,43 @@ describe('OrganizationDetail — the organization.detail.overview zone (issue #2
     }
   });
 
+  it('past moderation, the contributions open the tab and the moderation section closes it', async () => {
+    status = 'active';
+    renderDetail(NOTE_REGISTRY);
+    const note = await screen.findByLabelText('Verification note');
+    const moderation = await moderationSection();
+    const overview = overviewTab();
+    expect(overview.firstElementChild).toBe(childOfOverview(note));
+    expect(overview.lastElementChild).toBe(moderation);
+    // The status can still be changed there: an active organization can be blocked.
+    expect(within(moderation as HTMLElement).getByRole('button', { name: C('organizations.moderation.action.block') })).toBeEnabled();
+  });
+
+  it.each(['blocked', 'rejected'] as const)('a %s organization has its moderation at the foot of the tab too', async (current) => {
+    status = current;
+    renderDetail([]);
+    const moderation = await moderationSection();
+    expect(overviewTab().lastElementChild).toBe(moderation);
+  });
+
+  it('while awaiting verification, the moderation section opens the tab', async () => {
+    renderDetail([]);
+    const moderation = await moderationSection();
+    expect(overviewTab().firstElementChild).toBe(moderation);
+  });
+
+  it('an Approve leaves the section where it was and says the organization was approved', async () => {
+    renderDetail([]);
+    const moderation = await moderationSection();
+    fireEvent.click(within(moderation as HTMLElement).getByRole('button', { name: C('organizations.moderation.action.approve') }));
+    await waitFor(() => expect(within(moderation as HTMLElement).getByText(C('organizations.moderation.success.approve'))).toBeInTheDocument());
+    // Re-read as active: the same section, still first, still saying it.
+    await within(moderation as HTMLElement).findByRole('button', { name: C('organizations.moderation.action.block') });
+    expect(moderation.isConnected).toBe(true);
+    expect(overviewTab().firstElementChild).toBe(moderation);
+    expect(within(moderation as HTMLElement).getByText(C('organizations.moderation.success.approve'))).toBeInTheDocument();
+  });
+
   it('a contribution that writes joins the one Save and marks Overview, not Commerce', async () => {
     renderDetail(NOTE_REGISTRY);
     fireEvent.change(await screen.findByLabelText('Verification note'), { target: { value: 'Called the company' } });

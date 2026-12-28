@@ -284,6 +284,15 @@ describe('organization detail — one card of tabs (#1515)', () => {
     expect(strip.map((tab) => tab.textContent?.trim())).not.toContain(T('detail.tabs.sales'));
   });
 
+  it('the header says the organization status, so it is seen without the moderation section', async () => {
+    renderDetail();
+    await tabs();
+    const header = screen.getByRole('heading', { level: 1, name: 'Acme' }).closest('header');
+    expect(header).not.toBeNull();
+    expect(within(header!).getByText(C('organizationStatusBadge.active'))).toBeInTheDocument();
+    expect(within(header!).getByText(new RegExp(`^${C('organizations.detail.statusLabel')}`))).toBeInTheDocument();
+  });
+
   it('the header has the page Save as its one primary and no tax buttons', async () => {
     renderDetail();
     await tabs();

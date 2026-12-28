@@ -2017,7 +2017,10 @@ wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż ni
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
 
 Zakładka Przegląd ma własną strefę, `organization.detail.overview`, bezpośrednio pod panelem
-moderacji. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
+moderacji, dopóki organizacja czeka na weryfikację. Po moderacji (organizacja aktywna, zablokowana
+lub odrzucona) strefa otwiera zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od
+tego, czego potrzebują osoby sprzedające tej organizacji. O miejscu decyduje status, z jakim
+otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
 status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
 `pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
@@ -2078,9 +2081,9 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
 
 **Status i status VAT.** Każdy z nich zmienia się w jednym miejscu i żaden nie jest częścią zapisu:
 
-- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest pokazywany
-  i zmieniany wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub
-  odblokowanie. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
+- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest zmieniany
+  wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub odblokowanie;
+  nagłówek strony pokazuje go tylko do odczytu. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
   daty i powód oraz powiadamiają klienta. Są dostępne tylko z `customers:manage`; bez niego sekcja
   pokazuje jedynie status i powód.
 - **Status VAT** (czynny podatnik VAT, zwolniony z VAT, odwrotne obciążenie) jest pokazywany w nagłówku

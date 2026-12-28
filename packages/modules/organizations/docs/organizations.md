@@ -2126,7 +2126,10 @@ and no save session — the Sales tab is not part of the screen's one Save. Cont
 `organization.detail.after` keep working unchanged.
 
 The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
-moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+moderation panel while the organization awaits verification. Past moderation (active, blocked or
+rejected) the zone opens the tab and the moderation section closes it, so the tab starts with what
+the people selling to the organization need. The place is set by the status the page was opened
+with: an **Approve** leaves the section where it is. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
 the organization's current status, so a panel can show itself only while the organization is
 `pending_verification`, and after a moderation decision it receives the new status. A panel that
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
@@ -2188,9 +2191,9 @@ the roles and the sales representatives.
 
 **Status and VAT status.** Each has one place where it is changed, and neither is part of the Save:
 
-- The organization's **status** (pending verification, active, blocked, rejected) is shown and
-  changed only in the **Moderation** section, by approving, rejecting, blocking or unblocking.
-  Those actions check which change is allowed from the current status, record the dates and the
+- The organization's **status** (pending verification, active, blocked, rejected) is changed only
+  in the **Moderation** section, by approving, rejecting, blocking or unblocking; the page header
+  shows it read-only. Those actions check which change is allowed from the current status, record the dates and the
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the

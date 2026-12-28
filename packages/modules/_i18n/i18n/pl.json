@@ -1666,6 +1666,7 @@
   "organizations.personalAccount": "Konto osobiste",
   "organizations.detail.tempPassword": "Hasło tymczasowe (≥12 znaków)",
   "organizations.detail.updatedLabel": "Zaktualizowano",
+  "organizations.detail.statusLabel": "Status",
   "organizations.detail.vatStatus": "Status VAT",
   "organizations.empty": "Żadna organizacja nie pasuje do bieżącego filtra.",
   "organizations.error.load": "Nie udało się załadować.",

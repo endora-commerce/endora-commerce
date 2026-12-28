@@ -59,6 +59,7 @@ import {
   useBreadcrumbTrail,
   useDeclaredForm,
   type FulfilmentStrategyValue,
+  OrganizationStatusBadge,
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import {
@@ -698,6 +699,15 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   const archived = org?.mergedIntoOrganizationId != null;
   const merges = useOrganizationMerges(id, canMerge && org !== null && !archived, resource.data?.version ?? 0);
 
+  // Where the moderation section sits on Overview is decided by the status the organization was
+  // opened with, not the live one: an Approve must not move the section from under the operator's
+  // cursor (and unmount it, losing its "Organization approved" status) — the next visit places it.
+  const [moderationPlacement, setModerationPlacement] = useState<{ readonly id: string; readonly first: boolean } | null>(null);
+  if (org && moderationPlacement?.id !== org.id) {
+    setModerationPlacement({ id: org.id, first: org.status === 'pending_verification' });
+  }
+  const moderationFirst = org && moderationPlacement?.id === org.id ? moderationPlacement.first : org?.status === 'pending_verification';
+
   if (resource.initialLoading) return <DetailSkeleton label={t('organizations.loading')} />;
   if (!org)
     return loadError !== null ? (
@@ -772,6 +782,23 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     })),
   ];
 
+  // Issue #1541 (SALES-15) — the status and only the transitions it allows.
+  const moderation = (
+    <ModerationActionsPanel
+      organizationId={org.id}
+      status={org.status}
+      version={org.version ?? 0}
+      blockedReason={org.blockedReason ?? null}
+      rejectedReason={org.rejectedReason ?? null}
+      approvedAt={org.approvedAt ?? null}
+      registryDivergenceCount={registryDivergenceCount}
+      vatValidationAnchorId={VAT_VALIDATION_HEADING_ID}
+      {...(org.isPersonal ? {} : { onShowVatValidation: showVatValidation })}
+      canModerate={canManage}
+      onChanged={refresh}
+    />
+  );
+
   return (
     <>
       <PageHeader
@@ -790,6 +817,12 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {/* Issue #1468 — read-only here, a labelled text badge rather than colour alone; it is
                 changed by "Change VAT status…" on the Tax tab. A personal Organization has one too. */}
             {org.isPersonal || org.taxId ? ' · ' : null}
+            {/* Read-only, like the VAT status beside it: the moderation section stays its one writer
+                (#1468), and sits at the foot of Overview once the organization is past moderation. */}
+            <span>
+              {t('organizations.detail.statusLabel')}: <OrganizationStatusBadge status={org.status} />
+            </span>
+            {' · '}
             <span>
               {t('organizations.detail.vatStatus')}:{' '}
               <Badge variant="outline">{own(vatStatusLabelKey(org.vatStatus, org.isPersonal))}</Badge>
@@ -856,23 +889,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           panelProps={resource.busyProps}
         >
           <div hidden={tab !== 'overview'} data-org-tab="overview" className="space-y-(--section-gap)">
-            {/* Issue #1541 (SALES-15) — the status and only the transitions it allows. */}
-            <ModerationActionsPanel
-              organizationId={org.id}
-              status={org.status}
-              version={org.version ?? 0}
-              blockedReason={org.blockedReason ?? null}
-              rejectedReason={org.rejectedReason ?? null}
-              approvedAt={org.approvedAt ?? null}
-              registryDivergenceCount={registryDivergenceCount}
-              vatValidationAnchorId={VAT_VALIDATION_HEADING_ID}
-              {...(org.isPersonal ? {} : { onShowVatValidation: showVatValidation })}
-              canModerate={canManage}
-              onChanged={refresh}
-            />
+            {/* An organization awaiting verification opens on its moderation, the decision to make;
+                past it, the tab opens on what the people selling to it need, and moderation (still
+                the status's one writer, #1468) closes the tab. */}
+            {moderationFirst ? moderation : null}
 
-            {/* Issue #2550 — what other modules say about the organization's standing, right under
-                its moderation. Sections of this tab's card, not cards. The status is the page's, so
+            {/* Issue #2550 — what other modules say about the organization, right under its
+                moderation while it awaits verification and first on the tab after. Sections of this tab's card, not cards. The status is the page's, so
                 a panel shown only while the organization is `pending_verification` goes once the
                 moderation decision has been re-read. The wrapper draws no rule and is hidden while
                 the zone renders nothing, so without a contribution the tab is what it was. A panel
@@ -923,6 +946,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               fieldErrors={customFieldErrors}
               readOnly={!canManage}
             />
+
+            {moderationFirst ? null : moderation}
           </div>
 
           <div hidden={tab !== 'members'} data-org-tab="members" className="space-y-(--section-gap)">
