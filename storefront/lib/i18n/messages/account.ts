@@ -476,6 +476,16 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'All carts',
     'account.orgCarts.filter.pending': 'Awaiting approval',
     'account.orgCarts.emptyPending': 'No carts are awaiting approval.',
+    'account.orgCarts.limit.heading': 'Carts that need no approval',
+    'account.orgCarts.limit.amount': 'Up to a net value of',
+    'account.orgCarts.limit.currency': 'Currency',
+    'account.orgCarts.limit.hint':
+      'The net value of the goods after discounts, without delivery and payment charges. Leave the amount empty to have every cart approved.',
+    'account.orgCarts.limit.save': 'Save the limit',
+    'account.orgCarts.limit.saved': 'The limit was saved.',
+    'account.orgCarts.limit.loadFailed': 'Could not load the approval limit.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID': 'Enter an amount above zero with at most two decimal places.',
+    'account.orgCarts.limit.error.FAILED': 'The limit could not be saved. Try again.',
 
     // One organization cart (`/organization/carts/[id]`, issue #650).
     'account.orgCart.back': 'All organization carts',
@@ -1522,6 +1532,17 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'Wszystkie koszyki',
     'account.orgCarts.filter.pending': 'Oczekujące na akceptację',
     'account.orgCarts.emptyPending': 'Żaden koszyk nie oczekuje na akceptację.',
+    'account.orgCarts.limit.heading': 'Koszyki, które nie wymagają akceptacji',
+    'account.orgCarts.limit.amount': 'Do wartości netto',
+    'account.orgCarts.limit.currency': 'Waluta',
+    'account.orgCarts.limit.hint':
+      'Wartość netto towarów po rabatach, bez dostawy i opłat za płatność. Zostaw kwotę pustą, jeśli każdy koszyk ma być akceptowany.',
+    'account.orgCarts.limit.save': 'Zapisz limit',
+    'account.orgCarts.limit.saved': 'Limit został zapisany.',
+    'account.orgCarts.limit.loadFailed': 'Nie udało się wczytać limitu akceptacji.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID':
+      'Wpisz kwotę większą od zera, z najwyżej dwoma miejscami po przecinku.',
+    'account.orgCarts.limit.error.FAILED': 'Nie udało się zapisać limitu. Spróbuj ponownie.',
 
     'account.orgCart.back': 'Wszystkie koszyki organizacji',
     'account.orgCart.heading': 'Koszyk: {owner}',

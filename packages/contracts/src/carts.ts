@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema, moneySchema, uuidSchema } from './common.js';
 import { boundedLineQuantity, lineQuantitySchema } from './line-bounds.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
+import { twoDecimalAmount } from './money-input.js';
 
 /**
  * Cart + CartItem contracts. The Cart can be anonymous (cookie-held) or
@@ -407,6 +408,34 @@ export type CartBuyingFor = z.infer<typeof cartBuyingForSchema>;
 export const cartBuyingForResetReasonSchema = z.enum(['link_not_usable', 'terms_changed', 'capability_unavailable']);
 export type CartBuyingForResetReason = z.infer<typeof cartBuyingForResetReasonSchema>;
 
+/**
+ * `specs/225-cart-approval-limit/` — up to what amount an Organization's carts need
+ * no approval: the net value of the goods after every discount, delivery and payment
+ * surcharges left out. A cart in another currency needs approval.
+ */
+export const cartApprovalLimitSchema = z.object({
+  amount: twoDecimalAmount(z.number().positive().max(999_999_999_999.99)),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+export type CartApprovalLimit = z.infer<typeof cartApprovalLimitSchema>;
+
+/**
+ * `PUT /api/v1/organization/cart-approval-limit` and its operator twin,
+ * `PUT /api/v1/admin/organizations/:id/cart-approval-limit`. `null` removes the
+ * limit: every cart of a member whose role needs approval is approved by a person.
+ */
+export const setCartApprovalLimitRequestSchema = z.strictObject({
+  limit: cartApprovalLimitSchema.nullable(),
+});
+export type SetCartApprovalLimitRequest = z.infer<typeof setCartApprovalLimitRequestSchema>;
+
+/** The Organization's limit, `null` for none, and when it was last set. Answered by both pairs. */
+export const cartApprovalLimitViewSchema = z.object({
+  limit: cartApprovalLimitSchema.nullable(),
+  updatedAt: isoDateTimeSchema.nullable(),
+});
+export type CartApprovalLimitView = z.infer<typeof cartApprovalLimitViewSchema>;
+
 export const cartFullPayloadSchema = z.object({
   id: uuidSchema.nullable(),
   customerAccountId: uuidSchema.nullable(),
@@ -451,6 +480,12 @@ export const cartFullPayloadSchema = z.object({
   previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
   /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
   approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * The Organization's {@link cartApprovalLimitSchema}, for a buyer whose role needs
+   * approval while the cart is in none; `null` otherwise. Additive: a reply without
+   * the key parses as `null`.
+   */
+  approvalLimit: cartApprovalLimitSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read

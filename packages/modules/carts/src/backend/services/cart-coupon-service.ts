@@ -260,7 +260,7 @@ export class CartCouponService {
    */
   async computeApplication(
     cart: Cart,
-    items: CartItem[],
+    items: ReadonlyArray<Pick<CartItem, 'id' | 'productId' | 'variantId' | 'quantity' | 'unitPrice' | 'currency'>>,
     taxRates?: ReadonlyMap<string, number> | null,
   ): Promise<PromotionApplication> {
     const currency = items[0]?.currency ?? 'PLN';

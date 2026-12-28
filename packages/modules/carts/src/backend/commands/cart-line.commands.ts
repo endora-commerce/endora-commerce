@@ -9,6 +9,7 @@ import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
 import { COUPON_DROPPED } from '../services/cart-approval-return.js';
+import type { AutomaticCartApproval } from '../services/cart-approval-limit-service.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { lockCart } from './cart-row-lock.js';
 
@@ -92,16 +93,19 @@ export interface CartHistoryActor {
  *
  *   approved → not_required  the buyer changed it: the approval is withdrawn
  *                            until they send the cart again (issue #3633)
- *   approved → pending       the system changed it: its approver decides again
+ *   approved → pending       the system changed it: its approver decides again,
+ *                            unless the Organization's approval limit covers it
+ *                            (`withinLimit`): it then needs no approval
  *   pending  → not_required  the submission is withdrawn (issue #649)
  */
 function applyApprovalReArm(
   cart: Cart,
   by: 'buyer' | 'system',
+  withinLimit = false,
 ): { from: CartApprovalStatus; to: CartApprovalStatus } | null {
   const from = cart.approvalStatus;
   if (from !== 'approved' && from !== 'pending') return null;
-  const to = from === 'approved' && by === 'system' ? 'pending' : 'not_required';
+  const to = from === 'approved' && by === 'system' && !withinLimit ? 'pending' : 'not_required';
   cart.submittedForApprovalAt = to === 'pending' ? new Date() : null;
   // What the approval covered no longer describes the basket.
   if (from === 'approved') cart.approvedContentsFingerprint = null;
@@ -114,6 +118,9 @@ export type CartSystemChange =
   | ({ readonly cause: typeof COUPON_DROPPED } & DroppedCoupon)
   | { readonly cause: 'prices_updated' };
 
+/** `CartApprovalLimitService.approvalWithin`: asked on the Command's manager, once the change is on it. */
+export type CartApprovalLimitCheck = (em: EntityManager, cart: Cart) => Promise<AutomaticCartApproval | null>;
+
 /**
  * `cart.approval_resubmission_required` — the re-arm of a content change, run by the write's Command as its child on the same transaction, with
  * an entry of its own carrying the state codes (`{ state }`), as the
@@ -124,20 +131,27 @@ export function makeCartApprovalReArmCommand(input: {
   readonly customerAccountId: string;
   /** Set when the system made the change: the history row is its own then, and says why. */
   readonly system?: CartSystemChange;
+  /** What the Organization's approval limit gives the cart as the system left it. */
+  readonly approvalWithin?: CartApprovalLimitCheck;
 }): Command<CartAuditEntry | null> {
   return {
     action: 'cart.approval_resubmission_required',
     objectType: 'cart',
     objectId: input.cart.id,
     async run({ em }) {
-      const moved = applyApprovalReArm(input.cart, input.system ? 'system' : 'buyer');
+      const automatic =
+        input.system && input.cart.approvalStatus === 'approved'
+          ? ((await input.approvalWithin?.(em, input.cart)) ?? null)
+          : null;
+      const moved = applyApprovalReArm(input.cart, input.system ? 'system' : 'buyer', automatic !== null);
       if (!moved) return { result: null, skipAudit: true };
       const row = stageCartHistory(em, {
         cartId: input.cart.id,
         ...(input.system
-          ? { actorType: 'system', metadata: { ...input.system } }
+          ? { actorType: 'system', metadata: { ...input.system, ...automatic } }
           : { actorType: 'customer', actorId: input.customerAccountId }),
-        action: 'approval_resubmission_required',
+        // Nobody has to send it again: the limit covers what the system made of it.
+        action: automatic ? 'approval_policy_reset' : 'approval_resubmission_required',
         fromState: moved.from,
         toState: moved.to,
       });
@@ -165,6 +179,7 @@ export function makeCartContentsReArmCommand(input: {
   readonly customerAccountId: string;
   readonly write: CartContentsWrite;
   readonly system?: CartSystemChange;
+  readonly approvalWithin?: CartApprovalLimitCheck;
 }): Command<Cart> {
   return {
     action: 'cart.approval_resubmission_required',
@@ -177,6 +192,7 @@ export function makeCartContentsReArmCommand(input: {
         cart,
         customerAccountId: input.customerAccountId,
         ...(input.system ? { system: input.system } : {}),
+        ...(input.approvalWithin ? { approvalWithin: input.approvalWithin } : {}),
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

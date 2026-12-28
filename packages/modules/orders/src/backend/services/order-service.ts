@@ -2463,20 +2463,22 @@ export class OrderService {
         // never the member's basket the approval was asked for. An approval covers
         // the lines and the payer it was given for, so `carts` compares them on
         // this transaction — the basket this placement holds.
-        if (
-          !workingBasketId &&
-          (await this.neighbours.cartPlacementApply.awaitsApproval(
-            {
-              cart,
-              organizationId: ctx.organizationId,
-              // The placer's own role, only for the placer's own basket (FR-080).
-              ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
-                ? { organizationRoleId: ctx.organizationRoleId }
-                : {}),
-            },
-            tx,
-          ))
-        ) {
+        // Within the Organization's approval limit nobody has to approve it, and the
+        // cart's history says so once the order closes it.
+        const approval = workingBasketId
+          ? null
+          : await this.neighbours.cartPlacementApply.judgeApproval(
+              {
+                cart,
+                organizationId: ctx.organizationId,
+                // The placer's own role, only for the placer's own basket (FR-080).
+                ...(ctx.organizationRoleId && cart.customerAccountId === ctx.customerAccountId
+                  ? { organizationRoleId: ctx.organizationRoleId }
+                  : {}),
+              },
+              tx,
+            );
+        if (approval?.awaits) {
           if (cart.approvalStatus === 'approved' && cart.appliedPromotionCode) couponCartId = cart.id;
           throw cartApprovalRequired(cart);
         }
@@ -3344,7 +3346,11 @@ export class OrderService {
         // `test/integration/orders/place-order-failure-preserves-cart.test.ts`
         // asserts. Not a `cartWritePort` call: that port opens its own
         // transaction, and this one may not.
-        await this.neighbours.cartPlacementApply.closeForOrder(tx, { judged: basket, orderId: order.id });
+        await this.neighbours.cartPlacementApply.closeForOrder(tx, {
+          judged: basket,
+          orderId: order.id,
+          ...(approval?.automatic ? { automaticApproval: approval.automatic } : {}),
+        });
 
         // Inside the placement transaction, and required to be: `payments_order_fk`
         // (`on delete restrict`) means this row cannot exist before the order does,

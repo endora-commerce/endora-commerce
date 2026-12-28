@@ -18,6 +18,7 @@ import { EventBus } from '@endora-commerce/platform/events';
 import type { AuditPort, RecordAuditInput } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { expectNoAuditValues, type AuditStateCarrier } from '@endora-commerce/test-kit/audit';
+import { makeCartApprovalLimitSetCommand } from '../commands/cart-approval-limit-set.command.js';
 import { makeCartMergeReassignCommand } from '../commands/cart-merge-reassign.command.js';
 import { Cart } from '../entities/cart.entity.js';
 import {
@@ -40,6 +41,7 @@ const STATES: Record<CartAuditAction, readonly [string | null, string | null]> =
   approval_approved: ['pending', 'approved'],
   approval_rejected: ['pending', 'rejected_by_org_admin'],
   approval_policy_reset: ['pending', 'not_required'],
+  approval_auto_granted: [null, null],
   approval_resubmission_required: ['approved', 'pending'],
   coupon_applied: [null, null],
   coupon_dropped: [null, null],
@@ -170,6 +172,38 @@ describe('carts audit state carries names, never values (#470)', () => {
     expectClassifiedKeys(entries);
     expect(entries.map((e) => e.action)).toEqual(['cart.merge_reassign']);
     expect(entries[0]?.stateAfter).toMatchObject({ moved: 2, ids: moved });
+  });
+
+  it('cart.approval_limit_set records that there is a limit and what changed, never the amount', async () => {
+    const { port, entries } = recordingPort();
+    const row = { organizationId: ORGANIZATION, amount: '1.00', currency: 'PLN' };
+    const em = {
+      fork: () => em,
+      transactional: async <T>(fn: (scoped: unknown) => Promise<T>) => fn(em),
+      execute: async () => [],
+      findOne: async () => row,
+      assign: (target: object, values: object) => Object.assign(target, values),
+      persist: () => undefined,
+      flush: async () => undefined,
+    };
+    const bus = new CommandBus({ em } as never, port, new EventBus());
+
+    await withSystemScope('carts audit sentinel test', () =>
+      bus.run(
+        makeCartApprovalLimitSetCommand({
+          organizationId: ORGANIZATION,
+          limit: { amount: 470470.47, currency: 'PLN' },
+          by: { customerAccountId: CUSTOMER },
+        }),
+      ),
+    );
+
+    expect(row.amount).toBe('470470.47');
+    expectNoAuditValues(entries, SENTINELS);
+    expectClassifiedKeys(entries);
+    expect(entries.map((e) => [e.action, e.stateBefore, e.stateAfter])).toEqual([
+      ['cart.approval_limit_set', { isSet: true }, { isSet: true, changedFields: ['amount'] }],
+    ]);
   });
 
   it('CARTS_AUDIT_KEYS holds codes, booleans, ids and counts only', () => {

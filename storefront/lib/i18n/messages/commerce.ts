@@ -116,6 +116,7 @@ export const commerce = defineMessages({
     'commerce.cart.approval.rejectedWithReason':
       'Your cart was rejected by an approver in your organization. Reason: {reason}',
     'commerce.cart.approval.submissionRequired': 'Your role requires approval of this cart before checkout.',
+    'commerce.cart.approval.limit': 'Carts up to {amount} net need no approval.',
     'commerce.cart.approval.previousRejected':
       'Your previous cart was rejected by an approver in your organization.',
     'commerce.cart.approval.previousRejectedWithReason':
@@ -342,7 +343,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
     'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'The selected payment method no longer matches this shop’s currency. Go back to checkout and choose another available payment method.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
-      'Your role lets you place orders without approval, so this cart does not need to be sent for approval. Place the order directly.',
+      'This cart needs no approval, so it does not have to be sent. Place the order directly.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'This cart has already been sent for approval.',
     'commerce.error.PRODUCT_NOT_FOUND': 'This product is no longer available.',
     'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY':
@@ -525,6 +526,7 @@ export const commerce = defineMessages({
     'commerce.cart.approval.rejectedWithReason':
       'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji. Powód: {reason}',
     'commerce.cart.approval.submissionRequired': 'Twoja rola wymaga akceptacji koszyka przed realizacją zamówienia.',
+    'commerce.cart.approval.limit': 'Koszyki do {amount} netto nie wymagają akceptacji.',
     'commerce.cart.approval.previousRejected':
       'Twój poprzedni koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.previousRejectedWithReason':
@@ -745,7 +747,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Wróć do kasy i wybierz inną dostępną metodę płatności.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
-      'Twoja rola pozwala składać zamówienia bez akceptacji, więc tego koszyka nie trzeba wysyłać do akceptacji. Złóż zamówienie bezpośrednio.',
+      'Ten koszyk nie wymaga akceptacji, więc nie trzeba go wysyłać. Złóż zamówienie bezpośrednio.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'Ten koszyk został już wysłany do akceptacji.',
     'commerce.error.PRODUCT_NOT_FOUND': 'Ten produkt nie jest już dostępny.',
     'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY':

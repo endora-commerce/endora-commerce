@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   rejectOrgCartSchema,
+  setCartApprovalLimitRequestSchema,
   cartStatusSchema,
   cartApprovalStatusSchema,
   ERROR_CODES,
   organizationPermissionPreHandler,
   type CartStatus,
   type CartApprovalStatus,
+  type CartApprovalLimitView,
   type CatalogProductReadPort,
   type CustomerAccountReadPort,
   type OrganizationPermissionPort,
@@ -15,6 +17,7 @@ import {
 import { z } from 'zod';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CartService } from './services/cart-service.js';
+import type { CartApprovalLimitService } from './services/cart-approval-limit-service.js';
 import type { CartApprovalService } from './services/cart-approval-service.js';
 import type { CartOrganizationVisibilityService } from './services/cart-organization-visibility-service.js';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -33,6 +36,8 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  *   - POST   /api/v1/cart/submit-for-approval                  any member
  *   - POST   /api/v1/organization/carts/:id/approve            carts.approve
  *   - POST   /api/v1/organization/carts/:id/reject             carts.approve
+ *   - GET    /api/v1/organization/cart-approval-limit          carts.approve
+ *   - PUT    /api/v1/organization/cart-approval-limit          carts.approve
  *
  * The gate is the organization permission `carts.approve` (FR-032, FR-033),
  * declared as a `preHandler` after `requireCustomer`: a member whose role lacks
@@ -40,7 +45,9 @@ import { cartOwnerIdentity } from './services/cart-owner-identity.js';
  * replaced the legacy administrator role read; *Administrator* holds every
  * code, so an administrator's reach is unchanged. The per-Organization policy
  * switch (`PATCH /api/v1/organization/policies/cart-approval`) is removed (OR-3):
- * whether a buyer needs approval is their role's `carts.order_without_approval`.
+ * whether a buyer needs approval is their role's `carts.order_without_approval`,
+ * and up to what amount nobody does is the Organization's one approval limit
+ * (`specs/225-cart-approval-limit/`), which the members who approve set.
  * Anti-enumeration: a foreign organization's carts return 404, not 403.
  */
 
@@ -77,6 +84,7 @@ export interface CartsOrganizationRoutesDeps {
    */
   organizationPermissions: () => OrganizationPermissionPort;
   cartApprovalService: CartApprovalService;
+  cartApprovalLimits: Pick<CartApprovalLimitService, 'view' | 'set'>;
   /** Issue #650 — the names and SKUs of a cart's lines on the detail. */
   catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
   visibilityService: CartOrganizationVisibilityService;
@@ -101,6 +109,7 @@ export async function registerCartsOrganizationRoutes(
   const {
     cartService,
     cartApprovalService,
+    cartApprovalLimits,
     visibilityService,
     customerAccounts,
     catalogProducts,
@@ -197,6 +206,24 @@ export async function registerCartsOrganizationRoutes(
         }),
       };
       return { data };
+    },
+  );
+
+  app.get(
+    '/api/v1/organization/cart-approval-limit',
+    { preHandler: approver },
+    async (request): Promise<{ data: CartApprovalLimitView }> => ({
+      data: await cartApprovalLimits.view(approverOf(request).organizationId),
+    }),
+  );
+
+  app.put(
+    '/api/v1/organization/cart-approval-limit',
+    { preHandler: approver, schema: { body: setCartApprovalLimitRequestSchema } },
+    async (request): Promise<{ data: CartApprovalLimitView }> => {
+      const { customerAccountId, organizationId } = approverOf(request);
+      const { limit } = setCartApprovalLimitRequestSchema.parse(request.body);
+      return { data: await cartApprovalLimits.set({ organizationId, limit, by: { customerAccountId } }) };
     },
   );
 

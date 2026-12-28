@@ -188,6 +188,9 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
         awaitsApproval: async () => {
           throw new Error('unreachable: the read refuses first');
         },
+        judgeApproval: async () => {
+          throw new Error('unreachable: the read refuses first');
+        },
         closeForOrder: async () => {
           throw new Error('unreachable: the read refuses first');
         },

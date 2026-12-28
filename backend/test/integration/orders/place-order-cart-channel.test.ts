@@ -163,6 +163,7 @@ describe('order placement — the basket of the order’s channel', () => {
       discardWorkingBasket: (input) => realPlacement.discardWorkingBasket(input),
       dropUnusableCoupon: (input) => realPlacement.dropUnusableCoupon(input),
       awaitsApproval: (input) => realPlacement.awaitsApproval(input),
+      judgeApproval: (input, em) => realPlacement.judgeApproval(input, em),
     };
     const registry = new PaymentAdapterRegistry();
     for (const a of builtInPaymentAdapters()) registry.register(a, 'payments');

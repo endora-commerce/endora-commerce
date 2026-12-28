@@ -93,6 +93,7 @@ import { Migration20261102T121950CartsCartItemQuoteRequest } from '@endora-comme
 import { Migration20261102T122014CartsCartStatusWorking } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261119T090000CartsBuyingFor } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261207T023122CartsApprovedContentsFingerprint } from '@endora-commerce/mod-carts/migrations';
+import { Migration20261228T103000CartsApprovalLimits } from '@endora-commerce/mod-carts/migrations';
 
 // ── catalog ─────────────────────────────────────────────────────────────────
 import { Migration20260429T064146CatalogAttributeSetsInit } from '@endora-commerce/mod-catalog/migrations';
@@ -667,6 +668,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('carts', Migration20261102T122014CartsCartStatusWorking),
   migration('carts', Migration20261119T090000CartsBuyingFor),
   migration('carts', Migration20261207T023122CartsApprovedContentsFingerprint),
+  migration('carts', Migration20261228T103000CartsApprovalLimits),
 
   // ── catalog ─────────────────────────────────────────────────────────────────
   migration('catalog', Migration20260429T064146CatalogAttributeSetsInit),

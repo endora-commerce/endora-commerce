@@ -81,6 +81,8 @@ vi.mock('../../../lib/server-context', () => ({
     locale,
     ctx: { locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    config: { currencies: [{ code: 'PLN' }] },
+    defaultCurrency: 'PLN',
     // Issue #652 — the account page's e-mail-language row reads the channel's languages.
     urlState: { languages: [], aliases: [], current: locale },
   }),
@@ -165,6 +167,7 @@ vi.mock('../../../lib/api/organization', () => ({
   removeMember: async () => undefined,
   revokeInvitation: async () => undefined,
 }));
+vi.mock('../../../lib/api/cart-approval-limit', () => ({ getCartApprovalLimit: async () => null }));
 vi.mock('../../../lib/api/cart', () => ({
   listOrganizationCarts: async () => ({
     data: [
