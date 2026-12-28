@@ -342,6 +342,12 @@ export const ERROR_CODES = {
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
+  /**
+   * 422 — an order placed from a quote is paid by the payer the quote names
+   * (issue #3309). Token `mismatch` (the order names another payer, or none), or
+   * one of `quotePayerRefusalSchema`: that payer cannot pay for it now.
+   */
+  QUOTE_PAYER_NOT_USABLE: 'QUOTE_PAYER_NOT_USABLE',
   // Quote PDF by e-mail (`specs/153-quote-request-pdf-template/`, owner answer
   // Q4, FR-097). Declared by the `quote_requests` module's manifest.
   /** The quote PDF is larger than an e-mail may carry; `details.maxBytes` names the limit. */
@@ -580,7 +586,9 @@ export const ERROR_CODES = {
   /**
    * 409 — the order's payment status may not move to the one asked for (issue
    * #1574): token `payment_refunded` (nothing follows a refund) or
-   * `payment_not_paid` (only a paid order is refunded); `details.from`, `details.to`.
+   * `payment_not_paid` (only a paid order is refunded), and for the withdrawal of a
+   * mark (issue #2904) `payment_not_refunded` or `payment_refund_recorded`;
+   * `details.from`, `details.to`.
    */
   ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED',
   /**
@@ -614,6 +622,14 @@ export const ERROR_CODES = {
    * `CouponDropReason`, `total` a decimal string.
    */
   ORDER_COUPON_REMOVED: 'ORDER_COUPON_REMOVED',
+  /**
+   * 409 — the order costs more than the buyer was shown (`expectedTotal` of
+   * the request, issue #3654). Nothing was ordered; the same request with the
+   * new total goes through.
+   * `details: { expectedTotal, expectedCurrency, total, currency, cartId }`,
+   * the totals as decimal strings.
+   */
+  ORDER_TOTAL_INCREASED: 'ORDER_TOTAL_INCREASED',
   // Saved list views (`specs/147-saved-views/`, FR-022) — an admin already
   // holds a view on the order list whose name differs only by case or
   // surrounding spaces.
@@ -757,9 +773,12 @@ export const ERROR_CODES = {
    * invoice was issued (`corrected`), or `invoices` is switched off
    * (`invoices_off`). That it was made: no refund of the case is waiting for an
    * answer (`none_unconfirmed`), or its date is in the future (`future_date`).
-   * On a case that has ended (issue #3419) also: it has not (`case_open`), the
-   * date is before the refund was asked for (`before_request`), or it was stated
-   * already (`already_stated`, with `statedBy` and `statedOn`).
+   * On its own route (issues #3419, #3342) also: the case is open and has no
+   * started settlement to take back (`case_open`), the date is before the refund was asked for (`before_request`), or it was stated
+   * already (`already_stated`, with `statedBy` and `statedOn`). A settlement as a
+   * refund that states nothing is refused while the provider's report came after
+   * the statement that none was made (`reported_after_statement`, with `amount`,
+   * `reported`, `currency`; issue #3342).
    */
   RETURN_REFUND_STATEMENT_REFUSED: 'RETURN_REFUND_STATEMENT_REFUSED',
   /**

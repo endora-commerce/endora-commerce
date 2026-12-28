@@ -2350,6 +2350,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`CartPlacementApplyPort.unusableCoupon` and answers the total without the coupon; ' +
       '`CART_COUPON_REJECTED` is not reused: it refuses a code a buyer enters, and leaves the basket as it was.',
   },
+  ORDER_TOTAL_INCREASED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3654 for the refusal order placement earns when the order costs more than the ' +
+      'total its request says the buyer was shown. The noun is the order being placed. ' +
+      '`CART_PRICE_CHANGED` is not reused: it names lines whose price moved, and here the lines may be unchanged.',
+  },
   ORGANIZATION_PERSONAL: {
     to: 'organizations',
     reason:
@@ -3809,6 +3816,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3292 for a Polish billing tax ID typed at checkout whose last digit does not ' +
       'match the other nine. The raise site is `orders`\' placement; the noun is the order\'s billing data.',
+  },
+  QUOTE_PAYER_NOT_USABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3309 for an order placed from a quote that names another payer than the quote, or ' +
+      'whose quote names a payer that cannot pay now. The noun is the quote\'s payer, as ' +
+      '`QUOTE_VALIDITY_ENDED` is the quote\'s validity; the raise site is `orders`\' placement.',
   },
   RELATED_PAYER_TAX_ID_INVALID: {
     to: 'related_payers',

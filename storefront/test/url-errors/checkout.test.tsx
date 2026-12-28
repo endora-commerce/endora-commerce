@@ -88,6 +88,13 @@ vi.mock('../../lib/api/payments', () => ({
   },
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
+// Issue #3642 — the checkout draft has its own suite (`test/checkout/checkout-draft.test.tsx`);
+// here it is held still so the requests these cases count are the ones they are about.
+vi.mock('../../lib/api/checkout-draft', () => ({
+  readCheckoutDraft: async () => null,
+  writeCheckoutDraft: async () => undefined,
+  clearCheckoutDraft: async () => undefined,
+}));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
@@ -925,5 +932,100 @@ describe('the failure page’s pay-again lands on the order with a code', () => 
     expect(await payAgain()).toBe('/orders/o1?error=PAYMENT_NOT_DUE');
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await payAgain()).toBe('/orders/o1?error=PAYMENT_RETRY_FAILED');
+  });
+});
+
+// Issue #3654 — the checkout sends the total it shows, and an order that costs more comes back to it.
+describe('an order that costs more than the checkout showed', () => {
+  const told = (host: HTMLElement) => ({
+    amount: host.querySelector<HTMLInputElement>('input[name="expectedTotal"]')?.value,
+    currency: host.querySelector<HTMLInputElement>('input[name="expectedTotalCurrency"]')?.value,
+  });
+  const alerts = (host: HTMLElement) => [...host.querySelectorAll('[role="alert"]')].map((el) => el.textContent)
+    .join(' ').replace(/\s+/gu, ' ');
+  const place = async (page: ReactNode, host: HTMLElement): Promise<string> => {
+    const { amount, currency } = told(host);
+    return redirectOf(() => actionsOf(page).get('submitAction')!(form({
+      deliveryAddressId: 'a1', billingSameAsShipping: 'on', deliveryMethodId: 'delivery-1', paymentMethodId: 'payment-1',
+      ...(amount && currency ? { expectedTotal: amount, expectedTotalCurrency: currency } : {}),
+    }) as never));
+  };
+  const costs = (total: string) => () => refusal('ORDER_TOTAL_INCREASED', {
+    expectedTotal: '30', expectedCurrency: 'PLN', total, currency: 'PLN', cartId: 'c1',
+  });
+  const bare = 'The price of the order went up while you were ordering, so it was not placed.';
+
+  beforeEach(() => { methodsAvailable = true; });
+
+  it.each([
+    ['en-US', 'The order now costs PLN 45.00, more than the checkout showed, so it was not placed.'],
+    ['pl-PL', 'Zamówienie kosztuje teraz 45,00 zł, czyli więcej, niż pokazywała kasa, więc nie zostało złożone.'],
+  ])('comes back to the checkout, reads the new total and orders at it only when asked again (%s)', async (language, sentence) => {
+    locale = language;
+    previewReply = () => okPreview({ total: 30 });
+    placementReply = costs('45.00');
+    const page = await checkoutPage();
+    const target = new URL(await place(page, markup(page)), 'http://store.test');
+    expect(target.pathname + target.search).toBe('/checkout?error=ORDER_TOTAL_INCREASED&total=45.00&currency=PLN');
+    expect(placementRequests()).toMatchObject([{ body: { expectedTotal: { amount: '30', currency: 'PLN' } } }]);
+
+    previewReply = () => okPreview({ total: 45 });
+    placementReply = orderPlaced;
+    const again = await checkoutPage(Object.fromEntries(target.searchParams));
+    const host = markup(again);
+    expect(alerts(host)).toContain(sentence);
+    expect(told(host)).toEqual({ amount: '45', currency: 'PLN' });
+    expect(placementRequests()).toHaveLength(1);
+    expect(await place(again, host)).toBe('/checkout/success?id=o1');
+    expect(placementRequests()[1]).toMatchObject({ body: { expectedTotal: { amount: '45', currency: 'PLN' } } });
+  });
+
+  it.each([
+    { total: '999.00', currency: 'PLN' },
+    { total: '45.00', currency: 'EUR' },
+    { total: untrustedDetail, currency: 'PLN' },
+    { total: '45.00', currency: untrustedDetail },
+    {},
+  ])('never takes a total from the address over the one it works out (%j)', async (figures) => {
+    previewReply = () => okPreview({ total: 45 });
+    const host = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', ...figures } as Record<string, string>));
+    expect(alerts(host)).toContain(bare);
+    expect(host.textContent).not.toContain(untrustedDetail);
+    expect(host.textContent).not.toContain('999');
+    expect(told(host)).toEqual({ amount: '45', currency: 'PLN' });
+  });
+
+  it('sends no total when it could show none, and the refused one when that is all the buyer saw', async () => {
+    previewReply = () => refusal('INTERNAL', undefined, 500);
+    const none = markup(await checkoutPage());
+    expect(told(none)).toEqual({ amount: undefined, currency: undefined });
+    const unreadable = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: untrustedDetail, currency: 'PLN' }));
+    expect(alerts(unreadable)).toContain(bare);
+    expect(told(unreadable)).toEqual({ amount: undefined, currency: undefined });
+    const refused = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: '45.00', currency: 'PLN' }));
+    expect(alerts(refused)).toContain('The order now costs PLN 45.00');
+    expect(told(refused)).toEqual({ amount: '45', currency: 'PLN' });
+  });
+
+  it('reads no other code from the address', async () => {
+    const host = markup(await checkoutPage({ error: 'LIMIT_INSUFFICIENT', available: '1', total: '45.00', currency: 'PLN' }));
+    expect(alerts(host)).toBe('');
+  });
+
+  it('drops the sentence once the buyer chooses something else', async () => {
+    deliveryMethods = [delivery('delivery-1', 'PLN'), delivery('delivery-2', 'PLN')];
+    previewReply = () => okPreview({ total: 45 });
+    const page = await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: '45.00', currency: 'PLN' });
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(page));
+      expect(alerts(host)).toContain('The order now costs PLN 45.00');
+      await act(async () => host.querySelector<HTMLInputElement>('input[name="deliveryMethodId"][value="delivery-2"]')!.click());
+      expect(alerts(host)).toBe('');
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
   });
 });

@@ -202,7 +202,7 @@
   "create.back": "Forms",
   "create.name": "Name",
   "create.key": "Key",
-  "create.keyHint": "Names the form in exports and integrations. Leave it empty to make one from the name.",
+  "create.keyHint": "Names the form in exports and integrations. If empty, it is made from the name.",
   "create.language": "Default language",
   "create.languageHint": "Texts missing in another language are shown in this one.",
   "create.submit": "Create form",

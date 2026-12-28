@@ -33,6 +33,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
 
 const getSpy = vi.fn();
 const postSpy = vi.fn();
+const deleteSpy = vi.fn();
 
 /**
  * `OrderDetail` resolves the payments tab's visibility through
@@ -60,7 +61,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
-      delete: vi.fn(),
+      delete: (...args: unknown[]) => deleteSpy(...args),
     },
   };
 });
@@ -105,8 +106,38 @@ const BUNDLE = passthroughBundle('core', [
   'common.statusChange.confirm',
 ]);
 
+const ORDERS_BUNDLE = passthroughBundle('orders', [
+  'refundMark.loadFailed',
+  'refundMark.figure.received',
+  'refundMark.figure.refunded',
+  'refundMark.figure.keptDamages',
+  'refundMark.figure.keptFees',
+  'refundMark.figure.markAdds',
+  'refundMark.warning.kept',
+  'refundMark.warning.goodsKept',
+  'refundMark.withdraw.action',
+  'refundMark.withdraw.title',
+  'refundMark.withdraw.message',
+]);
+
+const MARK = {
+  currency: 'PLN',
+  received: '100.00',
+  refunded: '50.00',
+  keptDamages: '10.00',
+  keptFees: '0.00',
+  markAdds: '50.00',
+  goodsKept: true,
+  withdrawable: false,
+};
+/** What `GET …/refund-mark` answers; `null` fails it. */
+let mark: typeof MARK | null = MARK;
+
 function renderDetail(paymentStatus: string, permissions: string[] = ['*']): void {
   getSpy.mockImplementation((path: string) => {
+    if (path === '/api/v1/admin/orders/o1/refund-mark') {
+      return mark ? Promise.resolve({ data: mark }) : Promise.reject(new Error('down'));
+    }
     if (path === '/api/v1/admin/orders/o1') return Promise.resolve({ data: orderWith(paymentStatus) });
     if (path === '/api/v1/admin/orders/statuses') {
       return Promise.resolve({
@@ -127,7 +158,7 @@ function renderDetail(paymentStatus: string, permissions: string[] = ['*']): voi
       </MemoryRouter>,
       { session: adminSession({ permissions }), presence: modulePresence({ present: ['orders', 'payments'] }) },
     ),
-    BUNDLE,
+    { ...BUNDLE, ...ORDERS_BUNDLE },
   );
 }
 
@@ -155,6 +186,9 @@ async function offered(): Promise<string[]> {
 beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
+  deleteSpy.mockReset();
+  deleteSpy.mockResolvedValue({ data: orderWith('paid') });
+  mark = MARK;
   postSpy.mockResolvedValue({ data: orderWith('paid') });
 });
 
@@ -234,7 +268,7 @@ describe('OrderDetail — the payment-status control (085 FR-024, #1470)', () =>
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('warns that marking refunded moves no money and cannot be undone (#1574)', async () => {
+  it('warns that marking refunded moves no money (#1574)', async () => {
     renderDetail('paid');
     await userEvent.click(await changeButton());
     const dialog = await screen.findByRole('dialog');
@@ -266,6 +300,67 @@ describe('OrderDetail — the payment-status control (085 FR-024, #1470)', () =>
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/payment-status', { to: 'paid' }),
     );
+  });
+
+  /** Issue #2904 — what the mark says is read before it is set. */
+  async function confirmStep(): Promise<HTMLElement> {
+    renderDetail('paid');
+    await userEvent.click(await changeButton());
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'common.statusChange.continue' }));
+    return dialog;
+  }
+
+  it('shows the figures and what was kept before the mark is confirmed (#2904)', async () => {
+    const dialog = await confirmStep();
+    const received = await within(dialog).findByText('refundMark.figure.received');
+    expect(received.parentElement).toHaveTextContent(/100[.,]00/);
+    expect(within(dialog).getByText('refundMark.figure.refunded').parentElement).toHaveTextContent(/50[.,]00/);
+    expect(within(dialog).getByText('refundMark.figure.keptDamages').parentElement).toHaveTextContent(/10[.,]00/);
+    expect(within(dialog).queryByText('refundMark.figure.keptFees')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('refundMark.figure.markAdds').parentElement).toHaveTextContent(/50[.,]00/);
+    expect(within(dialog).getByText('refundMark.warning.kept')).toBeInTheDocument();
+    expect(within(dialog).getByText('refundMark.warning.goodsKept')).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('warns of nothing where nothing was kept or sent (#2904)', async () => {
+    mark = { ...MARK, keptDamages: '0.00', goodsKept: false };
+    const dialog = await confirmStep();
+    await within(dialog).findByText('refundMark.figure.received');
+    expect(dialog).not.toHaveTextContent('refundMark.warning');
+  });
+
+  it('says the figures could not be loaded, and reads them again on request (#2904)', async () => {
+    mark = null;
+    const dialog = await confirmStep();
+    expect(await within(dialog).findByText('refundMark.loadFailed')).toBeInTheDocument();
+    mark = MARK;
+    await userEvent.click(within(dialog).getByRole('button', { name: /retry/i }));
+    expect(await within(dialog).findByText('refundMark.figure.received')).toBeInTheDocument();
+  });
+
+  it('withdraws a mark set by hand, after a question (#2904)', async () => {
+    mark = { ...MARK, withdrawable: true };
+    renderDetail('refunded');
+    await userEvent.click(await screen.findByRole('button', { name: 'refundMark.withdraw.action' }));
+    const dialog = await screen.findByRole('dialog', { name: 'refundMark.withdraw.title' });
+    expect(deleteSpy).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'refundMark.withdraw.action' }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark'));
+  });
+
+  it('offers no withdrawal of a refund a payment recorded, nor without orders:write (#2904)', async () => {
+    renderDetail('refunded');
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark'));
+    expect(screen.queryByRole('button', { name: 'refundMark.withdraw.action' })).not.toBeInTheDocument();
+    cleanup();
+    getSpy.mockClear();
+    mark = { ...MARK, withdrawable: true };
+    renderDetail('refunded', ['orders:read']);
+    await changeButton();
+    expect(getSpy).not.toHaveBeenCalledWith('/api/v1/admin/orders/o1/refund-mark');
+    expect(screen.queryByRole('button', { name: 'refundMark.withdraw.action' })).not.toBeInTheDocument();
   });
 
   it('disables the change and says why without orders:write', async () => {

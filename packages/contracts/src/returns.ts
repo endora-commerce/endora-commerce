@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
+import { moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
@@ -1118,7 +1119,17 @@ export type RefundUnconfirmed = z.infer<typeof refundUnconfirmedSchema>;
  * `null` when there is nothing to say. For the administrator only.
  */
 export const closedCaseRefundSchema = z.object({
-  outcome: z.enum(['unconfirmed', 'made', 'not_made']),
+  /** `settled`: the return was settled with this refund; answered only with `excess` (issue #3342). */
+  outcome: z.enum(['unconfirmed', 'made', 'not_made', 'settled']),
+  /** Issue #3342 — see {@link PaymentRefundRecordView.excess}. */
+  excess: z.object({ refunded: z.number().finite(), accounted: z.number().finite() }).optional(),
+  /** Issue #3342 — the case is open: nothing is settled, and the statement took a started settlement back. */
+  open: z.literal(true).optional(),
+  /**
+   * Issue #3342 — it was stated that no refund was made, and the provider has
+   * reported one since (`reported`) that no other refund explains.
+   */
+  reportedAfterStatement: z.literal(true).optional(),
   amount: z.number().finite().nonnegative(),
   currency: z.string().length(3),
   /** When the gateway was first asked. */
@@ -1640,6 +1651,18 @@ export interface PaymentRefundResult {
 }
 
 /**
+ * A Command of the module that owns a settlement's money, which `returns` hands
+ * unchanged to `ctx.run` as a child of its own (issue #3342). Named structurally,
+ * because this package names no `EntityManager`; its `run` belongs to the bus.
+ */
+export interface SettlementChildCommand<TResult> {
+  readonly action: string;
+  readonly objectType: string;
+  readonly objectId: string;
+  run(ctx: never): Promise<{ readonly result: TResult }>;
+}
+
+/**
  * Container name: `paymentRefundPort`. Owner: `payments`.
  *
  * The interface through which `returns` asks the payments domain to return
@@ -1665,6 +1688,17 @@ export interface PaymentRefundPort {
    * without it, refuses the statement: `false`, and nothing is changed.
    */
   stateNotMade(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<boolean>;
+  /**
+   * Issue #3342 — {@link stateNotMade} as a Command, for `returns` to run as a
+   * child of its own, so that the statement and the settlement it takes back
+   * commit together. `null` when no refund is recorded under the key.
+   *
+   * It also takes a refund already known not to have been made, and answers `true`:
+   * the settlement may have been started again since, so the statement is kept in
+   * place of an earlier one. `false` once the provider has reported a refund
+   * nothing explains.
+   */
+  stateNotMadeCommand(idempotencyKey: string, statement?: { reason: string; despiteReported?: string }): Promise<SettlementChildCommand<boolean> | null>;
   /**
    * Issues #2903, #3342 — the operator checked with the provider that the
    * unconfirmed refund under this key was made. It then counts as issued, with
@@ -1719,6 +1753,19 @@ export interface PaymentRefundRecordView {
   otherStatedMade: boolean;
   /** Issue #3419 — when the gateway was first asked, ISO-8601. Absent from an older implementation. */
   askedAt?: string;
+  /**
+   * Issue #3342 — an operator stated that the refund was not made, and the
+   * provider has reported one since that no other refund explains: `state` is
+   * `pending` again, never `issued`, and `reported` is what came since.
+   */
+  reportedAfterStatement?: true;
+  /**
+   * Issue #3342 — on an `issued` refund: the provider has reported more refunded
+   * on its payment (`refunded`) than the refunds known on the platform and what
+   * was reported before this one was asked for (`accounted`). The money may have
+   * gone out twice.
+   */
+  excess?: { refunded: number; accounted: number };
   /** Issue #3419 — on a `pending` refund: see {@link reportedOnOtherPaymentsSchema}. Absent: nothing. */
   reportedOnOtherPayments?: Array<{ amount: number; currency: string }>;
   /**
@@ -1779,6 +1826,27 @@ export interface OrderReturnRefund {
    * off. Absent: none.
    */
   damages?: string;
+}
+
+/**
+ * What settled returns gave back outside `payments`: every issued credit-limit
+ * top-up, and every issued money refund of an order whose method is not a
+ * gateway. A gateway order's money refund is already on its payment, and one
+ * still waiting for a person has not happened. The invoice and the figures of
+ * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ */
+export function refundsOutsidePayments(
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState'>[],
+  paymentKind: string | null,
+): string {
+  return moneySum(
+    refunds
+      .filter(
+        (refund) =>
+          refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+      )
+      .map((refund) => refund.amount),
+  );
 }
 
 /**
@@ -2072,6 +2140,8 @@ export interface CreditTopupPort {
    * (`owedOrderId: null`). Does nothing for a case that lowered none.
    */
   restoreDebtFromReturn(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): Promise<void>;
+  /** Issue #3342 — {@link restoreDebtFromReturn} as a Command, to run as a child through `ctx.run`. */
+  restoreDebtFromReturnCommand(input: Pick<CreditTopupInput, 'organizationId' | 'returnCaseId' | 'owedOrderId'>): SettlementChildCommand<void>;
 }
 
 /** A return case whose settlement was decided and not finished (issue #2903). */

@@ -274,6 +274,7 @@ export function registerModule(ctx: ModuleContext): void {
           eventBus,
           enqueueIssuedEmail: (invoiceId) => cradle().invoiceEmailProducer.enqueue(invoiceId),
           commandBus,
+          log: ctx.log,
           auditLog: auditLogService,
           settingsService: lazyPort<InvoicesModuleOptions['settingsService']>(
             ctx,

@@ -173,6 +173,8 @@ export interface PlaceOrderPayload {
    * the keys mean is the delivery adapter's business, not this client's.
    */
   shippingAdapterData?: Record<string, unknown>;
+  /** Issue #3654 — the total the buyer was shown: an order that costs more is refused. */
+  expectedTotal?: { amount: string; currency: string };
 }
 
 /** The VAT of an order at one rate, a fraction (`0.23`). */
@@ -212,7 +214,16 @@ export interface OrderTotalPreview {
    * replaced it, `specs/219-quote-base-document/` FR-054). Absent from an older backend; read as none.
    */
   quoteCommitmentRefusal?: QuoteCommitmentRefusal | null;
+  /**
+   * Issue #3309 — the payer the quote names for this order, which checkout keeps: an Organization, or
+   * `null` inside for the buyer itself. `refusal` says placement will stop the order. `null` or absent
+   * (also from an older backend): the buyer chooses who pays.
+   */
+  quotePayer?: { payerOrganizationId: string | null; refusal: QuotePayerRefusal | null } | null;
 }
+
+/** `quotePayerRefusalSchema` in `@endora-commerce/contracts`. */
+export type QuotePayerRefusal = 'not_usable' | 'not_permitted' | 'choose_in_cart';
 
 /** `quoteCommitmentRefusalSchema` in `@endora-commerce/contracts`. */
 export type QuoteCommitmentRefusal = 'lapsed' | 'withdrawn' | 'unavailable' | 'superseded';

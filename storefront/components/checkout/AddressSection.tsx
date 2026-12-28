@@ -46,6 +46,15 @@ export interface AddressSectionProps {
   personalOrganization?: boolean;
   /** Whether the company-invoice checkbox starts checked (personal Organization only). */
   initialCompanyInvoice?: boolean;
+  /**
+   * Issue #3642 — choices kept after a refused order. Whether "billing same as shipping" starts
+   * ticked (`undefined`: ticked unless a billing default is resolved), the invoice company name
+   * and tax ID to start with (`undefined`: the Organization's), and the payer's billing address.
+   */
+  initialBillingSame?: boolean | undefined;
+  initialBillingCompanyName?: string | undefined;
+  initialBillingTaxId?: string | undefined;
+  preferredPayerBillingAddressId?: string | null;
 }
 
 function defaultAddressId(
@@ -142,6 +151,10 @@ export function AddressSection({
   organizationTaxId,
   personalOrganization = false,
   initialCompanyInvoice = false,
+  initialBillingSame,
+  initialBillingCompanyName,
+  initialBillingTaxId,
+  preferredPayerBillingAddressId = null,
 }: AddressSectionProps): React.ReactNode {
   const t = useTranslator(locale);
   // `specs/182-related-payers/` FR-061 — with a payer chosen at checkout, billing is the
@@ -153,7 +166,7 @@ export function AddressSection({
   );
   // When a distinct billing default is resolved, surface the billing block so
   // the default actually applies (otherwise keep the "same as shipping" default).
-  const [billingSame, setBillingSame] = useState(!preferredBillingAddressId);
+  const [billingSame, setBillingSame] = useState(initialBillingSame ?? !preferredBillingAddressId);
   const [billingMode, setBillingMode] = useState<'saved' | 'new'>(
     billingAddresses.length > 0 ? 'saved' : 'new',
   );
@@ -204,7 +217,7 @@ export function AddressSection({
       </fieldset>
 
       {payer ? (
-        <PayerBillingSection payer={payer} locale={locale} />
+        <PayerBillingSection payer={payer} locale={locale} preferredAddressId={preferredPayerBillingAddressId} />
       ) : personalOrganization ? (
         <>
           {/* Issue #759 (owner ruling of 2026-11-05) — a personal Organization
@@ -234,6 +247,7 @@ export function AddressSection({
                 required
                 maxLength={255}
                 autoComplete="organization"
+                defaultValue={initialBillingCompanyName ?? ''}
                 className={FIELD_CLASS}
               />
               <BillingTaxIdInput
@@ -245,6 +259,7 @@ export function AddressSection({
                 required
                 minLength={8}
                 maxLength={32}
+                defaultValue={initialBillingTaxId ?? ''}
                 className={FIELD_CLASS}
               />
             </fieldset>
@@ -264,7 +279,7 @@ export function AddressSection({
           <input
             name="billingCompanyName"
             placeholder={t('checkout.address.companyName')}
-            defaultValue={organizationName ?? ''}
+            defaultValue={initialBillingCompanyName ?? organizationName ?? ''}
             maxLength={255}
             className={FIELD_CLASS}
           />
@@ -274,7 +289,7 @@ export function AddressSection({
             billingAddresses={billingAddresses}
             message={t('checkout.address.taxIdChecksum')}
             placeholder={t('checkout.address.taxId')}
-            defaultValue={organizationTaxId ?? ''}
+            defaultValue={initialBillingTaxId ?? organizationTaxId ?? ''}
             maxLength={32}
             className={FIELD_CLASS}
           />

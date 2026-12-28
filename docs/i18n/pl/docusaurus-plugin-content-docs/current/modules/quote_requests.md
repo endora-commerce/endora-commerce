@@ -35,6 +35,35 @@ ofert, musi być gotowy na wartości, których jeszcze nie zna: `QuoteRequestSta
 jako rozszerzalny, a nieznaną wartość należy traktować jako zamkniętą — ani otwartą, ani taką, z
 której można zamówić.
 
+## Lista w panelu: status i pochodzenie {#admin-list-status-origin}
+
+Lista w panelu administracyjnym pokazuje jeden status oferty, a to, kto ją utworzył, w osobnej
+kolumnie **Pochodzenie**. `Created from admin` mówi, kto utworzył ofertę, a nie na jakim jest
+etapie, więc otwartą ofertę lista nazywa jej stanem:
+
+- **Nieudostępniona** — oferta operatora, której klient jeszcze nie widzi;
+- **Oczekuje na klienta** — ruch należy do klienta: udostępniona oferta operatora albo zapytanie,
+  na które operator odpowiedział wersją, której klient jeszcze nie zaakceptował;
+- **Oczekujące** — zapytanie klienta czekające na odpowiedź operatora.
+
+Zamknięta oferta pokazuje swój status. Ekran oferty nadal pokazuje zapisany status, a filtr
+statusu na liście nadal oferuje zapisane statusy, w tym *Utworzone przez admina*.
+
+**Pochodzenie** to *Administrator* dla oferty utworzonej przez operatora na ekranie *Utwórz
+zapytanie ofertowe* i *Klient* dla oferty złożonej ścieżką kupującego: własnego zapytania klienta,
+*Złóż ponownie*, koszyka oraz listy zakupowej zamienionej w zapytanie. **Obecnie *Klient* widnieje
+też przy *Skopiuj do zapytania* wykonanym przez operatora na zamówieniu i przy szybkim zamówieniu
+budowanym przez operatora**: oba przechodzą ścieżką kupującego, która zapisuje klienta jako twórcę
+oferty. Pochodzenie nie zmienia się
+w dalszym toku, więc zatwierdzona albo wygasła oferta operatora nadal ma pochodzenie
+*Administrator*. Filtr pochodzenia obok filtra statusu zawęża listę do jednych albo drugich; w API
+to `source=admin` lub `source=customer`, a każdy wiersz podaje `source`. Filtr **Udostępnienie**
+jest w sekcji *Więcej filtrów*.
+
+Zapisane widoki przechowują filtr pochodzenia i kolumnę. Widok zapisany, zanim kolumna powstała,
+zachowuje kolumny, z którymi go zapisano; dodaj do niego kolumnę w wyborze kolumn i zapisz go
+ponownie.
+
 ## Publiczne API
 
 Endpointy klienta wymagają sesji klienta, a trzy z nich, które tworzą zapytanie ofertowe lub
@@ -61,7 +90,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `POST /api/v1/quote-requests/:id/reject-revision` | klient | Odrzucenie najnowszej wersji z opcjonalnym powodem. |
 | `POST /api/v1/quote-requests/:id/resubmit` | klient | Skopiowanie starego zapytania do nowego, w statusie Pending, według bieżących cen klienta. Wymaga `quote_requests.create`. |
 | `POST /api/v1/quote-requests/:id/convert-to-order` | klient | Wypełnienie koszyka klienta pozycjami zapytania w statusie Approved po uzgodnionych cenach jednostkowych i zwrócenie adresu procesu zamówienia. Wymaga `carts.create`. |
-| `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
+| `GET /api/v1/admin/quote-requests` | administrator | Jedna strona listy, zawężonej do przypisań opiekuna handlowego. Serwer stosuje `assignmentScope`, `organizationId`, `status`, `q` (numer zapytania, nazwa organizacji lub klienta albo pełny identyfikator), `sharing` (`unshared` lub `shared`; brak = oba), `source` (`admin` lub `customer`; brak = oba — zob. *Lista w panelu: status i pochodzenie*), `sort` (`updatedAt` lub `total`, `asc` / `desc`) i stronicowanie (`page`, `pageSize` do 200, domyślnie 25); `pagination` podaje `page`, `pageSize` i `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | administrator | Szczegóły z pełną tożsamością wykonawców w dzienniku zdarzeń oraz, dla każdej pozycji, ceną referencyjną i propozycją klienta — zob. *Cena referencyjna*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | administrator | Historia zapytania w postaci czytelnych wpisów — zob. *Historia*. |
 | `GET /api/v1/admin/quote-requests/:id/line-catalog` | administrator | Dane identyfikujące pozycje oferty (kod produktu, miniatura, komórki atrybutów, rodzaj) — zob. *Katalog pozycji*. |
@@ -109,8 +138,8 @@ oznacza wszystkie istniejące oferty jako udostępnione.
 
 Panel administracyjny oznacza nieudostępnioną ofertę plakietką **Nieudostępniona** na jej ekranie
 i na liście, a jej ekran mówi pod nagłówkiem, że widzi ją tylko Twój zespół i klient nie dostaje
-powiadomienia, dopóki nie zostanie udostępniona. Filtr **Udostępnienie** na liście (w API `sharing=unshared` lub `shared`) zawęża ją do ofert
-nieudostępnionych albo udostępnionych.
+powiadomienia, dopóki nie zostanie udostępniona. Filtr **Udostępnienie** na liście, w sekcji *Więcej filtrów* (w API `sharing=unshared` lub
+`shared`), zawęża ją do ofert nieudostępnionych albo udostępnionych.
 
 ### Dopóki oferta jest nieudostępniona {#while-a-quote-is-unshared}
 
@@ -407,11 +436,11 @@ czy obie oferty są mu udostępnione.
 
 **Kandydaci na płatnika i ustawienie domyślne.** Płatnik jest jednym z kandydatów oddziału, w tej
 kolejności: jego powiązania płatników z `related_payers`, których można teraz użyć w kanale oferty,
-centrala (gdy oddział nie jest korzeniem) i sam oddział. Jedno takie powiązanie ustawia płatnika na
-nie; kilka zostawia płatnika pustego do wyboru przez operatora (oferta tworzona przez operatora musi
-wtedy go wskazać, `422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia centralę (dla korzenia — sam
-oddział). Organizacje między oddziałem a korzeniem nigdy nie są kandydatami. Gdy `related_payers`
-jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
+i sam oddział. Jedno takie powiązanie ustawia płatnika na nie; kilka zostawia płatnika pustego do
+wyboru przez operatora (oferta tworzona przez operatora musi wtedy go wskazać,
+`422 RFQ_PAYER_REQUIRED`); brak powiązań ustawia oddział. Centrala płaci za oddział tylko przez
+powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem (zgłoszenie #3309). Gdy
+`related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
 których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
@@ -422,11 +451,28 @@ zmiana lub akceptacja zapytania klienta — i potem nie zmienia się, chyba że 
 Organizacji. Płatnik, który przestał być kandydatem, jest w tym momencie odrzucany
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`), dopóki operator nie wybierze aktualnego.
 
+**Kto płaci za zamówienie.** Zamówienie złożone z oferty opłaca płatnik, którego wskazuje oferta.
+Składanie zamówienia zachowuje tego płatnika i nie proponuje innego, a zamówienie wskazujące innego
+płatnika albo żadnego jest odrzucane (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). Gdy wskazany
+płatnik nie może teraz zapłacić, zamówienie jest zatrzymane, a strona mówi, co zrobić:
+
+| Token | Kiedy | Co widzi kupujący |
+| --- | --- | --- |
+| `not_usable` | Płatnik nie ma już użytecznego powiązania z kupującym, jest centralą wskazaną bez powiązania albo `related_payers` jest wyłączony. | Prośbę o kontakt ze sprzedawcą. |
+| `not_permitted` | Rola kupującego nie pozwala zamawiać z płatnikiem. | Prośbę o zwrócenie się do osoby, której rola na to pozwala. |
+| `choose_in_cart` | Koszyk jest kupowany dla innego płatnika niż w ofercie albo powiązanie jest na warunkach płatnika, a koszyk nie jest dla niego kupowany. | Prośbę o wybór w koszyku, dla kogo kupuje. |
+
+`POST /api/v1/orders/preview-total` podaje to samo wcześniej jako `quotePayer`. Oferta bez płatnika
+— sprzed wprowadzenia płatnika w ofertach albo z kilkoma powiązaniami i bez wyboru — zostawia wybór
+kupującemu, jak w każdym zamówieniu. Ustalonego płatnika nie można zmienić, więc przy zatrzymanym
+zamówieniu dodaj powiązanie płatnika albo utwórz z tej oferty nową, z właściwym płatnikiem.
+
 **Zmiana stron.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`, `If-Match`)
 przyjmuje `customerAccountId`, `organizationId` i `payerOrganizationId`, co najmniej jedno z nich.
 Uruchamia polecenie z hookami `quote_request.change_parties` i zwraca szczegóły oferty panelu.
 Oddział zmienia się tylko w nieudostępnionej ofercie i tylko na oddział przypisany do kanału
-oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
+oferty, za który płatnik oferty też może płacić — szkicu, w którym oddział płaci sam za siebie, nie
+można więc przenieść na oddział siostrzany, ten potrzebuje nowej oferty; płatnik — tylko dopóki nie jest ustalony, albo gdy wypełnia pustego; osoba kontaktowa —
 dopóki oferta jest otwarta, a w ofercie `Approved` tylko z osoby, która nie jest członkiem
 oddziału (konto centrali, konto, które opuściło oddział, lub konto usunięte), na uprawnionego
 członka oddziału (aby oddział mógł zamówić). Zmiana osoby kontaktowej w udostępnionej ofercie powiadamia tylko nową
@@ -679,8 +725,10 @@ zapytania, którego wywołujący nie widzi.
 Każdy wiersz listy w panelu administracyjnym podaje też `statusName`, czyli nazwę statusu w języku
 odpowiedzi obok kodu `status`, a inne moduły nazywają status przez
 `quoteRequestReadPort.statusName(status, language)` — tymi samymi słowami, których używa
-wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii. (Tylko wyszukiwanie globalne
-pokazuje stan udostępnienia zamiast *Utworzone przez admina*.)
+wyszukiwanie globalne, więc żaden moduł nie trzyma ich kopii. (Zamiast *Utworzone przez
+admina* wyszukiwanie globalne pokazuje stan udostępnienia, a lista w panelu administracyjnym stan
+opisany w sekcji [Lista w panelu: status i pochodzenie](#admin-list-status-origin); `statusName`
+pozostaje nazwą zapisanego statusu.)
 
 ## Historia
 
@@ -815,7 +863,9 @@ stawkę, oferta pokazuje ją także przy produkcie, którego w zamówieniu już 
 da się odczytać — zamówienie nie ma już pozycji, produktu z oferty nie ma w zamówieniu z kilkoma
 stawkami albo moduł zamówień jest wyłączony — oferta pokazuje kwoty netto bez VAT. W API mówi o tym pole `taxRateStatus`: `single`
 (`taxRate` dotyczy każdej pozycji), `mixed` (`taxRate` wynosi `0`, a stawkę ma każda pozycja) albo
-`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką).
+`unknown` (wszystkie stawki wynoszą `0` i żadna nie jest prawdziwą stawką). VAT zamówienia zależy od
+jego płatnika i adresu rozliczeniowego, o czym strona klienta, szczegóły w panelu i wbudowany układ
+PDF informują pod sumami.
 
 **Zapis.** Grupowanie zapisuje ten sam przycisk, który zapisuje pozycje — **Zapisz rewizję** albo
 przycisk tworzenia — w tym samym zapisie, z tym samym sprawdzeniem współbieżności, i jest ono

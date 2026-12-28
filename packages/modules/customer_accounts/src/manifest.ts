@@ -281,6 +281,11 @@ export const manifest = defineModuleManifest({
     'customer_account.register_standalone',
     'customer_account.register_social',
   ],
+  // `specs/189-command-middleware/` D-296.13 (issue #3585) — the erasure no
+  // field set carries: the rules version the retention sweep records once an
+  // anonymized account's history is redacted. It is part of that account's
+  // erasure, so it passes a catch-all `admit` as the scrub does.
+  erasureActions: ['customer_account.history_redaction_recorded'],
   // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
   // write the account through their child `customer_account.create`, a
   // hookable writer of the field set, and are no writers themselves.

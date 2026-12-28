@@ -561,6 +561,13 @@ and, once recorded, its KSeF number. The admin screen links it and shows the
 reduction in place of *Paid* and *Amount due*. The stored amounts keep their
 values and signs.
 
+When the accounting system reports a document as paid, the platform records its
+gross as paid (`paidTotal`). A correction that lowers the amount is not recorded as
+paid (issue #3306): it is money to give back, and the refund is recorded on the
+payment and the return. The message stays visible as an entry on the document in
+the audit log, `invoice.vendor_paid_not_applied`. An imported correction that raises
+the amount is recorded as paid, like an invoice.
+
 The PDF of such a correction prints, in the document's language, *Dotyczy faktury:
 … z dnia …* under the title, *Numer KSeF faktury korygowanej* once that number is
 recorded, and *Kwota zmniejszenia (na korzyść nabywcy)* in place of the paid,
@@ -679,6 +686,13 @@ stand between that and a customer's document:
 A deployment that is already configured into a collision is reported at boot,
 once per colliding pair, and is **not** blocked: a fixable invoicing
 misconfiguration must not become a storefront outage.
+
+## Before you uninstall it {#before-you-uninstall}
+
+Finish every started settlement of a return first (see *A settlement
+started and not finished* in *Returns*). A normal `module:uninstall` keeps which corrective invoice belongs to which return: install the module
+again and finish the settlement then. Never uninstall it with `--hard` while a
+settlement is started: the record of what was issued for a return is deleted and cannot be restored.
 
 ## In the audit log
 
