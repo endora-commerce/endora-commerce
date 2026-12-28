@@ -80,9 +80,9 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `convert-personal-organization` | `/organizations/convert-to-company` | `organizations:convert-to-company` |
 | `merge-organizations` | `/organizations/merge` | `organizations:merge` |
 | `new-organization` | `/organizations/new` | `customers:manage` |
-| `open-moderation-queue` | `/organizations/moderation` | `customers:read` |
+| `open-moderation-queue` | `/organizations/moderation` | jeden z: `customers:read`, `customers:manage` |
 | `open-organization-join-requests` | `/organizations/join-requests` | `organizations:read-join-requests` |
-| `open-organizations` | `/organizations` | `customers:read` |
+| `open-organizations` | `/organizations` | jeden z: `customers:read`, `customers:manage` |
 | `open-record-merges` | `/organizations/merges` | `organizations:merge` |
 | `open-registration-registry-lookup-settings` | `/settings` | `settings:read` |
 | `open-tax-id-scope` | `/organizations/tax-id-scope` | `organizations:manage-tax-id-scope` |

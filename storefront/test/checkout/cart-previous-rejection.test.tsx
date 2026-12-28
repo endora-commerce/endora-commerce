@@ -215,4 +215,41 @@ describe('cart page — an approved cart back with its approver', () => {
     };
     expect(await render()).toContain(why);
   });
+
+  // Issue #3633
+  it.each([
+    ['en-US', 'prices_updated', 'Prices in your cart have changed since it was approved.'],
+    ['pl-PL', 'prices_updated', 'Ceny w Twoim koszyku zmieniły się po akceptacji.'],
+  ] as const)('says why the system returned it, in %s (%s)', async (l, cause, why) => {
+    locale = l;
+    cart = {
+      ...summary([line('1', 1)]),
+      approvalStatus: 'pending',
+      primaryCta: 'awaiting_approval',
+      approvalReturn: { cause, returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    expect(await render()).toContain(why);
+  });
+
+  it.each([
+    ['en-US', 'If you change it, the approval is withdrawn', 'Your cart was changed after it was approved, so the approval was withdrawn.', 'Submit for approval'],
+    ['pl-PL', 'Jeśli go zmienisz, akceptacja zostanie wycofana', 'Twój koszyk zmienił się po akceptacji, więc akceptacja została wycofana.', 'Zgłoś do akceptacji'],
+  ])('warns before a change of an approved cart, and says after it that the cart must be sent again, in %s', async (l, before, after, submit) => {
+    locale = l;
+    const approved: CartSummary = { ...summary([line('1', 1)]), approvalStatus: 'approved', primaryCta: 'checkout' };
+    cart = approved;
+    const warned = await render();
+    expect(warned).toContain(before);
+    expect(warned).not.toContain(after);
+    cart = {
+      ...approved,
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalReturn: { cause: 'cart_changed', returnedAt: '2026-12-28T09:00:00.000Z' },
+    };
+    const withdrawn = await render();
+    expect(withdrawn).toContain(after);
+    expect(withdrawn).toContain(submit);
+    expect(withdrawn).not.toContain(before);
+  });
 });

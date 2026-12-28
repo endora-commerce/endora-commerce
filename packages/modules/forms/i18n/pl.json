@@ -202,7 +202,7 @@
   "create.back": "Formularze",
   "create.name": "Nazwa",
   "create.key": "Klucz",
-  "create.keyHint": "Oznacza formularz w eksportach i integracjach. Zostaw puste, aby utworzyć go z nazwy.",
+  "create.keyHint": "Oznacza formularz w eksportach i integracjach. Puste — zostanie utworzone z nazwy.",
   "create.language": "Język domyślny",
   "create.languageHint": "Teksty, których brakuje w innym języku, są wyświetlane w tym.",
   "create.submit": "Utwórz formularz",

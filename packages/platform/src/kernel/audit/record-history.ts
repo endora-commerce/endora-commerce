@@ -1,12 +1,14 @@
 import {
   ERROR_CODES,
   type AdminUserReadPort,
+  type AdminUserRecord,
   type RecordHistoryPage,
   type RecordHistoryQuery,
   type RecordReference,
 } from '@endora-commerce/contracts';
 import { HttpError } from '../../http/error-envelope.js';
 import type { AuditPort } from '../ports/audit.js';
+import type { AuditLogEntry } from './audit-log-entry.entity.js';
 
 /**
  * Reading a record's own history out of the audit log (issue #1031;
@@ -45,6 +47,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface RecordValueChange {
   readonly before: Readonly<Record<string, unknown>> | null;
   readonly after: Readonly<Record<string, unknown>> | null;
+  /**
+   * The row holds a value for every name its entry carries, under whatever key
+   * (`value` as an amount and a currency): no name is left beside the values.
+   */
+  readonly holdsEveryName?: boolean;
 }
 
 /** An entry's two states. */
@@ -106,7 +113,9 @@ function namesLeft(names: unknown, stored: ReadonlySet<string>): unknown {
  * An entry with the values its owner's store kept for it. The pointer always
  * goes. A name the row holds a value for goes too, because the value stands in
  * its place; a name it does not — a field the owner keeps no values for, or
- * says only that it changed — stays. Without a row every name stays.
+ * says only that it changed — stays, unless the row says it holds them all.
+ * Without a row every name stays. An empty side adds nothing: something that
+ * went keeps no state after.
  */
 export function withStoredValues(states: RecordHistoryStates, change: RecordValueChange | null): RecordHistoryStates {
   const stored = change === null ? null : storedNames(change);
@@ -121,7 +130,7 @@ export function withStoredValues(states: RecordHistoryStates, change: RecordValu
         [CHANGED_CUSTOM_FIELDS, stored.customFields],
       ] as const) {
         if (!(key in out)) continue;
-        const left = namesLeft(out[key], names);
+        const left = change?.holdsEveryName ? undefined : namesLeft(out[key], names);
         if (left === undefined) delete out[key];
         else out[key] = left;
       }
@@ -130,7 +139,8 @@ export function withStoredValues(states: RecordHistoryStates, change: RecordValu
   };
   const merge = (state: unknown, values: RecordValueChange['before']): unknown => {
     const stripped = strip(state);
-    return values === null ? stripped : { ...(asRecord(stripped) ?? {}), ...values };
+    if (values === null || (stripped === null && Object.keys(values).length === 0)) return stripped;
+    return { ...(asRecord(stripped) ?? {}), ...values };
   };
   return { before: merge(states.before, change?.before ?? null), after: merge(states.after, change?.after ?? null) };
 }
@@ -165,6 +175,13 @@ export interface RecordHistoryInput {
   readonly objectId: string;
   readonly query: RecordHistoryQuery;
   /**
+   * Whether this reader is shown the entry at all; every entry when absent. An
+   * entry left out does not count towards a page, so the whole reach is read.
+   */
+  readonly shows?: (entry: AuditLogEntry) => boolean;
+  /** What the administrators who acted are called; by name, or by e-mail without one, when absent. */
+  readonly nameAdmins?: (admins: readonly AdminUserRecord[]) => Promise<(admin: AdminUserRecord) => string>;
+  /**
    * What an entry's own states may show, before the store's values take the place of the names; as
    * recorded when absent. A record whose older entries still hold values serves their names here:
    * past this point a value from the entry and one from the store look the same.
@@ -193,20 +210,26 @@ function actorOf(
 export async function readRecordHistory(deps: RecordHistoryDeps, input: RecordHistoryInput): Promise<RecordHistoryPage> {
   const { query } = input;
   const offset = decodeRecordHistoryCursor(query.cursor);
+  const { shows } = input;
   // One row more than the page tells whether there is another page; nothing is
-  // asked beyond the port's own cap.
+  // asked beyond the port's own cap. Entries that may be left out are all read
+  // first, so the shown ones are known before paging.
   const read = await deps.auditLog.query({
     objectType: input.objectType,
     objectId: input.objectId,
-    limit: Math.min(offset + query.limit + 1, AUDIT_QUERY_CAP),
+    limit: shows ? AUDIT_QUERY_CAP : Math.min(offset + query.limit + 1, AUDIT_QUERY_CAP),
   });
-  const entries = read.slice(0, RECORD_HISTORY_REACH);
+  const reached = read.slice(0, RECORD_HISTORY_REACH);
+  const entries = shows ? reached.filter(shows) : reached;
   const page = entries.slice(offset, offset + query.limit);
   const hasMore = entries.length > offset + query.limit;
 
   const actorIds = [...new Set(page.map((entry) => entry.actorAdminUserId).filter((id): id is string => Boolean(id)))];
   const actors = actorIds.length > 0 ? await deps.adminUsers.findByIds(actorIds) : [];
-  const names = new Map(actors.map((admin) => [admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email]));
+  const nameOf = input.nameAdmins
+    ? await input.nameAdmins(actors)
+    : (admin: AdminUserRecord) => `${admin.firstName} ${admin.lastName}`.trim() || admin.email;
+  const names = new Map(actors.map((admin) => [admin.id, nameOf(admin)]));
 
   const stored = page.map((entry) => ({ before: entry.stateBefore ?? null, after: entry.stateAfter ?? null }));
   const pointers = stored.map(valueChangeIdOf);

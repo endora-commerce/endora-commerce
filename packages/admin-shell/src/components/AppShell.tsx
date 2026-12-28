@@ -957,18 +957,6 @@ const PALETTE_ITEMS: PaletteItem[] = [
   // `open-organizations` arrives with this row's destination and keywords, and
   // its label and description are the two strings the row rendered, moved into
   // that module's own bundle.
-  //
-  // **One operator-visible narrowing, recorded rather than glossed.** This row
-  // carried an any-of pair — `['customers:read', 'customers:manage']` — and
-  // `ModuleActionSchema.requiredPermission` was then a single string (it takes
-  // a list since issue #3451), so the action names
-  // `customers:read`. A role holding only `customers:manage` therefore loses
-  // this palette entry and keeps the sidebar one, whose declaration takes the
-  // whole `PermissionRequirement` and keeps the pair. The screen stays
-  // reachable; only the second way of reaching it narrows. Widening the action
-  // schema would touch the palette resolver, the permission inventory and
-  // `check:action-route-permissions`, which is a change of its own and not a
-  // batch's.
   // The `/quote-requests` row left here in feature 091's Phase 4 batch 12, and
   // nothing replaced it: `quote_requests`' manifest already declares
   // `open-rfq-inbox` with the same destination, the same code and the same

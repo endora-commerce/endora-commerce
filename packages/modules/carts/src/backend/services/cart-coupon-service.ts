@@ -58,8 +58,8 @@ export interface CouponReevaluateResult {
 export class CartCouponService {
   /**
    * `approvalService` is optional — when wired, applying or clearing a
-   * coupon re-arms approval: an `approved` cart goes back to `pending`, a
-   * `pending` one to `not_required` (issue #649). Legacy compositions
+   * coupon withdraws an approval or a submission: the cart goes back to
+   * `not_required` (issues #649 and #3633). Legacy compositions
    * without the approval surface omit it (re-arm is a no-op when absent).
    */
   constructor(
@@ -94,9 +94,12 @@ export class CartCouponService {
     // command-coverage-ignore: transient cart coupon state — the durable applied
     // promotion is captured on the order at checkout (audited there); the cart is
     // ephemeral pre-order working state. A cart in approval is written by a Command.
-    const write = (_em: EntityManager, cart: Cart): void => {
+    const write = (_em: EntityManager, cart: Cart): void | false => {
+      const same = (cart.appliedPromotionCode ?? null) === code;
       cart.appliedPromotionCode = code;
       cart.lastActivityAt = new Date();
+      // The code the cart already has changes nothing to approve.
+      return same ? false : undefined;
     };
     if (this.approvalService) {
       return this.approvalService.writeContents(em, managedCart, managedCart.customerAccountId, write);
@@ -222,6 +225,7 @@ export class CartCouponService {
       }),
       deliveryTotal: 0,
       promotionCode: code,
+      customerAccountId: cart.customerAccountId ?? null,
     };
 
     const application = await this.promotionService.applyToCart(snapshot);
@@ -280,6 +284,8 @@ export class CartCouponService {
       deliveryTotal: 0,
       promotionCode: cart.appliedPromotionCode ?? null,
       salesChannelId: cart.salesChannelId ?? null,
+      // For the usage limits per customer, which placement counts for the account on a payer's terms too.
+      customerAccountId: cart.customerAccountId ?? null,
     };
     return this.promotionService.applyToCart(snapshot);
   }

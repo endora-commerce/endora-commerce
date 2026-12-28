@@ -121,6 +121,7 @@ export async function registerQuoteRequestsAdminRoutes(
       ...(query.payerOrganizationId ? { payerOrganizationId: query.payerOrganizationId } : {}),
       ...(query.customerAccountId ? { customerAccountId: query.customerAccountId } : {}),
       ...(query.currency ? { currency: query.currency } : {}),
+      ...(query.source ? { source: query.source } : {}),
       sort: query.sort,
       page: query.page,
       pageSize: query.pageSize,
