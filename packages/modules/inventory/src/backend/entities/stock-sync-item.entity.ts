@@ -22,7 +22,7 @@ import { randomUUID } from 'crypto';
 @Index({ name: 'stock_sync_items_sync_batch_index', properties: ['syncId', 'batchNumber'] })
 @Index({ name: 'stock_sync_items_sync_product_index', properties: ['syncId', 'productId'] })
 export class StockSyncItem {
-  [OptionalProps]?: 'id' | 'productId';
+  [OptionalProps]?: 'id' | 'productId' | 'variantId';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -41,4 +41,8 @@ export class StockSyncItem {
 
   @Property({ type: 'uuid', nullable: true })
   productId?: string | null = null;
+
+  /** The variant the SKU is of; `null` for a product's own SKU (issue #3558). */
+  @Property({ type: 'uuid', nullable: true })
+  variantId?: string | null = null;
 }

@@ -948,10 +948,14 @@ export class RfqAdminService {
       RfqAdminService.operatorOf(ctx),
       variants.map((variant) => ({ productId: line.productId, variantId: variant.id })),
     );
-    const labels = variantLabelDirectory(variants);
+    const labels = await this.deps.rfqService.lineVariantLabels(
+      variants.map((variant) => variant.id),
+      rfq.salesChannelId ?? null,
+      null,
+    );
     return variants
       .filter((_, index) => visible[index])
-      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id)! }));
+      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id) ?? variant.sku }));
   }
 
   /** Issue #3558 — the variant of a line that has none, without a new negotiation. */

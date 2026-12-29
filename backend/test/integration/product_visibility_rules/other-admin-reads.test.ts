@@ -272,6 +272,16 @@ describe('other admin product reads — narrowed by the visibility category (spe
       expect(await detail(none.cookies)).toEqual(expect.objectContaining({ products: 0, onHand: 0 }));
     });
 
+    it('the stock of the variants of a hidden product answers as of a product that does not exist', async () => {
+      const stockOf = (productId: string, cookies: Record<string, string>) => get(`${INV}/products/${productId}/variant-levels`, cookies);
+      const hidden = await stockOf(fx.hidden.id, reader.cookies);
+      expect(hidden.status, hidden.raw).toBe(404);
+      expect(hidden.body.error.code).toBe('PRODUCT_NOT_FOUND');
+      expect(hidden.body.error.message).toBe((await stockOf(randomUUID(), reader.cookies)).body.error.message);
+      expect((await stockOf(fx.visible.id, reader.cookies)).status).toBe(200);
+      expect((await stockOf(fx.hidden.id, ADMIN)).status).toBe(200);
+    });
+
     it('a role with no category sees no stock at all', async () => {
       const none = await roleWith(h, ['rfqs:handle', 'inventory:read'], 'cvi');
       const kpis = (await get(INV, none.cookies)).body.data;

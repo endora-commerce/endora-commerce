@@ -44,7 +44,7 @@ export interface FooterLinks {
    * looked-for legal pages and never replaces them.
    */
   readonly chosen?: { readonly support: readonly FooterPage[] | null; readonly legal: readonly FooterPage[] };
-  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone. */
+  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone, or has such a customer. */
   readonly consumers: boolean;
 }
 
@@ -112,7 +112,8 @@ export async function getFooterLinks(
         }
       : {}),
     // Unknown is shown: a company loses nothing by the link, a consumer would lose the way in.
-    consumers: registration?.allowRegistrationWithoutOrganization ?? true,
+    consumers:
+      registration === null || registration.allowRegistrationWithoutOrganization || registration.personalAccountExists === true,
   };
 }
 

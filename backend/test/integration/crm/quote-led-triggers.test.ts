@@ -128,6 +128,13 @@ describe('crm quote-led mode — the quote’s progress moves its opportunity (U
     });
     expect(res.statusCode, res.body).toBe(200);
   }
+  const moveByHand = (opportunityId: string, to: string) =>
+    h.app.inject({
+      method: 'POST',
+      url: `${CRM_API}/opportunities/${opportunityId}/transition`,
+      cookies: CRM_ADMIN,
+      payload: { to },
+    });
   async function setMappings(entries: Record<string, string>): Promise<void> {
     const res = await h.app.inject({
       method: 'PUT',
@@ -211,6 +218,10 @@ describe('crm quote-led mode — the quote’s progress moves its opportunity (U
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await stageOf(classic.opportunityId)).toBe('new');
     expect(await outcomes(classic.opportunityId)).toEqual([]);
+
+    // Nothing sets its stages, so an operator may choose every one, the shared one included.
+    const byHand = await moveByHand(classic.opportunityId, 'shared');
+    expect(byHand.statusCode, byHand.body).toBe(200);
   });
 
   it('shared: an operator shares a draft (scenario 1)', async () => {
@@ -219,6 +230,11 @@ describe('crm quote-led mode — the quote’s progress moves its opportunity (U
     // An operator's edits of a draft are not a first response.
     await modify(id, 9);
     await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await stageOf(opportunityId)).toBe('new');
+    // Only the share sets the shared stage: by hand it is refused and nothing moves.
+    const byHand = await moveByHand(opportunityId, 'shared');
+    expect(byHand.statusCode, byHand.body).toBe(409);
+    expect(byHand.json()).toMatchObject({ error: { code: 'CRM_QUOTE_LED_MANAGED', details: { code: 'shared_stage' } } });
     expect(await stageOf(opportunityId)).toBe('new');
     await share(id);
     await settle(async () => expect(await stageOf(opportunityId)).toBe('shared'));

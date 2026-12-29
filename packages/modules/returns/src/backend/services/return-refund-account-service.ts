@@ -13,6 +13,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
+import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -86,6 +87,12 @@ export class ReturnRefundAccountService {
         if (closed && rc.resolutionType !== 'refund') {
           throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so its account number can no longer change.', {
             code: 'case_closed',
+          });
+        }
+        // Issue #905 — an erased customer's number is taken again only while money is still owed to them.
+        if (rc.personalDataErasedAt && (closed || rc.resolutionType != null) && !(await refundOutstanding(em, rc.id))) {
+          throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'The customer’s data was erased and nothing is left to pay out, so no account number can be recorded.', {
+            code: 'customer_erased',
           });
         }
         const before = refundAccountSnapshot(rc);
@@ -218,6 +225,13 @@ function expired(now: Date): WorkRows {
         )`,
     params: [cutoff, cutoff, cutoff],
   };
+}
+
+/** Whether the last refund of the case still has to be made, as {@link expired} reads it. */
+async function refundOutstanding(em: EntityManager, returnCaseId: string): Promise<boolean> {
+  const refund = await em.findOne(Refund, { returnCaseId }, { orderBy: { attemptNo: 'desc' } });
+  if (!refund) return false;
+  return refund.payoutDue ? refund.paidOutAt == null : refund.settlementState !== 'issued';
 }
 
 /** What a case's detail shows: the number masked, and the consent. `null` when there is neither. */

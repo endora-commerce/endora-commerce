@@ -175,6 +175,8 @@
   "visibility.line.outside": "Poza Twoją kategorią widoczności. Usuń pozycję, aby kontynuować.",
   "visibility.refused.hint": "Usuń oznaczone pozycje, aby kontynuować.",
   "lineGroups.otherItems": "Pozostałe pozycje",
+  "orderDetail.items.variantNow": "Wariant: {label} (SKU {sku}). Obecne dane: zamówienie ich nie zapisało.",
+  "orderDetail.items.variantDeleted": "Zamówiony wariant został usunięty, a zamówienie nie zapisało jego nazwy.",
   "orderDetail.comments.systemAuthor": "System",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.quote_request": "Nie przeniesiono z zapytania ofertowego {reference}:",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.opportunity": "Nie przeniesiono z szansy sprzedażowej {reference}:",

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { OrderItemRecord, OrderRecord, TranslationLanguage } from '@endora-commerce/contracts';
-import { supportedLanguageOf } from '@endora-commerce/contracts';
+import { lineNameWithVariant, supportedLanguageOf } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { INVOICE_RENDER_LANGUAGE } from '../document/invoice-document-type.js';
 import { INVOICES_SETTING_CODES } from '../../manifest.js';
@@ -94,13 +94,20 @@ function pairOf(own: string, primary: string | null, languages: InvoiceLanguages
   return { primary, secondary: languages.secondary === null ? null : secondText(primary, own) };
 }
 
+/** What an invoice line's name column holds. */
+const LINE_NAME_LIMIT = 512;
+
 /** The product's name on the line, with its packaging unit as the order's own name carries it. */
 export function orderItemName(item: OrderItemRecord, fallback: string, languages: InvoiceLanguages): NamePair {
-  const own = item.productSnapshot?.name ?? fallback;
+  // Issue #3558 — the variant's label after the name, in the same language as the name.
+  const variant = item.variantSnapshot;
+  const own = lineNameWithVariant(item.productSnapshot?.name ?? fallback, variant?.label, LINE_NAME_LIMIT);
   const kept = nameIn(item.productNames, languages.primary);
   if (kept === null) return pairOf(own, null, languages);
   const unit = item.packagingUnitSnapshot;
-  return pairOf(own, unit ? `${kept} (${nameIn(unit.names, languages.primary) ?? unit.name})` : kept, languages);
+  const named = unit ? `${kept} (${nameIn(unit.names, languages.primary) ?? unit.name})` : kept;
+  const label = variant ? (nameIn(variant.labels, languages.primary) ?? variant.label) : null;
+  return pairOf(own, lineNameWithVariant(named, label, LINE_NAME_LIMIT), languages);
 }
 
 /** The packaging unit's name, or `null` for a line sold in pieces. */

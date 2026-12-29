@@ -1,4 +1,4 @@
-import { compareDecimals, decimalProduct, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
+import { compareDecimals, decimalProduct, lineNameWithVariant, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
@@ -107,6 +107,8 @@ export interface BuildOrderConfirmationEmailInput {
   /** Every line of the order, also when the e-mail shows only the first. */
   items: Array<{
     productSnapshot: { sku: string; name: string };
+    /** Issue #3558 — the variant ordered: its label follows the product's name, and its SKU stands for the product's. */
+    variantSnapshot?: { sku: string; label: string } | null;
     quantity: number;
     unitPrice: string;
     lineTotal: string;
@@ -247,8 +249,12 @@ export function buildOrderConfirmationVariables(
   const withdrawalUrl = order.withdrawalUrl ?? '';
   const manyLines = items.length > ORDER_EMAIL_LINES_SHOWN;
   const lines = items.map((it) => ({
-    name: it.productSnapshot.name,
-    sku: it.productSnapshot.sku,
+    name: lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label),
+    sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku,
+    // The same, each on its own, for a template that prints them apart (issue #3558).
+    productName: it.productSnapshot.name,
+    productSku: it.productSnapshot.sku,
+    variantLabel: it.variantSnapshot?.label ?? '',
     quantity: it.quantity,
     unitPrice: unitMoney(it.unitPrice, currency),
     lineTotal: money(it.lineTotal, currency),
@@ -371,7 +377,7 @@ export function buildOrderConfirmationEmail(
 
   const productLines = (moreLines ? items.slice(0, ORDER_EMAIL_LINES_SHOWN) : items).map(
     (it) =>
-      `  ${it.quantity} × ${it.productSnapshot.name} (${it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
+      `  ${it.quantity} × ${lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label)} (${it.variantSnapshot?.sku ?? it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
   );
   if (moreLines) {
     productLines.push(`  ${moreLines.text}${moreLines.url ? ` ${moreLines.linkText}: ${moreLines.url}` : ''}`);

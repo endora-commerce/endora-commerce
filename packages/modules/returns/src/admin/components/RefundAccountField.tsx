@@ -35,7 +35,7 @@ const grouped = (iban: string): string => iban.replace(/(.{4})(?=.)/g, '$1 ');
  * The number is masked until somebody who settles asks for it; the server records each such read.
  */
 export function RefundAccountField(props: {
-  rc: Pick<ReturnCaseDetail, 'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark'>;
+  rc: Pick<ReturnCaseDetail, 'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark' | 'personalDataErasedAt' | 'refundPayout'>;
   /** The case's status is terminal in the configured graph. */
   closed: boolean;
   /** Reloads the case. */
@@ -54,6 +54,8 @@ export function RefundAccountField(props: {
   const account = rc.refundAccount ?? null;
   const canSettle = hasPermission('returns:write');
   // A settled refund may still wait for its transfer; a case that ended without one takes no number.
+  // An erased customer's is taken only while money is still owed to them; a refund a gateway sends has no payout.
+  const nothingOwed = Boolean(rc.personalDataErasedAt) && (closed || rc.resolutionType !== null) && (!rc.refundPayout || rc.refundPayout.paidOutAt !== null);
   const editable = canSettle && (!closed || rc.resolutionType === 'refund');
 
   const reveal = async (): Promise<void> => {
@@ -107,9 +109,11 @@ export function RefundAccountField(props: {
       <ConsentFacts consent={account?.consent ?? null} language={language} />
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setDialog('record')}>
-            {account?.accountNumberMasked ? t('refundAccount.change') : t('refundAccount.record')}
-          </Button>
+          {!nothingOwed && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setDialog('record')}>
+              {account?.accountNumberMasked ? t('refundAccount.change') : t('refundAccount.record')}
+            </Button>
+          )}
           {(account?.accountNumberMasked || account?.consent) && (
             <Button
               type="button"

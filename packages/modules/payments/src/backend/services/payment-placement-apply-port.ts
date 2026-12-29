@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Payment } from '../entities/payment.entity.js';
+import { isGatewayUrl } from '../domain/gateway-url.js';
 import type { PaymentOpened, PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 
 /**
@@ -47,6 +48,17 @@ export class PaymentPlacementApplyService implements PaymentPlacementApplyPort {
     });
     await em.persist(payment).flush();
     return recordOf(payment);
+  }
+
+  async keepGatewayUrl(em: EntityManager, input: { paymentId: string; url: string }): Promise<void> {
+    if (!isGatewayUrl(input.url)) return;
+    // command-coverage-ignore: the same placement operation as `openForOrder` above. The address
+    // is kept out of the audit log on purpose.
+    await em.nativeUpdate(
+      Payment,
+      { id: input.paymentId, status: 'awaiting_payment' },
+      { gatewayUrl: input.url },
+    );
   }
 
   async markDeferred(

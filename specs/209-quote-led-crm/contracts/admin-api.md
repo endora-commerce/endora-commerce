@@ -41,7 +41,7 @@ Quote-led mode also needs the Quote Requests module: with it absent, both mappin
 | `PATCH opportunities/:id` | quote's opportunity, mode on → `owner` / `value` / `managed_field` refusals (research R-10); `tagIds`, `customFieldValues` accepted |
 | `POST opportunities/:id/assign` | quote's opportunity, mode on → `owner` |
 | `POST/PATCH/DELETE opportunities/:id/links…` | mode on → `link` (any opportunity, FR-031/FR-036) |
-| `POST opportunities/:id/transition` | quote's opportunity, mode on, either side not `open` → `closing_stage` |
+| `POST opportunities/:id/transition` | quote's opportunity, mode on, either side not `open` → `closing_stage`; into the stage mapped to the `shared` trigger → `shared_stage` (added 2026-12-29) |
 | `DELETE opportunities/:id` | quote's opportunity, mode on → `delete`, for every role (A-5); mode off → allowed, the pairing is `detached` first |
 | `DELETE workflow/statuses/:code` | stage used by a trigger mapping → 409 `CRM_STATUS_IN_TRIGGER_MAPPING` (hole H-3) |
 | `POST/PATCH workflow/statuses` | kind `closed` while mode off → `CRM_WORKFLOW_INVALID` `closed_kind_not_offered` (FR-056) |
@@ -54,7 +54,7 @@ that sends the request directly (FR-035), and the same act through `OpportunityC
 ## 4. Error codes (CRM manifest `errorCodes`, sentences in `i18n/{en,pl}.json` `errors.<CODE>`)
 
 ```ts
-{ code: 'CRM_QUOTE_LED_MANAGED', tokens: ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'delete'] },
+{ code: 'CRM_QUOTE_LED_MANAGED', tokens: ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'shared_stage', 'delete'] },
 { code: 'CRM_QUOTE_LED_OFF' },
 { code: 'CRM_STATUS_IN_TRIGGER_MAPPING' },
 // CRM_WORKFLOW_INVALID gains tokens:

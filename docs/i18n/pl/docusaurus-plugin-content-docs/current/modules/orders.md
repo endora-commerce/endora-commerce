@@ -608,6 +608,28 @@ angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_s
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.
 
+### Wariant pozycji {#line-variant}
+
+Pozycja produktu sprzedawanego w wariantach mówi, który wariant zamówiono:
+
+| Pole | Co zawiera |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | Dane produktu, jak dotychczas |
+| `variantId` | Zamówiony wariant |
+| `variantSnapshot` | `{ sku, label }`, które wariant miał przy złożeniu zamówienia, na przykład `Kolor: Czerwony · Rozmiar: M`; `null` dla produktu bez wariantów i w zamówieniu złożonym, zanim wariant był zapisywany |
+| `variantCurrent` | Tylko w odpowiedzi ze szczegółami jednego zamówienia i tylko w pozycji, która wskazuje wariant, ale go nie zapisała: `{ sku, label }`, które wariant ma **dzisiaj**, albo `null`, gdy go usunięto. W zamówieniu nic się nie zapisuje |
+
+Etykieta wymienia atrybuty wariantu w kolejności z zestawu atrybutów produktu, z nazwami ich opcji.
+Jest zachowana w każdym języku kanału zamówienia, a `variantSnapshot.label` jest w języku
+zamówienia. Późniejsza zmiana nazwy albo usunięcie wariantu jej nie zmienia.
+
+Ekrany zamówienia w sklepie i w panelu pokazują etykietę i SKU wariantu; w starszym zamówieniu
+pokazują obecne i mówią o tym. W e-mailu z potwierdzeniem zamówienia nazwa każdej pozycji kończy się
+etykietą, a jej SKU jest SKU wariantu; własny szablon może podać je osobno jako `productName`,
+`productSku` i `variantLabel` każdego elementu `order.items`. Faktura i zwrot nazywają pozycję tak
+samo. Zdarzenia
+i webhooki `order.*` nie zawierają pozycji, przesyłka także nie.
+
 ## Emitowane zdarzenia
 
 `order.created.v1`, `order.status_changed.v1`, `order.cancelled.v1`. Anulowanie jest ogłaszane jako

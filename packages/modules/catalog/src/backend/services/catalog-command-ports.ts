@@ -93,11 +93,11 @@ export function createCatalogProductCommandPort(deps: CatalogProductCommandPortD
     },
     async createVariant(productId, req, options = {}) {
       const caller = callerOf(options);
-      return toCatalogProductVariantRecord(await deps.admin().createVariant(productId, req, caller));
+      return toCatalogProductVariantRecord(await deps.admin().createVariant(productId, req, caller, 'accept'));
     },
     async updateVariant(productId, variantId, req, options = {}) {
       const caller = callerOf(options);
-      return toCatalogProductVariantRecord(await deps.admin().updateVariant(productId, variantId, req, caller));
+      return toCatalogProductVariantRecord(await deps.admin().updateVariant(productId, variantId, req, caller, 'accept'));
     },
     async deleteVariant(productId, variantId, options = {}) {
       const caller = callerOf(options);

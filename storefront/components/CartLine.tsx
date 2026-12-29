@@ -57,8 +57,12 @@ export interface CartLineViewModel {
     | null;
   /** Resolved + display-ready name; the parent looked it up. */
   productName: string;
-  /** Optional SKU surfaced above the name. */
+  /** Optional SKU surfaced above the name: the variant's, or the product's without a variant. */
   sku?: string | null;
+  /** Issue #3558 — "Colour: Red · Size: M", under the name. */
+  variantLabel?: string | null;
+  /** The variant the link to the product page opens. */
+  variantSku?: string | null;
   /** Optional PDP slug — when set the name links back to the product card. */
   productSlug?: string | null;
   /** Feature 043 — set when the line was added as a packaging unit. */
@@ -219,7 +223,7 @@ export function CartLine({
         ) : null}
         {line.productSlug ? (
           <LocalizedAnchor
-            href={`/p/${encodeURIComponent(line.productSlug)}`}
+            href={`/p/${encodeURIComponent(line.productSlug)}${line.variantSku ? `?variant=${encodeURIComponent(line.variantSku)}` : ''}`}
             className="line-clamp-2 text-[14px] font-semibold leading-[1.3] text-fg no-underline hover:underline"
           >
             {line.productName}
@@ -229,6 +233,9 @@ export function CartLine({
             {line.productName}
           </span>
         )}
+        {line.variantLabel ? (
+          <span className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{line.variantLabel}</span>
+        ) : null}
         {unavailableLabel ? (
           <span className={`mt-[2px] text-[11px] ${gone ? 'font-semibold text-bad' : 'text-muted'}`}>
             {unavailableLabel}

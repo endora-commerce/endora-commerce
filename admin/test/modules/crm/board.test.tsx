@@ -143,6 +143,7 @@ function boardData(): OpportunityBoard {
 }
 
 let current = boardData();
+let workflow = WORKFLOW;
 
 function boardCalls(): string[] {
   return getSpy.mock.calls.map(([path]) => path as string).filter((path) => path.startsWith(BOARD_PATH));
@@ -153,8 +154,9 @@ beforeEach(() => {
   postSpy.mockReset();
   handed = null;
   current = boardData();
+  workflow = WORKFLOW;
   getSpy.mockImplementation((path: string) => {
-    if (path === WORKFLOW_PATH) return Promise.resolve({ data: WORKFLOW });
+    if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow });
     if (path.startsWith(BOARD_PATH)) return Promise.resolve({ data: current });
     const lookup = crmLookupResponse(path);
     if (lookup) return lookup;
@@ -657,6 +659,17 @@ describe('OpportunityBoardPage — quote-led mode', () => {
     expect(handed?.canDrop?.(QUOTED, 'won', 'new')).toBe(false);
     expect(handed?.canDrop?.(QUOTED, 'lost', 'new')).toBe(false);
     expect(handed?.canDrop?.(FLEET, 'lost', 'new')).toBe(true);
+  });
+
+  it("offers the shared stage to a classic card only, and says why a quote's card may not enter it", async () => {
+    workflow = { ...WORKFLOW, quoteSharedStatusCode: 'qualified' };
+    await renderQuotesBoard();
+    expect(handed?.canDrop?.(FLEET, 'qualified', 'new')).toBe(true);
+    expect(handed?.canDrop?.(QUOTED, 'qualified', 'new')).toBe(false);
+    expect(handed?.labels.refusedReason?.(QUOTED, { status: STATUS.qualified })).toBe(
+      en('errors.CRM_QUOTE_LED_MANAGED.shared_stage'),
+    );
+    expect(handed?.labels.refusedReason?.(FLEET, { status: STATUS.qualified })).toBeUndefined();
   });
 
   it('words a quote-led refusal by its code, never by the server message', async () => {

@@ -557,6 +557,11 @@ export const ERROR_CODES = {
   PROMOTION_RULE_IN_USE: 'PROMOTION_RULE_IN_USE',
   /** 400 — a criterion names an attribute not flagged usable in promotion rules (`details.attributeKey`). */
   PROMOTION_ATTRIBUTE_NOT_ELIGIBLE: 'PROMOTION_ATTRIBUTE_NOT_ELIGIBLE',
+  /**
+   * 400 — a condition's values do not fit its operator (issue #3808): `details.code` is the
+   * `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PROMOTION_RULE_VALUES_INVALID: 'PROMOTION_RULE_VALUES_INVALID',
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
@@ -1170,6 +1175,10 @@ export const ERROR_CODES = {
   STOCK_SYNC_NOT_FOUND: 'STOCK_SYNC_NOT_FOUND',
   /** 409 — the synchronisation is completed, superseded or expired (`details.status`). */
   STOCK_SYNC_NOT_OPEN: 'STOCK_SYNC_NOT_OPEN',
+  /** 409 — the product counts its stock another way than the caller saw (`details.stockMode`); issue #3558. */
+  STOCK_MODE_CHANGED: 'STOCK_MODE_CHANGED',
+  /** 409 — a variant of the product was created or deleted while its stock was being split; issue #3558. */
+  STOCK_VARIANTS_CHANGED: 'STOCK_VARIANTS_CHANGED',
   /** 409 — a declared batch is missing or one past the count arrived (`details.missingBatches`, `details.unexpectedBatches`). */
   STOCK_SYNC_INCOMPLETE: 'STOCK_SYNC_INCOMPLETE',
   /** 422 — the synchronisation recognised no product, so it would zero the whole warehouse. */
@@ -1665,6 +1674,11 @@ export const ERROR_CODES = {
    * the cron field it is in.
    */
   PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
+  /**
+   * 400 — a selection condition's values do not fit its operator (issue #3808): `details.code` is
+   * the `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PRODUCT_FEED_RULE_VALUES_INVALID: 'PRODUCT_FEED_RULE_VALUES_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the
@@ -1854,7 +1868,8 @@ export const ERROR_CODES = {
   CRM_QUOTE_LED_OFF: 'CRM_QUOTE_LED_OFF',
   /**
    * 409 — `specs/209-quote-led-crm/` research R-10: quote-led mode manages this; `details.code`
-   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `delete`).
+   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `shared_stage`,
+   * `delete`).
    */
   CRM_QUOTE_LED_MANAGED: 'CRM_QUOTE_LED_MANAGED',
   /** 409 — the stage is the target of a quote trigger mapping; unmap it first (`details.triggerCodes`). */

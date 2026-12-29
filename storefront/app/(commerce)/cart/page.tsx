@@ -67,13 +67,16 @@ import { formatMoney } from '../../../lib/i18n/money';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { OrderCurrencyNotice } from '../../../components/OrderCurrencyNotice';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.cart.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Cart page — Industria-themed (feature 027 T045 / T046 / T059 / T074 / T096).
@@ -542,7 +545,9 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     // unknown (a deleted product, FR-037) fall back to the SKU, then to a
     // sentence — never to the raw product id.
     productName: cartLineDisplayName(it, locale),
-    sku: it.productSku ?? null,
+    sku: it.variantSku ?? it.productSku ?? null,
+    variantSku: it.variantSku ?? null,
+    variantLabel: it.variantLabel ?? null,
     productSlug: it.productSlug ?? null,
     quantity: it.quantity,
     unitPrice: it.unitPrice,

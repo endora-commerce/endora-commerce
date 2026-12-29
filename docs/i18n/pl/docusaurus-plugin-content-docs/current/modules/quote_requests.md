@@ -458,7 +458,10 @@ powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem 
 `related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
-których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
+których handlowiec ma dostęp. Każdy oddział jest podany ze swoją centralą; centrala, do której
+handlowiec nie sięga, jest podana tylko z nazwy (`{ name, outOfReach: true }`). Wyszukanie centrali
+spoza zasięgu nadal znajduje oddziały w zasięgu, które leżą pod nią. Obie trasy wymagają
+`rfqs:handle`.
 
 **Kiedy płatnik jest ustalony.** W szkicu płatnik może się zmieniać. Ustala go (`payerFixedAt`)
 pierwsza odpowiedź sprzedawcy na udostępnionej ofercie — udostępnienie oferty operatora, pierwsza
@@ -594,7 +597,9 @@ W praktyce oznacza to, że:
 ## Wariant pozycji {#line-variant}
 
 Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
-mówiło, co wysłać.
+mówiło, co wysłać. Pozycja zachowuje nazwę wariantu (`variantLabel`, na przykład
+`Kolor: Czerwony · Rozmiar: M`), zapisaną, gdy wariant trafia do pozycji, w języku, w którym
+zachowana jest nazwa produktu.
 
 - **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
   z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego

@@ -46,13 +46,14 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
-import { caseLinesOf, dayIn } from './case-lines.js';
+import { caseLinesOf, dayIn, reasonLabelsOf, type CaseLinesSummary } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { creditDebtOf } from '../domain/credit-debt.js';
 import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
+import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
@@ -105,12 +106,12 @@ export interface ReturnCaseServiceDeps {
    * `organizations`' record reader (issue #905, design §2): whether the case's
    * Organization is personal decides whether a return is a consumer withdrawal.
    */
-  organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
+  organizationDetails: Pick<OrganizationDetailsPort, 'findById' | 'findByIds'>;
   /**
    * `customer_accounts`' reader (issue #905): the name and the address the withdrawal form
    * starts with, and the ones of a statement made through the returns form.
    */
-  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  customers: Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /** What the withdrawal form asks about the refund (issue #905), from how the order was paid. */
   refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** Free-return window in days for a sales channel (0 = no free-return option). */
@@ -1229,7 +1230,7 @@ export class ReturnCaseService {
     );
     const graph = await this.deps.graphService.loadGraph();
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
-    return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id)));
+    return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id), graph.isTerminal(rc.statusCode)));
   }
 
   /**
@@ -1299,7 +1300,11 @@ export class ReturnCaseService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    const detail = await this.mapDetail(em, rc.id, { customerView: false });
+    const parties = await resolveCaseParties(
+      { customers: this.deps.customers, organizations: this.deps.organizationDetails },
+      [rc],
+    );
+    const detail = { ...(await this.mapDetail(em, rc.id, { customerView: false })), ...parties.get(rc.id)! };
     if (rc.consumerWithdrawal !== true || !rc.orderId) return detail;
     const order = await this.deps.orderContext.getReturnContext(rc.orderId);
     return { ...detail, buyerTaxId: order?.buyerAtPlacement?.taxId ?? null };
@@ -1357,7 +1362,8 @@ export class ReturnCaseService {
   private toSummary(
     rc: ReturnCase,
     statusLabel: string,
-    lines: { productLabel: string; lineCount: number } | undefined,
+    lines: CaseLinesSummary | undefined,
+    closed: boolean,
   ): ReturnCaseSummary {
     return {
       id: rc.id,
@@ -1373,7 +1379,7 @@ export class ReturnCaseService {
       // `returns.view_organization` lists colleagues' cases too.
       customerAccountId: rc.customerAccountId ?? null,
       reference: caseReference(rc),
-      ...summaryExtras(rc, lines),
+      ...summaryExtras(rc, lines, closed),
     };
   }
 
@@ -1413,6 +1419,7 @@ export class ReturnCaseService {
       // reads it here.
       em.findOne(Refund, { returnCaseId: id }),
     ]);
+    const reasonLabels = opts.customerView ? await reasonLabelsOf(em, items, opts.language ?? 'en') : new Map<string, string>();
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
     const reimbursement = opts.customerView
@@ -1450,7 +1457,8 @@ export class ReturnCaseService {
       ...this.toSummary(rc, labelOf(graph, rc.statusCode, opts.language), {
         productLabel: items[0]?.productName ?? '',
         lineCount: items.length,
-      }),
+        approvedRefund: items.reduce((sum, it) => sum + Number(it.approvedRefundAmount), 0),
+      }, graph.isTerminal(rc.statusCode)),
       salesChannelId: rc.salesChannelId,
       customerAccountId: rc.customerAccountId ?? null,
       organizationId: rc.organizationId ?? null,
@@ -1467,6 +1475,7 @@ export class ReturnCaseService {
         productName: it.productName,
         quantity: it.quantity,
         reasonId: it.reasonId ?? null,
+        ...(it.reasonId && reasonLabels.has(it.reasonId) ? { reasonLabel: reasonLabels.get(it.reasonId)! } : {}),
         description: it.description ?? null,
         inspectionOutcome: it.inspectionOutcome ?? null,
         defaultRefundAmount: Number(it.defaultRefundAmount),
@@ -1660,12 +1669,24 @@ function fullNameOf(account: { firstName: string; lastName: string }): string {
   return `${account.firstName} ${account.lastName}`.trim();
 }
 
+/** Issue #3800 — the lines with the order's delivery and surcharge, to the cent. */
+function expectedRefundOf(rc: ReturnCase, lines: number): number {
+  return Math.round((lines + Number(rc.approvedDeliveryRefund) + Number(rc.approvedSurchargeRefund)) * 100) / 100;
+}
+
 /** The summary fields a list derives (180 FR-B34, D-3). */
 export function summaryExtras(
   rc: ReturnCase,
-  lines: { productLabel: string; lineCount: number } | undefined,
-): Pick<ReturnCaseSummary, 'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest'> {
+  lines: CaseLinesSummary | undefined,
+  closed: boolean,
+): Pick<
+  ReturnCaseSummary,
+  'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount'
+> {
+  const expected = rc.resolutionType || closed || rc.orderId == null ? 0 : expectedRefundOf(rc, lines?.approvedRefund ?? 0);
   return {
+    resolutionType: rc.resolutionType ?? null,
+    ...(expected > 0 ? { expectedRefundAmount: expected } : {}),
     offPlatform: rc.orderId == null,
     // `specs/181-guest-complaints/` — derived: no account filed it. Never stored.
     guest: rc.customerAccountId == null,
