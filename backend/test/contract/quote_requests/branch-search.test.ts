@@ -19,7 +19,7 @@ const BRANCH_SEARCH_MAX_NODES = 500;
  * `specs/199-quote-request-parties/` T021 (contracts/admin-api.md §2a, FR-003, PQ-3 = A) — the
  * create screen's branch search: a match by name or tax ID expands its whole tree from the root,
  * and only the Organizations the operator reaches are listed, each with its root's name and tax
- * ID. A search by an out-of-scope head office's tax ID finds the in-scope branches below it.
+ * ID, or the name alone when the operator does not reach the root. A search by an out-of-scope head office's tax ID finds the in-scope branches below it.
  */
 describe('GET /api/v1/admin/quote-requests/branch-search', () => {
   let h: BackendServerHandle;
@@ -169,9 +169,17 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
         taxId: `PL199BSA${stamp}`,
         depth: 1,
         isRoot: false,
-        root: { organizationId: ids.head, name: `199 BS Head ${stamp}`, taxId: HEAD_TAX_ID },
+        root: { name: `199 BS Head ${stamp}`, outOfReach: true },
       },
     ]);
+  });
+
+  it('a representative who searches for a branch they do not reach finds nothing, its own tree included', async () => {
+    for (const q of [`199 BS Branch B ${stamp}`, `PL199BSB${stamp}`]) {
+      const res = await search(`q=${encodeURIComponent(q)}`, { b2b_session: REP_SESSION });
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: { items: unknown[] } }).data.items).toEqual([]);
+    }
   });
 
   it('honours limit', async () => {
@@ -202,7 +210,9 @@ describe('GET /api/v1/admin/quote-requests/branch-search', () => {
     const res = await search(`q=${encodeURIComponent(BIG_25)}`, { b2b_session: BIG_REP_SESSION });
     expect(res.statusCode, res.body).toBe(200);
     const { items } = adminQuoteRequestBranchSearchResponseSchema.parse((res.json() as { data: unknown }).data);
-    expect(items.map((i) => [i.organizationId, i.isRoot, i.root.organizationId])).toEqual([[ids.big25, false, ids.bigHead]]);
+    expect(items.map((i) => [i.organizationId, i.isRoot, i.root])).toEqual([
+      [ids.big25, false, { name: `199 BS Big Head ${stamp}`, outOfReach: true }],
+    ]);
   });
 
   it('a tax ID or name match past the 500-node cap is listed first, with its root (PR B item 1)', async () => {
