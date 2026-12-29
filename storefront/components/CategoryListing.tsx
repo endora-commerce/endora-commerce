@@ -159,6 +159,7 @@ export function CategoryListing(props: CategoryListingProps): ReactNode {
             baseQuery={chrome.baseQuery}
             locale={locale}
             priceOrdering={priceOrdering}
+            ratingOrdering={products.capabilities?.ratingOrdering === true}
             priceControlsActive={priceOrdering && priceControlsActive(props.price)}
             filtersSlot={
               <MobileFilterSheet

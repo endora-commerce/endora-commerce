@@ -57,6 +57,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
+| `GET /api/v1/admin/returns/withdrawal-readiness` | administrator | Czy klienci prywatni mogą zamawiać, choć żaden produkt nie jest oznaczony jako podlegający zwrotowi (zob. *Produkty podlegające zwrotowi*) |
 | `GET\|POST /api/v1/admin/returns/:id/shipments` + `/:shipmentId/receive` | administrator | Przesyłki zwrotne |
 | `GET /api/v1/admin/returns/:id/attachments/:attachmentId/file` | administrator | Pobranie pliku sprawy |
 | `POST /api/v1/admin/returns/:id/guest/tracking-link` | administrator | Wysłanie gościowi nowego linku do śledzenia (zob. *Reklamacje od gości*) |
@@ -1281,7 +1282,8 @@ dodany dyrektywą (UE) 2023/2673).
 - **Gdzie w sklepie.** Strona zamówienia ma przycisk *Odstąp od umowy tutaj*, taki sam jest w
   e-mailu z potwierdzeniem zamówienia, a stopka prowadzi do `/withdraw`, gdzie klient wybiera
   zamówienie. Kto nie jest zalogowany, najpierw się loguje i wraca do formularza. Link w stopce widzą
-  klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy. Strona
+  klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy
+  albo ma klienta z kontem osobistym. To ostatnie może być widoczne dopiero po pięciu minutach. Strona
   CMS o adresie `/withdraw` przestaje być widoczna: nadaj jej inny adres.
 - **Trzy kroki, bez JavaScriptu.** Formularz (całe zamówienie albo wybrane produkty, imię i nazwisko,
   adres e-mail i, gdy jest potrzebny, rachunek do zwrotu), podsumowanie z przyciskiem *Potwierdź
@@ -1356,8 +1358,15 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   operator potwierdzi wypłatę (**Oznacz jako wypłacone**): do tego czasu numer zostaje, a po cofnięciu
   potwierdzenia znowu nie jest usuwany. Zostaje też, dopóki zwrot przez bramkę czeka albo się nie powiódł. Informacja, kiedy i jak udzielono zgody, zostaje w sprawie. Dowodem przelewu
   jest wyciąg bankowy sklepu, a nie ten numer.
+- **Po usunięciu danych klienta** rozliczona lub zamknięta sprawa przyjmuje numer tylko wtedy, gdy zwrot
+  pieniędzy trzeba jeszcze wypłacić: `409 INVALID_TRANSITION`, kod `customer_erased`.
 
 ## Produkty podlegające zwrotowi
+
+Żaden produkt nie podlega zwrotowi, dopóki ktoś go tak nie oznaczy. Gdy klienci prywatni mogą zamawiać,
+a żaden produkt nie jest oznaczony, nikt nie może odstąpić od umowy w sklepie. Mówią o tym pusta lista
+zwrotów i ekran *Statusy*. Klienci prywatni mogą zamawiać, gdy któryś z nich ma konto albo gdy aktywny
+kanał sprzedaży pozwala na rejestrację bez firmy.
 
 O tym, czy pozycję można zwrócić, decyduje flaga **Podlega zwrotowi** produktu w stanie z chwili
 złożenia zamówienia — moduł Orders zapisuje ją na każdej pozycji zamówienia przy jego składaniu, a
@@ -1484,6 +1493,9 @@ importy wnętrza innych modułów:
   dostawy i dopłatę za płatność zamówienia.
 - `OrganizationDetailsPort` (organizations) — czy organizacja zamówienia jest organizacją osobistą
   (B2C), od czego zależy, czy odstąpienie zwraca dostawę i dopłatę.
+- `CatalogReturnableReadPort` (catalog) i `PersonalOrganizationReadPort` (organizations) — czy jakiś
+  produkt podlega zwrotowi i czy istnieje klient prywatny, na potrzeby ostrzeżenia, że nikt nie może
+  odstąpić od umowy.
 - `PaymentRefundPort` (payments) — wykonanie zwrotu, odpowiedź `pending_manual`, gdy nie ma
   integracji z operatorem płatności, informacja `moneySent`, że nikt nie musi już wysyłać pieniędzy, albo
   odmowa, gdy bramka, która przyjęła płatność, jest wyłączona.

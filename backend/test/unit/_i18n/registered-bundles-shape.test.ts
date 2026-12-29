@@ -375,7 +375,7 @@ describe('registered module i18n bundles — real filesystem shape', () => {
     const KEYWORD_TOKENS_OUTSIDE_THE_ENGLISH_BUNDLES = new Set([
       '2fa', 'article', 'balance', 'broadcast', 'clients', 'config', 'enquiries', 'fragments',
       'kanban', 'location', 'multimedia', 'orgs', 'pipeline',
-      'purge', 'responses', 'sgtm', 'stuck', 'swagger', 'timezone', 'todo', 'urgency',
+      'purge', 'responses', 'sgtm', 'stuck', 'swagger', 'todo', 'urgency',
     ]);
     const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 

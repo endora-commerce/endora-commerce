@@ -1958,6 +1958,13 @@ export const returnNotificationHealthSchema = z.object({
 });
 export type ReturnNotificationHealth = z.infer<typeof returnNotificationHealthSchema>;
 
+/**
+ * `GET /api/v1/admin/returns/withdrawal-readiness` (issue #905): private customers can order, and no
+ * product is marked as returnable, so none of them can withdraw from a contract in the shop.
+ */
+export const returnWithdrawalReadinessSchema = z.object({ returnableProductsMissing: z.boolean() });
+export type ReturnWithdrawalReadiness = z.infer<typeof returnWithdrawalReadinessSchema>;
+
 export const bulkTransitionResultSchema = z.object({
   moved: z.array(uuidSchema),
   skipped: z.array(z.object({ id: uuidSchema, reason: z.string() })),

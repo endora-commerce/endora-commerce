@@ -10,7 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { dueSoonUntil, reimbursementDueAt, reimbursementState } from '../domain/reimbursement-deadline.js';
+import { dueSoonUntil, goodsNotExpected, reimbursementDueAt, reimbursementState } from '../domain/reimbursement-deadline.js';
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { adminNameOf } from './authorizer-names.js';
@@ -139,7 +139,7 @@ export async function reimbursementDetailOf(
     // Erased with the customer's data on a marked case (issue #3722).
     receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
     receivedNote: rc.withdrawalReceivedNote ?? null,
-    goodsNotExpected: rc.withdrawnBeforeCompletion && !rc.goodsReceivedAt && !rc.returnProofAt,
+    goodsNotExpected: goodsNotExpected(rc),
     excluded: rc.reimbursementExcludedAt
       ? {
           at: rc.reimbursementExcludedAt.toISOString(),

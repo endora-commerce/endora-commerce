@@ -60,7 +60,7 @@ export { Label } from './label.js';
 export { MultiCombobox } from './multi-combobox.js';
 export type { MultiComboboxProps } from './multi-combobox.js';
 export { MultiSelect } from './multi-select.js';
-export type { MultiSelectOption, MultiSelectProps } from './multi-select.js';
+export type { MultiSelectOption, MultiSelectProps, MultiSelectSearchState } from './multi-select.js';
 export { PageHeader } from './page-header.js';
 export type { PageHeaderProps } from './page-header.js';
 export { RouteTabs, RouteTabLink, activeTabPath } from './route-tabs.js';

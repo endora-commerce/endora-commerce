@@ -13664,6 +13664,15 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // under a generic `scheduled` reason that never said why it was harder than
     // its five neighbours.
   },
+  'backend/scripts/check-query-builder-scope.ts': {
+    prefix: '[query-builder-scope]',
+    run: { kind: 'tsx', path: 'scripts/check-query-builder-scope.ts', args: [] },
+    // **New.** `files` is every `.ts` under the source roots but tests and
+    // declarations; `sites` is every query builder over an entity, scoped or not.
+    files: 4179,
+    sites: 9,
+    sources: ['manifest-index'],
+  },
   'backend/scripts/check-transaction-context.ts': {
     prefix: '[transaction-context]',
     run: { kind: 'tsx', path: 'scripts/check-transaction-context.ts', args: [] },
