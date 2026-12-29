@@ -88,6 +88,8 @@ describe('Quick-order Excel import + build', () => {
   });
 
   it('builds a Cart from recognized lines', async () => {
+    // Stock is not the subject: the second seed product has none recorded.
+    await h.em().getConnection().execute(`update products set manage_stock = false where sku = ?`, [BLUE_SKU]);
     // Resolve the seed product ids via an import first.
     const importRes = await h.app.inject({
       method: 'POST',

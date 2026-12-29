@@ -1,7 +1,7 @@
 import { getDefaultListMembershipAction } from './actions/shoppingList';
 
 /**
- * Shared client-side view of which products are in the customer's *default*
+ * Shared client-side view of which products, and which of their variants, are in the customer's *default*
  * shopping list, so every product card's heart can reflect membership and act
  * as an add/remove toggle.
  *
@@ -18,22 +18,26 @@ import { getDefaultListMembershipAction } from './actions/shoppingList';
 export interface ShoppingListMembership {
   /** The default list's id, or null when signed out / unavailable. */
   listId: string | null;
-  /** productId → shopping-list item id, for the lines currently in the list. */
-  byProduct: Map<string, string>;
+  /** {@link membershipKey} → shopping-list item id, for the lines currently in the list. */
+  byLine: Map<string, string>;
 }
+
+/** What is saved is the product, or one variant of it: another variant is another line. */
+export const membershipKey = (productId: string, variantId?: string | null): string => `${productId}|${variantId ?? ''}`;
 
 let cache: Promise<ShoppingListMembership> | null = null;
 
 async function fetchMembership(): Promise<ShoppingListMembership> {
   try {
     const snapshot = await getDefaultListMembershipAction();
-    const byProduct = new Map<string, string>();
+    const byLine = new Map<string, string>();
     for (const it of snapshot.items) {
-      if (!byProduct.has(it.productId)) byProduct.set(it.productId, it.itemId);
+      const key = membershipKey(it.productId, it.variantId);
+      if (!byLine.has(key)) byLine.set(key, it.itemId);
     }
-    return { listId: snapshot.listId, byProduct };
+    return { listId: snapshot.listId, byLine };
   } catch {
-    return { listId: null, byProduct: new Map() };
+    return { listId: null, byLine: new Map() };
   }
 }
 

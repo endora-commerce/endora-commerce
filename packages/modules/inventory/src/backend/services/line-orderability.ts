@@ -14,7 +14,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import { INVENTORY_SETTING_CODES } from '../../manifest.js';
-import { placeableStockKey, readPlaceableStock } from './placeable-stock.js';
+import { orderableStockRows } from './stock-scope.js';
 
 /**
  * `inventoryOrderabilityPort`: which basket lines an order would be refused for.
@@ -46,7 +46,6 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
     if (lines.length === 0) return shortages;
 
     const channelId = input.salesChannelId;
-    const em = this.emFactory();
     const warehouses = await this.stock.listChannelWarehouses(channelId);
     const channelDefault: EffectiveFulfilment = {
       strategy: await this.#setting(INVENTORY_SETTING_CODES.FULFILMENT_STRATEGY, channelId, fulfilmentStrategySchema, 'default_first'),
@@ -60,17 +59,20 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
     const allowNegativeStock = await this.#setting(INVENTORY_SETTING_CODES.ALLOW_NEGATIVE_STOCK, channelId, z.boolean(), false);
     const showsNumbers = (await this.#setting(INVENTORY_SETTING_CODES.DISPLAY_MODE, channelId, z.string(), 'band')) === 'exact';
 
-    const { perVariant, available: initial } = await readPlaceableStock(
-      em,
+    const rows = await orderableStockRows(
+      this.emFactory(),
       lines.map((line) => line.productId),
       warehouses.map((warehouse) => warehouse.warehouseId),
     );
+    const initial = new Map(rows.map((row) => [stockKey(row.productId, row.variantId, row.warehouseId), row.available]));
+    // The product of a line without any row has none left, whichever way it counts.
+    const perVariant = new Set(rows.flatMap((row) => (row.variantId ? [row.productId] : [])));
     const left = new Map(initial);
 
     for (const line of lines) {
       const product = products.get(line.productId);
-      const stockVariantId = perVariant.has(line.productId) ? (line.variantId ?? null) : null;
-      const keyIn = (warehouseId: string): string => placeableStockKey(line.productId, stockVariantId, warehouseId);
+      const stockVariantId = perVariant.has(line.productId.toLowerCase()) ? (line.variantId ?? null) : null;
+      const keyIn = (warehouseId: string): string => stockKey(line.productId, stockVariantId, warehouseId);
       const candidates = (from: ReadonlyMap<string, number>): CandidateWarehouse[] =>
         warehouses.map((warehouse) => ({ ...warehouse, available: from.get(keyIn(warehouse.warehouseId)) ?? 0 }));
       const plan = {
@@ -109,6 +111,9 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
     }
   }
 }
+
+const stockKey = (productId: string, variantId: string | null, warehouseId: string): string =>
+  `${productId}|${variantId ?? ''}|${warehouseId}`.toLowerCase();
 
 /** The largest quantity below `above` that `fits`; whether one fits only falls as it grows. */
 function largestFitting(above: number, fits: (quantity: number) => boolean): number {
