@@ -199,9 +199,9 @@ export const cartViewLineSchema = z.object({
   /** The product's SKU, kept on an unavailable line too. */
   productSku: z.string().nullable().optional(),
   /**
-   * Declared since feature 027 and **not answered by any cart route today**
-   * (issue #128): a client must treat it as absent. Optional so the schema
-   * describes the wire rather than a field nobody sends.
+   * The picture a listing shows of the product in this basket's sales channel and language, or
+   * `null`: it has none, or it is not available there. Answered by `GET /api/v1/cart`
+   * (issue #3799); like the name, `null` on the line-mutation replies, which do not resolve it.
    */
   productThumbnailUrl: z.string().nullable().optional(),
   quantity: z.number().int().positive(),
