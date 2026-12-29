@@ -58,6 +58,7 @@ function harness(
       return { status: 'recorded' as const, adminUserIds: ['a1'] };
     }),
     announceUnsentAcknowledgement: vi.fn(async () => ({ status: 'recorded' as const, adminUserIds: ['a1'] })),
+    announceRefundAccountNotCleared: vi.fn(async () => ({ status: 'recorded' as const, adminUserIds: ['a1'] })),
   };
   const send = vi.fn(async (input: TransactionalEmailSendInput): Promise<TransactionalSendOutcome> => {
     const outcome = opts.send ? await opts.send(input) : ({ status: 'sent' } as const);

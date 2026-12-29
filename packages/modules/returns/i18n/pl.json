@@ -252,6 +252,8 @@
   "notifications.reimbursement.body.overdue": "Pieniądze trzeba było oddać konsumentowi do {date}.",
   "notifications.unsentAcknowledgement.title": "Odstąpienie {reference}: potwierdzenie niewysłane",
   "notifications.unsentAcknowledgement.body": "E-mail z potwierdzeniem odstąpienia od umowy nie został wysłany. Przyczynę podaje sprawa. Wyślij go stamtąd ponownie albo wyślij klientowi jego treść samodzielnie.",
+  "notifications.refundAccountNotCleared.title": "Sprawa {reference}: numer rachunku nieusunięty",
+  "notifications.refundAccountNotCleared.body": "Numer rachunku bankowego do zwrotu jest przechowywany dłużej, niż to potrzebne: cogodzinne zadanie nie zdołało go usunąć. Próbuje dalej. Jeśli jutro numer nadal tam będzie, usuń go w sprawie.",
   "notifications.kind.return": "Zwrot",
   "notifications.kind.complaint": "Reklamacja",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Nie przyjmujemy tu reklamacji towarów kupionych poza tą platformą.",

@@ -677,7 +677,7 @@ export function registerModule(ctx: ModuleContext): void {
           resolveTimeZone: createReturnsTimeZoneResolver(settings),
           log: ctx.log,
         };
-        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
+        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph, bell: returnsAdminBell });
         const deadlines = new ReimbursementDeadlines({
           ...shared,
           commandBus,

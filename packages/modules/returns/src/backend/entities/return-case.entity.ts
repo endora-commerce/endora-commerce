@@ -84,6 +84,7 @@ export class ReturnCase {
     | 'alternativeConsentSource'
     | 'refundAccountNumber'
     | 'refundAccountRejected'
+    | 'refundAccountClearFailureNotifiedAt'
     | 'refundMethodConsentAt'
     | 'refundMethodConsentSource'
     | 'refundMethodConsentNote'
@@ -371,6 +372,13 @@ export class ReturnCase {
   /** `true` = the number sent with the withdrawal was no valid one and was not kept. */
   @Property({ type: 'boolean', nullable: true })
   refundAccountRejected?: boolean | null;
+
+  /**
+   * Issue #905 — when the administrators were told that the hourly pass could not clear the number
+   * after its 30 days; `null` = not told. Once per case: a pass that fails again tells nobody again.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  refundAccountClearFailureNotifiedAt?: Date | null;
 
   /** The consumer's consent to a transfer to that account; `null` = none is on record. */
   @Property({ type: 'datetime', nullable: true })

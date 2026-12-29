@@ -163,7 +163,7 @@ export interface DispatchDeps {
    */
   readonly withdrawalPeriodEnd: (orderId: string) => Promise<{ endsAt: Date; timeZone: string } | null>;
   readonly newCaseRecipients: (salesChannelId: string) => Promise<RecipientList>;
-  readonly bell: AdminBell;
+  readonly bell: Pick<AdminBell, 'announceNewCase' | 'announceUnsentAcknowledgement'>;
   /** Issue #3513 — asks `invoices` to mail the case's debit note; `false` when there is nothing to ask. */
   readonly debitNoteEmail: DebitNoteEmail;
   /** The guest's sealed links (`specs/181-guest-complaints/` research R-5). */

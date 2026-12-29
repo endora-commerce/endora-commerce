@@ -252,6 +252,8 @@
   "notifications.reimbursement.body.overdue": "The consumer had to be refunded by {date}.",
   "notifications.unsentAcknowledgement.title": "Withdrawal {reference}: acknowledgement not sent",
   "notifications.unsentAcknowledgement.body": "The e-mail that confirms the withdrawal has not gone out. The case says why. Send it again from there, or send the customer its text yourself.",
+  "notifications.refundAccountNotCleared.title": "Case {reference}: account number not cleared",
+  "notifications.refundAccountNotCleared.body": "The bank account number of the refund is kept longer than it is needed: the hourly pass could not clear it. It keeps trying. Clear it on the case if it is still there tomorrow.",
   "notifications.kind.return": "Return",
   "notifications.kind.complaint": "Complaint",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Complaints about goods not bought on this platform are not accepted here.",
