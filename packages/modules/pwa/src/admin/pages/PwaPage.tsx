@@ -205,15 +205,11 @@ export function PwaPage(): ReactNode {
     }
   };
 
-  /** Says whose values the form shows, and which channels keep their own (issue #3849). */
-  const scopeHint = (): string => {
-    const own = read.state === 'ready' ? config?.channelsWithOwnValues : undefined;
-    if (!own) return t(selectedChannelId ? 'settings.scope.editingChannel' : 'settings.scope.editingGlobal');
+  /** Whether the chosen channel has settings of its own, or which channels keep theirs (issue #3849). */
+  const ownValues = (own: readonly string[]): string => {
     if (selectedChannelId) return t(own.includes(selectedChannelId) ? 'settings.scope.channelOwn' : 'settings.scope.channelInherits');
     const names = channels.filter((c) => own.includes(c.id)).map((c) => channelLabel(c.name, c.code));
-    return names.length > 0
-      ? t('settings.scope.globalExcept', { channels: new Intl.ListFormat(language).format(names) })
-      : t('settings.scope.editingGlobal');
+    return names.length > 0 ? t('settings.scope.channelsOwn', { channels: new Intl.ListFormat(language).format(names) }) : '';
   };
 
   const targeted = audienceMode === 'rule' && audienceRule.kind !== 'all';
@@ -292,7 +288,7 @@ export function PwaPage(): ReactNode {
       <div className="flex flex-wrap items-end gap-3">
         <FormField
           label={t('settings.scope')}
-          hint={scopeHint()}
+          hint={t(selectedChannelId ? 'settings.scope.editingChannel' : 'settings.scope.editingGlobal')}
           className="w-full max-w-xs"
         >
           <Select
@@ -320,6 +316,10 @@ export function PwaPage(): ReactNode {
           </div>
         ) : null}
       </div>
+
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {read.state === 'ready' && config ? ownValues(config.channelsWithOwnValues) : ''}
+      </p>
 
       {error ? (
         <Alert variant="destructive">

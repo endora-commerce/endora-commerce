@@ -250,7 +250,7 @@ describe('PWA settings', () => {
   it('says which channels have settings of their own', async () => {
     mount(<PwaPage />, 'pwa');
     await (await ask('/pwa/config')).answer({ ...(config('All shops') as object), channelsWithOwnValues: [B] });
-    expect(await screen.findByText(bundles.pwa['settings.scope.globalExcept']!.replace('{channels}', 'Shop B'))).toBeTruthy();
+    expect(await screen.findByText(bundles.pwa['settings.scope.channelsOwn']!.replace('{channels}', 'Shop B'))).toBeTruthy();
 
     await scope(B);
     await (await ask('/pwa/config')).answer({ ...(config('Shop of B') as object), channelsWithOwnValues: [B] });
