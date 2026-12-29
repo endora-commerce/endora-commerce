@@ -94,6 +94,7 @@ export function PwaPage(): ReactNode {
 
   // Issue #3839 — *Save* sends the whole form to the chosen scope, so the form is shown only with
   // that scope's own values, and is locked while they are read again after a write.
+  const rereadFields = useRef<ReadonlyArray<keyof PwaAdminConfig> | null>(null);
   const read = useScopeRead(
     selectedChannelId ?? 'all',
     () =>
@@ -102,11 +103,22 @@ export function PwaPage(): ReactNode {
         pwaClient.getSubscriptionStats(selectedChannelId).catch(() => null),
       ]),
     ([cfg, st]) => {
-      setConfig(cfg);
+      const changed = rereadFields.current;
+      rereadFields.current = null;
+      // Same scope, one action: what was typed in the other fields stays.
+      setConfig((held) =>
+        held && changed && read.state === 'ready'
+          ? { ...held, ...Object.fromEntries(changed.map((field) => [field, cfg[field]])) }
+          : cfg,
+      );
       setStats(st);
     },
   );
-  const refresh = read.reload;
+  /** Reads the scope again: only the fields an action changed, or all of them. */
+  const refresh = (changed: ReadonlyArray<keyof PwaAdminConfig> | null = null): void => {
+    rereadFields.current = changed;
+    read.reload();
+  };
 
   // Load the channel list once for the scope selector.
   useEffect(() => {
@@ -169,7 +181,7 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.generateVapid();
       vapidStatus.show(t('settings.vapid.generated'));
-      refresh();
+      refresh(['vapidPublicKey', 'vapidPrivateKeyIsSet']);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.vapid.error'));
     } finally {
@@ -184,7 +196,7 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.uploadIcon(file, selectedChannelId);
       iconStatus.show(t('settings.icon.uploaded'));
-      refresh();
+      refresh(['iconAssetId']);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.icon.uploadError'));
     } finally {

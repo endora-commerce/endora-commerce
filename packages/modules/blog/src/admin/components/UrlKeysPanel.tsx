@@ -60,8 +60,10 @@ export function UrlKeysPanel({
     scope,
     () => blogClient.getUrlKeys(kind, entityId),
     (data) => {
+      // Read again for the same language, after a former address was deleted: a typed key stays.
+      const typed = read.state === 'ready' && draft.trim() !== own(keys);
       setKeys(data);
-      setDraft(own(data));
+      if (!typed) setDraft(own(data));
     },
   );
   const shown = read.state === 'ready' ? keys : null;

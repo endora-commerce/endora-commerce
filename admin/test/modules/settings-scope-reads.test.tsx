@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { ReactNode } from 'react';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_BRAND_TOKENS } from '@endora-commerce/contracts';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
@@ -282,6 +282,34 @@ describe('PWA settings', () => {
     await again.answer(config('All shops'));
     expect(appName()).toBeEnabled();
   });
+
+  it.each([
+    ['an icon is uploaded', 'icon'],
+    ['the push keys are generated', 'keys'],
+  ])('keeps what was typed when %s', async (_, action) => {
+    vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} } as never);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }));
+    mount(<PwaPage />, 'pwa');
+    await (await ask('/pwa/config')).answer(config('All shops'));
+    fireEvent.change(appName()!, { target: { value: 'Typed name' } });
+    if (action === 'icon') {
+      fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'icon.png', { type: 'image/png' })] } });
+    } else {
+      fireEvent.click(button(bundles.pwa['settings.vapid.generate']!));
+    }
+    await (await ask('/pwa/config')).answer({
+      ...(config('All shops') as object),
+      iconAssetId: B,
+      vapidPrivateKeyIsSet: true,
+    });
+    expect(appName()).toHaveValue('Typed name');
+    expect(screen.getByText(action === 'icon' ? new RegExp(bundles.pwa['settings.icon.set']!) : bundles.pwa['settings.vapid.set']!)).toBeTruthy();
+
+    // The next read is another channel's: nothing typed here goes there.
+    await scope(A);
+    await (await ask(A)).answer(config('Shop A app'));
+    expect(appName()).toHaveValue('Shop A app');
+  });
 });
 
 describe('Address of a blog post', () => {
@@ -326,6 +354,29 @@ describe('Address of a blog post', () => {
     await (await ask('/url-keys')).answer(keys);
     expect(input().value).toBe('wiertarki');
     expect(save().disabled).toBe(true);
+  });
+});
+
+describe('Address of a blog post, after a former address is deleted', () => {
+  it('keeps the key that was typed', async () => {
+    const read = (redirects: unknown[], version: number): unknown => ({
+      data: { slug: 'drills', keys: [{ languageCode: 'en-US', key: 'drills-en' }], effective: [], redirects, version },
+    });
+    vi.spyOn(apiClient, 'delete').mockResolvedValue(undefined as never);
+    const put = vi.spyOn(apiClient, 'put').mockResolvedValue(read([], 3) as never);
+    mount(<UrlKeysPanel kind="post" entityId={A} language="en-US" onSaved={() => {}} />, 'blog');
+    await (await ask('/url-keys')).answer(read([{ id: 'r1', languageCode: 'en-US', key: 'old-drills' }], 1));
+    const input = field(bundles.blog['urlKeys.key']!);
+    fireEvent.change(input, { target: { value: 'power-drills' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /old-drills/ }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: bundles.blog['urlKeys.deleteRedirectConfirm']! }));
+    await (await ask('/url-keys')).answer(read([], 2));
+    expect(screen.queryByText('old-drills')).toBeNull();
+    expect(input.value).toBe('power-drills');
+    fireEvent.click(button(bundles.blog['urlKeys.save']!));
+    await waitFor(() => expect(put).toHaveBeenCalledWith(expect.anything(), { keys: [{ languageCode: 'en-US', key: 'power-drills' }], version: 2 }));
   });
 });
 
