@@ -191,6 +191,8 @@ Odpowiedź o stanie dla sklepu, `GET /api/v1/storefront/inventory/stock/:id`, li
 może jeszcze objąć: w każdym magazynie ilość na stanie pomniejszoną o rezerwacje, według reguły składania
 zamówienia. Produkt z 7 sztukami na stanie, z których wszystkie są zarezerwowane, jest tam niedostępny, a sklep
 proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stanie i ilość zarezerwowaną.
+Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
+(każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
 ## Strategie realizacji
 

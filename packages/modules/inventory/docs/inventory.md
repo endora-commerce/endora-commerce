@@ -186,7 +186,7 @@ Five new fields live on `products` and ride through `PATCH /api/v1/admin/catalog
 The display-band resolver in
 `packages/modules/inventory/src/backend/services/display-band-resolver.ts` then maps a number of pieces to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
 
-The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart.
+The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart. The number is the total over those warehouses, so with a fulfilment strategy that takes a line from one warehouse only (every strategy except `default_first`), an order can be refused although the total covers it.
 
 ## Fulfilment strategies
 
