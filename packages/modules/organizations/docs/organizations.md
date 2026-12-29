@@ -2138,13 +2138,30 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`, `history`), so a link can 
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
 | **History** | What was changed, by whom and when, with the values before and after (see *The change history* below) |
 
+The Commerce tab is long, so its sections fold: each shows its heading and its one-line
+description, and opens when you click the heading; **Sales channels** starts open. A folded
+section keeps what you typed in it, says **Unsaved changes** while it holds a change the **Save**
+has not sent, and opens by itself when the Save refuses one of its fields or its lists, or when it
+starts showing an error or a warning (an overdrawn credit limit, say), and stays open while you fix
+it. If you fold it again while the warning is still there, it stays folded. The panels other modules add fold with the tab's own.
+
+For module authors: a panel in a folding section reports its unsaved work from inside its own
+`EditorSection`. `useSaveParticipant` does it when it is called in a child of the section; a panel
+that calls it above its section renders `<EditorSectionWork dirty invalid>` inside the section from
+the participant's status. Content that must open its folded section without interrupting a screen
+reader, as `role="alert"` would, carries `data-section-attention`. The `admin-kit` README, section
+*Folding sections*, has the whole contract.
+
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
 
 The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
-moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+moderation panel while the organization awaits verification, is blocked or was rejected, so the
+decision to make, or the reason, comes first. For an active organization the zone opens the tab and
+the moderation section closes it, so the tab starts with what the people selling to it need. The place is set by the status the page was opened
+with: an **Approve** leaves the section where it is. The zone hands a contribution `{ organizationId, saveSession, status }`: `status` is
 the organization's current status, so a panel can show itself only while the organization is
 `pending_verification`, and after a moderation decision it receives the new status. A panel that
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
@@ -2236,9 +2253,9 @@ the roles and the sales representatives.
 
 **Status and VAT status.** Each has one place where it is changed, and neither is part of the Save:
 
-- The organization's **status** (pending verification, active, blocked, rejected) is shown and
-  changed only in the **Moderation** section, by approving, rejecting, blocking or unblocking.
-  Those actions check which change is allowed from the current status, record the dates and the
+- The organization's **status** (pending verification, active, blocked, rejected) is changed only
+  in the **Moderation** section, by approving, rejecting, blocking or unblocking; the page header
+  shows it read-only. Those actions check which change is allowed from the current status, record the dates and the
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the

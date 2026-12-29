@@ -2056,13 +2056,32 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`, `history`), wi�
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
 | **Historia** | Co zmieniono, kto i kiedy, z wartościami przed zmianą i po niej (zob. *Historia zmian* niżej) |
 
+Zakładka Handel jest długa, więc jej sekcje są zwijane: każda pokazuje nagłówek i jednozdaniowy
+opis, a rozwija się po kliknięciu nagłówka; **Kanały sprzedaży** są od początku rozwinięte.
+Zwinięta sekcja zachowuje to, co w niej wpisano, pokazuje **Niezapisane zmiany**, dopóki ma
+zmianę niewysłaną przez **Zapisz**, i sama się rozwija, gdy zapis odrzuci któreś z jej pól albo
+list, lub gdy zaczyna pokazywać błąd albo ostrzeżenie (na przykład przekroczony limit kredytowy),
+a potem zostaje rozwinięta, dopóki to poprawiasz. Jeśli zwiniesz ją ponownie, gdy ostrzeżenie
+nadal jest widoczne, zostaje zwinięta. Panele dodawane przez inne moduły zwijają się tak samo jak własne sekcje zakładki.
+
+Dla autorów modułów: panel w zwijanej sekcji zgłasza niezapisane zmiany od wewnątrz własnej
+`EditorSection`. `useSaveParticipant` robi to, gdy jest wywołany w komponencie wewnątrz sekcji;
+panel, który wywołuje go nad swoją sekcją, renderuje w niej `<EditorSectionWork dirty invalid>`
+na podstawie stanu uczestnika. Treść, która ma rozwinąć zwiniętą sekcję bez przerywania czytnika
+ekranu, jak zrobiłby to `role="alert"`, nosi atrybut `data-section-attention`. Pełny kontrakt
+opisuje README pakietu `admin-kit`, sekcja *Folding sections*.
+
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
 wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż nie należy do jednego
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
 
 Zakładka Przegląd ma własną strefę, `organization.detail.overview`, bezpośrednio pod panelem
-moderacji. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
+moderacji, gdy organizacja czeka na weryfikację, jest zablokowana albo została odrzucona, więc
+najpierw widać decyzję do podjęcia albo jej powód. Dla aktywnej organizacji strefa otwiera
+zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od tego, czego potrzebują osoby
+sprzedające tej organizacji. O miejscu decyduje status, z jakim
+otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Strefa przekazuje wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
 status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
 `pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
@@ -2153,9 +2172,9 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
 
 **Status i status VAT.** Każdy z nich zmienia się w jednym miejscu i żaden nie jest częścią zapisu:
 
-- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest pokazywany
-  i zmieniany wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub
-  odblokowanie. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
+- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest zmieniany
+  wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub odblokowanie;
+  nagłówek strony pokazuje go tylko do odczytu. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
   daty i powód oraz powiadamiają klienta. Są dostępne tylko z `customers:manage`; bez niego sekcja
   pokazuje jedynie status i powód.
 - **Status VAT** (czynny podatnik VAT, zwolniony z VAT, odwrotne obciążenie) jest pokazywany w nagłówku
