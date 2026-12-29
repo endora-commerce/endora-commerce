@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adminProductVariantsResponseSchema } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { makeColorAnAxis } from '../../helpers/variant-axis.js';
 import { setupPricingFixture, type PricingFixture } from '../../helpers/pricing-fixture.js';
 
 /**
@@ -54,6 +55,7 @@ describe('admin product variants read (161)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    await makeColorAnAxis(h.orm.em.fork());
     f = await setupPricingFixture(h);
     // Created through the admin API and bound to no sales channel.
     unpublished = await configurable('U', ['VR-U-R', 'VR-U-B']);

@@ -57,6 +57,21 @@ describe('the names of an order', () => {
     });
   });
 
+  it('adds the variant’s label after the name, each in its own language (issue #3558)', () => {
+    const variantSnapshot = { sku: 'S-RED', label: 'Colour: Red', labels: { 'pl-PL': 'Kolor: Czerwony', 'en-US': 'Colour: Red' } };
+    expect(orderItemName(item({ productNames: names, variantSnapshot }), 'Item', PAIR)).toEqual({
+      primary: 'First drill — Kolor: Czerwony',
+      secondary: 'Drill — Colour: Red',
+    });
+    expect(orderItemName(item({ variantSnapshot: { sku: 'S-RED', label: 'Colour: Red' } }), 'Item', PAIR)).toEqual({
+      primary: 'Drill — Colour: Red',
+      secondary: null,
+    });
+    const long = item({ productNames: { 'pl-PL': 'x'.repeat(600) }, variantSnapshot });
+    expect(orderItemName(long, 'Item', PAIR).primary).toMatch(/x — Kolor: Czerwony$/);
+    expect(orderItemName(long, 'Item', PAIR).primary).toHaveLength(512);
+  });
+
   it('prints the one name of an older line, or of a channel without the primary language', () => {
     const kept: Array<Partial<OrderItemRecord>> = [{}, { productNames: null }, { productNames: {} }, { productNames: { 'en-US': 'Drill', 'de-DE': 'Bohrer' } }];
     for (const over of kept) {

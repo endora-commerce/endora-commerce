@@ -76,6 +76,8 @@ export interface OrderItem {
   lineTotal: number;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null | undefined;
   /** Feature 159 — the line's group (`itemGroups[].id`), `null` = ungrouped. */
   groupId?: string | null;
   /** Feature 159 — 0-based order within the line's section. */

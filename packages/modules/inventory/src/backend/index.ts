@@ -1,3 +1,4 @@
+import type { Redis } from 'ioredis';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { DictionaryValidator,
@@ -50,10 +51,12 @@ import { StockLevelService } from './services/stock-level-service.js';
 import { InventoryStockReadService } from './services/inventory-read-port.js';
 import { InventoryReservationApplyService } from './services/inventory-reservation-apply-port.js';
 import { InventoryStockImportService } from './services/stock-import.service.js';
+import { StockImportNotifier, deliverStockImportNotices, type StockImportNotices } from './services/stock-import-notices.js';
+import { createStockImportNoticesQueue, startStockImportNotices } from './workers/stock-import-notices-worker.js';
 import { InventoryProductThresholdWriteService } from './services/product-threshold-write.service.js';
 import { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import { WarehouseChannelReconciler } from './services/warehouse-channel-reconciler.js';
-import { AVAILABILITY_BACK_IN_STOCK_DEFAULT, LOW_STOCK_ALERT_DEFAULT, LOW_STOCK_DIGEST_DEFAULT } from './email-templates/transactional-defaults.js';
+import { AVAILABILITY_BACK_IN_STOCK_DEFAULT, LOW_STOCK_ALERT_DEFAULT, LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from './email-templates/transactional-defaults.js';
 import { inventoryPromptTools } from './prompt-tools.js';
 import { createInventoryProductVisibility } from './services/admin-product-visibility.js';
 import { registerWarehouseCountryReferences } from './services/warehouse-country-reference.js';
@@ -133,6 +136,11 @@ export interface InventoryCradle {
   /** Spec 202 (T052) — the acting administrator of an admin request. */
   readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   readonly inventory: ReturnType<typeof inventoryModule>;
+  /** The connection the host offers module queues; none in a composition without them. */
+  readonly moduleQueueRedis: Redis | undefined;
+  readonly processRunsWorkers: boolean;
+  readonly stockImportNoticesQueue: ReturnType<typeof createStockImportNoticesQueue>;
+  readonly stockImportNotifier: StockImportNotifier;
   /**
    * Owned by `prompt_actions`: the assistant's tool catalogue. An ungated
    * registration this module pushes into once, from a boot hook — declared as a
@@ -195,6 +203,11 @@ export function registerModule(ctx: ModuleContext): void {
     }),
   );
 
+  const sendImportNotices = (notices: StockImportNotices): Promise<unknown[]> => {
+    const { availabilityWorker, lowStockAlertService } = ctx.cradle<InventoryCradle>().inventory.handle;
+    return deliverStockImportNotices({ availability: availabilityWorker, lowStock: lowStockAlertService }, notices);
+  };
+
   ctx.di.register({
     inventory: ctx
       .asFunction(({ emFactory, eventBus, commandBus }: InventoryCradle) =>
@@ -202,6 +215,9 @@ export function registerModule(ctx: ModuleContext): void {
           emFactory,
           eventBus,
           commandBus,
+          stockImportNotifier: {
+            announce: (...told) => ctx.cradle<InventoryCradle>().stockImportNotifier.announce(...told),
+          },
           settingsService: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           channelResolver: lazyPort<SalesChannelResolutionPort>(
             ctx,
@@ -267,6 +283,16 @@ export function registerModule(ctx: ModuleContext): void {
             return cradle.organizationRestrictionPort.allowedIdsFor(organizationId, 'warehouseIds');
           },
         }),
+      )
+      .singleton(),
+    // Issue #3589 — the messages of a stock file, and the queue they wait in.
+    stockImportNoticesQueue: ctx
+      .asFunction(({ moduleQueueRedis }: InventoryCradle) => createStockImportNoticesQueue(moduleQueueRedis))
+      .singleton(),
+    stockImportNotifier: ctx
+      .asFunction(
+        ({ emFactory, stockImportNoticesQueue }: InventoryCradle) =>
+          new StockImportNotifier({ emFactory, queue: stockImportNoticesQueue, sendNotices: sendImportNotices, log: ctx.log }),
       )
       .singleton(),
   });
@@ -359,11 +385,12 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryStockImportPort',
     ctx
       .asFunction(
-        ({ commandBus }: InventoryCradle) =>
+        ({ commandBus, stockImportNotifier }: InventoryCradle) =>
           new InventoryStockImportService(
             commandBus,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             ctx.log,
+            stockImportNotifier,
           ),
       )
       .singleton(),
@@ -454,9 +481,14 @@ export function registerModule(ctx: ModuleContext): void {
     await handle().lowStockAlertService.handleAdjusted(payload as AdjustedPayload);
   });
 
+  ctx.subscribe('inventory.product_stock_split.v1', async (payload) => {
+    await handle().availabilityWorker.handleProductStockSplit(payload as { productId: string });
+    await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
+  });
+
   ctx.subscribe('inventory.product_stock_shared.v1', async (payload) => {
     await handle().availabilityWorker.handleProductStockShared(payload as { productId: string });
-    await handle().lowStockAlertService.handleProductStockShared(payload as { productId: string; cumulativeBefore: number });
+    await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
   });
 
   /**
@@ -510,8 +542,18 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.routes(async (app) => {
-    await ctx.cradle<InventoryCradle>().inventory.plugin(app);
+    const cradle = ctx.cradle<InventoryCradle>();
+    await cradle.inventory.plugin(app);
+    startStockImportNotices({
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      deliver: sendImportNotices,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+    });
     app.addHook('onClose', async () => {
+      await cradle.stockImportNotifier.settled();
+      await cradle.stockImportNoticesQueue.close();
       stopWatchingPresence();
       await catchingUp;
     });
@@ -565,6 +607,7 @@ export function registerModule(ctx: ModuleContext): void {
     const defaults = lazyPort<EmailDefaultsRegistryPort>(ctx, 'emailDefaultsPort');
     defaults.register('low_stock_alert', LOW_STOCK_ALERT_DEFAULT, 'inventory');
     defaults.register('low_stock_digest', LOW_STOCK_DIGEST_DEFAULT, 'inventory');
+    defaults.register('stock_sync_variants', STOCK_SYNC_VARIANTS_DEFAULT, 'inventory');
     defaults.register('availability_back_in_stock', AVAILABILITY_BACK_IN_STOCK_DEFAULT, 'inventory');
   });
 

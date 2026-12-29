@@ -483,11 +483,13 @@ export default async function CheckoutPage({ searchParams }: {
             initialPaymentNotice={paymentCurrencyChanged ? tr(selection.paymentMethodId
               ? 'commerce.checkout.currencyPaymentChanged' : 'commerce.checkout.currencyPaymentRefresh') : null}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, variantSku, variantLabel, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
                 ...(productSku !== undefined ? { productSku } : {}),
+                ...(variantSku ? { variantSku } : {}),
+                ...(variantLabel ? { variantLabel } : {}),
                 ...(lineGross ? { lineGross } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),

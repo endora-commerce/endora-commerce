@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   CatalogProductReadPort,
+  CatalogProductRecord,
   StockImportError,
   StockImportResult,
 } from '@endora-commerce/contracts';
@@ -12,6 +13,7 @@ import {
   makeBulkImportStockLevelsCommand,
   type StockImportLine,
 } from '../commands/stock-level.commands.js';
+import type { StockImportNotifier } from './stock-import-notices.js';
 
 export interface CsvImportInput {
   csv: string;
@@ -59,6 +61,8 @@ export class CsvStockImporter {
     private readonly commandBus: Pick<CommandBus, 'run'>,
     /** `inventory.adjusted.v1`, dispatched per changed level once the file has committed. */
     private readonly eventBus?: Pick<EventBus, 'emit'>,
+    /** Issue #3589 — one low-stock message for the file, and the customers who wait. */
+    private readonly notifier?: Pick<StockImportNotifier, 'announce'>,
   ) {}
 
   async run(input: CsvImportInput): Promise<StockImportResult> {
@@ -93,6 +97,7 @@ export class CsvStockImporter {
     const dataLines = lines.slice(1).filter((l) => l.trim().length > 0);
     rowsRead = dataLines.length;
     const applied: StockImportLine[] = [];
+    const products = new Map<string, CatalogProductRecord>();
 
     for (let i = 0; i < dataLines.length; i++) {
       const lineNo = i + 2;
@@ -119,6 +124,7 @@ export class CsvStockImporter {
       }
 
       applied.push({ productId: product.id, onHand });
+      products.set(product.id, product);
       rowsApplied += 1;
     }
 
@@ -128,7 +134,8 @@ export class CsvStockImporter {
     }
 
     // Feature 024 — a single summary entry per CSV import, never one per row.
-    const changes = await this.commandBus.run(
+    const importId = randomUUID();
+    const { changes, products: changed } = await this.commandBus.run(
       makeBulkImportStockLevelsCommand(
         {
           warehouseId: input.warehouseId,
@@ -137,12 +144,13 @@ export class CsvStockImporter {
           rowsSkipped,
           rowsErrored: errors.length,
         },
-        randomUUID(),
+        importId,
       ),
     );
     for (const change of changes) {
-      this.eventBus?.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change) as never);
+      this.eventBus?.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, { importId }) as never);
     }
+    await this.notifier?.announce(changed, [...products.values()], importId);
 
     return { rowsRead, rowsApplied, rowsSkipped, errors };
   }

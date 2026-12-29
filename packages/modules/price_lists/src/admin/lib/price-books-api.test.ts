@@ -405,6 +405,7 @@ describe('price-books API client — a product’s variants (FR-009)', () => {
             stockLevel: null,
             createdAt: '2026-10-23T10:00:00.000Z',
             updatedAt: '2026-10-23T10:00:00.000Z',
+            problems: { missingAxes: [], wrongValues: [], unknownKeys: [], sameValuesAs: [] },
           },
         ],
       },
