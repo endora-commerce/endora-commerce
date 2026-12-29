@@ -1,7 +1,9 @@
+import { useState, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import type { TaskDetail as TaskDetailData } from '@endora-commerce/contracts';
@@ -169,6 +171,33 @@ describe('TaskDetail — the header and the context card', () => {
 });
 
 describe('TaskDetail — writing', () => {
+  it('gives the focus back to the menu when a move is chosen as soon as another answer is drawn', async () => {
+    postSpy.mockResolvedValue({ data: { task: taskDetail({ status: STATUS.in_progress }), openSubtasks: 0 } });
+    // The page is drawn again by an answer that is no press: its priorities, its history, the shell's own.
+    let answer: () => void = () => undefined;
+    function Drawn(): ReactNode {
+      const [read, setRead] = useState(false);
+      answer = () => setRead(true);
+      return (
+        <>
+          {read ? <p>Another answer</p> : null}
+          <TaskDetail />
+        </>
+      );
+    }
+    renderTasks(<Drawn />, { path: `/tasks/${TASK_ID}`, pattern: '/tasks/:id' });
+    await openMoveMenu();
+    await pressOnCommit({
+      after: () => setTimeout(answer, 5),
+      ready: () => screen.queryByText('Another answer'),
+      press: () => within(screen.getByRole('group', { name: MOVE_LABEL })).getByRole('button', { name: STATUS.in_progress.name }),
+      then: () => {
+        expect(within(title()).getByText(STATUS.in_progress.name)).toBeInTheDocument();
+        expect(moveMenu()).toHaveFocus();
+      },
+    });
+  });
+
   it('changes the status through the Move to… menu, the workflow move, and shows the answer', async () => {
     postSpy.mockResolvedValue({ data: { task: taskDetail({ status: STATUS.in_progress }), openSubtasks: 0 } });
     await renderPage();
