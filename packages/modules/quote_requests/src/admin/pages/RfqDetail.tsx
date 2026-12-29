@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarClock,
@@ -1021,6 +1021,13 @@ export function RfqDetail(): ReactNode {
           would hide it), and not an alert: a standing fact, not news. */}
       {shareAhead ? (
         <p className="mb-6 text-sm text-muted-foreground">{tPdf('share.unshared.notice')}</p>
+      ) : null}
+      {rfq.convertedOrderId && hasPermission('orders:read') ? (
+        <p className="mb-6 text-sm">
+          <Link to={`/orders/${rfq.convertedOrderId}`} className="underline underline-offset-2">
+            {tPdf('detail.order.link')}
+          </Link>
+        </p>
       ) : null}
 
       {pageNotice === 'error' ? (

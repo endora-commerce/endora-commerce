@@ -169,6 +169,7 @@ export interface AdminListFilter {
   currency?: string;
   /** Who made the quote: an operator (`admin`) or the buyer's path (`customer`); absent = both. */
   source?: QuoteRequestSource;
+  convertedOrderId?: string;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -396,6 +397,7 @@ export class RfqAdminService {
     if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
     if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
     if (filter.currency) where['currency'] = filter.currency;
+    if (filter.convertedOrderId) where['convertedOrderId'] = filter.convertedOrderId;
     // The rule of `quoteRequestSource`, as a condition.
     if (filter.source) where['submittedAt'] = filter.source === 'customer' ? { $ne: null } : null;
     // Feature 157 — one condition, a member of `$and`: it narrows the

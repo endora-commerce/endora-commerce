@@ -1,4 +1,8 @@
 {
+  "orderQuote.title": "Quote request",
+  "orderQuote.none": "This order was not placed from a quote.",
+  "orderQuote.failed": "The quote of this order could not be read.",
+  "detail.order.link": "Open the order placed from this quote",
   "module.name": "Quote requests",
   "actions.openInbox.label": "Open RFQ inbox",
   "actions.openInbox.description": "Review pending quote requests",

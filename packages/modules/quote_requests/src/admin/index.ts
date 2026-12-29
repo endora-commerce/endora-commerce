@@ -108,6 +108,12 @@ export const contributions: AdminContributions = {
     { name: 'quote_requests.QuoteDetails', context: 'document', component: () => import('./document-blocks/QuoteDetails.js') },
   ],
   zones: [
+    // The quote an order was placed from, on the order's own screen: before `returns` (500) and
+    // `crm` (600), because it is where the agreed prices come from.
+    zoneComponent('order.detail.sidebar', () => import('./zones/OrderQuote.js'), {
+      weight: 400,
+      requiredPermission: [...READ_PERMISSION],
+    }),
     // Weight 500: after the organization detail's four earlier contributors
     // (`sales_channels` 100, `price_lists` 200, `quick_order` 300, `carts`
     // 400). No `match` — one host, one mount (Z13).
