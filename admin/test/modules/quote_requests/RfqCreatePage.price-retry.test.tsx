@@ -9,6 +9,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, partyCandidatesAnswer } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Issue #3742 (part 1) — a line whose price request failed says so, distinct from "no price
@@ -73,9 +74,10 @@ const CUSTOMER = {
   organizationName: 'Acme',
 };
 const PRODUCT = { id: 'prod-1', sku: 'SKU-1', slug: 'p1', status: 'active', type: 'simple', name: 'Widget' };
+const GADGET = { id: 'prod-2', sku: 'SKU-2', slug: 'p2', status: 'active', type: 'simple', name: 'Gadget' };
 
 const envelope = (code: string): never => ({ error: { code, message: code, requestId: 'r' } }) as never;
-/** What the price requests answer, in order; past the end, `'10.00'`. */
+/** What the price calls answer, in order, for every line they ask about; past the end, `'10.00'`. */
 let priceAnswers: Array<string | null | Error> = [];
 
 beforeEach(() => {
@@ -90,16 +92,18 @@ beforeEach(() => {
     if (parties) return parties;
     if (path === `/api/v1/admin/customers/${CUSTOMER.id}`) return Promise.resolve({ data: CUSTOMER });
     if (path.startsWith('/api/v1/admin/customers')) return Promise.resolve({ data: [CUSTOMER] });
-    if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
+    if (path.startsWith('/api/v1/admin/catalog/products')) {
+      const q = (new URLSearchParams(path.split('?')[1] ?? '').get('q') ?? '').toLowerCase();
+      return Promise.resolve({ data: [PRODUCT, GADGET].filter((p) => p.name.toLowerCase().includes(q)) });
+    }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) => {
+  postSpy.mockImplementation((path: string, body?: unknown) => {
     if (path === RESOLVE) {
+      // One answer per call; the page's one line is asked in a call of its own.
       const answer = priceAnswers.length > 0 ? priceAnswers.shift()! : '10.00';
       if (answer instanceof Error) return Promise.reject(answer);
-      return Promise.resolve({
-        data: [{ key: 'line', price: answer === null ? null : { amount: answer, currency: 'PLN', source: 'base' } }],
-      });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, () => answer));
     }
     return Promise.resolve({ data: {} });
   });
@@ -128,11 +132,12 @@ const priceInput = (): HTMLInputElement =>
   screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
 const resolves = (): number => postSpy.mock.calls.filter(([path]) => path === RESOLVE).length;
 
-async function addLine(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+async function addLine(user: ReturnType<typeof userEvent.setup>, name = 'Widget'): Promise<void> {
   const quick = await screen.findByRole('combobox', { name: core('rfqCreate.items.quickSearch') });
-  await user.type(quick, 'Wid');
-  await user.click(await screen.findByRole('option', { name: /Widget/ }));
-  await screen.findByText('Widget', { selector: '[data-line-name]' });
+  await user.clear(quick);
+  await user.type(quick, name.slice(0, 3));
+  await user.click(await screen.findByRole('option', { name: new RegExp(name) }));
+  await screen.findByText(name, { selector: '[data-line-name]' });
 }
 
 describe('RfqCreatePage — a price that could not be loaded (issue #3742)', () => {
@@ -210,5 +215,21 @@ describe('RfqCreatePage — a price that could not be loaded (issue #3742)', () 
     expect(retryButton()).toBeNull();
     expect(screen.queryByText(quote('create.line.priceFailed'))).toBeNull();
     await waitFor(() => expect(shareButton()).toBeEnabled());
+  });
+
+  it('one failed price call leaves only its own lines failed; a line of another call is priced (issue #3742, part 2)', async () => {
+    priceAnswers = [new ApiError(400, envelope('VALIDATION_FAILED')), '20.00'];
+    const user = userEvent.setup();
+    renderPage();
+    await addLine(user, 'Widget');
+    await waitFor(() => expect(retryButton()).not.toBeNull());
+    await addLine(user, 'Gadget');
+    const gadgetPrice = screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Gadget` });
+    await waitFor(() => expect(gadgetPrice).toHaveValue(20));
+    expect(resolves()).toBe(2);
+    // Widget still says its price could not be loaded; Gadget never does.
+    expect(retryButton()).not.toBeNull();
+    expect(priceInput()).toHaveAccessibleDescription(quote('create.line.priceFailed'));
+    expect(screen.queryByRole('button', { name: `${quote('create.line.priceRetry')} Gadget` })).toBeNull();
   });
 });

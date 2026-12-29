@@ -9,6 +9,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 159, T032 — the create-quote-request screen groups its lines
@@ -119,10 +120,10 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1' } },
     ),
   );
@@ -216,13 +217,13 @@ describe('RfqCreatePage — groups (T032)', () => {
     const hallQuantity = within(rowgroup('Hall A')).getByRole('textbox', { name: 'rfqCreate.field.quantity Widget' });
     await userEvent.clear(hallQuantity);
     await userEvent.type(hallQuantity, '5');
-    // Each line asks its own price, at its own quantity.
+    // Each line asks its own price, at its own quantity — a line of its own in the batched call.
     await waitFor(() =>
       expect(
         postSpy.mock.calls.some(
           ([url, body]) =>
             url === '/api/v1/admin/price-books/resolve' &&
-            (body as { lines: Array<{ quantity: number }> }).lines[0]?.quantity === 5,
+            (body as { lines: Array<{ quantity: number }> }).lines.some((line) => line.quantity === 5),
         ),
       ).toBe(true),
     );
