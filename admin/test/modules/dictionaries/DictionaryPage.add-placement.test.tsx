@@ -22,6 +22,7 @@ const listCountries = vi.fn();
 const listCurrencies = vi.fn();
 const listLanguages = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
   dictionaryClient: {
@@ -29,6 +30,7 @@ vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => 
     listCurrencies: (...args: unknown[]) => listCurrencies(...args),
     listLanguages: (...args: unknown[]) => listLanguages(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
   },
 }));
 
@@ -115,6 +117,7 @@ beforeEach(() => {
   listCurrencies.mockReset().mockResolvedValue({ data: CURRENCIES });
   listLanguages.mockReset().mockResolvedValue({ data: LANGUAGES });
   listTranslations.mockReset().mockResolvedValue({ data: [] });
+  listTranslatedLanguages.mockReset().mockResolvedValue({ data: {} });
 });
 
 const isFilled = (element: HTMLElement): boolean => element.className.split(/\s+/).includes('bg-primary');

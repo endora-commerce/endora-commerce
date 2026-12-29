@@ -126,7 +126,8 @@ export function SettingRowEditor({
     if (hasEnum && typeof value === 'string' && value !== '') {
       return labels.settingOption(setting, value);
     }
-    if (value === null || value === undefined || value === '') return t('editor.emptyValue');
+    // Issue #3838 — nothing stored under a structured setting is "empty", not `{}`.
+    if (value === null || value === undefined || value === '' || isEmptyStructure(value)) return t('editor.emptyValue');
     return formatRaw(value);
   };
   const description = labels.settingDescription(setting);
@@ -455,6 +456,10 @@ function settingFacts(input: {
       ))}
     </span>
   );
+}
+
+function isEmptyStructure(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && Object.keys(value).length === 0;
 }
 
 function formatPreview(value: unknown): string {

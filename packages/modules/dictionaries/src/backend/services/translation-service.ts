@@ -74,6 +74,21 @@ export class TranslationService {
     return em.find(DictionaryTranslation, { entryType, entryCode }, { orderBy: { languageCode: 'asc' } });
   }
 
+  /**
+   * The languages each entry of a type is translated into, by entry code: what
+   * a list needs to say whether an entry is complete, in one read (issue #3838).
+   */
+  async listLanguagesByEntry(entryType: DictionaryEntryType): Promise<Record<string, string[]>> {
+    const rows = await this.emFactory().find(
+      DictionaryTranslation,
+      { entryType },
+      { fields: ['entryCode', 'languageCode'], orderBy: { entryCode: 'asc', languageCode: 'asc' } },
+    );
+    const byEntry: Record<string, string[]> = {};
+    for (const row of rows) (byEntry[row.entryCode] ??= []).push(row.languageCode);
+    return byEntry;
+  }
+
   private async assertParentExists(
     em: EntityManager,
     entryType: DictionaryEntryType,
