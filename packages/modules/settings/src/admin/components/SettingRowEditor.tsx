@@ -126,6 +126,7 @@ export function SettingRowEditor({
     if (hasEnum && typeof value === 'string' && value !== '') {
       return labels.settingOption(setting, value);
     }
+    if (value === null || value === undefined || value === '') return t('editor.emptyValue');
     return formatRaw(value);
   };
   const description = labels.settingDescription(setting);
@@ -457,8 +458,7 @@ function settingFacts(input: {
 }
 
 function formatPreview(value: unknown): string {
-  if (value === null || value === undefined) return '∅';
-  if (typeof value === 'string') return value === '' ? '""' : value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value);
   } catch {
@@ -474,7 +474,7 @@ const MULTILINE_PREVIEW_LENGTH = 60;
  * ellipsis whenever the value holds more than what is shown.
  */
 function formatMultilinePreview(value: unknown): string {
-  if (typeof value !== 'string' || value === '') return formatPreview(value);
+  if (typeof value !== 'string') return formatPreview(value);
   const firstLine = value.split(/\r?\n/).find((line) => line.trim() !== '')?.trim() ?? '';
   const shown = firstLine.slice(0, MULTILINE_PREVIEW_LENGTH);
   return shown === value ? shown : `${shown}…`;
