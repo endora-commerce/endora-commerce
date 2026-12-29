@@ -95,6 +95,7 @@ export class ReturnRefundReadService implements ReturnRefundReadPort {
         resolutionType: refund.resolutionType,
         amount: refund.amount,
         settlementState: refund.settlementState,
+        ...(refund.amountDueLowered != null ? { amountDueLowered: refund.amountDueLowered } : {}),
         ...((await waits(refund)) ? { awaitingCorrection: true } : {}),
         ...(damages && compareDecimals(damages, 0) > 0 ? { damages } : {}),
       });

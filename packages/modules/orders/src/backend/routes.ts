@@ -74,6 +74,7 @@ import type { OrderCommentService } from './services/order-comment-service.js';
 import type { OrderComment } from './entities/order-comment.entity.js';
 import type { OrderComment as OrderCommentView } from '@endora-commerce/contracts';
 import type { OrderReorderService } from './services/order-reorder-service.js';
+import type { OrderAmountDueService } from './services/order-amount-due-service.js';
 import type { OrderRefundMarkService } from './services/order-refund-mark-service.js';
 import type { OrderCloneToQuoteService } from './services/order-clone-to-quote-service.js';
 import type { OrderCreationAdminService } from './services/order-creation-admin-service.js';
@@ -109,6 +110,8 @@ export interface OrdersDeps {
   /** Feature 038 US6 — reorder. */
   orderReorderService: OrderReorderService;
   orderRefundMarkService: OrderRefundMarkService;
+  /** Issue #3757 — what settled returns left to pay. */
+  orderAmountDue: Pick<OrderAmountDueService, 'of'>;
   /** Feature 038 US7 — clone an order into a Quote Request. */
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
@@ -264,7 +267,7 @@ export async function registerOrderRoutes(
         order,
         customerAccountId,
       ),
-    });
+    }, await deps.orderAmountDue.of(order));
 
   // --- Custom fields (feature 055) -------------------------------------
   // Narrow admin write for Order custom-field values. The write runs through
@@ -1265,7 +1268,7 @@ export async function registerOrderRoutes(
         deps.customerAccountRead.findById(order.placedByCustomerAccountId),
       ]);
       const data: AdminOrderDetail = {
-        ...(await serializeAdminOrder(em, order)),
+        ...(await serializeAdminOrder(em, order, deps.orderAmountDue)),
         organization: organization
           ? {
               id: organization.id,
@@ -1331,7 +1334,7 @@ export async function registerOrderRoutes(
       // Committed by now — see `replyAfterCommittedWrite`.
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue),
         deps.log,
       );
     },
@@ -1418,7 +1421,7 @@ export async function registerOrderRoutes(
       const order = await orderService.transitionPaymentStatus(request.params.id, body.to);
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue),
         deps.log,
       );
     },
@@ -1437,7 +1440,7 @@ export async function registerOrderRoutes(
     { preHandler: requireAdmin('orders:write') },
     async (request) => {
       const order = await deps.orderRefundMarkService.withdraw(request.params.id);
-      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order), deps.log);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue), deps.log);
     },
   );
 
@@ -1657,7 +1660,13 @@ function serializeCommentForCustomer(c: OrderComment): OrderCommentView {
  * release the platform is still retrying is an operator's concern and changes
  * nothing a buyer can do.
  */
-async function serializeAdminOrder(em: EntityManager, order: Order): Promise<OrderResponse> {
+async function serializeAdminOrder(
+  em: EntityManager,
+  order: Order,
+  amountDue: Pick<OrderAmountDueService, 'of'>,
+): Promise<OrderResponse> {
+  // Issue #3757 — what settled returns left to pay.
+  const due = await amountDue.of(order);
   const outstanding = await em.find(
     OrderTransitionEffect,
     { orderId: order.id, completedAt: null },
@@ -1671,6 +1680,7 @@ async function serializeAdminOrder(em: EntityManager, order: Order): Promise<Ord
   }));
   return {
     ...(await serializeOrderForAdmin(em, order)),
+    ...(due ? { amountDue: due } : {}),
     ...(pendingEffects.length > 0 ? { pendingEffects } : {}),
   };
 }

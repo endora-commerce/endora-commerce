@@ -572,6 +572,7 @@ import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mo
 import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -1167,6 +1168,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
   migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
+  migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

@@ -11,6 +11,7 @@ import {
 } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
+import { formatMoney } from '../../../../lib/i18n/money';
 import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
 import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
@@ -153,7 +154,11 @@ export default async function OrderConfirmationPage({
   // Issue #3291 — read from the order's payment method: `nextAction` is only on the reply to the
   // placement, so a page that reads the order never saw it.
   const byTransfer = order.paymentMethod.kind === 'bank_transfer';
-  const transfer = byTransfer && awaitingPayment ? await getOrderTransferDetails(session, order.id) : null;
+  // Issue #3757 — returns of an unpaid order pay nothing out: they lower what is left to pay.
+  const stillOwes = order.paymentStatus === 'awaiting_payment' || order.paymentStatus === 'failed';
+  const amountDue = stillOwes ? order.amountDue : undefined;
+  const nothingLeft = amountDue !== undefined && amountDue.due <= 0;
+  const transfer = byTransfer && awaitingPayment && !nothingLeft ? await getOrderTransferDetails(session, order.id) : null;
   // Issue #264 — deliberately not gated on `isTerminal`. It was written when
   // the settlement ingress applied a `status_on_failure` seeded `cancelled`
   // everywhere, so a declined card left a terminal-looking order the buyer
@@ -254,7 +259,17 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
+      {amountDue ? (
+        <p className="b2b-auth__hint">
+          {format(t(nothingLeft ? 'account.order.amountDue.nothing' : 'account.order.amountDue.rest'), {
+            lowered: formatMoney(amountDue.lowered, order.currency, locale),
+            due: formatMoney(amountDue.due, order.currency, locale),
+          })}
+          {!nothingLeft && order.paymentMethod.kind === 'gateway' ? ` ${t('account.order.amountDue.contactShop')}` : null}
+        </p>
+      ) : null}
+
+      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
@@ -356,14 +371,16 @@ export default async function OrderConfirmationPage({
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={order} locale={locale} side={side} />
 
-      {awaitingPayment ? (
+      {awaitingPayment && !nothingLeft ? (
         <p className="b2b-auth__hint">
           {t('account.order.awaitingPayment')}{' '}
           {byTransfer
             ? transfer?.kind === 'account'
               ? t('account.order.awaitingTransfer')
               : null
-            : t('account.order.completePayment')}
+            : amountDue
+              ? null
+              : t('account.order.completePayment')}
         </p>
       ) : null}
 

@@ -844,6 +844,16 @@ export const ERROR_CODES = {
    */
   RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
   /**
+   * 422 — issue #3757: the order has no recorded payment, and the request does not say whether its
+   * refund lowers what is left to pay or the money did arrive (`paymentNotRecorded`). `details.code`
+   * is the resolution, `refund` or `credit`; a credit needs the money to have arrived.
+   */
+  RETURN_PAYMENT_NOT_RECORDED: 'RETURN_PAYMENT_NOT_RECORDED',
+  /** 409 — issue #3757: nothing was to be paid out, and the order has been paid since. The case is settled again. */
+  RETURN_PAYMENT_RECORDED: 'RETURN_PAYMENT_RECORDED',
+  /** 422 — issue #3757: damages are deducted from a refund that is paid out, and this one pays nothing out. */
+  RETURN_DAMAGES_WITHOUT_PAYOUT: 'RETURN_DAMAGES_WITHOUT_PAYOUT',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,
@@ -1739,6 +1749,8 @@ export const ERROR_CODES = {
   PAYMENT_NOT_DUE: 'PAYMENT_NOT_DUE',
   /** The order's lifecycle is over, so no payment can be started against it. */
   PAYMENT_ORDER_CLOSED: 'PAYMENT_ORDER_CLOSED',
+  /** Issue #3757 — settled returns lowered what is left to pay, and a new attempt would take the full total. */
+  PAYMENT_AMOUNT_LOWERED: 'PAYMENT_AMOUNT_LOWERED',
   /**
    * The money is still owed and the order is open; the shop cannot start a
    * session because the method it was placed with is gone. Named for the
