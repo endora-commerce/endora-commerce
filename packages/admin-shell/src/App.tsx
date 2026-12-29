@@ -166,9 +166,9 @@ function ModuleScreenFallback(): ReactNode {
  * degrades open (see `ModulePresenceProvider`); either is diagnosable, and a
  * skeleton that never ends is not.
  *
- * It wraps `<Routes>` only, not the providers above it, so the bundle, presence
- * and admin-actions requests all start on the same render rather than one after
- * another. It closes once and stays closed: a later language flip keeps the
+ * It wraps `<Routes>` only, not the providers above it, so the bundle and presence
+ * requests start on the same render rather than one after another; the palette's
+ * actions follow the presence answer (issue #3787). It closes once and stays closed: a later language flip keeps the
  * previous bundle on screen (`TranslationProvider`'s `ready` never returns to
  * `false`), and a presence `refresh()` keeps the projection it already has.
  */

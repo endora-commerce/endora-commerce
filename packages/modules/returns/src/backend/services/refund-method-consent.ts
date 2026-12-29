@@ -34,6 +34,16 @@ export class RefundMethodConsent {
   }
 
   /**
+   * Issue #3859 — who sends the money of a refund: the gateway the order was paid with, when it can
+   * give the money back, whatever method is named for the refund; a person otherwise.
+   */
+  async paidOutBy(orderId: string, order: OrderReturnContext): Promise<'gateway' | 'hand'> {
+    // An order bought on a credit limit goes back "the same way" too, with no gateway.
+    if (order.paymentMethodKind === 'credit_limit') return 'hand';
+    return (await this.deps.routes.findByOrderId(orderId)) === 'same_means' ? 'gateway' : 'hand';
+  }
+
+  /**
    * Refuses a method that does not exist, and one that needs a consent nobody recorded. The order's
    * own method is accepted also after it was deleted. `paysOut`: money goes to the customer by it.
    */

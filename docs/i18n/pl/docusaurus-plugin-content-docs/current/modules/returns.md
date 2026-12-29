@@ -53,6 +53,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `POST /api/v1/admin/returns/:id/reject` | administrator | Odrzucenie z obowiązkowym powodem |
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
+| `POST /api/v1/admin/returns/:id/settlement/preview` | administrator | Ile wyniosłoby rozliczenie; niczego nie zapisuje |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | administrator (`returns:write`) | Potwierdzenie, że zwrot wysyłany samodzielnie wypłacono (`paidOut: true`), albo cofnięcie potwierdzenia (`false`; zob. *Zwrot wypłacany przez człowieka*) |
@@ -452,7 +453,7 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
+a tracą dane kontaktowe, komentarz wysłany z odstąpieniem, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
 terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
 ze zwrotu oznaczonego jako odstąpienie konsumenta, i
@@ -549,7 +550,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   *Odstąpienie konsumenta od umowy*). Przy zamówieniu
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
-  przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
+  przewyższa. Formularz pokazuje obie kwoty (zob. [Suma przed rozliczeniem](#settlement-sum)), nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
   nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
   zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
   z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
@@ -1044,6 +1045,10 @@ zmieniają się.
   opłacone nie pokazuje takiej kwoty, bo nikt nie zapisał, ile wpłynęło.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
   *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- **Zamówienie pozostaje otwarte.** Rozliczenie zwrotu niczego nie anuluje. Gdy zwrot objął wszystko z
+  zamówienia, nic nie wskazuje na wysłanie towaru, a zamówienie nie jest zakończone ani zamknięte,
+  strona sprawy mówi, że zamówienie trzeba jeszcze anulować, aby zwolnić towar, i prowadzi do niego
+  (`orderToCancel` w API). Dotyczy to także zamówienia opłaconego.
 - Gdy moduł `returns` jest wyłączony, zamówienie pokazuje jako kwotę do zapłaty swoją pełną sumę.
 
 W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
@@ -1051,6 +1056,33 @@ W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówien
 `payment_received`. Zwrot pieniędzy lub kredyt bez tego pola jest odrzucany z kodem
 `422 RETURN_PAYMENT_NOT_RECORDED`. Odczyty zamówienia niosą `amountDue` (`lowered`, `due`, a dla
 administratora także `overpaid`), a sprawa `amountDueLowered`.
+## Suma przed rozliczeniem {#settlement-sum}
+
+Formularz rozliczenia pokazuje nad przyciskiem *Rozlicz sprawę*, ile wyniesie rozliczenie: zwracaną wartość
+towarów, dostawy i dopłaty za płatność, ich sumę, kwotę potrąconą, to, co obniża dług na limicie
+kredytowym albo kwotę do zapłaty za zamówienie, oraz to, co zostanie wypłacone, przez bramkę płatności
+albo ręcznie. Przy środkach na przyszłe zamówienia widać, ile otrzyma klient. Sumę oblicza serwer według tych samych zasad co
+samo rozliczenie (zgłoszenie #3859).
+
+- Każda zmiana w formularzu oznacza nową sumę. Dopóki nie nadejdzie, gdy formularz jest odrzucany albo
+  gdy któraś z kwot nie jest liczbą, sumy nie ma, a *Rozlicz sprawę* niczego nie rozlicza.
+- To, czego jeszcze brakuje, na przykład metoda płatności, jest wypisane pod sumą.
+- Jeśli zamówienie zmieni się po pokazaniu sumy i zwrot wypłaciłby inną kwotę, rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a formularz pokazuje nową sumę.
+- Wymiana, naprawa i sprawa rozliczana poza platformą nie przenoszą pieniędzy, więc sumy nie pokazują.
+- Suma nie przewiduje nieudanej wypłaty ani dokumentu, którego nie da się wystawić: to wiadomo dopiero
+  przy rozliczeniu.
+
+W API `POST /api/v1/admin/returns/:id/settlement/preview` przyjmuje treść żądania rozliczenia i wymaga tego
+samego uprawnienia, `returns:write`. Niczego nie zapisuje, niczego nie wysyła i nie zostawia wpisu w
+dzienniku audytu. Odpowiada polami `currency`, `resolutionType`, `total`, `goods`, `delivery`, `surcharge`,
+`withheld`, `debtLowered`, `amountDueLowered`, `credited`, `paidOut`, `paidOutBy` (`gateway`, `hand` albo
+`null`, gdy nic nie jest wypłacane) i `missing`. To, czego tylko brakuje, stoi w `missing` obok kwot:
+`payment_method`, `refund_method_consent`, `deduction_reason` (z `returnCaseItemId`),
+`payment_not_recorded`, `nothing_done_earlier` i `resolution_note`. To, co jest błędne, na przykład więcej
+niż zapłacono, jest odrzucane tak jak przy rozliczeniu. Odeślij `paidOut` jako `payoutAmount` rozliczenia,
+a zostanie ono odrzucone, jeśli kwota się zmieniła.
+
 ## Zwrot wypłacany przez człowieka {#refund-payout}
 
 Rozliczenie od razu odnotowuje zwrot pieniędzy, ale samodzielnie wysyła je tylko bramka
@@ -1160,7 +1192,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
-| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty: zamówienie zmieniło się od tego czasu albo część obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_PAYMENT_NOT_RECORDED` | `422` | trasa rozliczenia — zwrot pieniędzy lub kredyt za zamówienie bez zapisanej wpłaty, bez pola `paymentNotRecorded`; kredyt wymaga `payment_received` | `code`: `refund` albo `credit` |
 | `RETURN_PAYMENT_RECORDED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a zamówienie zostało w międzyczasie opłacone | `returnCaseId` |
 | `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | trasa rozliczenia — potrącone odszkodowanie, gdy nic nie jest wypłacane | — |
@@ -1355,17 +1387,33 @@ dodany dyrektywą (UE) 2023/2673).
 - **Wysłane dwa razy.** Powtórzony `submissionId` zwraca pierwsze oświadczenie z pierwszą datą i
   godziną: jedno oświadczenie, jedna sprawa, jeden e-mail. Ten sam identyfikator z inną treścią jest
   odrzucany z `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
-- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta, licząc powtórzone. Odmowa,
-  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie.
+- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta. Odmowa,
+  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie. Powtórzenie własnego
+  oświadczenia konta — ten sam `submissionId`, dla tego samego zamówienia, z tą samą treścią — także
+  po przekroczeniu limitu dostaje swoje oświadczenie i nie jest liczone: nie wysyła e-maila. Każde inne
+  żądanie jest liczone jak dotąd, więc limit nie mówi wywołującemu nic o identyfikatorach innych kont.
 - **Formularz zwrotu też się liczy.** Zwrot, który to samo konto zgłasza zwykłym formularzem, gdy
   mogłoby odstąpić od umowy, jest także oświadczeniem o odstąpieniu i również nie wymaga przyczyny.
   Zwrot współpracownika nadal rozlicza się jak odstąpienie konsumenta, ale nie jest oświadczeniem i
   dostaje zwykłe potwierdzenie.
 - **Potwierdzenie** powtarza oświadczenie z datą, godziną i strefą czasową. Trafia na adres z
   oświadczenia, a gdy konto ma inny adres, także na niego, więc literówka w adresie nie zostawia
-  konsumenta bez dowodu. Gdy nie da się go wysłać, próba jest ponawiana co godzinę, pięć razy; potem
-  administratorzy dostają powiadomienie w panelu i wysyłają je sami, a gdy nikt nie może go dostać,
-  ostrzeżenie trafia do dziennika serwera. **Zmieniając treść, zachowaj
+  konsumenta bez dowodu. Gdy nie da się go wysłać, cogodzinne zadanie `returns-housekeeping` ponawia
+  próbę przy każdym przebiegu w pierwszej dobie po oświadczeniu, potem raz dziennie, aż zostanie
+  wysłane albo adres zostanie usunięty. Po piątej nieudanej próbie administratorzy dostają
+  powiadomienie w panelu, jeden raz, a gdy nikt nie może go dostać, ostrzeżenie trafia do dziennika
+  serwera. Jeden przebieg bierze najwyżej 200 oświadczeń, od najstarszego. Wysłane z kilkudniowym
+  opóźnieniem nadal podaje, kiedy oświadczenie otrzymano, a nie kiedy jest wysyłane.
+- **W sprawie** karta *Potwierdzenie odstąpienia od umowy* mówi, kiedy wysłano potwierdzenie, a dopóki
+  nie zostało wysłane — ile razy próbowano, kiedy ostatnio, dlaczego się nie udało i czy adres został
+  usunięty; widok oświadczenia dla operatora podaje to jako `acknowledgementDelivery`. **Wyślij
+  potwierdzenie ponownie** (`returns:write`,
+  `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) próbuje raz, tą samą drogą co
+  zadanie i jedna próba naraz, więc dwa jednoczesne kliknięcia wysyłają jedną wiadomość; dziennik audytu zapisuje to jako `return_case.withdrawal_acknowledgement.send`, z
+  informacją, czy wysłano, i nigdy z adresem. Gdy nie da się go wysłać, **Pokaż treść do
+  samodzielnego wysłania** (`returns:read`, `GET …/withdrawal-acknowledgement/text`) podaje
+  potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
+  treść dostarczana z platformą, a nie zmieniona przez sklep. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
 - **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
@@ -1373,8 +1421,8 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, numer rachunku do zwrotu pieniędzy, a także ten adres w dzienniku wysłanych e-maili,
-  chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
+  oświadczeniu, komentarz wysłany razem z nim, numer rachunku do zwrotu pieniędzy, a także ten adres w
+  dzienniku wysłanych e-maili, chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
@@ -1411,7 +1459,9 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   zwrotu, licząc od późniejszego z tych zdarzeń. Zwrot, który wysyła człowiek, liczy się od chwili, gdy
   operator potwierdzi wypłatę (**Oznacz jako wypłacone**): do tego czasu numer zostaje, a po cofnięciu
   potwierdzenia znowu nie jest usuwany. Zostaje też, dopóki zwrot przez bramkę czeka albo się nie powiódł. Informacja, kiedy i jak udzielono zgody, zostaje w sprawie. Dowodem przelewu
-  jest wyciąg bankowy sklepu, a nie ten numer.
+  jest wyciąg bankowy sklepu, a nie ten numer. Gdy cogodzinne zadanie nie zdoła usunąć numeru, którego
+  czas minął, próbuje ponownie przy następnym przebiegu, a administratorzy, którzy mogą przeglądać
+  zwroty, dostają powiadomienie w panelu o tej sprawie, jeden raz.
 - **Po usunięciu danych klienta** rozliczona lub zamknięta sprawa przyjmuje numer tylko wtedy, gdy zwrot
   pieniędzy trzeba jeszcze wypłacić: `409 INVALID_TRANSITION`, kod `customer_erased`.
 
@@ -1530,6 +1580,10 @@ kwotę ani powód. W sprawie pozostawionej przez wcześniejszą wersję wpis ma 
 oraz `resolutionStatedByOperator: true`, gdy sposób rozliczenia podał wskazany w nim operator.
 
 ## Interfejsy między modułami
+
+Panel boczny ekranu zamówienia wymienia jego zwroty i reklamacje, każdą sprawę ze statusem i linkiem
+do jej strony, dla operatora z uprawnieniem `returns:read`. To wkład modułu do strefy panelu
+administracyjnego `order.detail.sidebar`.
 
 Moduł odczytuje i zmienia dane innych domen wyłącznie przez udokumentowane porty, nigdy przez
 importy wnętrza innych modułów:

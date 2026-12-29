@@ -4,11 +4,13 @@ import { StorefrontApiError } from '../../../../../lib/api/client';
 import { getWithdrawalAvailability, submitWithdrawal } from '../../../../../lib/api/returns';
 import { localizePath } from '../../../../../lib/i18n/locale-path';
 import {
+  WITHDRAWAL_DRAFT_AT_COOKIE,
   WITHDRAWAL_DRAFT_COOKIE,
   WITHDRAWAL_DRAFT_MAX_AGE,
   WITHDRAWAL_ERRORS_ID,
   encodeWithdrawalDraft,
   withdrawalDraftOf,
+  withdrawalDraftPathOf,
   withdrawalHref,
   withdrawalRequestOf,
   type WithdrawalDraft,
@@ -33,13 +35,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const form = withdrawalHref(id);
   const refused = `${form}#${WITHDRAWAL_ERRORS_ID}`;
   const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
-  const cookie = (value: string, maxAge: number): string =>
-    `${WITHDRAWAL_DRAFT_COOKIE}=${value}; Path=${at(form)}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
-  const seeOther = (path: string, setCookie?: string): Response =>
-    new Response(null, {
-      status: 303,
-      headers: { Location: at(path), 'Cache-Control': 'no-store', ...(setCookie ? { 'Set-Cookie': setCookie } : {}) },
-    });
+  const draftAt = (path: string, value: string, maxAge: number): string =>
+    `${WITHDRAWAL_DRAFT_COOKIE}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`;
+  const here = at(form);
+  const cookie = (value: string, maxAge: number): string => draftAt(here, value, maxAge);
+  // Issue #905 — the draft of another order, which this one takes the place of, goes; and where the
+  // draft is, or that there is none, is said to the whole shop, for the sign-out.
+  const before = withdrawalDraftPathOf(cookieOf(request, WITHDRAWAL_DRAFT_AT_COOKIE));
+  const seeOther = (path: string, setCookie?: string): Response => {
+    const headers = new Headers({ Location: at(path), 'Cache-Control': 'no-store' });
+    if (setCookie) {
+      const keeps = !/; Max-Age=0;/.test(setCookie);
+      if (before !== null && before !== here) headers.append('Set-Cookie', draftAt(before, '', 0));
+      headers.append('Set-Cookie', setCookie);
+      headers.append(
+        'Set-Cookie',
+        `${WITHDRAWAL_DRAFT_AT_COOKIE}=${keeps ? encodeURIComponent(here) : ''}; Path=/; Max-Age=${keeps ? WITHDRAWAL_DRAFT_MAX_AGE : 0}; HttpOnly; SameSite=Lax${secure}`,
+      );
+    }
+    return new Response(null, { status: 303, headers });
+  };
   let session: string | null = null;
   const keep = async (path: string, draft: WithdrawalDraft): Promise<Response> => {
     const value = encodeWithdrawalDraft(draft) ?? (await encodedByPlace(draft));
@@ -102,4 +117,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // Nobody knows whether it arrived: the same id is sent again, and names the same statement.
     return keep(`${form}/review#${WITHDRAWAL_ERRORS_ID}`, { ...draft, errors: ['failed'] });
   }
+}
+
+/** One cookie of the request, as sent. */
+function cookieOf(request: Request, name: string): string | null {
+  for (const part of (request.headers.get('cookie') ?? '').split(';')) {
+    const [key, ...value] = part.trim().split('=');
+    if (key === name) return value.join('=');
+  }
+  return null;
 }

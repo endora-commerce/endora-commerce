@@ -1778,9 +1778,9 @@ sent (best effort).
   mounted once, in a sidebar card beside the tabs, and hands a contribution the
   same `{ orderId }`. Each contribution is a section of that one card. The
   sidebar is drawn only while something fills it, so with nothing contributed
-  the screen has one column, exactly as without the zone. The CRM, Projects and
-  Tasks modules contribute the linked opportunity, the project and the tasks
-  here; contributions to `order.detail.after` keep working unchanged.
+  the screen has one column, exactly as without the zone. The Returns, CRM,
+  Projects and Tasks modules contribute the order's returns, the linked
+  opportunity, the project and the tasks here; contributions to `order.detail.after` keep working unchanged.
 - **Tabs on the order screen** — other modules may add tabs to the order
   screen through the record-tab zone `order.detail.tabs`, which hands a
   contribution the same `{ orderId }`. Contributed tabs come after

@@ -100,6 +100,8 @@ export function MenuItemConfigPanel({
 
   const isTab = item.parentId === null;
   const inherits = MEGAMENU_LABEL_INHERITING_KINDS.has(item.kind);
+  // Before the first binding a label is still stored in some language: that one is shown and named.
+  const labelLanguages = languages.length > 0 ? languages : Object.keys(item.labels);
   const kinds = KIND_OPTIONS.filter((option) => !isTab || MEGAMENU_TAB_KINDS.has(option.kind));
 
   return (
@@ -178,10 +180,12 @@ export function MenuItemConfigPanel({
         <span id={`${fieldId}-labels`} className="text-sm font-medium leading-none">{t('fields.labelsPerLanguage')}</span>
         {languages.length === 0 ? (
           <p className="text-xs text-muted-foreground">
-            {t('itemConfig.addBindingFirst')}
+            {labelLanguages.length > 0
+              ? t('itemConfig.labelStoredIn', { language: labelLanguages.join(', ') })
+              : t('itemConfig.addBindingFirst')}
           </p>
         ) : null}
-        {languages.map((lang) => (
+        {labelLanguages.map((lang) => (
           <div key={lang} className="flex items-center gap-2">
             <span id={`${fieldId}-label-${lang}`} className="w-14 shrink-0 font-mono text-xs text-muted-foreground">{lang}</span>
             <Input

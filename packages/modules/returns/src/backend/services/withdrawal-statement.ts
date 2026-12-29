@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
   normalizeBankAccountNumber,
+  withdrawalAcknowledgementFailureSchema,
   type OrderReturnContext,
   type ReturnableResponse,
   type SubmitWithdrawalRequest,
+  type WithdrawalAcknowledgementFailure,
   type WithdrawalScope,
   type WithdrawalStatement,
   type WithdrawalUnavailableReason,
@@ -93,8 +95,19 @@ export function scopeOf(requested: readonly RequestedLine[], lines: OrderLines):
   return whole && notIncludedLines(lines).length === 0 ? 'whole_order' : 'lines';
 }
 
-/** A stored statement as an API answers it; `hideEmail` for a colleague of the consumer. */
-export function withdrawalStatementOf(row: ReturnWithdrawalStatement, opts: { hideEmail?: boolean } = {}): WithdrawalStatement {
+const ACKNOWLEDGEMENT_FAILURES: ReadonlySet<string> = new Set(withdrawalAcknowledgementFailureSchema.options);
+
+/**
+ * A stored statement as an API answers it; `hideEmail` for a colleague of the consumer. The operator's
+ * view (`operatorView`) also says how its acknowledgement went (issue #905); `personalDataErased` is
+ * the case's, and tells an address erased from one never given.
+ */
+export function withdrawalStatementOf(
+  row: ReturnWithdrawalStatement,
+  opts: { hideEmail?: boolean; operatorView?: boolean; personalDataErased?: boolean } = {},
+): WithdrawalStatement {
+  const hasAddress = Boolean(row.confirmationEmail);
+  const failure = row.acknowledgementLastFailure ?? null;
   return {
     id: row.id,
     returnCaseId: row.returnCaseId,
@@ -110,5 +123,17 @@ export function withdrawalStatementOf(row: ReturnWithdrawalStatement, opts: { hi
     withinStatutoryPeriod: row.withinStatutoryPeriod,
     periodEndsAt: row.periodEndsAt?.toISOString() ?? null,
     acknowledgementSentAt: row.acknowledgementSentAt?.toISOString() ?? null,
+    ...(opts.operatorView
+      ? {
+          acknowledgementDelivery: {
+            attempts: row.acknowledgementAttempts ?? 0,
+            lastAttemptAt: row.acknowledgementLastAttemptAt?.toISOString() ?? null,
+            // A code an older or newer version wrote is read as the one that says least.
+            lastFailure: failure === null ? null : ACKNOWLEDGEMENT_FAILURES.has(failure) ? (failure as WithdrawalAcknowledgementFailure) : 'failed',
+            hasAddress,
+            addressErased: !hasAddress && opts.personalDataErased === true,
+          },
+        }
+      : {}),
   };
 }
