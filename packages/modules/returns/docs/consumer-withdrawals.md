@@ -87,6 +87,7 @@ A complaint does not take away the right to withdraw while the 14 days run:
 | Not settled yet | No. The form names the product and asks the customer to contact you | You decide with the complaint |
 
 - A replacement or a repair does not start the 14 days again.
+- The customer's page of the case says why such a product gives back less: what was paid, the reduction and the number of the complaint.
 - A reduction for several units is shared evenly. Of the units of one product, those without a reduction count first.
 - The settlement form proposes the amount. You can change it up to the amount shown there.
 - When a customer wrote to you in time while the complaint was open, the date of that statement counts. File the return

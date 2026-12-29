@@ -86,6 +86,7 @@ Reklamacja nie odbiera prawa do odstąpienia od umowy, dopóki biegnie 14 dni:
 | Jeszcze nierozliczona | Nie. Formularz wymienia produkt i prosi klienta o kontakt ze sklepem | Decydujesz razem z reklamacją |
 
 - Wymiana ani naprawa nie rozpoczynają 14 dni od nowa.
+- Strona sprawy u klienta mówi, dlaczego za taki produkt wraca mniej: podaje zapłaconą cenę, obniżkę i numer reklamacji.
 - Obniżka za kilka sztuk dzieli się po równo. Spośród sztuk jednego produktu najpierw liczą się te bez obniżki.
 - Formularz rozliczenia proponuje kwotę. Możesz ją zmienić, najwyżej do kwoty, którą tam widać.
 - Gdy klient napisał do Ciebie w terminie, a reklamacja była jeszcze otwarta, liczy się data tego oświadczenia. Zgłoś
