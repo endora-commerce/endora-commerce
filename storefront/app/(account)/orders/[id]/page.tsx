@@ -29,6 +29,7 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
+import { OrderDeliveryAndPayment } from '../../../../components/orders/OrderDeliveryAndPayment';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
@@ -367,6 +368,8 @@ export default async function OrderConfirmationPage({
           </tbody>
         </table>
       </TableScroll>
+
+      <OrderDeliveryAndPayment order={order} locale={locale} />
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={order} locale={locale} side={side} />
