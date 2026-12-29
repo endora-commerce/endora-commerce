@@ -1501,7 +1501,8 @@ A consumer can withdraw from the contract on their own, without an operator
   address was erased; the operator's view of the statement carries it as
   `acknowledgementDelivery`. **Send the confirmation again** (`returns:write`,
   `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) tries it once through
-  the same send as the pass; the audit log records it as
+  the same send as the pass, one try at a time, so two presses at once send one message; the audit
+  log records it as
   `return_case.withdrawal_acknowledgement.send`, with whether it went out and never the
   address. When it cannot go out, **Show the text to send yourself** (`returns:read`,
   `GET …/withdrawal-acknowledgement/text`) gives the acknowledgement in the statement's

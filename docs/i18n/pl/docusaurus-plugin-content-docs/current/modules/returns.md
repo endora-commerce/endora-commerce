@@ -1343,7 +1343,7 @@ dodany dyrektywą (UE) 2023/2673).
   usunięty; widok oświadczenia dla operatora podaje to jako `acknowledgementDelivery`. **Wyślij
   potwierdzenie ponownie** (`returns:write`,
   `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) próbuje raz, tą samą drogą co
-  zadanie; dziennik audytu zapisuje to jako `return_case.withdrawal_acknowledgement.send`, z
+  zadanie i jedna próba naraz, więc dwa jednoczesne kliknięcia wysyłają jedną wiadomość; dziennik audytu zapisuje to jako `return_case.withdrawal_acknowledgement.send`, z
   informacją, czy wysłano, i nigdy z adresem. Gdy nie da się go wysłać, **Pokaż treść do
   samodzielnego wysłania** (`returns:read`, `GET …/withdrawal-acknowledgement/text`) podaje
   potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
