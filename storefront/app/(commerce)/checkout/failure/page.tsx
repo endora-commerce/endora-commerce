@@ -1,9 +1,10 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { FailurePanel } from '../../../../components/checkout/FailurePanel';
 import { PaymentFailurePanel } from '../../../../components/checkout/PaymentFailurePanel';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
-import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
+import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
 import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
@@ -22,6 +23,7 @@ import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
 import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Checkout Failure Page — **two readers**, told different things (issue #287).
@@ -45,7 +47,9 @@ import { tForLocale } from '../../../../lib/i18n/messages';
  *
  * Authenticated, transactional → noindex.
  */
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('checkout.failure.title'), robots: { index: false, follow: false } };
+}
 
 export default async function CheckoutFailurePage({
   searchParams,
@@ -123,6 +127,9 @@ export default async function CheckoutFailurePage({
   // still in flight. Either way this page's verdict is out of date.
   if (landing.kind === 'success') return await localeRedirect(checkoutSuccessUrl(order.id));
   if (landing.kind === 'pending') return await localeRedirect(paymentReturnUrl(order.id, outcome));
+
+  // The order is over, so it is not waiting to be paid: its own page says where it stands.
+  if (isClosedOrder(order.status)) return await localeRedirect(`/orders/${order.id}`);
 
   return (
     <PaymentFailurePanel

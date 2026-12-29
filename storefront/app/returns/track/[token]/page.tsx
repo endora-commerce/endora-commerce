@@ -17,9 +17,17 @@ import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
 import { formatDay } from '../../../../lib/i18n/moment';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` and `X-Robots-Tag` come from `next.config.js` (F-5). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const { token } = await params;
+  const title = await recordTitle(async () => {
+    const { rmaNumber, reference } = await getTrackedCase(token, { ctx: (await getServerContext()).ctx });
+    return ['returns.case.title.complaint', { reference: rmaNumber ?? reference }];
+  }, 'returns.elsewhere.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /** The comment results the handler names in the address (design review S-7). */
 const COMMENT_RESULTS: Readonly<Record<string, MessageKey>> = {
