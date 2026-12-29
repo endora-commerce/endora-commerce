@@ -183,7 +183,9 @@ export default async function ReturnDetailPage({
               <tr key={it.id}>
                 <td>
                   {it.productName}
-                  <CaseItemFacts item={it} t={t} />
+                  <div className="mt-2">
+                    <CaseItemFacts item={it} t={t} />
+                  </div>
                 </td>
                 <td>{it.quantity}</td>
                 <td className="text-right">

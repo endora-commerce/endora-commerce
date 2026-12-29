@@ -1027,6 +1027,7 @@
     .b2b-return-lines td[data-label] { @apply col-start-2; }
     .b2b-return-lines td[data-label]::before { content: attr(data-label); @apply mb-1 block text-[12px] text-muted; }
     .b2b-return-lines select { @apply w-full max-w-full; }
+    .b2b-return-lines select, .b2b-return-lines input[type='number'] { @apply min-h-touch; }
   }
   /* Issue #1178 — a link in an account table. The base reset gives every <a>
      the inherited colour and no underline, so a link there read as the cell's
