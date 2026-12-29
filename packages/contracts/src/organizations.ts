@@ -139,6 +139,12 @@ export type Organization = z.infer<typeof organizationSchema>;
  * non-exposing module is simply not a key (FR-052).
  */
 export const adminOrganizationSchema = organizationSchema.extend({
+  /**
+   * Present when the Organization has a parent the caller does not reach: `parentId` is then
+   * `null` although the Organization is no root. `path` holds only the Organizations the caller
+   * reaches, so it starts at the topmost of them. `GET …/:id/ancestors` names the others.
+   */
+  parentOutOfReach: z.literal(true).optional(),
   /*
    * Issue #599 — the keys every admin organization reply (the list, the detail
    * and each write's answer) has carried, which the contract did not declare.
