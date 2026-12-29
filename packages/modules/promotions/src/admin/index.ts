@@ -55,6 +55,9 @@ const RULES_PATH = '/promotion-rules';
  */
 const PERMISSION = 'promotions:read';
 
+/** What the screen that only creates a promotion asks for. */
+const WRITE_PERMISSION = 'promotions:write';
+
 export const contributions: AdminContributions = {
   routes: [
     {
@@ -66,7 +69,7 @@ export const contributions: AdminContributions = {
     {
       path: `${LIST_PATH}/new`,
       component: () => import('./pages/PromotionEditPage.js'),
-      requiredPermission: PERMISSION,
+      requiredPermission: WRITE_PERMISSION,
     },
     {
       path: `${LIST_PATH}/:id`,
