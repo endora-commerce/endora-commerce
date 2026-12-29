@@ -26,7 +26,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Return approved', 'Complaint approved'),
         text: [
           `${byKind('Your return request', 'Your complaint')} has been approved. Your RMA number is {{var rmaNumber}}.`,
-          'Please write this RMA number on the package or the return label before sending the goods back.',
+          '{{if goodsExpected}}Please write this RMA number on the package or the return label before sending the goods back.{{/if}}{{if goodsNotExpected}}You have nothing to send back unless the goods have reached you or still do. In that case, write this RMA number on the package.{{/if}}',
           'You can track the case from your account under Returns.',
         ].join('\n'),
       }),
@@ -35,7 +35,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Zwrot zaakceptowany', 'Reklamacja zaakceptowana'),
         text: [
           `${byKind('Twój wniosek o zwrot został zaakceptowany', 'Twoja reklamacja została zaakceptowana')}. Numer RMA to {{var rmaNumber}}.`,
-          'Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.',
+          '{{if goodsExpected}}Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.{{/if}}{{if goodsNotExpected}}Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze. Wtedy umieść ten numer RMA na paczce.{{/if}}',
           'Status sprawy możesz śledzić w swoim koncie w sekcji Zwroty.',
         ].join('\n'),
       }),

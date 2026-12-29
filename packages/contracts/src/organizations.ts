@@ -2282,3 +2282,16 @@ export const OrganizationSalesChannelOptionsResponseSchema = z.object({
 export type OrganizationSalesChannelOptionsResponse = z.infer<
   typeof OrganizationSalesChannelOptionsResponseSchema
 >;
+
+/**
+ * Container name: `personalOrganizationReadPort`. Owner: `organizations`.
+ *
+ * Whether the shop has a private customer at all (issue #905): the personal Organization of a
+ * registered person. For what is shown to consumers only, such as the way to withdraw from a
+ * contract, on a shop that no longer lets one register alone.
+ *
+ * The answer may be some minutes old. **Owner off:** the seam fails closed.
+ */
+export interface PersonalOrganizationReadPort {
+  anyExists(): Promise<boolean>;
+}

@@ -40,6 +40,7 @@ import type {
   EmailMailerPort,
   NewsletterAccountSubscriptionPort,
   OrganizationDetailsPort,
+  PersonalOrganizationReadPort,
   OrganizationCommandPort,
   OrganizationInheritancePort,
   OrganizationPermissionPort,
@@ -110,6 +111,7 @@ import {
   OrganizationDetailsService,
   toOrganizationRecord,
 } from './services/organization-details-port.js';
+import { PersonalOrganizationReadService } from './services/personal-organization-read-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
 import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
@@ -1249,6 +1251,12 @@ export function registerModule(ctx: ModuleContext): void {
           ),
       )
       .singleton(),
+  );
+
+  // Issue #905 — whether the shop has a private customer at all.
+  ctx.di.providePort<PersonalOrganizationReadPort>(
+    'personalOrganizationReadPort',
+    ctx.asFunction(({ emFactory }: OrganizationsCradle) => new PersonalOrganizationReadService(emFactory)).singleton(),
   );
 
   // --- Organization merge (`specs/192-organization-merge/`) -----------------

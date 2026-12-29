@@ -38,6 +38,8 @@ import type {
   PaymentRefundRecordReadPort,
   PaymentRefundRouteReadPort,
   WithdrawalFunctionReadPort,
+  CatalogReturnableReadPort,
+  PersonalOrganizationReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -357,6 +359,10 @@ export function registerModule(ctx: ModuleContext): void {
           // the delivery and the surcharge (issue #876); `organizations` is a
           // binding dependency and `nonDeactivatable`.
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          withdrawalReadiness: {
+            returnable: lazyPort<CatalogReturnableReadPort>(ctx, 'catalogReturnableReadPort'),
+            personalOrganizations: lazyPort<PersonalOrganizationReadPort>(ctx, 'personalOrganizationReadPort'),
+          },
           commandBus,
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),

@@ -350,6 +350,42 @@ describe('905 — the account of a consumer’s refund', () => {
     warn.mockRestore();
   });
 
+  it('takes a number of an erased customer only while money is still owed to them', async () => {
+    const erased = async (payout: 'open case' | 'waiting' | 'paid' | 'nothing') => {
+      const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: `Owed-${payout.replace(" ", "-")}` });
+      const { id } = await withdraw(undefined, placer);
+      const em = h.em().fork();
+      if (payout !== 'open case') {
+        await em.nativeUpdate(ReturnCase, { id }, { statusCode: 'resolved', closedAt: new Date(), resolutionType: 'refund' }, { filters: false });
+      }
+      if (payout === 'waiting' || payout === 'paid') {
+        em.create(Refund, {
+          returnCaseId: id,
+          resolutionType: 'refund',
+          amount: '10.00',
+          currency: 'PLN',
+          settlementState: 'issued',
+          payoutDue: true,
+          paidOutAt: payout === 'paid' ? new Date() : null,
+        } as never);
+        await em.flush();
+      }
+      await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+      return id;
+    };
+    for (const payout of ['open case', 'waiting'] as const) {
+      const taken = await account(await erased(payout), 'PUT', { accountNumber: IBAN });
+      expect(taken.statusCode, `${payout}: ${taken.body}`).toBe(200);
+    }
+    for (const payout of ['paid', 'nothing'] as const) {
+      const id = await erased(payout);
+      const refused = await account(id, 'PUT', { accountNumber: IBAN });
+      expect(refused.statusCode, `${payout}: ${refused.body}`).toBe(409);
+      expect((refused.json() as { error: { details: { code: string } } }).error.details.code).toBe('customer_erased');
+      expect(await wholeNumber(id)).toBeNull();
+    }
+  });
+
   it('goes with the customer’s data; that and when the consent was given stays', async () => {
     const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: 'Erased' });
     const { id } = await withdraw(undefined, placer);

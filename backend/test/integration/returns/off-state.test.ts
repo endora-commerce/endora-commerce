@@ -141,6 +141,7 @@ describe('returns off-state (Constitution XVII)', () => {
           payload: { body: 'off-state probe', isCustomerVisible: true, notifyCustomer: true },
         },
         { url: '/api/v1/admin/returns/notification-health', cookies: admin },
+        { url: '/api/v1/admin/returns/withdrawal-readiness', cookies: admin },
         // `specs/180-off-platform-complaints/` T097 — phase B's customer routes (the form
         // configuration, the uploads, the add-a-file route and the file stream), the admin
         // file stream and the clause administration go with the module, on both axes.

@@ -415,6 +415,8 @@
   "detail.guest.actionFailed": "The action failed. Try again.",
   "list.toolbar.label": "Filter returns and complaints",
   "list.count": "Cases: {count}",
+  "readiness.noReturnableProducts": "No product is marked as returnable, so customers cannot withdraw from a contract in the shop. To mark products, select them in the product list and use Bulk edit → Returnable.",
+  "readiness.openProducts": "Open the product list",
   "list.emptyTitle": "No returns or complaints yet",
   "list.empty": "A case appears here once a customer files a return or a complaint.",
   "list.emptyFiltered": "No case matches these filters.",

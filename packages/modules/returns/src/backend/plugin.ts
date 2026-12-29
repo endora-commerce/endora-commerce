@@ -29,6 +29,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { placedByConsumer } from './domain/consumer-order.js';
 import { ReturnCaseService } from './services/return-case-service.js';
+import { withdrawalReadiness, type WithdrawalReadinessDeps } from './services/withdrawal-readiness.js';
 import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
@@ -137,6 +138,8 @@ export interface ReturnsModuleOptions {
    */
   debitNote: DebitNotePort;
   debitNoteAvailable: () => boolean;
+  /** Issue #905 — what says that private customers have nothing they could withdraw from. */
+  withdrawalReadiness: Pick<WithdrawalReadinessDeps, 'returnable' | 'personalOrganizations'>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -497,6 +500,7 @@ export function returnsModule(
         emFactory,
         recipients: createNewCaseRecipientResolver({ settings: settingsService }),
       }),
+    withdrawalReadiness: () => withdrawalReadiness({ emFactory, settings: settingsService, ...options.withdrawalReadiness }),
     requireAdmin: options.requireAdmin,
     resolveAdminUserId: options.resolveAdminUserId,
   });
