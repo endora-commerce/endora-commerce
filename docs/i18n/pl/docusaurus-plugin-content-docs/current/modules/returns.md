@@ -1283,7 +1283,8 @@ dodany dyrektywą (UE) 2023/2673).
   e-mailu z potwierdzeniem zamówienia, a stopka prowadzi do `/withdraw`, gdzie klient wybiera
   zamówienie. Kto nie jest zalogowany, najpierw się loguje i wraca do formularza. Link w stopce widzą
   klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy
-  albo ma klienta z kontem osobistym. To ostatnie może być widoczne dopiero po pięciu minutach. Strona
+  albo ma klienta z kontem osobistym. To ostatnie może być widoczne dopiero po pięciu minutach.
+  Po odstąpieniu strona zamówienia pokazuje temu, kto je wysłał, datę, status sprawy i link do niej. Strona
   CMS o adresie `/withdraw` przestaje być widoczna: nadaj jej inny adres.
 - **Trzy kroki, bez JavaScriptu.** Formularz (całe zamówienie albo wybrane produkty, imię i nazwisko,
   adres e-mail i, gdy jest potrzebny, rachunek do zwrotu), podsumowanie z przyciskiem *Potwierdź

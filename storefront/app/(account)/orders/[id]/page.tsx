@@ -199,6 +199,8 @@ export default async function OrderConfirmationPage({
   // Issue #905 — the consumer's right to withdraw, whatever their role: the backend answers it to
   // the account that placed the order and to nobody else.
   let withdrawal: WithdrawalAvailability | null = null;
+  // What they already withdrew from, also once nothing more can be.
+  let sentWithdrawals: WithdrawalAvailability | null = null;
   if (modules.isPresent('returns')) {
     const [returnable, availability] = await Promise.all([
       getReturnable(session, id).catch(() => null),
@@ -206,6 +208,7 @@ export default async function OrderConfirmationPage({
     ]);
     returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
     withdrawal = availability?.available ? availability : null;
+    sentWithdrawals = availability;
   }
 
   // Issue #904 — the totals on the side the shop shows this buyer prices on,
@@ -293,6 +296,22 @@ export default async function OrderConfirmationPage({
             </button>
           </form>
         </div>
+      ) : null}
+
+      {sentWithdrawals?.sent?.length ? (
+        <ul className="mb-6 list-none p-0">
+          {sentWithdrawals.sent.map((sent) => (
+            <li key={sent.returnCaseId}>
+              {format(t('account.withdraw.sent'), {
+                date: withdrawalDate(sent.submittedAt, locale, sentWithdrawals.timeZone),
+                status: sent.statusLabel,
+              })}{' '}
+              <LocalizedLink href={`/returns/${sent.returnCaseId}`} className="b2b-account__link">
+                {format(t('account.withdraw.sentLink'), { reference: sent.reference })}
+              </LocalizedLink>
+            </li>
+          ))}
+        </ul>
       ) : null}
 
       {withdrawal ? (

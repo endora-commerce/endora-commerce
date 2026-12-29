@@ -786,6 +786,16 @@ export type ReturnableResponse = z.infer<typeof returnableResponseSchema>;
 export const refundDetailsAskedSchema = z.enum(['none', 'account', 'account_and_consent']);
 export type RefundDetailsAsked = z.infer<typeof refundDetailsAskedSchema>;
 
+/** A withdrawal the consumer already sent for the order, as the page of the order names it (issue #905). */
+export const sentWithdrawalSchema = z.object({
+  returnCaseId: uuidSchema,
+  reference: z.string(),
+  /** In the language of the request. */
+  statusLabel: z.string(),
+  submittedAt: isoDateTimeSchema,
+});
+export type SentWithdrawal = z.infer<typeof sentWithdrawalSchema>;
+
 /**
  * `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2) — whether the account that
  * placed the order may withdraw from the contract now (Directive 2011/83 art. 11a). Anyone else
@@ -808,6 +818,8 @@ export const withdrawalAvailabilitySchema = z.object({
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(returnableLineSchema),
+  /** What the account already withdrew from, the newest first; a cancelled one too. */
+  sent: z.array(sentWithdrawalSchema).optional(),
 });
 export type WithdrawalAvailability = z.infer<typeof withdrawalAvailabilitySchema>;
 

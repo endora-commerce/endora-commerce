@@ -32,6 +32,7 @@ import type {
   RefundDetailsAsked,
   SubmitWithdrawalRequest,
   SubmitWithdrawalResult,
+  SentWithdrawal,
   WithdrawalAvailability,
   WithdrawalChannel,
   WithdrawalScope,
@@ -360,8 +361,31 @@ export class ReturnCaseService {
   }
 
   /** `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2). */
-  async withdrawalAvailability(orderId: string, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    return this.asPlacer(orderId, customer, (placed) => this.availabilityOf(placed, customer));
+  async withdrawalAvailability(orderId: string, customer: ReturnCustomerContext, language?: string): Promise<WithdrawalAvailability> {
+    return this.asPlacer(orderId, customer, async (placed) => ({
+      ...(await this.availabilityOf(placed, customer)),
+      sent: await this.sentWithdrawals(orderId, customer.customerAccountId, language),
+    }));
+  }
+
+  /** The withdrawals the account itself sent for the order. One an operator marked is not among them: the buyer is not told. */
+  private async sentWithdrawals(orderId: string, customerAccountId: string, language?: string): Promise<SentWithdrawal[]> {
+    const em = this.deps.emFactory();
+    const statements = await em.find(ReturnWithdrawalStatement, { orderId, customerAccountId }, { orderBy: { submittedAt: 'desc' } });
+    if (statements.length === 0) return [];
+    const cases = await em.find(ReturnCase, { id: { $in: statements.map((s) => s.returnCaseId) } });
+    const byId = new Map(cases.map((rc) => [rc.id, rc]));
+    const graph = await this.deps.graphService.loadGraph();
+    return statements.flatMap((statement) => {
+      const rc = byId.get(statement.returnCaseId);
+      if (!rc) return [];
+      return [{
+        returnCaseId: rc.id,
+        reference: caseReference(rc),
+        statusLabel: labelOf(graph, rc.statusCode, language),
+        submittedAt: statement.submittedAt.toISOString(),
+      }];
+    });
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {

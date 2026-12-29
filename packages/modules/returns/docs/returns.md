@@ -1434,7 +1434,8 @@ A consumer can withdraw from the contract on their own, without an operator
   signs in first and comes back to the form. The footer's link is shown to customers
   with a personal account, and to visitors while the shop lets people register
   without a company or has a customer with a personal account. The last can take five
-  minutes to show. A CMS page with the address `/withdraw` is no longer shown:
+  minutes to show. After a withdrawal the page of the order shows to who sent it when they did, the
+  status of the case and a link to it. A CMS page with the address `/withdraw` is no longer shown:
   give it another one.
 - **Three steps, without JavaScript.** The form (the whole order or some products,
   the name, the e-mail address, and the account of the refund where it is needed),
