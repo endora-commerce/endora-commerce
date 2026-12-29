@@ -9,6 +9,7 @@ import type {
   CatalogAttributeReadService,
   CatalogAttributeView,
 } from './catalog-attribute-read.service.js';
+import { variantAxesToChoose, variantAxisValues } from './variant-choice.js';
 import { variantAxesBySet, variantsToOffer } from './variant-values.js';
 import { GalleryItem } from '../entities/gallery-item.entity.js';
 import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
@@ -73,6 +74,7 @@ import {
   ANONYMOUS_PRODUCT_AUDIENCE,
   ERROR_CODES,
   type DisplayMode,
+  displayModeWithholdsAmounts,
   type PriceRangeBasisRequest,
   compareDecimal,
   compareDecimals,
@@ -101,6 +103,7 @@ import {
   type ListingPriceRangePort,
   type ListingPrice,
   type ListingPriceDetail,
+  type LinePricesPort,
   type ListingPriceDetailPort,
   type ListingPriceViewerContext,
   type OrganizationDetailsPort,
@@ -821,6 +824,8 @@ export class CatalogQueryService {
     private readonly isPageBuilderPresent?: () => boolean,
     /** Issue #2678 — the source of the rating order. Optional: without it no listing offers one. */
     private readonly ratings?: ListingRatingReads,
+    /** Issue #377 — the line slice of the same `pricingService`: what the basket charges for a variant. */
+    private readonly linePrices?: LinePricesPort,
   ) {}
 
   /** Issue #2678 — whether this request's listings may be ordered by rating (`capabilities.ratingOrdering`). */
@@ -949,10 +954,14 @@ export class CatalogQueryService {
   }
 
   /** Issue #3579 — which of the variants the shop offers, by {@link variantsToOffer}, product by product. */
-  async #variantsToOffer(em: EntityManager, products: readonly Product[], variants: readonly ProductVariant[]): Promise<Set<string>> {
-    if (variants.length === 0) return new Set();
+  async #variantsToOffer(
+    em: EntityManager,
+    products: readonly Product[],
+    variants: readonly ProductVariant[],
+  ): Promise<{ offered: Set<string>; axes: Awaited<ReturnType<typeof variantAxesBySet>> }> {
+    if (variants.length === 0) return { offered: new Set(), axes: new Map() };
     const axes = await variantAxesBySet(em, this.#requireAttributeRead(), products.map((product) => product.attributeSetId));
-    return new Set(
+    const offered = new Set(
       products.flatMap((product) => [
         ...variantsToOffer(
           axes.get(product.attributeSetId ?? '') ?? [],
@@ -960,6 +969,31 @@ export class CatalogQueryService {
         ),
       ]),
     );
+    return { offered, axes };
+  }
+
+  /**
+   * Issue #377 — each variant's price for the viewer, in one resolution. A line keeps its amount
+   * when prices are not shown (issue #491), so a product whose price is withheld answers none.
+   */
+  async #variantPrices(
+    product: Product,
+    variants: readonly ProductVariant[],
+    summary: ProductSummary,
+    ctx: CatalogQueryContext,
+  ): Promise<Map<string, { amount: string; currency: string }>> {
+    const prices = new Map<string, { amount: string; currency: string }>();
+    const shown = (displayMode: DisplayMode | undefined): boolean => displayMode !== undefined && !displayModeWithholdsAmounts(displayMode);
+    if (variants.length === 0 || !shown(summary.resolvedPrice?.displayMode)) return prices;
+    if (!this.linePrices) throw new Error('CatalogQueryService: the line prices are not wired — the price of a variant is unavailable.');
+    const lines = await this.linePrices.resolveLinePrices({
+      lines: variants.map(({ id }) => ({ key: id, product, variantId: id, quantity: 1 })),
+      context: await this.#viewerPricingContext(ctx),
+    });
+    for (const [id, line] of lines) {
+      if (line && shown(line.displayMode)) prices.set(id, { amount: line.amount, currency: line.currency });
+    }
+    return prices;
   }
 
   #requireAttributeRead(): CatalogAttributeReadService {
@@ -2557,11 +2591,13 @@ export class CatalogQueryService {
    *
    * Issue #3088 — with `formerSlug`, a key no product has now also finds the product that had it
    * as its Global key last, by the same reachability decision: a stored slug keeps its product.
+   *
+   * Issue #377 — with `variantPrices`, each variant carries what this viewer pays for it.
    */
   async getProductByIdOrSlug(
     idOrSlug: string,
     ctx: CatalogQueryContext,
-    options: { formerSlug?: boolean } = {},
+    options: { formerSlug?: boolean; variantPrices?: boolean } = {},
   ): Promise<ProductDetail> {
     if (cannotBeAKey(idOrSlug)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
     const em = this.emFactory();
@@ -2621,7 +2657,11 @@ export class CatalogQueryService {
 
     // Variants
     const variants = product.type === 'configurable' ? await em.find(ProductVariant, { parentProductId: product.id }) : [];
-    const offered = await this.#variantsToOffer(em, [product], variants);
+    const axes = variants.length > 0
+      ? ((await variantAxesBySet(em, this.#requireAttributeRead(), [product.attributeSetId])).get(product.attributeSetId ?? '') ?? [])
+      : [];
+    const offered = variantsToOffer(axes, variants);
+    const variantPrices = options.variantPrices === true ? await this.#variantPrices(product, variants, summary, ctx) : undefined;
 
     // Feature 002 — Attribute Set wired to this Product. Pulled in a
     // single findOne so PDP renders include the set's localized name
@@ -2803,7 +2843,14 @@ export class CatalogQueryService {
         variantAttributeValues: v.variantAttributeValues,
         stockLevel: v.stockLevel ?? null,
         offered: offered.has(v.id),
+        values: variantAxisValues(axes, v.variantAttributeValues),
+        ...(variantPrices ? { price: variantPrices.get(v.id) ?? null } : {}),
       })),
+      variantAxes: variantAxesToChoose(
+        axes,
+        variants.filter((v) => offered.has(v.id)),
+        scopeLanguage,
+      ),
       categories: categories.map((c) => ({
         id: c.id,
         name: this.pickLang(c.name, ctx.preferredLanguage, channel),
@@ -3072,9 +3119,11 @@ export class CatalogQueryService {
       configurable.length > 0
         ? await em.find(ProductVariant, { parentProductId: { $in: configurable }, deletedAt: null }, { orderBy: { sku: 'asc' } })
         : [];
-    const offered = await this.#variantsToOffer(em, products, variants);
+    const { offered, axes } = await this.#variantsToOffer(em, products, variants);
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
+      const ownAxes = axes.get(p.attributeSetId ?? '') ?? [];
+      const ownVariants = variants.filter((variant) => variant.parentProductId === p.id && offered.has(variant.id));
       result.set(p.id, {
         id: p.id,
         sku: p.sku,
@@ -3090,9 +3139,13 @@ export class CatalogQueryService {
         ...vatRateOf(p),
         ...(p.type === 'configurable'
           ? {
-              variants: variants
-                .filter((variant) => variant.parentProductId === p.id && offered.has(variant.id))
-                .map(({ id, sku, variantAttributeValues }) => ({ id, sku, variantAttributeValues })),
+              variants: ownVariants.map(({ id, sku, variantAttributeValues }) => ({
+                id,
+                sku,
+                variantAttributeValues,
+                values: variantAxisValues(ownAxes, variantAttributeValues),
+              })),
+              variantAxes: variantAxesToChoose(ownAxes, ownVariants, this.#availabilityScope(ctx).languageCode),
               ...(this.#summaryPriceBookFields(resolvedPrices, p.id).priceVariesByVariant ? { priceVariesByVariant: true } : {}),
             }
           : {}),

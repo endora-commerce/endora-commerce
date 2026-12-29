@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import type { DisplayMode } from '@endora-commerce/contracts';
+import type { DisplayMode, ProductVariantAxis } from '@endora-commerce/contracts';
 import { formatMoney } from '../lib/i18n/money';
 import { BaseSalePriceBlock } from './pricing/BaseSalePriceBlock';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
+import { variantName } from './VariantOptions';
 
 /**
  * VariantPicker — server-rendered variant selector for configurable
@@ -14,8 +15,8 @@ import { LocalizedAnchor } from '../lib/i18n/localized-link';
  * SSR-first, no JS required for catalog browsing).
  *
  * Each variant shows:
- *   - the localized attribute combination (e.g. "M / Red")
- *   - SKU as small caption
+ *   - the names of its attributes and values (e.g. "Colour: Red · Size: M"), if it has any
+ *   - its SKU
  *
  * It says nothing about stock: the only figure it had was the variant row's own
  * legacy number, not the inventory's (issue #3558).
@@ -32,7 +33,7 @@ import { LocalizedAnchor } from '../lib/i18n/localized-link';
 interface Variant {
   id: string;
   sku: string;
-  variantAttributeValues: Record<string, unknown>;
+  values?: Record<string, string> | undefined;
   /** `false`: its values do not tell a buyer which one it is, so it is shown only when it is the one selected (issue #3579). */
   offered?: boolean;
   /** Feature 160 — the variant's resolved unit price for this viewer; `null` when unpriced. */
@@ -48,6 +49,8 @@ export interface VariantPickerProps {
   /** The product's VAT rate, which its variants share; `null`: no gross, and the price is labelled net. */
   vatRate?: number | null;
   variants: Variant[];
+  /** What names the values of `variants` (issue #377); a variant without a named value is shown by its SKU alone. */
+  axes?: readonly ProductVariantAxis[] | undefined;
   /** SKU of the variant currently chosen (e.g. from `?variant=...`). */
   selectedSku?: string | null;
   /** Localized labels for the picker (parent passes the i18n bundle). */
@@ -64,6 +67,7 @@ export function VariantPicker({
   displayMode,
   vatRate = null,
   variants,
+  axes,
   selectedSku,
   labels,
 }: VariantPickerProps): ReactNode {
@@ -76,7 +80,7 @@ export function VariantPicker({
       <ul className="m-0 grid list-none gap-2 p-0">
         {shown.map((v) => {
           const isSelected = selectedSku === v.sku;
-          const description = describeAttributeValues(v.variantAttributeValues);
+          const name = variantName(v, axes, locale);
           return (
             <li key={v.id}>
               <LocalizedAnchor
@@ -88,7 +92,7 @@ export function VariantPicker({
                 }`}
                 rel="nofollow"
               >
-                <span className={isSelected ? 'font-semibold' : 'font-normal'}>{description}</span>
+                {name ? <span className={isSelected ? 'font-semibold' : 'font-normal'}>{name}</span> : null}
                 <span className="text-[0.875rem] text-muted">
                   {labels.sku}: <code>{v.sku}</code>
                 </span>
@@ -108,26 +112,4 @@ export function VariantPicker({
       </ul>
     </fieldset>
   );
-}
-
-export function describeAttributeValues(values: Record<string, unknown>): string {
-  const entries = Object.entries(values);
-  if (entries.length === 0) return '—';
-  return entries
-    .map(([key, value]) => `${capitalize(key)}: ${formatValue(value)}`)
-    .join(' · ');
-}
-
-function capitalize(s: string): string {
-  if (s.length === 0) return s;
-  return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ');
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined) return '—';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (Array.isArray(value)) return value.join(', ');
-  return JSON.stringify(value);
 }

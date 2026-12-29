@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { formatMoney } from '../lib/i18n/money';
-import { lineAmountHalfUp } from '@endora-commerce/contracts';
+import { lineAmountHalfUp, type ProductVariantAxis } from '@endora-commerce/contracts';
 import { linkedPrice, type LinkedPriceLabels } from '../lib/linked-price';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import { tForLocale } from '../lib/i18n/messages';
@@ -29,6 +29,7 @@ export interface GroupedSummaryItem {
     vatRate?: number | null | undefined;
     /** On a product sold in variants: the ones to choose from. */
     variants?: SetMemberVariant[] | undefined;
+    variantAxes?: ProductVariantAxis[] | undefined;
     priceVariesByVariant?: boolean | undefined;
   };
 }
@@ -90,7 +91,7 @@ export function GroupedSummary(props: {
                   <option value="">—</option>
                   {item.product.variants.map((variant) => (
                     <option key={variant.id} value={`${item.product.id}:${item.quantity}:${variant.id}`}>
-                      {setMemberVariantName(variant)}
+                      {setMemberVariantName(variant, item.product.variantAxes, props.locale ?? 'en-US')}
                     </option>
                   ))}
                 </select>

@@ -88,7 +88,7 @@ permission repairs each found in a module page.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonymous | Which display mode the request's sales channel uses |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock with cumulative on-hand summed only over the caller's channel-bound warehouses (narrowed further by the caller's Organization warehouse allow-list when one is set); `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock as an order can take it: on hand less reserved, in the warehouses an order on the caller's channel is placed against (narrowed further by the caller's Organization warehouse allow-list when one is set), and in `variants` the stock of each variant when every variant has its own; `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonymous or signed-in | Subscribe an e-mail address (in the body) to a back-in-stock signal |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | signed-in customer | Subscribe the customer's own e-mail address to a back-in-stock signal |
 
@@ -183,8 +183,9 @@ Five new fields live on `products` and ride through `PATCH /api/v1/admin/catalog
 `(product, category[], global)` triple lookup runs per-key (high / medium / low) so a product can override only `low` while inheriting `high` and `medium` from the global default. The resolver lives at
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` and is a pure function with full unit-test coverage.
 
-The display-band resolver in
-`packages/modules/inventory/src/backend/services/display-band-resolver.ts` then maps cumulative on-hand to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+The display-band resolver then maps a number of pieces to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+
+The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart. The number is the total over those warehouses, so with a fulfilment strategy that takes a line from one warehouse only (every strategy except `default_first`), an order can be refused although the total covers it.
 
 ## Fulfilment strategies
 
