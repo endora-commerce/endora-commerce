@@ -454,7 +454,7 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
   porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
   Sklep wysyła `displayed`.
-- **Sortowanie po ocenie** {#sorting-by-rating} — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
+- **Sortowanie po ocenie** — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
   porządku rosnącego nie ma. Wyniki podaje moduł, do którego należą oceny, w platformie
   *Opinie o produktach*. Najpierw są produkty z oceną,
   a te z tym samym wynikiem w kolejności identyfikatora; po nich produkty bez oceny, od najnowszych.

@@ -438,7 +438,7 @@ buyer pays is chosen.
   price can have different places. After an upgrade from a release before this one, the order stays by
   net prices until the price worker has rebuilt the stored prices, which it does by itself. The
   storefront sends `displayed`.
-- **Sorting by rating** {#sorting-by-rating} — `?sort=-rating` lists the best rated products first; there is no
+- **Sorting by rating** — `?sort=-rating` lists the best rated products first; there is no
   ascending order. The scores come from the module that owns ratings, *Product reviews*
   in the platform. Rated products come first, those with the same score in the order of their id, and
   the products without a rating follow them, newest first. `capabilities.ratingOrdering` says whether
