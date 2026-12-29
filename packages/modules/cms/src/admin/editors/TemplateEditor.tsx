@@ -241,12 +241,14 @@ export function TemplateEditor(): ReactNode {
         </fieldset>
       }
       canvasBar={
-        <ContentLanguageTabs
-          languages={scope.languages}
-          activeLanguage={activeLanguage}
-          idBase={canvasLanguage === null ? undefined : LANGUAGE_TABS_ID}
-          onChange={setActiveLanguage}
-        />
+        ready ? (
+          <ContentLanguageTabs
+            languages={scope.languages}
+            activeLanguage={activeLanguage}
+            idBase={canvasLanguage === null ? undefined : LANGUAGE_TABS_ID}
+            onChange={setActiveLanguage}
+          />
+        ) : null
       }
       builder={
         <CanvasLanguagePanel idBase={LANGUAGE_TABS_ID} language={canvasLanguage}>

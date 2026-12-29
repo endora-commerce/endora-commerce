@@ -62,7 +62,7 @@ export function CanvasPlaceholder({ read }: { read: EditorRead }): ReactElement 
         </Button>
       ) : (
         <>
-          <span className="sr-only">{t('common.state.loading')}</span>
+          <p className="mb-2 text-sm text-muted-foreground">{t('common.state.loading')}</p>
           <Skeleton className="h-96 w-full" />
         </>
       )}

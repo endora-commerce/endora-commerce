@@ -200,6 +200,8 @@ describe.each(EDITORS)('%s — a draft stays with its language and its record (#
     holdRead = () => new Promise<void>((done) => (arrive = done));
     await act(() => router.navigate(`${base}/one`));
     expect(screen.queryByLabelText('canvas')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByRole('button', { name: cms['common.publish']! })).toBeNull();
     expect(save()).toBeDisabled();
     await act(async () => arrive());
     await waitFor(() => expect(canvas().value).toBe('First English'));

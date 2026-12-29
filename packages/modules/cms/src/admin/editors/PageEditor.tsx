@@ -630,17 +630,17 @@ export function PageEditor(): ReactNode {
             actions={
               <div className="flex items-center gap-2">
                 {canWrite ? <UnsavedChangesHint dirty={dirty} /> : null}
-                {canWrite && !isNew && page?.status !== 'published' ? (
+                {canWrite && page && page.status !== 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('publish')}>
                     {t('common.publish')}
                   </Button>
                 ) : null}
-                {canWrite && !isNew && page?.status === 'published' ? (
+                {canWrite && page?.status === 'published' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('archive')}>
                     {t('common.archive')}
                   </Button>
                 ) : null}
-                {canWrite && !isNew && page?.status === 'archived' ? (
+                {canWrite && page?.status === 'archived' ? (
                   <Button type="button" variant="outline" onClick={() => void lifecycle('unarchive')}>
                     {t('common.unarchive')}
                   </Button>
@@ -801,11 +801,13 @@ export function PageEditor(): ReactNode {
         </fieldset>
       }
       canvasBar={
-        <ContentLanguageTabs
-          languages={scope.languages}
-          activeLanguage={activeLanguage}
-          onChange={setActiveLanguage}
-        />
+        ready ? (
+          <ContentLanguageTabs
+            languages={scope.languages}
+            activeLanguage={activeLanguage}
+            onChange={setActiveLanguage}
+          />
+        ) : null
       }
       builder={
         ready ? (
