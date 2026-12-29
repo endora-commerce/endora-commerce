@@ -20,7 +20,7 @@ import {
   type ReturnCaseDetail,
 } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
-import { browserTimeZone, consentDateError, localDateTimeValue, type ConsentDateError } from '../lib/consent-date.js';
+import { browserTimeZone, consentDateError, localDateTimeValue, withdrawalStatedAt, type ConsentDateError } from '../lib/consent-date.js';
 
 const NOTE_MAX = 2000;
 
@@ -35,7 +35,7 @@ const grouped = (iban: string): string => iban.replace(/(.{4})(?=.)/g, '$1 ');
  * The number is masked until somebody who settles asks for it; the server records each such read.
  */
 export function RefundAccountField(props: {
-  rc: Pick<ReturnCaseDetail, 'id' | 'submittedAt' | 'refundAccount' | 'resolutionType'>;
+  rc: Pick<ReturnCaseDetail, 'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark'>;
   /** The case's status is terminal in the configured graph. */
   closed: boolean;
   /** Reloads the case. */
@@ -127,7 +127,7 @@ export function RefundAccountField(props: {
       {dialog === 'record' && (
         <RecordAccountDialog
           caseId={rc.id}
-          submittedAt={rc.submittedAt}
+          submittedAt={withdrawalStatedAt(rc)}
           hasConsent={Boolean(account?.consent)}
           onClose={() => setDialog(null)}
           onSaved={() => saved(t('refundAccount.recordedInfo'))}

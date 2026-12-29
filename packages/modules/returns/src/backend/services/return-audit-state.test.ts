@@ -29,6 +29,8 @@ const CASE_VALUE_FIELDS = [
   'resolutionNote',
   'alternativeConsentNote',
   'withdrawalReceivedNote',
+  'withdrawalMarkReason',
+  'receivedOn',
   'reimbursementExcludedReason',
   'note',
   'reason',
