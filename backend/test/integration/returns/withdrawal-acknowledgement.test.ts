@@ -12,7 +12,7 @@ import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { MailerSendInput, MailerSendOutcome } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { AdminNotification, EmailDelivery, Organization, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
+import { AdminNotification, Organization, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import {
   runReturnsHousekeepingJob,
@@ -255,16 +255,15 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
         { sent: true, reason: null },
         { sent: true, reason: null },
       ]);
+      // One message to the mail server. The injected mailer writes no `email_deliveries` row (see
+      // `setupBackendServer`'s `organizationsMailer`), so the database side is the statement and the log.
       expect(mails(id)).toHaveLength(1);
-      const deliveries = await h
-        .em()
-        .fork()
-        .find(EmailDelivery, { messageId: `return_withdrawal_acknowledgement:${id}` }, { filters: false });
-      expect(deliveries.map((d) => d.status)).toEqual(['sent']);
+      const row = await statementOf(id);
+      expect(row.acknowledgementClaimedUntil ?? null, 'the claim is let go').toBeNull();
       const entries = await h.em().fork().count(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
       expect(entries).toBeGreaterThanOrEqual(1);
       expect(entries).toBeLessThanOrEqual(2);
-      expect((await statementOf(id)).acknowledgementSentAt).toBeInstanceOf(Date);
+      expect(row.acknowledgementSentAt).toBeInstanceOf(Date);
     });
 
     it('gets the text to send itself when it cannot go out, in the statement’s language', async () => {

@@ -255,7 +255,7 @@ describe('a withdrawal', () => {
     await expect(throwing.dispatch.sendAcknowledgementNow(CASE_ID)).rejects.toThrow('boom');
     expect(throwing.deps.store.releaseAcknowledgement).toHaveBeenCalledWith(statement().id);
 
-    const sent = harness({ rc, statement: statement({ acknowledgementSentAt: new Date() }) });
+    const sent = harness({ rc, statement: statement({ acknowledgementSentAt: new Date(), copySentAt: new Date() }) });
     await expect(sent.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
     expect(sent.deps.store.claimAcknowledgement, 'nothing to send, nothing to claim').not.toHaveBeenCalled();
   });

@@ -519,7 +519,12 @@ export function returnsModule(
     // Issue #905 — the operator's side of a withdrawal's acknowledgement.
     sendAcknowledgementAgain: (caseId) =>
       sendAcknowledgementByOperator(
-        { commandBus: options.commandBus, acknowledge: options.acknowledgements?.sendNow ?? (async () => ({ sent: false, reason: 'gone' })) },
+        {
+          emFactory,
+          commandBus: options.commandBus,
+          acknowledge: options.acknowledgements?.sendNow ?? (async () => ({ sent: false, reason: 'gone' })),
+          log: { warn: (context, message) => options.log?.warn(context, message) },
+        },
         caseId,
       ),
     acknowledgementTextOf: (caseId) =>

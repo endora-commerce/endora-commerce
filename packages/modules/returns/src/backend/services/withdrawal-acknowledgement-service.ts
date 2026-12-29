@@ -104,6 +104,8 @@ export class WithdrawalAcknowledgementService {
     const statement = await em.findOne(ReturnWithdrawalStatement, { id });
     if (!statement || statement.acknowledgementSentAt || !statement.confirmationEmail) return false;
     const outcome = await this.deps.acknowledge(statement.returnCaseId);
+    // An operator's try holds it right now: theirs is the attempt, and the next pass sees what it came to.
+    if (!outcome.sent && outcome.reason === 'busy') return false;
     if (outcome.sent) {
       // command-coverage-ignore: when the worker tried is a delivery record, not a change anybody made.
       await em.nativeUpdate(ReturnWithdrawalStatement, { id }, { acknowledgementLastAttemptAt: now, acknowledgementLastFailure: null });
