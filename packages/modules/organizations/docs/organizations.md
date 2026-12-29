@@ -1894,11 +1894,20 @@ different vocabulary from the operator permissions of `/admin-roles`
   offered to the organization; once an administrator saves Member without it, it
   is not granted again.
 - **Custom roles** — up to 50 per organization, each with a name unique within
-  the organization (compared without regard to case, and never one of the
-  predefined names in any language enabled on the Languages screen, as
-  translated on the Translations screen) and an optional description. The name
-  is checked when a role is created or renamed; a role saved with its name
-  unchanged keeps it.
+  the organization (never one of the predefined names in any language enabled
+  on the Languages screen, as translated on the Translations screen) and an
+  optional description. Names are compared in one form: compatibility
+  characters such as full-width letters and ligatures count as their plain
+  letters, invisible formatting characters are ignored, a run of spaces counts
+  as one space, and case does not matter. Letters of different scripts stay
+  different, and so do `ß` and `ss`. A name made only of invisible characters
+  is refused as an empty one. The name is checked when a role is created or
+  renamed; a role saved with its name unchanged keeps it. Two roles that
+  already shared a name in this form before the upgrade that introduced it are
+  both kept (the later one is marked `name_collision_kept`) until one of them
+  is renamed. An organization merge matches roles by the name with only case
+  and surrounding spaces ignored, so two roles that only look alike stay two
+  roles, each with its own permissions.
 
 Both predefined roles are created together with the organization, whichever
 path creates it (a database trigger). A personal (B2C) organization has the two

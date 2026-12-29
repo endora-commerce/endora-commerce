@@ -1,6 +1,6 @@
 import {
   ERROR_CODES,
-  QUICK_ORDER_BUILD_MAX_ITEMS,
+  quickOrderBuildMaxItems,
   type AdminLineCheckOperator,
   type CartBatchLineOutcome,
   type CartWritePort,
@@ -158,13 +158,15 @@ export class QuickOrderBuildService {
 
     // Feature 155 (FR-038, R20, threat F4) — first, before any line is
     // resolved, evaluated or added, for either target. Not a schema `.max()`,
-    // which would answer 400.
-    if (input.items.length > QUICK_ORDER_BUILD_MAX_ITEMS) {
+    // which would answer 400. Issue #943 — the bound is the target's: 200 for
+    // the cart, 1,000 for a quote request, which takes the whole list.
+    const maximum = quickOrderBuildMaxItems(input.target);
+    if (input.items.length > maximum) {
       throw new HttpError(
         422,
         ERROR_CODES.VALIDATION_FAILED,
-        `At most ${QUICK_ORDER_BUILD_MAX_ITEMS} items can be built at once.`,
-        { code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS },
+        `At most ${maximum} items can be built at once.`,
+        { code: 'too_many_items', maximum },
       );
     }
     if (input.items.length === 0) {

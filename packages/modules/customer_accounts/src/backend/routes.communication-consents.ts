@@ -25,8 +25,8 @@ interface RateLimitOptions {
 }
 
 /**
- * The ceiling of the link routes, per visitor. `request.ip` is the visitor's address only where the
- * trusted-proxy configuration names the storefront, which calls both routes for the visitor and forwards
+ * The ceiling of the link's check, per visitor. `request.ip` is the visitor's address only where the
+ * trusted-proxy configuration names the storefront, which calls the link routes for the visitor and forwards
  * the address; without it every visitor shares the storefront's bucket.
  */
 export const CONSENT_LINK_RATE_LIMIT: RateLimitOptions = {
@@ -36,13 +36,24 @@ export const CONSENT_LINK_RATE_LIMIT: RateLimitOptions = {
 };
 
 /**
- * One limiter for both link routes, so a visitor has one bucket and not one per route, which is what
- * `config.rateLimit` on each would give: the plugin makes a store for every route that names it. The host
- * registers the plugin before any module's routes; a server built without it has no limiter to run.
+ * The withdrawal's own ceiling, the newsletter unsubscribe's figure (issue #3029). A mail program's one-click
+ * unsubscribe (RFC 8058) is POSTed by the mail provider's servers, so many recipients arrive from one
+ * address; at the check's ceiling their withdrawals would be refused. The token is sealed, so a higher
+ * ceiling does not help anyone guess one.
  */
-function linkLimiter(app: FastifyInstance): onRequestHookHandler[] {
+export const CONSENT_WITHDRAW_RATE_LIMIT: RateLimitOptions = {
+  max: 6000,
+  timeWindow: '1 minute',
+  keyGenerator: (request) => `customer-accounts-consent-withdraw:${request.ip}`,
+};
+
+/**
+ * A limiter as an `onRequest` hook; the plugin makes a store for each. The host registers the plugin
+ * before any module's routes; a server built without it has no limiter to run.
+ */
+function linkLimiter(app: FastifyInstance, options: RateLimitOptions): onRequestHookHandler[] {
   const { rateLimit } = app as unknown as { rateLimit?: (options: RateLimitOptions) => onRequestHookHandler };
-  return rateLimit ? [rateLimit(CONSENT_LINK_RATE_LIMIT)] : [];
+  return rateLimit ? [rateLimit(options)] : [];
 }
 
 function privately(reply: FastifyReply): FastifyReply {
@@ -67,9 +78,10 @@ export async function registerCommunicationConsentRoutes(
   deps: CommunicationConsentRoutesDeps,
 ): Promise<void> {
   const signedIn = { preHandler: deps.requireCustomer };
-  const limiter = linkLimiter(app);
+  const checkLimiter = linkLimiter(app, CONSENT_LINK_RATE_LIMIT);
+  const withdrawLimiter = linkLimiter(app, CONSENT_WITHDRAW_RATE_LIMIT);
   // Open on a store closed to visitors: withdrawing is the recipient's right whether or not they shop there.
-  const linkRoute = () => ({ config: { salesChannelAccess: 'open' as const }, onRequest: [...limiter] });
+  const linkRoute = (limiter: onRequestHookHandler[]) => ({ config: { salesChannelAccess: 'open' as const }, onRequest: [...limiter] });
 
   app.get('/api/v1/me/communication-consents', signedIn, async (request, reply) => {
     const language = requestScopeLanguage(getResolvedChannel(request), request.headers['accept-language']);
@@ -89,13 +101,13 @@ export async function registerCommunicationConsentRoutes(
     },
   );
 
-  app.post('/api/v1/communication-consents/withdraw', linkRoute(), async (request, reply) => {
+  app.post('/api/v1/communication-consents/withdraw', linkRoute(withdrawLimiter), async (request, reply) => {
     privately(reply);
     assertUsable(request, await deps.consents().withdrawByLink(request.body));
     return reply.code(204).send();
   });
 
-  app.post('/api/v1/communication-consents/withdraw/check', linkRoute(), async (request, reply) => {
+  app.post('/api/v1/communication-consents/withdraw/check', linkRoute(checkLimiter), async (request, reply) => {
     privately(reply);
     assertUsable(request, await deps.consents().checkLink(request.body));
     return reply.code(204).send();

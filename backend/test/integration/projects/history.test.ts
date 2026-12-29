@@ -79,6 +79,17 @@ describe('projects — history (US7)', () => {
     expect(all.truncated).toBe(false);
   });
 
+  it('names the caller that asked for a write, of a new entry and of one recorded before 0.116.0 (issue #2720)', async () => {
+    const [newest, older] = (await page('?limit=50')).data;
+    const db = h.em().getConnection();
+    await db.execute(`update "audit_log_entries" set "caller_source" = 'erp.sync' where "id" = ?`, [newest!.id]);
+    await db.execute(`update "audit_log_entries" set "state_after" = "state_after" || '{"source":"erp.old"}'::jsonb where "id" = ?`, [older!.id]);
+
+    const { data } = await page('?limit=50');
+    expect(data.map((entry) => entry.callerSource)).toEqual(['erp.sync', 'erp.old', null, null]);
+    expect(data[1]?.after).not.toHaveProperty('source');
+  });
+
   it('pages by cursor', async () => {
     const first = await page('?limit=3');
     expect(first.data).toHaveLength(3);

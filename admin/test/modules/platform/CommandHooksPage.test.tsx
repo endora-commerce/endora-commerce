@@ -444,8 +444,11 @@ describe('CommandHooksPage â€” retry keeps the keyboard user in place (review 1â
     await userEvent.click(within(bodyRows()[0]!).getByRole('button', { name: /retry/i }));
     const empty = await screen.findByText(core('en', 'platform.commandHooks.outbox.empty.dead'));
     // Focus lands on the empty state's frame, which reads its title.
-    await waitFor(() => expect(document.activeElement?.contains(empty)).toBe(true));
-    expect(document.activeElement).not.toBe(document.body);
+    // The body contains it too, so that is ruled out in the same wait.
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body);
+      expect(document.activeElement?.contains(empty)).toBe(true);
+    });
   });
 
   it('treats 409 COMMAND_OUTBOX_NOT_DEAD as an outcome: the row leaves the list, the sentence is announced, no error alert', async () => {

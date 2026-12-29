@@ -147,8 +147,14 @@ describe('Project configuration — the tab strip', () => {
 describe('Project configuration — the Organization roles', () => {
   const API = '/api/v1/admin/projects/organization-roles';
 
+  const LANGUAGES_API = '/api/v1/admin/i18n/languages';
+  /** The languages enabled on the Languages screen, German among them (issue #2583). */
+  const ENABLED = ['en', 'pl', 'de'];
+
   it('reads its own list and adds the first role to it, not to another dictionary', async () => {
-    getSpy.mockImplementation(async () => ({ data: [] }));
+    getSpy.mockImplementation(async (path: string) =>
+      path === LANGUAGES_API ? { data: ENABLED.map((code) => ({ code })) } : { data: [] },
+    );
     postSpy.mockImplementation(async (_path: string, body: { defaultName: string; name: Record<string, string> }) => ({
       data: { id: '00000000-0000-4000-8000-0000000223a1', code: 'installer', label: body.defaultName, isSystem: false, archivedAt: null, position: 10, ...body },
     }));
@@ -158,7 +164,7 @@ describe('Project configuration — the Organization roles', () => {
 
     await userEvent.click(screen.getByRole('button', { name: en('organizationRoles.add') }));
     const dialog = await screen.findByRole('dialog', { name: en('organizationRoles.addTitle') });
-    await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'English' })), 'Installer');
+    await userEvent.type(await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'English' })), 'Installer');
     await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'Polish' })), 'Wykonawca');
     await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
     expect(postSpy).toHaveBeenCalledWith(API, { defaultName: 'Installer', name: { en: 'Installer', pl: 'Wykonawca' } });

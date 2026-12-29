@@ -207,6 +207,13 @@ odrzucane, lista wczytuje się ponownie, a ekran o tym informuje. Dokładnie
 jeden status jest **statusem początkowym** — tym, w którym zaczyna nowa
 szansa — i musi to być status otwarty.
 
+Nazwa statusu jest wymagana; obok niej status można nazwać w każdym języku
+włączonym na ekranie **Języki**, w osobnym polu dla każdego języka, z których
+każde jest opcjonalne. Czytelnik widzi status w swoim języku, potem pod nazwą
+zapisaną dla tego samego języka podstawowego, potem pod jego nazwą, potem po
+angielsku, a na końcu pod kodem. Nazwa zapisana w języku, który nie jest już
+włączony, nadal jest widoczna, a zapis ją zachowuje.
+
 Przejście to skierowany krok z jednego statusu do drugiego. Szansa może
 wykonać tylko skonfigurowany krok, więc zbiór przejść wyznacza to, co kontrolka
 statusu proponuje handlowcowi. Status zamykający może mieć
@@ -1002,8 +1009,9 @@ To co innego niż utknięcie: szansa może być jednym, oboma albo żadnym.
 W **CRM → Konfiguracja → Statusy i przejścia** edytuj otwarty status i wpisz
 **Próg alertu (dni)** — liczbę całkowitą od 1 do 365; puste pole oznacza brak
 alertu. To samo okno przyjmuje **Prawdopodobieństwo wygranej (%)** statusu, od 0
-do 100, zapisywane przy każdej szansie sprzedażowej, gdy utknie; puste pole
-oznacza brak i żadna wartość nie jest za nie zgadywana. Żadne z tych pól nie
+do 100, którym w analityce ważona jest wartość utkniętych szans (zob.
+[Analityka utknięć](#stall-analytics)); puste pole oznacza brak i żadna wartość
+nie jest za nie zgadywana. Żadne z tych pól nie
 jest dostępne dla statusu wygranego, przegranego ani zamkniętego, a zmiana
 statusu na taki czyści oba. Tabela statusów pokazuje próg w kolumnie **Próg
 alertu**.
@@ -1466,7 +1474,7 @@ dostęp tylko do wybranych organizacji, dostaje wskaźniki wyłącznie dla nich.
 | Wskaźnik | Co oznacza | Które szanse są liczone |
 | --- | --- | --- |
 | Średni czas obsługi szansy | Średni czas od utworzenia szansy do jej zamknięcia. Podawany łącznie dla wszystkich zamkniętych szans oraz osobno dla wygranych i przegranych. | Zamknięte w wybranym zakresie. Szansa otwarta ponownie nie jest liczona, dopóki nie zostanie znów zamknięta. |
-| Średni czas w statusie | Jak długo szansa pozostaje w statusie: od zmiany, która ją do niego wprowadziła, do jej następnej zmiany — średnio dla każdego wejścia w ten status. Szansa, która nadal jest w statusie, jest liczona do chwili obecnej. Można wybrać pokazywane statusy albo zobaczyć wszystkie. | Każde wejście w status, które nastąpiło w wybranym zakresie. |
+| Średni czas w statusie | Jak długo szansa pozostaje w statusie: od zmiany, która ją do niego wprowadziła, do jej następnej zmiany — średnio dla każdego wejścia w ten status. Szansa, która nadal jest w statusie, jest liczona do chwili obecnej. Można wybrać pokazywane statusy albo zobaczyć wszystkie. Status z progiem alertu pokazuje też ten próg — zaznaczony na wykresie — i liczbę pobytów dłuższych od niego. | Każde wejście w status, które nastąpiło w wybranym zakresie. |
 | Najskuteczniejsi handlowcy | Ile szans każdy handlowiec zamknął jako wygrane i ile były warte — za cały zakres oraz miesiąc po miesiącu (miesiące kalendarzowe, w strefie czasowej raportów). Handlowiec to osoba, do której szansa jest przypisana **teraz**: szansa przypisana komuś innemu już po wygranej liczy się obecnej osobie. | Zamknięte jako wygrane w wybranym zakresie i przypisane do kogoś. |
 | Najcenniejsze szanse | Dziesięć szans o najwyższej wartości, każda z odnośnikiem do szansy. Można wybrać, czy zakres dotyczy daty utworzenia, czy daty zamknięcia. | Utworzone — albo zamknięte — w wybranym zakresie i mające wartość. |
 | Średnia wartość szansy | Średnia wartość szansy sprzedażowej. | Utworzone w wybranym zakresie i mające wartość. |
@@ -1499,7 +1507,7 @@ z wyprzedzeniem.
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
 | `GET /api/v1/admin/crm/analytics/handling-time` | `crm:analytics` | `averageSeconds` i `closedCount` oraz ta sama para dla `won` i dla `lost`. |
-| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | Wiersz dla każdego statusu: `statusCode`, `averageSeconds`, `sampleCount`. Powtórzony parametr `statusCode=` wybiera statusy; bez niego — wszystkie statusy przepływu w jego kolejności. |
+| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | Wiersz dla każdego statusu: `statusCode`, `averageSeconds`, `sampleCount`, `thresholdDays` (dzisiejszy próg alertu statusu, `null` bez progu) i `overThresholdCount` (ile pobytów było dłuższych od niego, `null` bez progu). Powtórzony parametr `statusCode=` wybiera statusy; bez niego — wszystkie statusy przepływu w jego kolejności. |
 | `GET /api/v1/admin/crm/analytics/rep-effectiveness` | `crm:analytics` | Wiersz dla każdego miesiąca kalendarzowego i handlowca: `month` (`YYYY-MM`), `adminUser`, `wonCount` oraz `wonValue` dla każdej waluty. |
 | `GET /api/v1/admin/crm/analytics/top-opportunities` | `crm:analytics` | Szanse o najwyższej wartości: `limit` (domyślnie 10, najwyżej 100) **dla każdej waluty**, w kolejności walut, a potem od najwyższej. `basis=created`, o ile nie podano `basis=closed`. |
 | `GET /api/v1/admin/crm/analytics/average-value` | `crm:analytics` | Wiersz dla każdej waluty: `currency`, `average`, `count`. |
@@ -1513,6 +1521,67 @@ sprawdzana przed portem w `services/reporting-time-zone.ts`) oraz opcjonalnie
 swoim początkiem, odpowiedzią jest 422. Każdy odpowiada `{ data, timeZone }`:
 wskaźnikiem i nazwą IANA strefy, w której liczono jego dni i miesiące.
 Wskaźnik, dla którego nie ma czego uśredniać, ma wartość `null`, a nie zero.
+
+### Analityka utknięć {#stall-analytics}
+
+Pod pozostałymi wskaźnikami sekcja **Utknięte szanse sprzedażowe** pokazuje, jak
+szanse utykają (co znaczy *utknięta* i *po terminie*, opisuje
+[Utknięte szanse](#utknięte-szanse)). Dzień oznacza tu
+ten sam okres 24 godzin liczony od chwili, w której szansa weszła w status.
+
+| Wskaźnik | Co oznacza | Które szanse są liczone |
+| --- | --- | --- |
+| Utknięte teraz | Ile otwartych szans utknęło, ile jest po terminie, a ile jedno i drugie, wraz z ich wartością. | Otwarte szanse w ich **obecnym** stanie. Zakres go nie zawęża; kanał sprzedaży i handlowiec — tak. |
+| Utknięcia w czasie | Ile szans utknęło dzień po dniu — miesiąc po miesiącu dla zakresu dłuższego niż 62 dni — osobno te, które przekroczyły próg, i te zapisane bez powiadomienia, wraz z ich wartością w chwili utknięcia. | Każde utknięcie zapisane w zakresie. Szansa, która utknęła dwa razy, jest liczona dwa razy. |
+| Po utknięciu | Co się stało z każdą szansą, która utknęła: wygrana, przegrana, zamknięta bez wyniku, przeszła do innego statusu (albo wyszła ze statusu i do niego wróciła) albo nadal tkwi w tym samym pobycie. | Każda szansa z utknięciem zapisanym w zakresie, raz, według jej pierwszego utknięcia w nim i jej ówczesnej wartości. |
+
+*Utknięte teraz* i *Po utknięciu* można podzielić według **statusu**,
+**handlowca**, **źródła** albo **organizacji**; wybrany podział należy do
+danego wskaźnika i nie zmienia pozostałych. W *Utknięte teraz* status i
+handlowiec są obecne. W *Po utknięciu* są to te, które szansa miała **w chwili
+utknięcia** — szansa przypisana potem komuś innemu zostaje przy handlowcu, u
+którego utknęła, i filtr handlowca też wybiera według niego — a źródło i
+organizacja są obecne: po scaleniu dwóch organizacji utknięcie liczy się
+organizacji, do której szansa należy teraz. Podział według organizacji
+pokazuje 50 organizacji z największą liczbą szans i mówi, gdy jest ich więcej;
+sumy obejmują wszystkie.
+
+**Wartość ważona.** Obok wartości wskaźnik pokazuje wartość **ważoną**:
+wartość × prawdopodobieństwo wygranej statusu — obecne prawdopodobieństwo
+statusu w *Utknięte teraz*, a w pozostałych dwóch to zapisane w chwili
+utknięcia. Obejmuje tylko szanse, których status ma prawdopodobieństwo, i podaje,
+ile ich nie ma. Dopóki żaden status we wskaźniku nie ma prawdopodobieństwa,
+wartości ważonej nie ma wcale — nie jest to 0 — a wskaźnik to mówi, z
+odnośnikiem do przepływu dla tego, kto może go zmienić. Dopóki żaden status nie
+ma progu alertu, nic nie może utknąć: wskaźniki mówią to zamiast „nic nie
+utknęło”, z tym samym odnośnikiem, a *Utknięcia w czasie* zacieniają dni przed
+pierwszym zapisanym utknięciem jako niezapisywane. Wartości są podawane dla każdej waluty osobno, jak wszędzie na tym
+ekranie.
+
+**Czego nie pokaże historia sprzed zapisywania utknięć.** Utknięcie jest
+zapisywane od chwili, gdy moduł je sprawdza, więc *Utknięcia w czasie* i *Po
+utknięciu* zaczynają się od pierwszego zapisanego utknięcia: sekcja podaje
+„Utknięcia są zapisywane od …” z jego datą, a przed pierwszym utknięciem mówi,
+że jeszcze nic nie zapisano. Dla wcześniejszego czasu żadne utknięcie nie jest
+dopisywane: gdy statusy szans nie miały progów, nic nie powie, czy pobyt utknął
+według progu obowiązującego wtedy, kiedy zostałby zauważony, kto dostałby
+powiadomienie ani ile szansa była wtedy warta. Wcześniejsze pobyty pokazuje
+tylko *Średni czas w statusie*, który mierzy każdy pobyt względem progu, jaki
+status ma **dziś**, i to mówi. Późniejsza zmiana progu zmienia tę kolumnę, nigdy
+już zapisanego utknięcia.
+
+Kierownik, który ma dostęp tylko do wybranych organizacji, i handlowiec, który
+sięga tylko do przypisanych mu organizacji, widzą wskaźniki utknięć wyłącznie
+dla tych organizacji, jak każdy inny wskaźnik. Gdy CRM jest wyłączony, trzy
+punkty odpowiadają 503.
+
+| Metoda + ścieżka | Uprawnienie | Cel |
+| --- | --- | --- |
+| `GET /api/v1/admin/crm/analytics/stalled-now` | `crm:analytics` | `groupBy` (`status`, o ile nie podano `assignee`, `source` albo `organization`), opcjonalnie `salesChannelId` i `assignedAdminUserId`, bez zakresu. Wiersz dla każdej grupy: `key` (`kind`, `id`, `name`), `stalled` i `overdue` (`count` oraz `values`: `currency`, `total`, `weighted`, `unweightedCount`), `both` (`count`); dalej `totals` i `truncated`. |
+| `GET /api/v1/admin/crm/analytics/stall-trend` | `crm:analytics` | Zakres i filtry pozostałych wskaźników. `bucket` (`day` albo `month`), `firstRecordedAt` (najwcześniejsze utknięcie widoczne dla czytającego, `null` przed pierwszym) i wiersz dla każdego okresu z utknięciem: `period` (`YYYY-MM-DD` albo `YYYY-MM`), `crossed`, `silent`. |
+| `GET /api/v1/admin/crm/analytics/stall-outcomes` | `crm:analytics` | Zakres i filtry pozostałych wskaźników oraz `groupBy`. Wiersz dla każdej grupy: `key`, dalej `won`, `lost`, `closed`, `movedOn`, `stillStalled`; potem `totals` i `truncated`. |
+
+Każdy odpowiada `{ data, timeZone }`, jak pozostałe wskaźniki.
 
 ## Zapytania ofertowe i wartość wyliczana
 

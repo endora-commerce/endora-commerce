@@ -149,6 +149,12 @@ export const contributions: AdminContributions = {
       component: () => import('./pages/BrandPage.js'),
       requiredPermission: READ_PERMISSION,
     },
+    {
+      // Issue #3044 — read-only without `cms.write`, which its save needs.
+      path: '/cms/footer',
+      component: () => import('./pages/FooterPagesPage.js'),
+      requiredPermission: READ_PERMISSION,
+    },
   ],
   nav: [
     {
@@ -200,6 +206,14 @@ export const contributions: AdminContributions = {
       icon: 'Layers',
       section: 'content',
       weight: 450,
+      requiredPermission: READ_PERMISSION,
+    },
+    {
+      to: '/cms/footer',
+      labelKey: 'nav.cmsFooter.label',
+      icon: 'Newspaper',
+      section: 'content',
+      weight: 460,
       requiredPermission: READ_PERMISSION,
     },
   ],

@@ -83,6 +83,8 @@ const FEED = {
   selectionRule: { kind: 'all' },
   schedule: null,
   enabled: true,
+  earlyRunOnChange: false,
+  waitingChange: null,
   token: { prefix: '0fgh4wx9', rotatedAt: null, revokedAt: null, url: null, urlIsLive: false },
   lastRun: null,
   nextRunAt: null,

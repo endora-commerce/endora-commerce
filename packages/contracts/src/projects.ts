@@ -1024,6 +1024,8 @@ export type ProjectTemplateDetail = z.infer<typeof ProjectTemplateDetailSchema>;
 
 export const ProjectDetailResponseSchema = dataEnvelope(ProjectDetailSchema);
 export const ProjectSummaryResponseSchema = dataEnvelope(ProjectSummarySchema);
+/** The Project a record is in; `null` when it is in none the reader may see (issue #3242). */
+export const RecordProjectResponseSchema = dataEnvelope(ProjectSummarySchema.nullable());
 export const ProjectStageResponseSchema = dataEnvelope(ProjectStageSchema);
 export const ProjectStageEntryListResponseSchema = dataEnvelope(z.array(ProjectStageEntrySchema));
 export const SetProjectMovesResponseSchema = dataEnvelope(SetProjectMovesResultSchema);

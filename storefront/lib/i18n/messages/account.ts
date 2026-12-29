@@ -366,6 +366,7 @@ export const account = defineMessages({
     'account.members.revoke.confirm': 'Revoke invitation',
     'account.members.revoke.pending': 'Revoking…',
     'account.members.col.actions': 'Actions',
+    'account.members.col.person': 'Person',
     'account.members.pending.heading': 'Pending invitations',
     'account.members.pending.sent': 'Sent',
     'account.members.pending.expires': 'Expires',
@@ -476,6 +477,21 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'All carts',
     'account.orgCarts.filter.pending': 'Awaiting approval',
     'account.orgCarts.emptyPending': 'No carts are awaiting approval.',
+    'account.orgCarts.limit.heading': 'Carts that need no approval',
+    'account.orgCarts.limit.amount': 'Up to a net value of',
+    'account.orgCarts.limit.currency': 'Currency',
+    'account.orgCarts.limit.hint':
+      'The net value of the goods after discounts, without delivery and payment charges. Leave the amount empty to have every cart approved.',
+    'account.orgCarts.limit.current': 'Up to {amount} net.',
+    'account.orgCarts.limit.none': 'No limit is set.',
+    'account.orgCarts.limit.whoSets':
+      'Your own carts need approval, so you cannot change the limit. A member who approves carts and orders without approval can.',
+    'account.orgCarts.limit.save': 'Save the limit',
+    'account.orgCarts.limit.saved': 'The limit was saved.',
+    'account.orgCarts.limit.loadFailed': 'Could not load the approval limit.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID': 'Enter an amount above zero with at most two decimal places.',
+    'account.orgCarts.limit.error.FAILED': 'The limit could not be saved. Try again.',
+    'account.orgCarts.limit.error.ORGANIZATION_PERMISSION_REQUIRED': 'Your role does not allow changing the limit.',
 
     // One organization cart (`/organization/carts/[id]`, issue #650).
     'account.orgCart.back': 'All organization carts',
@@ -490,6 +506,8 @@ export const account = defineMessages({
     'account.orgCart.noLines': 'This cart has no lines.',
     'account.orgCart.viewOrder': 'View order',
     'account.orgCart.unknownProduct': 'Product no longer available',
+    'account.orgCart.toPay': 'To pay',
+    'account.orgCart.toPayNote': 'Without delivery and payment charges, which the buyer chooses at checkout.',
     'account.orgCart.decision': 'Your decision',
     'account.orgCart.approve': 'Approve cart',
     'account.orgCart.approving': 'Approving…',
@@ -620,6 +638,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Could not add the comment.',
     'account.order.reorderFailed': 'Could not order again.',
     'account.order.reorderToQuoteFailed': 'Could not create the quote request.',
+    'account.order.error.variantsToChoose': 'The products of this order are sold in variants. Choose a variant on each product page.',
+    'account.order.leftOut.toCheckout': 'Go to checkout with the rest',
+    'account.order.leftOut.toQuote': 'Open the quote request',
+    'account.order.leftOut.nothingAdded': 'Nothing of this order was added to the cart.',
 
     // Returns (`/returns`, `/returns/[id]`).
     'account.returns.heading': 'Returns & complaints',
@@ -906,6 +928,10 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': "Seller's note:",
     'account.quoteRequest.totals.net': 'Net total',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT is shown for your organization. On the order it may change with the billing address or the payer.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT is shown for the payer. On the order it may change with the billing address.',
     'account.quoteRequest.totals.gross': 'Gross total',
     'account.quoteRequest.history': 'Change history',
     'account.quoteRequest.event.created': 'Request created',
@@ -929,6 +955,8 @@ export const account = defineMessages({
     // `specs/219-quote-base-document/` (contracts/ui.md §6) — the chain of quotes on the customer's page.
     'account.quoteRequest.event.derivedQuoteCreated': 'A newer quote was made from this one',
     'account.quoteRequest.event.superseded': 'Replaced by a newer quote',
+    'account.quoteRequest.event.variantCompleted': 'The seller set the variant of an item',
+    'account.quoteRequest.line.needsVariant': 'The seller has to set the variant',
     'account.quoteRequest.event.createdBasedOn': 'Based on an earlier quote',
     'account.quoteRequest.basedOn': 'Based on quote',
     'account.quoteRequest.newerQuote': 'Newer quote',
@@ -1029,6 +1057,8 @@ export const account = defineMessages({
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'This action is not available for the quote request in its current state.',
     // `specs/219-quote-base-document/` (FR-054) — also the note every Superseded quote shows.
     'account.quoteRequest.error.RFQ_SUPERSEDED': 'This quote was replaced by a newer one.',
+    'account.quoteRequest.error.QUOTE_AWAITING_SELLER':
+      'The seller has to complete this quote before you can order from it: an item has no variant. The agreed prices stay.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'This quote request has a line with no agreed price. The seller must price every line before the request can be accepted or ordered.',
     'account.quoteRequest.error.VERSION_CONFLICT':
@@ -1411,6 +1441,7 @@ export const account = defineMessages({
     'account.members.revoke.confirm': 'Cofnij zaproszenie',
     'account.members.revoke.pending': 'Cofanie…',
     'account.members.col.actions': 'Działania',
+    'account.members.col.person': 'Osoba',
     'account.members.pending.heading': 'Oczekujące zaproszenia',
     'account.members.pending.sent': 'Wysłano',
     'account.members.pending.expires': 'Wygasa',
@@ -1522,6 +1553,22 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'Wszystkie koszyki',
     'account.orgCarts.filter.pending': 'Oczekujące na akceptację',
     'account.orgCarts.emptyPending': 'Żaden koszyk nie oczekuje na akceptację.',
+    'account.orgCarts.limit.heading': 'Koszyki, które nie wymagają akceptacji',
+    'account.orgCarts.limit.amount': 'Do wartości netto',
+    'account.orgCarts.limit.currency': 'Waluta',
+    'account.orgCarts.limit.hint':
+      'Wartość netto towarów po rabatach, bez dostawy i opłat za płatność. Zostaw kwotę pustą, jeśli każdy koszyk ma być akceptowany.',
+    'account.orgCarts.limit.current': 'Do {amount} netto.',
+    'account.orgCarts.limit.none': 'Limit nie jest ustawiony.',
+    'account.orgCarts.limit.whoSets':
+      'Twoje własne koszyki wymagają akceptacji, więc nie możesz zmienić limitu. Może to zrobić członek, który akceptuje koszyki i zamawia bez akceptacji.',
+    'account.orgCarts.limit.save': 'Zapisz limit',
+    'account.orgCarts.limit.saved': 'Limit został zapisany.',
+    'account.orgCarts.limit.loadFailed': 'Nie udało się wczytać limitu akceptacji.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID':
+      'Wpisz kwotę większą od zera, z najwyżej dwoma miejscami po przecinku.',
+    'account.orgCarts.limit.error.FAILED': 'Nie udało się zapisać limitu. Spróbuj ponownie.',
+    'account.orgCarts.limit.error.ORGANIZATION_PERMISSION_REQUIRED': 'Twoja rola nie pozwala zmienić limitu.',
 
     'account.orgCart.back': 'Wszystkie koszyki organizacji',
     'account.orgCart.heading': 'Koszyk: {owner}',
@@ -1535,6 +1582,8 @@ export const account = defineMessages({
     'account.orgCart.noLines': 'Ten koszyk nie ma żadnych pozycji.',
     'account.orgCart.viewOrder': 'Zobacz zamówienie',
     'account.orgCart.unknownProduct': 'Produkt jest już niedostępny',
+    'account.orgCart.toPay': 'Do zapłaty',
+    'account.orgCart.toPayNote': 'Bez kosztów dostawy i płatności, które kupujący wybiera przy składaniu zamówienia.',
     'account.orgCart.decision': 'Twoja decyzja',
     'account.orgCart.approve': 'Zaakceptuj koszyk',
     'account.orgCart.approving': 'Akceptowanie…',
@@ -1655,6 +1704,10 @@ export const account = defineMessages({
     'account.order.comments.failed': 'Nie udało się dodać komentarza.',
     'account.order.reorderFailed': 'Nie udało się ponownie zamówić.',
     'account.order.reorderToQuoteFailed': 'Nie udało się utworzyć zapytania ofertowego.',
+    'account.order.error.variantsToChoose': 'Produkty z tego zamówienia mają warianty. Wybierz wariant na stronie każdego z nich.',
+    'account.order.leftOut.toCheckout': 'Zamów pozostałe',
+    'account.order.leftOut.toQuote': 'Otwórz zapytanie ofertowe',
+    'account.order.leftOut.nothingAdded': 'Nic z tego zamówienia nie trafiło do koszyka.',
 
     'account.returns.heading': 'Zwroty i reklamacje',
     'account.returns.startNew': 'Zgłoś zwrot lub reklamację',
@@ -1939,6 +1992,10 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': 'Opis od sprzedawcy:',
     'account.quoteRequest.totals.net': 'Suma netto',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT podano dla Twojej organizacji. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT podano dla płatnika. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego.',
     'account.quoteRequest.totals.gross': 'Suma brutto',
     'account.quoteRequest.history': 'Historia zmian',
     'account.quoteRequest.event.created': 'Utworzono zapytanie',
@@ -1961,6 +2018,8 @@ export const account = defineMessages({
     'account.quoteRequest.event.partiesChanged': 'Zmieniono osobę kontaktową',
     'account.quoteRequest.event.derivedQuoteCreated': 'Na podstawie tej oferty powstała nowsza',
     'account.quoteRequest.event.superseded': 'Zastąpiona nowszą ofertą',
+    'account.quoteRequest.event.variantCompleted': 'Sprzedawca ustalił wariant pozycji',
+    'account.quoteRequest.line.needsVariant': 'Sprzedawca musi ustalić wariant',
     'account.quoteRequest.event.createdBasedOn': 'Na podstawie wcześniejszej oferty',
     'account.quoteRequest.basedOn': 'Na podstawie oferty',
     'account.quoteRequest.newerQuote': 'Nowsza oferta',
@@ -2056,6 +2115,8 @@ export const account = defineMessages({
       'Ta oferta straciła ważność — termin jej ważności upłynął. Poproś opiekuna handlowego o nową ofertę lub złóż zapytanie ponownie.',
     'account.quoteRequest.error.RFQ_NOT_QUOTED': 'Ta czynność nie jest dostępna dla zapytania ofertowego w jego obecnym stanie.',
     'account.quoteRequest.error.RFQ_SUPERSEDED': 'Ta oferta została zastąpiona nowszą.',
+    'account.quoteRequest.error.QUOTE_AWAITING_SELLER':
+      'Sprzedawca musi uzupełnić tę ofertę, zanim złożysz z niej zamówienie: w jednej z pozycji brakuje wariantu. Uzgodnione ceny się nie zmienią.',
     'account.quoteRequest.error.QUOTE_INCOMPLETE':
       'To zapytanie ofertowe zawiera pozycję bez uzgodnionej ceny. Sprzedawca musi wycenić każdą pozycję, zanim zapytanie będzie można zaakceptować lub zamówić.',
     'account.quoteRequest.error.VERSION_CONFLICT':

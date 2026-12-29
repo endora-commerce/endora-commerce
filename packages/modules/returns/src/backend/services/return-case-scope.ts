@@ -1,4 +1,5 @@
 import type { OrganizationPermissionPort } from '@endora-commerce/contracts';
+import { getTenantContext } from '@endora-commerce/platform/tenancy';
 
 /**
  * The organization permission that widens a buyer's case scope from the cases
@@ -22,6 +23,18 @@ export interface ReturnCustomerContext {
   readonly organizationRoleId?: string | null;
   /** An administrator signed in as this customer: some statements are the customer's alone (issue #905). */
   readonly supportSession?: boolean;
+}
+
+export const WITHDRAWAL_AFTER_MOVE_SCOPE_REASON =
+  'returns: a consumer withdraws from an order placed before their account moved to another organization';
+
+/**
+ * For the audit entry of what a buyer did in that scope (issue #905, `ReturnCaseService.withOwnCase`):
+ * the entry's actor is that scope's, so it says that the customer did it.
+ */
+export function customerOutsideOrganization(): { by?: 'customer' } {
+  const context = getTenantContext();
+  return context?.mode === 'system' && context.reason === WITHDRAWAL_AFTER_MOVE_SCOPE_REASON ? { by: 'customer' } : {};
 }
 
 /**

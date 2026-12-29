@@ -60,7 +60,8 @@ export type ConfirmFocusTarget =
 
 /**
  * A question whose answer is a request: `confirm` runs `action` with the dialog
- * still open — busy, so neither a second click nor Escape can interrupt it — and
+ * still open — busy, so neither a second press, Cancel, Escape nor the scrim can
+ * interrupt it, while focus stays on the button pressed — and
  * resolves `true` once it succeeds. A throw keeps the dialog open with
  * `describeError(err)` as its error, so the operator can retry or cancel where
  * they are looking; Cancel then resolves `false`. The caller words the error,
@@ -75,7 +76,10 @@ export interface ConfirmDialogProps extends Omit<ConfirmOptions, 'returnFocusTo'
   onConfirm: () => void;
   /** Cancel, Escape and the scrim. */
   onCancel: () => void;
-  /** While `true` both buttons, Escape and the scrim are inert. */
+  /**
+   * While `true` both buttons, Escape and the scrim are inert. The buttons stay focusable and say
+   * so (`aria-disabled`, and `aria-busy` on the confirm button), so focus stays where it was.
+   */
   busy?: boolean;
   /** Shown inside the dialog, announced as an alert. */
   error?: ReactNode;
@@ -108,11 +112,20 @@ export function ConfirmDialog(props: ConfirmDialogProps): ReactNode {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const hasError = error !== null && error !== undefined && error !== false && error !== '';
+  // While busy the buttons stay focusable (`aria-disabled`, not `disabled`, which would drop the
+  // focus of the button just pressed to the page — issue #2996), so the press is refused here, and
+  // Escape and the scrim go through the same guard.
+  const cancel = (): void => {
+    if (!busy) onCancel();
+  };
+  const confirm = (): void => {
+    if (!busy) onConfirm();
+  };
 
   return createPortal(
     <ModalDialog
       title={title ?? t('common.confirm.title')}
-      onClose={onCancel}
+      onClose={cancel}
       busy={busy}
       layer={layer}
       initialFocusRef={destructive ? cancelRef : confirmRef}
@@ -120,16 +133,16 @@ export function ConfirmDialog(props: ConfirmDialogProps): ReactNode {
       aria-describedby={hasError ? `${messageId} ${errorId}` : messageId}
       footer={
         <>
-          <Button ref={cancelRef} type="button" variant="outline" onClick={onCancel} disabled={busy}>
+          <Button ref={cancelRef} type="button" variant="outline" onClick={cancel} aria-disabled={busy || undefined}>
             {cancelLabel ?? t('common.action.cancel')}
           </Button>
           <Button
             ref={confirmRef}
             type="button"
             variant={destructive ? 'destructive' : 'default'}
-            onClick={onConfirm}
-            disabled={busy}
-            aria-busy={busy}
+            onClick={confirm}
+            aria-disabled={busy || undefined}
+            aria-busy={busy || undefined}
           >
             {busy ? <Loader2 aria-hidden="true" className="motion-safe:animate-spin" /> : null}
             {confirmLabel ?? t('common.action.confirm')}
@@ -212,6 +225,8 @@ export function useConfirmDialog(options: UseConfirmDialogOptions = {}): UseConf
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReactNode>(null);
   const pendingRef = useRef<Pending | null>(null);
+  // The question whose action is running — refuses a second press before `busy` has rendered.
+  const runningRef = useRef<Pending | null>(null);
   // Read by the dialog's focus trap as it releases, which is the render after `settle`.
   const finalFocusRef = useRef<HTMLElement | null>(null);
 
@@ -241,17 +256,19 @@ export function useConfirmDialog(options: UseConfirmDialogOptions = {}): UseConf
 
   const accept = useCallback(async (): Promise<void> => {
     const current = pendingRef.current;
-    if (!current) return;
+    if (!current || runningRef.current === current) return;
     if (!hasAction(current.options)) {
       settle(true);
       return;
     }
     const { action, describeError } = current.options;
+    runningRef.current = current;
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch (err) {
+      if (runningRef.current === current) runningRef.current = null;
       // Still the same question? A second `confirm` or an unmount answered it.
       if (pendingRef.current === current) {
         setBusy(false);
@@ -259,6 +276,7 @@ export function useConfirmDialog(options: UseConfirmDialogOptions = {}): UseConf
       }
       return;
     }
+    if (runningRef.current === current) runningRef.current = null;
     if (pendingRef.current === current) settle(true);
   }, [settle]);
 

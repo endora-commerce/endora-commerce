@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../lib/utils.js';
+import { useSelectedTabInView } from './selected-tab-in-view.js';
 
 /**
  * A tab strip whose tabs are routes rather than component state.
@@ -53,8 +54,9 @@ export function RouteTabStrip({
   className?: string | undefined;
   children: ReactNode;
 }): ReactNode {
+  const stripRef = useSelectedTabInView();
   return (
-    <div className={cn('b2b-tabs-scroll', className)}>
+    <div ref={stripRef} className={cn('b2b-tabs-scroll', className)}>
       <div className="b2b-tabs" role="tablist">
         {children}
       </div>

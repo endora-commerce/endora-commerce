@@ -1,0 +1,112 @@
+---
+title: "Odstąpienie konsumenta od umowy: przewodnik dla sklepu"
+description: Co robi obsługa sklepu, gdy konsument odstępuje od umowy, co platforma robi sama i jak dodać pouczenie oraz wzór formularza do potwierdzenia zamówienia.
+sidebar_label: Odstąpienie od umowy (przewodnik)
+---
+
+# Odstąpienie konsumenta od umowy: przewodnik dla sklepu
+
+Konsument, który kupuje przez internet, może odstąpić od umowy w ciągu 14 dni od otrzymania towaru, bez podawania
+przyczyny. Ta strona mówi, co platforma robi sama, a co należy do sklepu. Opis techniczny jest na stronie
+[Zwroty](./returns.md#consumer-withdrawal).
+
+## Co robi platforma {#what-the-platform-does}
+
+- **Przyjmuje odstąpienie.** Osoba prywatna zalogowana na konto, z którego złożono zamówienie, może odstąpić od umowy
+  dotyczącej całego zamówienia albo wybranych produktów, także przed dostawą. Przycisk *Odstąp od umowy tutaj* jest na
+  stronie zamówienia i w e-mailu z potwierdzeniem zamówienia. Link w stopce sklepu prowadzi do wyboru zamówienia.
+- **Od razu je potwierdza.** Klient dostaje e-mail ze swoim oświadczeniem oraz jego datą i godziną.
+- **Prosi o numer rachunku, gdy jest potrzebny.** Jeśli pieniądze nie mogą wrócić tą samą drogą, formularz prosi o
+  numer rachunku bankowego i o zgodę na zwrot przelewem. Przy zamówieniu opłaconym przelewem prosi tylko o numer. Oba
+  pola są nieobowiązkowe i nigdy nie wstrzymują odstąpienia.
+- **Pilnuje terminu zwrotu pieniędzy.** Sprawa pokazuje, do kiedy trzeba zwrócić pieniądze. Administratorzy, którzy
+  mogą przeglądać zwroty, dostają powiadomienie trzy dni przed tą datą i drugie, gdy minie. Nie dostają go, dopóki
+  sklep może czekać na towar. **Zwroty pieniędzy dla konsumentów** w palecie poleceń (⌘K lub Ctrl+K) otwierają listę
+  tego, co trzeba zwrócić.
+- **Pozwala klientowi zmienić zdanie.** Klient, który anuluje odstąpienie, dostaje e-mail, że umowa obowiązuje, i może
+  odstąpić ponownie, dopóki trwa termin.
+
+## Co robi sklep {#what-the-shop-does}
+
+### Sprawdza odstąpienie wysłane po 14 dniach {#late-withdrawal}
+
+Platforma nie zna dnia dostawy. Liczy 14 dni od dnia, w którym oznaczono zamówienie jako zrealizowane, i przyjmuje
+odstąpienia jeszcze przez 7 dni, bo paczka mogła dotrzeć później. Jeśli własny okres zwrotu Twojego sklepu jest
+dłuższy niż 14 dni, te 7 dni następuje po nim.
+
+Gdy odstąpienie przyjdzie po 14 dniach, panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy się
+skończyły:
+
+- **Zanim odmówisz**, sprawdź w śledzeniu paczki, kiedy klient otrzymał towar. 14 dni biegnie od tego dnia.
+- **Gdy trwał jeszcze własny okres zwrotu Twojego sklepu**, panel mówi o tym zamiast tego.
+
+Panel mówi to tylko o odstąpieniu, które klient wysłał ze swojego konta. Przy zwrocie zgłoszonym inaczej porównaj daty
+samodzielnie.
+
+Aby daty były bliskie prawdy, oznaczaj zamówienie jako zrealizowane, gdy towar został doręczony, a nie gdy został
+wysłany.
+
+### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
+
+Formularz nie jest dostępny dla kont firmowych, więc oświadczenie w sprawie zamówienia firmy przyjdzie e-mailem lub
+listem. To, czy klient ma prawo konsumenta do odstąpienia od umowy, oceniasz samodzielnie. Gdy traktujesz oświadczenie
+jako odstąpienie konsumenta:
+
+1. Otwórz zwrot. Jeśli jeszcze go nie ma, trzeba go najpierw zgłosić.
+2. Na karcie **Zgłoszenie** wybierz **Oznacz jako odstąpienie konsumenta**.
+3. Podaj dzień, w którym sklep otrzymał oświadczenie, i powód: dlaczego i gdzie jest oświadczenie.
+
+Sprawa ma od tej chwili termin zwrotu pieniędzy liczony od tego dnia i powiadomienia przed jego upływem. Rozwiązanie inne
+niż zwrot pieniędzy wymaga zgody konsumenta. Klient nie dostaje e-maila o oznaczeniu.
+
+Dzień i powód możesz zmienić, a oznaczenie cofnąć, dopóki sprawa nie jest rozliczona ani nie zwrócono pieniędzy.
+Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
+
+### Zwraca pieniądze w terminie {#refund-in-time}
+
+- Zwróć klientowi pieniądze w ciągu 14 dni od otrzymania odstąpienia. Możesz wstrzymać się, dopóki nie dostaniesz
+  towaru albo dowodu jego odesłania.
+- Oznacz towar jako otrzymany albo zapisz numer śledzenia odesłanej paczki. Do tego czasu sprawa czeka na towar i nikt
+  nie dostaje powiadomienia.
+- Gdy zwracasz pieniądze samodzielnie, na przykład przelewem, wybierz potem w sprawie **Oznacz jako wypłacone**. Do
+  tego czasu zwrot uchodzi za niewykonany.
+- Gdy odstąpienie dotarło e-mailem, zanim je zgłoszono, wybierz w sprawie **Ustaw wcześniejszą datę otrzymania**.
+  Termin liczy się wtedy od tego dnia.
+
+### Informuje klientów {#inform-customers}
+
+- Opisz funkcję odstąpienia w regulaminie sklepu. Podaj tylko termin ustawowy. Dodatkowe 7 dni wynika z tego, że
+  platforma nie zna dnia dostawy, i nie jest obietnicą dla klienta.
+- Nadal przekazuj klientom ustawowe pouczenie o prawie odstąpienia i wzór formularza odstąpienia, także w
+  potwierdzeniu zamówienia. Funkcja w sklepie ich nie zastępuje.
+
+## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
+
+Możesz dodać jedno i drugie do e-maila samodzielnie. Potrzebujesz uprawnienia do edycji maili transakcyjnych.
+
+1. Otwórz **Wiadomości → Maile transakcyjne** i wybierz **Potwierdzenie zamówienia**.
+2. Wybierz **Język**.
+3. Dodaj nad stopką blok **Tekst sformatowany** i wklej treść pouczenia oraz wzoru formularza.
+4. Wpisz `{{if order.withdrawalUrl}}` przed pierwszym słowem i `{{/if}}` po ostatnim. Tekst pojawi się wtedy tylko w
+   potwierdzeniu zamówienia konsumenta. Bez tego dostaną go także firmy.
+5. Zostaw przycisk *Odstąp od umowy tutaj*.
+6. Wybierz **Podgląd e-maila**, sprawdź tekst i zapisz.
+7. **Powtórz to dla każdego języka, którego używa sklep.** Jeśli kanał sprzedaży ma własną wersję tego e-maila, dodaj
+   blok także w niej.
+
+Warto wiedzieć:
+
+- **Wklej treść, a nie sam link.** Strona, do której prowadzi link, może się zmienić po zamówieniu, a e-mail zostaje u
+  klienta w tej samej postaci. Obok treści możesz dodać link.
+- Do tego e-maila nie można dołączyć pliku.
+- **Zapisana wersja zostaje taka, jak ją zapisano.** Nie obejmą jej późniejsze zmiany e-maila dostarczanego z
+  platformą. Jeśli sklep miał własną wersję, zanim pojawiła się funkcja odstąpienia, nie ma w niej przycisku: dodaj
+  blok przycisku z napisem *Odstąp od umowy tutaj* i adresem `{{var order.withdrawalUrl}}`. W e-mailu do firmy blok
+  jest pomijany.
+
+## Prawo w skrócie {#law}
+
+Funkcji odstąpienia wymaga art. 11a dyrektywy 2011/83/UE, dodany dyrektywą (UE) 2023/2673. Obowiązuje w Unii
+Europejskiej od 19 czerwca 2026 r. Polska dopiero przygotowuje swoją ustawę, więc wymagania mogą się zmienić.
+
+Ta strona opisuje produkt i nie jest poradą prawną.

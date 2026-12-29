@@ -28,7 +28,14 @@ import type { QuoteVisibility } from '../services/quote-visibility.js';
 import { assertAssigneeEligible, type AssigneeEligibility } from '../services/assignee-eligibility.js';
 import { operatorLineProducts } from '../services/operator-line-products.js';
 import { hasUnpricedLine, quoteIncompleteError, unitPriceText } from '../services/agreed-price.js';
+import {
+  COMPLETABLE_STATUSES,
+  assertLineVariants,
+  missingVariantRefusal,
+  quoteLineVariantCodes,
+} from '../services/quote-line-variants.js';
 import { AUTOMATIC_ADMIN_CREATION_NOTE } from '../services/history/constants.js';
+import { variantLabelDirectory } from '../services/history/history-projection.js';
 import { assertLineCurrencies, channelCurrency } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
@@ -52,7 +59,7 @@ import type { RfqEventService } from '../services/rfq-event-service.js';
 import type { RfqNotificationService } from '../services/rfq-notification-service.js';
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
 import type { RfqService } from '../services/rfq-service.js';
-import { lockUnchangedRow } from '../services/transition-lock.js';
+import { lockUnchangedRow, readRowUnderLock } from '../services/transition-lock.js';
 import { assertNotSuperseded } from '../services/superseded-guard.js';
 import { normaliseShareValidityDays, operatorQuoteStartsUnshared } from '../services/operator-quote-sharing.js';
 import type { QuoteLineVisibility } from '../services/admin-product-visibility.js';
@@ -125,7 +132,7 @@ export interface QuoteRequestAdminCommandDeps {
   readonly eventService: Pick<RfqEventService, 'append'>;
   readonly revisionService: Pick<RfqRevisionService, 'record' | 'byNumber' | 'diffRevisions'>;
   readonly notificationService: Pick<RfqNotificationService, 'record'>;
-  readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>;
+  readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listVariantsByProductIds'>;
   readonly channelMembership: Pick<SalesChannelMembershipPort, 'listChannelsForEntity'>;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findById'>;
   /**
@@ -313,6 +320,8 @@ export function makeApproveQuoteRequestCommand(
       assertVersion(rfq, input.expectedVersion);
       const lines = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id }, { orderBy: LINE_STORAGE_ORDER });
       if (hasUnpricedLine(lines)) throw quoteIncompleteError();
+      const variantMissing = await missingVariantRefusal(deps.catalogProducts, { lines });
+      if (variantMissing) throw variantMissing;
       await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
       await freezePayerOnFirstResponse(deps, rfq, new Date());
 
@@ -468,6 +477,111 @@ export function makeAssignQuoteRequestCommand(
         before: { assignedAdminUserId: previousAssignee },
         after: { assignedAdminUserId: input.adminUserId },
       };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// quote_request.complete_line_variant
+// ---------------------------------------------------------------------------
+
+/**
+ * `quote_request.complete_line_variant` (issue #3558) — sets the variant of one line that has none,
+ * or whose variant is gone. It is not a renegotiation: the agreed price, the quantity, the status
+ * and the revision stay, and the customer is not asked again. A line whose variant can still be
+ * ordered is refused (`409 QUOTE_LINE_HAS_VARIANT`): changing it goes through `quote_request.modify`.
+ *
+ * `expiresInDays` may move the deadline to a later date with it, never to an earlier one. The customer
+ * is told once, when the last missing variant is set, and only if they were waiting and can go on.
+ */
+export function makeCompleteLineVariantCommand(
+  deps: QuoteRequestAdminCommandDeps,
+  input: QuoteRequestWriteOptions & { quoteRequestId: string; itemId: string; variantId: string; expiresInDays?: number },
+): Command<QuoteRequest> {
+  return {
+    action: 'quote_request.complete_line_variant',
+    objectType: 'quote_request',
+    objectId: input.quoteRequestId,
+    ...callerOptionsOf(input),
+    run: async ({ em }) => {
+      const { operator } = input;
+      const rfq = await findVisible(em, deps, operator, input.quoteRequestId);
+      // The expiry sweep may have run since the operator opened the quote: the locked row's status
+      // answers before its version, so they read why, not that something changed.
+      const locked = await readRowUnderLock(em, rfq.id, 'update');
+      if (locked?.status === 'Expired') {
+        throw new HttpError(
+          410,
+          ERROR_CODES.RFQ_EXPIRED,
+          'The quote has expired and can no longer be completed. The customer can submit the request again.',
+          { code: 'operator' },
+        );
+      }
+      assertNotSuperseded(rfq);
+      if (!COMPLETABLE_STATUSES.has(rfq.status)) {
+        throw new HttpError(409, ERROR_CODES.RFQ_NOT_QUOTED, 'Quote Request is closed.');
+      }
+      assertVersion(rfq, input.expectedVersion);
+      await lockUnchangedRow(em, rfq, { refuseSuperseded: true });
+      const line = isUuidShape(input.itemId)
+        ? await em.findOne(QuoteRequestItem, { id: input.itemId, quoteRequestId: rfq.id })
+        : null;
+      if (!line) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Quote Request line not found.');
+      if (!(await quoteLineVariantCodes(deps.catalogProducts, [line])).has(line.id)) {
+        throw new HttpError(409, ERROR_CODES.QUOTE_LINE_HAS_VARIANT, 'The line needs no variant. Change it by revising the quote.');
+      }
+      await deps.productVisibility.assertLinesInCategory(operator, [
+        { productId: line.productId, variantId: input.variantId, path: 'variantId' },
+      ]);
+      const [product] = await deps.catalogProducts.findByIds([line.productId]);
+      await assertLineVariants(deps.catalogProducts, [{ product: product!, variantId: input.variantId }]);
+
+      const now = Date.now();
+      const auditState = () => ({
+        itemId: line.id,
+        productId: line.productId,
+        variantId: line.variantId ?? null,
+        expiresAt: rfq.expiresAt?.toISOString() ?? null,
+      });
+      const before = auditState();
+      line.variantId = input.variantId;
+      const variants = await deps.catalogProducts.listVariantsByProductIds([line.productId]);
+      line.variantLabel = variantLabelDirectory(variants).get(input.variantId.toLowerCase())?.slice(0, 255) ?? null;
+      if (input.expiresInDays !== undefined) {
+        const next = new Date(now + input.expiresInDays * 86_400_000);
+        if (!rfq.expiresAt || next.getTime() <= rfq.expiresAt.getTime()) {
+          throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'The validity date can only be moved to a later date.', {
+            field: 'expiresInDays',
+          });
+        }
+        rfq.expiresAt = next;
+      }
+      rfq.version += 1;
+      await em.flush();
+      const after = auditState();
+      const completed = await deps.eventService.append(
+        {
+          quoteRequestId: rfq.id,
+          eventType: 'variant-completed',
+          actor: { adminUserId: operator.adminUserId, roleLabel: operator.roleLabel },
+          payload: {
+            type: 'variant-completed',
+            productName: line.productName,
+            ...(before.expiresAt !== after.expiresAt ? { validity: { before: before.expiresAt, after: after.expiresAt } } : {}),
+          },
+        },
+        em,
+      );
+      // One message for the whole quote, to a customer who was told to wait and can now go on: a
+      // quote past its date still cannot be ordered, so it announces nothing.
+      const waiting = rfq.sharedWithCustomer && (rfq.status === 'Approved' || rfq.awaitingCustomerRevisionAcceptance);
+      if (waiting && (!rfq.expiresAt || rfq.expiresAt.getTime() > now)) {
+        const lines = await em.find(QuoteRequestItem, { quoteRequestId: rfq.id });
+        if ((await quoteLineVariantCodes(deps.catalogProducts, lines)).size === 0) {
+          await deps.notificationService.record(em, { change: 'variant_completed', sourceEvent: completed, rfq, actor: null });
+        }
+      }
+      return { result: rfq, before, after };
     },
   };
 }
@@ -633,6 +747,15 @@ export function makeModifyQuoteRequestCommand(
         // and the operator is told why (`409 PRODUCT_ARCHIVED`): a line the
         // check above let through, or a stored line it does not judge.
         const productById = operatorLineProducts(await deps.catalogProducts.findByIds(productIds), productIds);
+        // Issue #3558 — a variant this body names must be the product's. A line without one is
+        // stored and completed on the quote; the share, the approval and the order refuse it.
+        await assertLineVariants(
+          deps.catalogProducts,
+          planned.flatMap((line, index) =>
+            line.checked ? [{ product: productById.get(productIds[index]!)!, variantId: line.variantId }] : [],
+          ),
+          { allowMissing: true },
+        );
         // Feature 159 (research R-8, R-14) — the grouping travels with the line
         // rewrite: planned before anything is written (a foreign group id is
         // refused here), then written under this lock and flush.
@@ -976,6 +1099,17 @@ export function makeCreateOnBehalfCommand(
         })),
       );
       const productById = operatorLineProducts(await deps.catalogProducts.findByIds(productIds), productIds);
+      // Issue #3558 — as on a revision: a named variant must be the product's, a missing one waits
+      // until the share. A line carried from the base quote is judged at the share too.
+      await assertLineVariants(
+        deps.catalogProducts,
+        body.items.flatMap((line, index) =>
+          line.variantId !== undefined && !sameId(line.variantId, derivation?.lines[index]?.variantId ?? null)
+            ? [{ product: productById.get(productIds[index]!)!, variantId: line.variantId }]
+            : [],
+        ),
+        { allowMissing: true },
+      );
 
       // Feature 175 (FR-015, FR-019) — the request's custom-field values,
       // validated as a merge onto an empty bag before anything is numbered or

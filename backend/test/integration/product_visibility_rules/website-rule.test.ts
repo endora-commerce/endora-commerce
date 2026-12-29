@@ -3,7 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ERROR_CODES, PRODUCT_VISIBILITY_ERROR_CODES as E } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
-import { ADMIN, call, forgetTestRoles, roleWith, type TestRole } from './fixtures.js';
+import { setupPricingFixture } from '../../helpers/pricing-fixture.js';
+import { ADMIN, call, clearConfiguration, clearFlags, flagsOf, forgetTestRoles, roleWith, settleFlags, type TestRole } from './fixtures.js';
 import {
   admissions,
   bridgeProduct,
@@ -17,7 +18,9 @@ import {
   previewChanges,
   recordMembershipEvents,
   websiteRules,
+  websiteRulesFenced,
 } from './website-rule-fixtures.js';
+import { createPresenceEpochs } from '../../../../packages/modules/product_visibility_rules/src/backend/workers/website-rule-worker.js';
 
 /**
  * Spec 202 T056 [real DB] — the website rule: named rules (FR-050, FR-056), attach and change only
@@ -208,6 +211,178 @@ describe('website rule (spec 202, T056)', () => {
       await connection.execute(`delete from "product_url_keys" where "product_id" = ? and "sales_channel_id" = ?`, [holder, channel]);
       await websiteRules(h).reconcileAll();
       expect(await channelMembers(h, channel)).toContain(joiner);
+    });
+
+    describe('the products it left off (issue #3495)', () => {
+      /** A channel where `holder` has the Global key of `joiner` as its own key, both meeting the rule. */
+      async function takenKey(prefix: string): Promise<{ channel: string; holder: string; joiner: string; key: string }> {
+        const channel = await createChannel(h, prefix);
+        const holder = await createProduct(h, { color: 'blue' });
+        const joiner = await createProduct(h, { color: 'blue' });
+        const connection = h.orm.em.fork().getConnection();
+        const [{ slug: key }] = await connection.execute<[{ slug: string }]>(`select "slug" from "products" where "id" = ?`, [joiner]);
+        await bridgeProduct(h, channel, holder);
+        await connection.execute(
+          `insert into "product_url_keys" ("id", "product_id", "sales_channel_id", "language_code", "key", "created_at", "updated_at") values (gen_random_uuid(), ?, ?, null, ?, now(), now())`,
+          [holder, channel, key],
+        );
+        return { channel, holder, joiner, key };
+      }
+
+      async function follow(channel: string, definition: unknown = BLUE): Promise<string> {
+        const rule = await createRule(definition);
+        await confirmAndApply(await readyPreview({ kind: 'attach', productRuleId: rule.id, salesChannelIds: [channel] }));
+        return rule.id;
+      }
+
+      const leftOff = (channel: string, query = '', cookies: Record<string, string> = ADMIN) =>
+        call(h, 'GET', `/website-rules/attachments/${channel}/left-off${query}`, { cookies });
+
+      /** The count the page shows; `null` while it says "not checked yet". */
+      async function countOf(channel: string): Promise<number | null | undefined> {
+        const attachments = (await call(h, 'GET', '/overview')).body.data.websiteRuleAttachments as Array<{ salesChannelId: string; leftOff: { count: number } | null }>;
+        const found = attachments.find((a) => a.salesChannelId === channel);
+        return found?.leftOff === null ? null : found?.leftOff.count;
+      }
+
+      // No worker runs here, so the evaluation after a presence change is recorded by hand.
+      beforeAll(async () => {
+        const epochs = createPresenceEpochs(h.redis);
+        await epochs.markReconciled(await epochs.presenceEpoch());
+      });
+
+      it('counts them and names the key and the other product, until the key is free', async () => {
+        const { channel, holder, joiner, key } = await takenKey('wr-left-off');
+        await follow(channel);
+        expect(await countOf(channel)).toBe(1);
+        const listed = await leftOff(channel);
+        expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+        expect(listed.body.data).toMatchObject({ hidden: 0, checkedAt: expect.any(String), page: 1, pageSize: 20, total: 1 });
+        expect(listed.body.data.items).toEqual([
+          expect.objectContaining({
+            productId: joiner,
+            name: expect.any(String),
+            sku: expect.any(String),
+            conflicts: [{ key, languageCode: null, former: false, heldBy: { productId: holder, name: expect.any(String), languageCode: null } }],
+          }),
+        ]);
+        expect((await leftOff(channel, '?page=2')).body.data).toMatchObject({ items: [], total: 1 });
+
+        await h.orm.em.fork().getConnection().execute(`delete from "product_url_keys" where "product_id" = ?`, [holder]);
+        await websiteRules(h).reconcileAll();
+        expect(await isMember(h, channel, joiner)).toBe(true);
+        expect(await countOf(channel)).toBe(0);
+        expect((await leftOff(channel)).body.data).toMatchObject({ items: [], hidden: 0, total: 0 });
+      });
+
+      it('counts a product the administrator may not see, and does not name it', async () => {
+        const { channel } = await takenKey('wr-left-off-hidden');
+        await follow(channel);
+        const noCatalogue = await roleWith(h, ['product_visibility:read'], 'pvr_lo');
+        const seesNone = await roleWith(h, ['product_visibility:read', 'catalog:read', 'rfqs:handle'], 'pvr_lo');
+        for (const role of [noCatalogue, seesNone]) {
+          const listed = await leftOff(channel, '', role.cookies);
+          expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+          expect(listed.body.data).toEqual({ items: [], hidden: 1, checkedAt: expect.any(String), page: 1, pageSize: 20, total: 1 });
+        }
+        expect((await leftOff(channel, '', (await roleWith(h, ['catalog:read'], 'pvr_lo')).cookies)).status).toBe(403);
+      });
+
+      it('names a product the administrator may see, and not the hidden one that has its key', async () => {
+        const { channel, holder, joiner, key } = await takenKey('wr-left-off-holder');
+        const pricing = await setupPricingFixture(h);
+        await clearConfiguration(h);
+        await clearFlags(h);
+        try {
+          // The role sees products with a PLN price: the one left off has one, the other has none.
+          await pricing.setBase({ id: joiner }, { product: [{ minQuantity: 1, maxQuantity: null, amount: '10' }], variants: {} });
+          const category = await call(h, 'POST', '/categories', { payload: { name: name('PLN>0'), conditions: [{ currencyCode: 'PLN', threshold: 'gt_zero' }] } });
+          const role = await roleWith(h, ['product_visibility:read', 'catalog:read', 'rfqs:handle'], 'pvr_lo');
+          const target = { kind: 'category', categoryId: category.body.data.id as string };
+          expect((await call(h, 'PUT', `/role-mappings/${role.roleId}`, { payload: { target } })).status).toBe(200);
+          await flagsOf(h).requestRebuild(['PLN']);
+          await settleFlags(h);
+          await follow(channel);
+
+          const holderName = (await leftOff(channel)).body.data.items[0].conflicts[0].heldBy.name as string;
+          const listed = await leftOff(channel, '', role.cookies);
+          expect(listed.body.data).toMatchObject({ hidden: 0, total: 1 });
+          expect(listed.body.data.items).toEqual([expect.objectContaining({ productId: joiner, conflicts: [{ key, languageCode: null, former: false }] })]);
+          for (const mark of [holder, holderName]) expect(JSON.stringify(listed.body)).not.toContain(mark);
+        } finally {
+          await clearConfiguration(h);
+          await clearFlags(h);
+          await pricing.clearBooks();
+          await pricing.resetBase();
+        }
+      });
+
+      it('a check that began before the rule changed lists nothing under the new rule', async () => {
+        const { channel, joiner } = await takenKey('wr-left-off-race');
+        const ruleId = await follow(channel);
+        const change = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: RED });
+        const listed = () =>
+          h.orm.em.fork().getConnection().execute(`select "product_id" from "website_rule_left_offs" where "sales_channel_id" = ?`, [channel]);
+        expect(await listed()).toEqual([{ product_id: joiner }]);
+
+        // The rule changes after the check read it, and before its first batch writes.
+        let changed = false;
+        await websiteRulesFenced(h).reconcileAll({
+          assertCurrent: async () => {
+            if (changed) return;
+            changed = true;
+            expect((await confirm(change)).status).toBe(202);
+            expect(await listed()).toEqual([]);
+          },
+        });
+        expect(changed).toBe(true);
+        expect(await listed()).toEqual([]);
+        expect(await countOf(channel)).toBe(0);
+      });
+
+      it('no longer lists a product that stopped meeting the rule, by its evaluation or by a change of the rule', async () => {
+        const first = await takenKey('wr-left-off-out');
+        await follow(first.channel);
+        await h.orm.em.fork().getConnection().execute(`update "products" set "status" = 'inactive' where "id" = ?`, [first.joiner]);
+        await websiteRules(h).markProducts([first.joiner]);
+        await websiteRules(h).evaluateMarked();
+        expect(await countOf(first.channel)).toBe(0);
+
+        const second = await takenKey('wr-left-off-change');
+        const ruleId = await follow(second.channel);
+        expect(await countOf(second.channel)).toBe(1);
+        const change = await readyPreview({ kind: 'change', productRuleId: ruleId, definition: RED });
+        expect((await confirm(change)).status).toBe(202);
+        expect(await countOf(second.channel)).toBeNull();
+        await websiteRules(h).applyPreview(change);
+        expect(await countOf(second.channel)).toBe(0);
+      });
+
+      it('says "not checked yet" after an upgrade and after the module was off, until every product was checked', async () => {
+        const { channel } = await takenKey('wr-left-off-unknown');
+        await follow(channel);
+        await h.orm.em.fork().getConnection().execute(`update "website_rule_attachments" set "left_offs_checked_at" = null where "sales_channel_id" = ?`, [channel]);
+        expect(await countOf(channel)).toBeNull();
+        expect((await leftOff(channel)).body.data).toEqual({ items: [], hidden: 0, checkedAt: null, page: 1, pageSize: 20, total: 0 });
+        await websiteRules(h).reconcileAll();
+        expect(await countOf(channel)).toBe(1);
+
+        const epochs = createPresenceEpochs(h.redis);
+        await epochs.bumpPresenceEpoch();
+        expect(await countOf(channel)).toBeNull();
+        expect((await leftOff(channel)).body.data).toMatchObject({ items: [], checkedAt: null });
+        await epochs.markReconciled(await epochs.presenceEpoch());
+        expect(await countOf(channel)).toBe(1);
+      });
+
+      it('forgets them when the rule is detached, and answers 404 for a channel without a rule', async () => {
+        const { channel } = await takenKey('wr-left-off-detach');
+        await follow(channel);
+        expect((await call(h, 'DELETE', `/website-rules/attachments/${channel}`)).status).toBe(204);
+        const rows = await h.orm.em.fork().getConnection().execute(`select 1 from "website_rule_left_offs" where "sales_channel_id" = ?`, [channel]);
+        expect(rows).toEqual([]);
+        for (const id of [channel, 'not-a-channel']) expect((await leftOff(id)).status).toBe(404);
+      });
     });
 
     it('counts per channel, then applies exactly the snapshot', async () => {

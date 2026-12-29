@@ -45,7 +45,7 @@ type Row = Record<string, unknown>;
 function matches(row: Row, where: Row): boolean {
   return Object.entries(where).every(([key, value]) => {
     if (key === '$or') return (value as Row[]).some((branch) => matches(row, branch));
-    return row[key] === value;
+    return (row[key] ?? null) === (value ?? null);
   });
 }
 
@@ -86,6 +86,11 @@ function memoryEms(stored: Map<unknown, Row[]>) {
         if (at >= 0) rows.splice(at, 1);
       }
       return this;
+    },
+    nativeUpdate: async (entity: unknown, where: Row, data: Row) => {
+      const rows = table(entity).filter((row) => matches(row, where));
+      rows.forEach((row) => Object.assign(row, data));
+      return rows.length;
     },
     flush: async () => undefined,
   };
@@ -512,6 +517,8 @@ describe('a return shipment write is a Command (#2474)', () => {
     ]);
     expect(h.table(ReturnShipment)).toEqual([expect.objectContaining({ id: shipment.id, status: 'received' })]);
     expect(rc['statusCode']).toBe('received');
+    expect(rc['returnProofAt']).toEqual(new Date(shipment.createdAt));
+    expect(rc['goodsReceivedAt']).toBeInstanceOf(Date);
   });
 
   it('records nothing for a shipment of a case it cannot find', async () => {

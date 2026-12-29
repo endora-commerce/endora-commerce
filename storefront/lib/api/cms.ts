@@ -1,6 +1,6 @@
 import { CMS_STOREFRONT_CACHE_TAGS } from '@endora-commerce/contracts';
 import type {
-  CmsPageIndexEntry,
+  CmsPageIndexResponse,
   CmsResolvedBlockByCode,
   CmsResolvedHook,
   CmsResolvedPage,
@@ -126,39 +126,40 @@ export async function getCmsHookByCode(
 
 /** How long this process keeps a closed channel's answer: the Data Cache's own window. */
 const CLOSED_CHANNEL_TTL_MS = 60_000;
-const closedChannelPages = new Map<string, { until: number; pages: readonly CmsPageIndexEntry[] }>();
+const closedChannelPages = new Map<string, { until: number; index: CmsPageIndexResponse }>();
 
 /**
- * The published pages of the request's sales channel that have one of `slugs`, on the channel or in
- * one of their languages, each with its address in every language it is served in. The answer is the
- * same for everyone the channel admits and names every language, so it is kept once per channel.
+ * What the footer needs of the request's sales channel: the published pages that have one of `slugs`,
+ * on the channel or in one of their languages, each with its address in every language it is served in,
+ * and the pages the operator chose (`footer`, absent from an older backend). The answer is the same
+ * for everyone the channel admits and names every language, so it is kept once per channel.
  *
  * - **An open channel** (`anonymousAccess`): one Data Cache entry; the backend drops `pageIndex`
- *   whenever a page is saved, published, withdrawn or moved.
+ *   whenever a page is saved, published, withdrawn or moved, or the footer's choice is saved.
  * - **A closed channel** refuses the anonymous read, and a refusal is not cached. It is read as the
  *   buyer, and this process keeps the answer for a minute, so a change shows within that time. Without
  *   a session nothing is read and nothing kept is shown.
  */
-export async function getCmsPagesBySlugs(
+export async function getCmsFooterIndex(
   slugs: readonly string[],
   ctx: RequestContext,
   anonymousAccess: boolean,
-): Promise<readonly CmsPageIndexEntry[]> {
-  const path = `/api/v1/cms/pages/by-channel?${new URLSearchParams({ slugs: slugs.join(',') }).toString()}`;
+): Promise<CmsPageIndexResponse> {
+  const path = `/api/v1/cms/pages/by-channel?${new URLSearchParams({ slugs: slugs.join(','), footer: '1' }).toString()}`;
   const read = async (options: FetchOptions) =>
-    (await apiGetForViewer<{ data: { pages: CmsPageIndexEntry[] } }>(
+    (await apiGetForViewer<{ data: CmsPageIndexResponse }>(
       path,
       { salesChannelCode: ctx.salesChannelCode, ...(anonymousAccess ? {} : { viewerSession: ctx.viewerSession }) },
       options,
-    )).data.pages;
+    )).data;
   if (anonymousAccess) return await read({ revalidate: 60, tags: [CMS_STOREFRONT_CACHE_TAGS.pageIndex] });
-  if (!ctx.viewerSession) return [];
+  if (!ctx.viewerSession) return { pages: [] };
 
   // Only an answer is kept, never a refusal, so the keys are the shop's own channels.
   const key = `${ctx.salesChannelCode ?? ''} ${path}`;
   const kept = closedChannelPages.get(key);
-  if (kept && Date.now() < kept.until) return kept.pages;
-  const pages = await read({});
-  if (ctx.salesChannelCode) closedChannelPages.set(key, { until: Date.now() + CLOSED_CHANNEL_TTL_MS, pages });
-  return pages;
+  if (kept && Date.now() < kept.until) return kept.index;
+  const index = await read({});
+  if (ctx.salesChannelCode) closedChannelPages.set(key, { until: Date.now() + CLOSED_CHANNEL_TTL_MS, index });
+  return index;
 }

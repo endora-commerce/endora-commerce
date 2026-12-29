@@ -286,9 +286,9 @@ export const projectsApi = {
     return apiClient.delete<void>(`${BASE}/${projectId}/links/${linkId}`);
   },
 
-  /** The Project a record is in; rejects with 404 when it is in none the reader may see. */
-  projectOfRecord(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary> {
-    return data(apiClient.get<{ data: ProjectSummary }>(`${BASE}/records/${kind}/${recordId}/project`));
+  /** The Project a record is in; `null` when it is in none the reader may see. */
+  projectOfRecord(kind: ProjectPanelRecordKind, recordId: string): Promise<ProjectSummary | null> {
+    return data(apiClient.get<{ data: ProjectSummary | null }>(`${BASE}/records/${kind}/${recordId}/project`));
   },
 
   /**

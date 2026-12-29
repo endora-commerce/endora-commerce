@@ -26,6 +26,7 @@ interface StubEntry {
   actorAdminUserId: string | null;
   stateBefore: unknown;
   stateAfter: unknown;
+  callerSource?: string;
 }
 
 function entry(index: number, before: unknown, after: unknown): StubEntry {
@@ -147,6 +148,22 @@ describe('OpportunityHistoryService — the reach of a history (second review)',
     const { service, query } = build(many(PORT_CAP + 100));
     await readAll(service);
     for (const [filter] of query.mock.calls) expect(filter.limit).toBeLessThanOrEqual(PORT_CAP);
+  });
+});
+
+describe('OpportunityHistoryService — the caller an entry names (issue #2720)', () => {
+  it('serves the code beside the actor, and leaves an Opportunity’s own origin where it is', async () => {
+    const { service } = build([
+      { ...entry(0, { title: 'A' }, { title: 'B' }), callerSource: 'erp.sync' },
+      entry(1, { title: 'A' }, { title: 'B', source: 'erp.sync' }),
+      { ...entry(2, null, { source: 'order' }), action: 'crm.opportunity.create' },
+    ]);
+    const { data } = await service.list(OPPORTUNITY, { limit: 50 });
+    expect(data.map((row) => [row.callerSource, row.after])).toEqual([
+      ['erp.sync', { title: 'B' }],
+      ['erp.sync', { title: 'B' }],
+      [null, { source: 'order' }],
+    ]);
   });
 });
 

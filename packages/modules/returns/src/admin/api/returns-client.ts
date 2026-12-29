@@ -5,6 +5,7 @@ import type {
   BulkTransitionResult,
   ReturnCaseCommentDto,
   ClosedCaseRefund,
+  ReturnRefundPayout,
   ClosedCaseRefundStatementRequest,
   CorrectionReplacement,
   SettlementRequest,
@@ -13,6 +14,10 @@ import type {
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  MarkConsumerWithdrawalRequest,
+  WithdrawalReceivedAtRequest,
+  RecordRefundAccountRequest,
+  RefundAccount,
   ReturnNotificationHealth,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
@@ -102,6 +107,9 @@ export const returnsClient = {
     },
   ): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #905 — `paidOut: false` takes the confirmation back. */
+  recordRefundPayout: (id: string, paidOut: boolean): Promise<ReturnRefundPayout> =>
+    unwrap(apiClient.put<Wrap<ReturnRefundPayout>>(`/api/v1/admin/returns/${id}/refund-payout`, { paidOut })),
   /** Issue #3419 — the unconfirmed refund of a case that has ended; `null` when there is nothing to say. */
   closedCaseRefund: (id: string): Promise<ClosedCaseRefund | null> =>
     unwrap(apiClient.get<Wrap<ClosedCaseRefund | null>>(`/api/v1/admin/returns/${id}/refund-statement`)),
@@ -130,6 +138,25 @@ export const returnsClient = {
     unwrap(apiClient.post<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`, body)),
   revokeAlternativeConsent: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/alternative-consent`)),
+
+  // The deadline to reimburse a consumer's withdrawal (issue #905)
+  setWithdrawalReceivedAt: (id: string, body: WithdrawalReceivedAtRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/withdrawal-received-at`, body)),
+  /** `null` puts the case back into the deadline. */
+  setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
+  // A return marked as a consumer's withdrawal (issue #3722); sent again, it corrects the mark.
+  markConsumerWithdrawal: (id: string, body: MarkConsumerWithdrawalRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`, body)),
+  unmarkConsumerWithdrawal: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`)),
+  // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
+  refundAccount: (id: string): Promise<RefundAccount> =>
+    unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
+  recordRefundAccount: (id: string, body: RecordRefundAccountRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`, body)),
+  clearRefundAccount: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/refund-account`)),
 
   /**
    * The payment methods a refund can name, so the settlement form offers names

@@ -39,8 +39,8 @@ const ADMIN_COOKIE = { b2b_session: 'stub-admin-session' };
 
 const SENTENCES = {
   CART_APPROVAL_NOT_REQUIRED: {
-    en: 'Your role lets you place orders without approval, so this cart does not need to be sent for approval. Place the order directly.',
-    pl: 'Twoja rola pozwala składać zamówienia bez akceptacji, więc tego koszyka nie trzeba wysyłać do akceptacji. Złóż zamówienie bezpośrednio.',
+    en: 'This cart needs no approval, so it does not have to be sent. Place the order directly.',
+    pl: 'Ten koszyk nie wymaga akceptacji, więc nie trzeba go wysyłać. Złóż zamówienie bezpośrednio.',
   },
   CART_APPROVAL_ALREADY_SUBMITTED: {
     en: 'This cart has already been sent for approval.',

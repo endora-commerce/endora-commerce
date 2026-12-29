@@ -11,8 +11,8 @@ import type {
   PromotionCodePort,
 } from '@endora-commerce/contracts';
 import type { CartApprovalService } from './cart-approval-service.js';
-import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
-import { resolveCartCustomerGroupId } from './customer-group-resolver.js';
+import { couponBuyerOf, type CartCouponCheck, type DroppedCoupon } from './cart-coupon-check.js';
+import { resolvePromotionGroupId } from './customer-group-resolver.js';
 import { cartGoodsGross, cartShortfall } from './cart-money.js';
 
 /**
@@ -115,22 +115,13 @@ export class CartCouponService {
    * otherwise the buyer and its effective group.
    */
   private async promotionBuyerOf(cart: Cart): Promise<{ organizationId: string | null; customerGroupId: string | null }> {
-    if (cart.buyingForTerms === 'payer' && cart.buyingForOrganizationId) {
-      const payer = await this.organizations.findById(cart.buyingForOrganizationId);
-      return { organizationId: cart.buyingForOrganizationId, customerGroupId: payer?.customerGroupId ?? null };
-    }
-    return { organizationId: cart.organizationId ?? null, customerGroupId: await this.customerGroupIdFor(cart) };
-  }
-
-  /** The buyer's effective group: their own, else their Organization's. */
-  private customerGroupIdFor(cart: Cart): Promise<string | null> {
-    return resolveCartCustomerGroupId(
-      { customerAccounts: this.customerAccounts, organizations: this.organizations },
-      {
-        customerAccountId: cart.customerAccountId ?? null,
-        organizationId: cart.organizationId ?? null,
-      },
-    );
+    return {
+      organizationId: couponBuyerOf(cart).organizationId,
+      customerGroupId: await resolvePromotionGroupId(
+        { customerAccounts: this.customerAccounts, organizations: this.organizations },
+        cart,
+      ),
+    };
   }
 
   /**
@@ -170,7 +161,7 @@ export class CartCouponService {
     // drop response (the snapshot's eligibility filter inside applyToCart
     // is opaque to callers, so we re-implement the precondition checks
     // here for the reason mapping).
-    const promotion = await this.promotionCodes.resolveByCode(code);
+    const promotion = await this.promotionCodes.resolveByCode(code, couponBuyerOf(managedCart));
     if (!promotion) {
       return { outcome: 'dropped', reason: 'invalid_code' };
     }
@@ -186,6 +177,10 @@ export class CartCouponService {
     if (promotion.organizationId && promotion.organizationId !== buyer.organizationId) {
       return { outcome: 'dropped', reason: 'wrong_organization' };
     }
+    if (promotion.customerGroupId && promotion.customerGroupId !== buyer.customerGroupId) {
+      return { outcome: 'dropped', reason: 'wrong_customer_group' };
+    }
+    if (promotion.refusal) return { outcome: 'dropped', reason: promotion.refusal };
 
     const items = await em.find(CartItem, { cartId: managedCart.id });
     const gross = cartGoodsGross(items, taxRates);
@@ -225,7 +220,8 @@ export class CartCouponService {
       }),
       deliveryTotal: 0,
       promotionCode: code,
-      customerAccountId: cart.customerAccountId ?? null,
+      salesChannelId: managedCart.salesChannelId ?? null,
+      customerAccountId: managedCart.customerAccountId ?? null,
     };
 
     const application = await this.promotionService.applyToCart(snapshot);
@@ -261,7 +257,7 @@ export class CartCouponService {
    */
   async computeApplication(
     cart: Cart,
-    items: CartItem[],
+    items: ReadonlyArray<Pick<CartItem, 'id' | 'productId' | 'variantId' | 'quantity' | 'unitPrice' | 'currency'>>,
     taxRates?: ReadonlyMap<string, number> | null,
   ): Promise<PromotionApplication> {
     const currency = items[0]?.currency ?? 'PLN';

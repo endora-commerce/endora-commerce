@@ -69,10 +69,10 @@ const SUBJECTS: readonly Subject[] = [
   { module: 'delivery_methods', actions: ['open-delivery-methods'], axis: 'deactivated' },
   { module: 'megamenu', actions: ['edit-megamenu'], axis: 'deactivated' },
   // `specs/180-off-platform-complaints/` adds `return-clauses` (contracts/settings-emails-events.md §8),
-  // issue #3412 `corrections-to-issue`.
+  // issue #3412 `corrections-to-issue`, issue #905 `returns-refund-due`.
   {
     module: 'returns',
-    actions: ['corrections-to-issue', 'open-returns', 'return-clauses', 'return-statuses'],
+    actions: ['corrections-to-issue', 'open-returns', 'return-clauses', 'return-statuses', 'returns-refund-due'],
     axis: 'deactivated',
   },
 ];

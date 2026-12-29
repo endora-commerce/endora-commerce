@@ -54,7 +54,7 @@ describe('216 — the products file round-trips its SEO columns (T046)', () => {
   const exported = async (columns = 'all') => {
     const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/export/products.csv?columns=${columns}`, cookies: ADMIN });
     expect(res.statusCode, res.body.slice(0, 300)).toBe(200);
-    expect(res.body.startsWith('\uFEFF')).toBe(columns !== 'catalog');
+    expect(res.body.lastIndexOf('\uFEFF')).toBe(0);
     const [header, ...rows] = parseCsv(res.body);
     const skuAt = header!.indexOf('sku');
     return { header: header!, rows: rows.filter((row) => skus.includes(row[skuAt]!)) };

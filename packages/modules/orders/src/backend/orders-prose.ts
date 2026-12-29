@@ -30,6 +30,10 @@ export const ORDERS_PROSE_EN = {
   'email.orderConfirmation.summary': 'Summary:',
   'email.orderConfirmation.shippingAddress': 'Shipping address:',
   'email.orderConfirmation.billingAddress': 'Billing address:',
+  // Issue #3670 — under the first lines of a long order.
+  'email.moreLines.count.one': 'There is {count} more line.',
+  'email.moreLines.count.other': 'There are {count} more lines.',
+  'email.moreLines.link': 'See the whole order',
 } as const;
 
 export type OrdersProseKey = keyof typeof ORDERS_PROSE_EN;
@@ -42,6 +46,15 @@ export type ProseParams = Record<string, string | number>;
  */
 export type OrdersTranslate = (
   key: string,
+  language: TranslationLanguage,
+  params?: ProseParams,
+  options?: TranslateOptions,
+) => Promise<string>;
+
+/** The same service's `translatePlural`: the form of `<key>.<category>` that `count` takes. */
+export type OrdersTranslatePlural = (
+  key: string,
+  count: number,
   language: TranslationLanguage,
   params?: ProseParams,
   options?: TranslateOptions,

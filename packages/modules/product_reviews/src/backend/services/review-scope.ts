@@ -99,6 +99,16 @@ export class ReviewScope {
     };
   }
 
+  /** Whether lists of products on the channel show ratings: asked at every listing, so nothing else is read. */
+  async listingStarsShown(channelId: string): Promise<boolean> {
+    assertChannel(channelId);
+    const [offered, listingStars] = await Promise.all([
+      this.deps.settings.get(CODES.CHANNEL_ENABLED, channelId, z.boolean()),
+      this.deps.settings.get(CODES.LISTING_STARS, channelId, z.boolean()),
+    ]);
+    return offered && listingStars;
+  }
+
   /** The channels whose reviews a read on `channelId` shows: never empty, always holding `channelId`. */
   async poolOf(channelId: string): Promise<string[]> {
     assertChannel(channelId);

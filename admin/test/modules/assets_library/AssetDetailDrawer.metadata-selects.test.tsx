@@ -146,7 +146,7 @@ describe('AssetDetailDrawer — visibility', () => {
     await user.click(
       within(dialog).getByRole('button', { name: core('common.statusChange.confirm', { status: en('visibility.public') }) }),
     );
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The asset changed meanwhile.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('The asset changed meanwhile.'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 

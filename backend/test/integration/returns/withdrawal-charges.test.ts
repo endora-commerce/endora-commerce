@@ -477,6 +477,21 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
     ]);
   });
 
+  it('a business customer’s return marked as a consumer withdrawal refunds the delivery (#3722)', async () => {
+    const { orderId, item } = await seedOrder({ buyer: 'business' });
+    const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }], { buyer: 'business' });
+    expect((await prefill(rc.id)).charges?.delivery).toBeUndefined();
+    const marked = await h.app.inject({
+      method: 'PUT',
+      url: `/api/v1/admin/returns/${rc.id}/consumer-withdrawal-mark`,
+      cookies: ADMIN_COOKIE,
+      payload: { receivedOn: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Warsaw' }).format(new Date()), reason: 'Sole trader, e-mail' },
+    });
+    expect(marked.statusCode, marked.body).toBe(200);
+    expect((await prefill(rc.id)).charges?.delivery).toMatchObject({ cap: 15.99, approved: 15.99 });
+    expect((await settle(rc.id)).totalRefundAmount).toBe(138.99);
+  });
+
   it('a business customer’s full return is unchanged: 123.00, the delivery stays', async () => {
     const { orderId, item } = await seedOrder({ buyer: 'business' });
     const rc = await openCase(orderId, [{ orderItemId: item, quantity: 2 }], { buyer: 'business' });

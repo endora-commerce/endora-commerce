@@ -1,0 +1,112 @@
+---
+title: "Consumer withdrawals: a guide for the shop"
+description: What the shop's staff do when a consumer withdraws from a contract, what the platform does by itself, and how to put the instruction and the model form in the order confirmation.
+sidebar_label: Consumer withdrawals (guide)
+---
+
+# Consumer withdrawals: a guide for the shop
+
+A consumer who buys online may withdraw from the contract within 14 days of receiving the goods, without giving a
+reason. This page says what the platform does by itself and what stays with the shop. The technical description is
+in [Returns](./returns.md#consumer-withdrawal).
+
+## What the platform does {#what-the-platform-does}
+
+- **It takes the withdrawal.** A private person signed in to the account that placed the order can withdraw from the
+  whole order or from chosen products, also before delivery. The button *Withdraw from contract here* is on the page
+  of the order and in the order confirmation e-mail. A link in the footer of the shop leads to the choice of the
+  order.
+- **It confirms it at once.** The customer gets an e-mail with their statement and its date and time.
+- **It asks for an account number where one is needed.** When the money cannot go back the way it was paid, the form
+  asks for a bank account number and for consent to a bank transfer. For an order paid by bank transfer it asks only
+  for the number. Both are optional and never stop the withdrawal.
+- **It counts the refund deadline.** The case shows by when the consumer has to be refunded. Administrators who may
+  view returns get a notification three days before the date and another when it has passed. They get none while the
+  shop may still wait for the goods. **Refunds due to consumers** in the command palette (⌘K or Ctrl+K) opens the
+  list of what is due.
+- **It lets the customer change their mind.** A customer who cancels the withdrawal gets an e-mail that the contract
+  stands, and may withdraw again while the period runs.
+
+## What the shop does {#what-the-shop-does}
+
+### Check a withdrawal sent after the 14 days {#late-withdrawal}
+
+The platform does not know the day of delivery. It counts the 14 days from the day you completed the order, and
+accepts withdrawals for 7 more days, because the parcel may have arrived later. If your shop's own return period is
+longer than 14 days, the 7 days follow that period.
+
+When a withdrawal comes after the 14 days, the **Consumer withdrawal** panel of the open case says when they ended:
+
+- **Before you refuse it**, look up in the parcel's tracking when the customer received the goods. The 14 days run
+  from that day.
+- **When your shop's own return period was still running**, the panel says that instead.
+
+The panel says this only of a withdrawal the customer sent from their own account. For a return filed another way,
+compare the dates yourself.
+
+To keep the dates close to the truth, complete an order when the goods have been delivered, not when they are sent.
+
+### Mark a withdrawal that came by e-mail or letter {#withdrawal-mark}
+
+The form is not offered to company accounts, so a statement about a company's order reaches you by e-mail or letter.
+Whether the customer has a consumer's right to withdraw is yours to judge. When you treat the statement as a consumer's
+withdrawal:
+
+1. Open the return. If there is none yet, it has to be filed first.
+2. In the card **Case**, choose **Mark as a consumer withdrawal**.
+3. Enter the day you received the statement, and the reason: why, and where the statement is kept.
+
+The case then has the refund deadline, counted from that day, and the notifications before it ends. Another resolution
+than a refund needs the consumer's consent. The customer gets no e-mail about the mark.
+
+You can change the day or the reason, or undo the mark, until the case is settled or money has moved for it. Undoing it
+also deletes the consents and the account number recorded for the refund.
+
+### Refund in time {#refund-in-time}
+
+- Refund the customer within 14 days of receiving the withdrawal. You may wait until the goods arrive, or the proof
+  that they were sent back.
+- Mark the goods as received, or record the tracking number of the parcel sent back. Until then the case waits for
+  the goods, and nobody is notified.
+- When you send a refund yourself, for example by bank transfer, choose **Mark as paid out** on the case afterwards.
+  Until then the refund counts as not made.
+- When a withdrawal reached you by e-mail before it was filed, choose **Set an earlier date received** on the case.
+  The deadline is then counted from that day.
+
+### Inform the customers {#inform-customers}
+
+- Describe the withdrawal function in your shop's terms. State the statutory period only. The 7 extra days are there
+  because the platform does not know the day of delivery, and are no promise to the customer.
+- Keep giving customers the statutory instruction on withdrawal and the model withdrawal form, also in the order
+  confirmation. The function in the shop does not replace them.
+
+## The instruction and the model form in the order confirmation {#order-confirmation}
+
+You can add both to the e-mail yourself. You need the permission to edit transactional e-mails.
+
+1. Open **Messaging → Transactional emails** and choose **Order confirmation**.
+2. Choose the **Language**.
+3. Add a **Rich text** block above the footer and paste the text of the instruction and of the model form.
+4. Put `{{if order.withdrawalUrl}}` before the first word and `{{/if}}` after the last one. The text then appears only
+   in the confirmation of a consumer's order. Without them, companies get it too.
+5. Keep the button *Withdraw from contract here*.
+6. Choose **Preview email**, check the text, and save.
+7. **Repeat this for every language your shop uses.** A sales channel with its own version of the e-mail needs the
+   block there as well.
+
+Good to know:
+
+- **Paste the text rather than only a link.** A linked page can change after the order, while the e-mail stays with
+  the customer as it was. You can add a link beside the text.
+- A file cannot be attached to this e-mail.
+- **Your saved version stays as you saved it.** Later changes to the e-mail that comes with the platform do not reach
+  it. If your shop already had its own version before the withdrawal function came, it has no button: add a button
+  block with the label *Withdraw from contract here* and `{{var order.withdrawalUrl}}` as its address. The block is
+  left out of a company's e-mail.
+
+## The law in brief {#law}
+
+The withdrawal function is required by art. 11a of Directive 2011/83/EU, added by Directive (EU) 2023/2673. It
+applies in the European Union from 19 June 2026. Poland is still preparing its act, so the requirements may change.
+
+This page describes the product and is not legal advice.

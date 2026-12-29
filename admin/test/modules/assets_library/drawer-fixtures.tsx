@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi, type Mock } from 'vitest';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
-import type { AssetDetail } from '@endora-commerce/contracts';
+import type { AssetAccessCounts, AssetDetail, AssetQrCodeState } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 
@@ -69,6 +69,24 @@ export function refusal(status: number, code: string, message: string, details?:
   return new ApiError(status, { error: { code, message, ...(details ? { details } : {}) } } as never);
 }
 
+export const CHANNEL_ID = '5a1d0f3e-9c2b-4d7a-8b6e-0f1e2d3c4b5a';
+
+/** What the drawer reads of an asset's QR code: none made, one channel with a shop address. */
+export function qrState(over: Partial<AssetQrCodeState> = {}): AssetQrCodeState {
+  return {
+    code: null,
+    createdAt: null,
+    addresses: [
+      { channelId: CHANNEL_ID, channelCode: 'b2b', channelName: { 'en-US': 'Wholesale' }, systemDefault: true, url: 'https://shop.example.test' },
+    ],
+    ...over,
+  };
+}
+
+export function accessCounts(over: Partial<AssetAccessCounts> = {}): AssetAccessCounts {
+  return { timeZone: 'UTC', firstDay: null, totals: { qr: 0, direct: 0 }, days: [], directCoverage: 'all', ...over };
+}
+
 export interface MockClient {
   getAsset: Mock;
   patchAsset: Mock;
@@ -77,6 +95,11 @@ export interface MockClient {
   restorePreviousVersion: Mock;
   setPermalink: Mock;
   removePermalink: Mock;
+  getQrCode: Mock;
+  createQrCode: Mock;
+  getQrCodeImage: Mock;
+  checkQrCode: Mock;
+  getAccessCounts: Mock;
 }
 
 export function mockClient(): MockClient {
@@ -88,6 +111,11 @@ export function mockClient(): MockClient {
     restorePreviousVersion: vi.fn(),
     setPermalink: vi.fn(),
     removePermalink: vi.fn(),
+    getQrCode: vi.fn().mockResolvedValue(qrState()),
+    createQrCode: vi.fn(),
+    getQrCodeImage: vi.fn().mockResolvedValue(new Blob(['<svg/>'])),
+    checkQrCode: vi.fn().mockResolvedValue('opens'),
+    getAccessCounts: vi.fn().mockResolvedValue(accessCounts()),
   };
 }
 

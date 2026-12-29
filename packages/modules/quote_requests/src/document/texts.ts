@@ -126,7 +126,8 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
     notes: 'Notes',
     details: 'Details',
     emptyLines: 'This quote has no lines.',
-    netPricesNote: 'Prices are net unless stated otherwise.',
+    netPricesNote:
+      'Prices are net unless stated otherwise. The VAT on the order may change with the billing address or the payer.',
     attributeSample: 'Example',
     sample: {
       headerNote: 'One delivery to the warehouse address. Please confirm by the end of the week.',
@@ -195,7 +196,8 @@ export const QUOTE_DOCUMENT_TEXTS: Readonly<Record<QuoteDocumentLanguage, QuoteD
     notes: 'Uwagi',
     details: 'Szczegóły',
     emptyLines: 'Ta oferta nie ma pozycji.',
-    netPricesNote: 'Ceny netto, o ile nie zaznaczono inaczej.',
+    netPricesNote:
+      'Ceny netto, o ile nie zaznaczono inaczej. VAT w zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
     attributeSample: 'Przykład',
     sample: {
       headerNote: 'Dostawa jednorazowa na adres magazynu. Prosimy o potwierdzenie do końca tygodnia.',

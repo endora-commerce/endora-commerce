@@ -21,6 +21,7 @@ import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { organizationMoveAuditState } from '../services/customer-account-audit-state.js';
+import { markAccountValuesBeforeMove } from '../services/customer-account-value-store.js';
 import {
   entityManagerAccountRoleStore,
   lockOrganizations,
@@ -378,6 +379,7 @@ export function makeChangeOrganizationCommand(
       account.organizationId = to;
       account.organizationRoleId = role;
       await em.flush();
+      if (before.organizationId !== to) await markAccountValuesBeforeMove(em, account.id);
 
       // 9. A tenant move by name: the Organization ids stay out of the audit log (D-288).
       const { stateBefore, stateAfter } = organizationMoveAuditState(before, {

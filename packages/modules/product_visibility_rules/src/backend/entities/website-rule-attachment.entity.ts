@@ -9,7 +9,7 @@ import { GlobalEntity } from '@endora-commerce/platform/tenancy';
 @GlobalEntity()
 @Entity({ tableName: 'website_rule_attachments' })
 export class WebsiteRuleAttachment {
-  [OptionalProps]?: 'attachedAt';
+  [OptionalProps]?: 'attachedAt' | 'leftOffsCheckedAt';
 
   @PrimaryKey({ type: 'uuid' })
   salesChannelId!: string;
@@ -23,4 +23,8 @@ export class WebsiteRuleAttachment {
   /** The rule version whose preview was applied. */
   @Property({ type: 'integer' })
   appliedRuleVersion!: number;
+
+  /** When every product was last checked against the rule (`website_rule_left_offs`); `null` — not yet. */
+  @Property({ type: 'datetime', columnType: 'timestamptz', nullable: true })
+  leftOffsCheckedAt?: Date | null;
 }

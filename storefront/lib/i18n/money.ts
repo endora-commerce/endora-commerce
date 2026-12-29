@@ -57,6 +57,14 @@ export interface FormatMoneyOptions {
  *                 locale so PLN renders as `1234,56 zł` regardless.
  * @param options  `{ unitPrice: true }` for a unit price (see {@link FormatMoneyOptions}).
  */
+/**
+ * Issue #943 — the formatters `formatMoney` has built, by locale, currency and places. Building one
+ * costs about 30 µs, and a 1,000-line quote formats thousands of amounts a render. Bounded: a few
+ * locales and currencies fill it; anything past the bound starts it again.
+ */
+const MONEY_FORMATTERS = new Map<string, Intl.NumberFormat>();
+const MONEY_FORMATTERS_MAX = 256;
+
 export function formatMoney(
   amount: number,
   currency: string,
@@ -66,11 +74,18 @@ export function formatMoney(
   const loc = locale && locale.trim() !== '' ? locale : localeForCurrency(currency);
   const digits = options.unitPrice && Number.isFinite(amount) ? unitPriceFractionDigits(amount) : 2;
   try {
-    return new Intl.NumberFormat(loc, {
-      style: 'currency',
-      currency,
-      ...(options.unitPrice ? { minimumFractionDigits: 2, maximumFractionDigits: digits } : {}),
-    }).format(amount);
+    const key = `${loc}|${currency}|${options.unitPrice ? digits : '-'}`;
+    let formatter = MONEY_FORMATTERS.get(key);
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(loc, {
+        style: 'currency',
+        currency,
+        ...(options.unitPrice ? { minimumFractionDigits: 2, maximumFractionDigits: digits } : {}),
+      });
+      if (MONEY_FORMATTERS.size >= MONEY_FORMATTERS_MAX) MONEY_FORMATTERS.clear();
+      MONEY_FORMATTERS.set(key, formatter);
+    }
+    return formatter.format(amount);
   } catch {
     // Unknown/invalid currency code — fall back to a plain number + code.
     return `${amount.toFixed(digits)} ${currency}`;

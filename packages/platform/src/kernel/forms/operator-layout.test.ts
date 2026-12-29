@@ -190,13 +190,15 @@ describe('validateOperatorLayout — what `set` refuses (T056, T089, FR-091, FR-
   });
 
   it('language-missing and too-long, per kind', () => {
-    expect(validate('widget.edit', [field({ key: 'kind', labels: { en: 'Kind' }, helps: { en: ' ', pl: 'x' } })])).toEqual([
+    // English alone is enough, and any other language may join it (issue #2599).
+    expect(validate('widget.edit', [field({ key: 'kind', labels: { en: 'Kind' }, helps: { en: 'Kind', de: 'Art' } })])).toEqual([]);
+    expect(validate('widget.edit', [field({ key: 'kind', labels: { pl: 'Rodzaj', de: 'Art' }, helps: { en: ' ', pl: 'x' } })])).toEqual([
       { path: 'fields.0.label', code: 'language-missing' },
       { path: 'fields.0.help', code: 'language-missing' },
     ]);
     expect(
       validate('widget.edit', [
-        field({ key: 'kind', labels: { en: 'x'.repeat(201), pl: 'ok' }, helps: { en: 'x'.repeat(280), pl: 'ok' }, placeholders: { en: 'ok', pl: 'x'.repeat(201) } }),
+        field({ key: 'kind', labels: { en: 'x'.repeat(201), pl: 'ok' }, helps: { en: 'x'.repeat(280), pl: 'ok' }, placeholders: { en: 'ok', de: 'x'.repeat(201) } }),
       ]),
     ).toEqual([
       { path: 'fields.0.label', code: 'too-long' },

@@ -19,6 +19,7 @@ import {
   type OrdersTranslate,
 } from '../orders-prose.js';
 import { paymentSurchargeOf } from '../payment-surcharge.js';
+import { ORDER_EMAIL_LINES_SHOWN, type OrderMoreLines } from './order-more-lines.js';
 
 /**
  * Order-confirmation e-mail (feature 034). Sent after a successful checkout.
@@ -71,6 +72,8 @@ export interface BuildOrderConfirmationEmailInput {
       adapter?: string;
       additionalPrice?: number;
     };
+    /** Issue #905 — where a consumer withdraws from the order; empty for anybody else. */
+    withdrawalUrl?: string;
     /** Adapter's e-mail renderer key (adapter.renderers.email), resolved by the caller. */
     paymentRendererKey: string | null;
     /** How to pay an order that awaits a bank transfer (issue #3302); absent for any other. */
@@ -99,6 +102,9 @@ export interface BuildOrderConfirmationEmailInput {
     deliveryAddress: OrderConfirmationAddress;
     billingAddress: OrderConfirmationAddress;
   };
+  /** Set when the e-mail shows only the first lines (issue #3670); absent, it shows them all. */
+  moreLines?: OrderMoreLines | null;
+  /** Every line of the order, also when the e-mail shows only the first. */
   items: Array<{
     productSnapshot: { sku: string; name: string };
     quantity: number;
@@ -237,11 +243,30 @@ export function buildOrderConfirmationVariables(
     currency,
   });
 
+  const { moreLines } = input;
+  const withdrawalUrl = order.withdrawalUrl ?? '';
+  const manyLines = items.length > ORDER_EMAIL_LINES_SHOWN;
+  const lines = items.map((it) => ({
+    name: it.productSnapshot.name,
+    sku: it.productSnapshot.sku,
+    quantity: it.quantity,
+    unitPrice: unitMoney(it.unitPrice, currency),
+    lineTotal: money(it.lineTotal, currency),
+    /** Alias used by EmailOrderSummary price column. */
+    price: money(it.lineTotal, currency),
+  }));
+
   const discountsText = discountLine(order, labels) ?? `  ${labels.none}`;
 
   return {
     order: {
       businessId: order.businessId,
+      // Always the address, for a text that places the button itself.
+      withdrawalUrl,
+      // Where the shipped text has it: above the lines when they are too many for a mail program to
+      // show what stands below them (issue #3670), else at the end. Never both.
+      withdrawalUrlAboveItems: manyLines ? withdrawalUrl : '',
+      withdrawalUrlBelowItems: manyLines ? '' : withdrawalUrl,
       currency,
       shippingLine,
       paymentLine,
@@ -249,15 +274,14 @@ export function buildOrderConfirmationVariables(
       summaryText: buildSummaryLines(order, labels).join('\n'),
       shippingAddressText: formatAddress(order.deliveryAddress, labels),
       billingAddressText: formatAddress(order.billingAddress, labels),
-      items: items.map((it) => ({
-        name: it.productSnapshot.name,
-        sku: it.productSnapshot.sku,
-        quantity: it.quantity,
-        unitPrice: unitMoney(it.unitPrice, currency),
-        lineTotal: money(it.lineTotal, currency),
-        /** Alias used by EmailOrderSummary price column. */
-        price: money(it.lineTotal, currency),
-      })),
+      // Always every line: a template may loop over it by hand.
+      items: lines,
+      // What the *Order summary* block shows instead on a long order (issue #3670).
+      firstItems: moreLines ? lines.slice(0, ORDER_EMAIL_LINES_SHOWN) : [],
+      moreItemsCount: moreLines ? lines.length - ORDER_EMAIL_LINES_SHOWN : 0,
+      moreItemsText: moreLines?.text ?? '',
+      moreItemsLinkText: moreLines?.linkText ?? '',
+      moreItemsUrl: moreLines?.url ?? '',
     },
     customer: { firstName: input.customerFirstName ?? '' },
   };
@@ -342,13 +366,16 @@ export function buildOrderConfirmationEmail(
   prose: OrderConfirmationProse = ORDER_CONFIRMATION_PROSE_EN,
   labels: OrderTotalsLabels = orderTotalsLabels(input.language),
 ): EmailMailerSendInput {
-  const { order, items } = input;
+  const { order, items, moreLines } = input;
   const currency = order.currency;
 
-  const productLines = items.map(
+  const productLines = (moreLines ? items.slice(0, ORDER_EMAIL_LINES_SHOWN) : items).map(
     (it) =>
       `  ${it.quantity} × ${it.productSnapshot.name} (${it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
   );
+  if (moreLines) {
+    productLines.push(`  ${moreLines.text}${moreLines.url ? ` ${moreLines.linkText}: ${moreLines.url}` : ''}`);
+  }
 
   const paymentLine = paymentText(order, renderers, prose);
 

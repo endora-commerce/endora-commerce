@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { ComponentConfig, Config, Data, Field, Plugin, PuckAction } from '@puckeditor/core';
+import type { ComponentConfig, Config, Data, Plugin, PuckAction } from '@puckeditor/core';
 // Not `puck.css`: that one imports a font from a foreign host, which the content policy refuses (#3069).
 import '@puckeditor/core/no-external.css';
 import type {
@@ -33,11 +33,10 @@ import {
   useLoadCompletionFilter,
   usePuckChrome,
 } from '@endora-commerce/page-builder-admin';
-import { countComponentNames, createColorField } from '@endora-commerce/page-builder-core';
+import { countComponentNames } from '@endora-commerce/page-builder-core';
 import {
   BlockRenderEnvironmentProvider,
   DocumentSampleProvider,
-  editorConfigFromDescriptor,
   neutralBlockPreview,
   type DocumentBlockEditorConfig,
 } from '@endora-commerce/page-builder-core/contributions';
@@ -59,6 +58,7 @@ import {
   saveTemplateContent,
   setDefaultTemplate,
 } from '../api.js';
+import { blockFieldText, documentBlockConfig, puckField } from '../block-config.js';
 import { coreBlockCanvas } from '../blocks/core-block-editors.js';
 import { DocumentCollectionsProvider } from '../blocks/items-table/index.js';
 import { FormerEnglishTextsNotice } from '../components/FormerEnglishTextsNotice.js';
@@ -102,27 +102,6 @@ const outlinePlugin: Plugin = {
     outline: ({ children }: { children: ReactNode }) => <PageBuilderOutline>{children}</PageBuilderOutline>,
   },
 };
-
-/** A descriptor field as a Puck field: colours get the picker, the rest map one to one. */
-function puckField(field: DocumentFieldDescriptor): Field {
-  const label = field.label ?? '';
-  switch (field.type) {
-    case 'color':
-      return createColorField({ label }) as Field;
-    case 'select':
-    case 'radio':
-      return (field.options?.length ?? 0) > 0
-        ? ({ type: field.type, label, options: [...(field.options ?? [])] } as Field)
-        : { type: 'text', label };
-    case 'number':
-      return { type: 'number', label };
-    case 'textarea':
-    case 'richtext':
-      return { type: 'textarea', label };
-    default:
-      return { type: 'text', label };
-  }
-}
 
 /** Declared defaults under stored props, so radios and selects show their value. */
 function hydrate(tree: Data, defaults: ReadonlyMap<string, Readonly<Record<string, unknown>>>): Data {
@@ -191,6 +170,15 @@ export function DocumentTemplateEditor(): ReactNode {
   /** The language left for one the template does not hold yet, with its canvas — what "Start from" copies. */
   const [copyFrom, setCopyFrom] = useState<{ language: string; tree: Data } | null>(null);
 
+  /** A page setting's name in the administrator's language; the descriptor's own for one with no text. */
+  const pageSettingText = useCallback(
+    (key: string, fallback: string): string => {
+      const text = t(`editor.pageSettings.${key}`);
+      return text === `document_templates.editor.pageSettings.${key}` ? fallback : text;
+    },
+    [t],
+  );
+
   const errorText = useCallback(
     (err: unknown, fallbackKey: string): string => {
       if (err instanceof ApiError) {
@@ -201,6 +189,24 @@ export function DocumentTemplateEditor(): ReactNode {
       return t(fallbackKey);
     },
     [t],
+  );
+
+  /** Why a save was refused: what is wrong with which field, where the answer says it (issue #3240). */
+  const saveErrorText = useCallback(
+    (err: unknown): string => {
+      const details = err instanceof ApiError ? err.envelope.error.details : undefined;
+      const facts = (details !== undefined && !Array.isArray(details) ? details : {}) as Readonly<Record<string, unknown>>;
+      if (facts['code'] === 'image_not_from_library') return t('errors.DOCUMENT_TEMPLATE_INVALID.image_not_from_library');
+      if (facts['code'] !== 'value_out_of_range') return errorText(err, 'editor.saveError');
+      const field = String(facts['field']);
+      const block = descriptor?.components.find((component) => component.name === facts['blockName']);
+      return t('errors.DOCUMENT_TEMPLATE_INVALID.value_out_of_range', {
+        field: block === undefined ? pageSettingText(field, field) : (blockFieldText(block, `fields.${field}.label`, translateIn) ?? block.fields[field]?.label ?? field),
+        min: Number(facts['min']),
+        max: Number(facts['max']),
+      });
+    },
+    [t, errorText, descriptor, pageSettingText, translateIn],
   );
 
   // The template, its type (with the sample) and the type's palette.
@@ -300,20 +306,11 @@ export function DocumentTemplateEditor(): ReactNode {
     const components: Record<string, ComponentConfig> = {};
     const core = (coreBlockCanvas.components ?? {}) as Record<string, DocumentBlockEditorConfig>;
     for (const component of descriptor.components) {
-      const fields = Object.fromEntries(
-        Object.entries(component.fields).map(([key, field]) => [key, field.type === 'color' ? { type: 'text' as const, label: field.label } : field]),
-      ) as Parameters<typeof editorConfigFromDescriptor>[0]['fields'];
       const editor =
         core[component.name] ??
         editors[component.name] ??
         ({ render: neutralBlockPreview(component.name, t('editor.standIn', { label: labelOf(component) })) } as DocumentBlockEditorConfig);
-      const config = editorConfigFromDescriptor({ fields, defaultProps: component.defaultProps }, editor) as ComponentConfig;
-      // Colour fields the descriptor declares get the picker unless the editor brought its own.
-      const puckFields = { ...(config.fields ?? {}) } as Record<string, Field>;
-      for (const [key, field] of Object.entries(component.fields)) {
-        if (field.type === 'color' && !(editor.fields && key in editor.fields)) puckFields[key] = puckField(field);
-      }
-      components[component.name] = { ...config, label: labelOf(component), fields: puckFields } as ComponentConfig;
+      components[component.name] = documentBlockConfig(component, editor, labelOf(component), translateIn);
     }
     // A stored block this type no longer offers or nothing renders: kept, editable as-is (FR-018).
     for (const name of storedNamesKey === '' ? [] : storedNamesKey.split('\n')) {
@@ -335,13 +332,24 @@ export function DocumentTemplateEditor(): ReactNode {
     const uncategorised = descriptor.components.filter((c) => !c.category).map((c) => c.name);
     if (uncategorised.length > 0) categories['blocks'] = { title: t('editor.otherBlocks'), components: uncategorised };
     categories['other'] = { ...(categories['other'] ?? {}), visible: false };
-    const rootFields = Object.fromEntries(Object.entries(descriptor.rootFields).map(([key, field]) => [key, puckField(field)]));
+    /** A page setting named in the administrator's language, a number with the values it takes (issue #3240). */
+    const pageField = (key: string, field: DocumentFieldDescriptor): DocumentFieldDescriptor => {
+      const name = pageSettingText(key, field.label ?? key);
+      return {
+        ...field,
+        label: field.min === undefined || field.max === undefined ? name : t('editor.fieldWithRange', { label: name, min: field.min, max: field.max }),
+        ...(field.options === undefined
+          ? {}
+          : { options: field.options.map((option) => ({ ...option, label: pageSettingText(`${key}.${option.value}`, option.label) })) }),
+      };
+    };
+    const rootFields = Object.fromEntries(Object.entries(descriptor.rootFields).map(([key, field]) => [key, puckField(pageField(key, field))]));
     return {
       components,
       categories,
       root: { fields: rootFields, defaultProps: { ...(type?.pageDefaults ?? {}) } },
     } as Config;
-  }, [descriptor, editors, storedNamesKey, labelOf, translateIn, t, type?.pageDefaults]);
+  }, [descriptor, editors, storedNamesKey, labelOf, pageSettingText, translateIn, t, type?.pageDefaults]);
 
   const save = useCallback(async (): Promise<boolean> => {
     if (!template || !canWrite) return false;
@@ -360,12 +368,12 @@ export function DocumentTemplateEditor(): ReactNode {
       return true;
     } catch (err) {
       if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') setConflict(true);
-      else setError(errorText(err, 'editor.saveError'));
+      else setError(saveErrorText(err));
       return false;
     } finally {
       setBusy(null);
     }
-  }, [template, canWrite, language, draft, t, errorText, status]);
+  }, [template, canWrite, language, draft, t, saveErrorText, status]);
 
   const listPath = template ? `/document-templates?type=${encodeURIComponent(template.documentType)}` : '/document-templates';
   const saveAndExit = useCallback(async (): Promise<void> => {

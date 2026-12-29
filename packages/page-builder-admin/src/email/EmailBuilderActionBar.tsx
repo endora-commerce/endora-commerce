@@ -1,16 +1,6 @@
 'use client';
 
-import { createPortal } from 'react-dom';
-import {
-  Children,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { Children, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { ActionBar } from '@puckeditor/core';
 import { LayoutGrid, Plus } from 'lucide-react';
 import {
@@ -18,81 +8,13 @@ import {
   addEmailColumnFitRow,
   applyEmailRowLayoutPreset,
   replaceEmailRowInData,
-  type EmailRowLayoutPresetId,
   type EmailRowProps,
 } from '@endora-commerce/email-components';
 import { usePageBuilderPuck } from '@endora-commerce/page-builder-core/editor';
-import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { useActionBarTarget } from '../chrome/action-bar-target.js';
+import { RowLayoutFlyout } from '../chrome/RowLayoutFlyout.js';
 import { QuickTooltip, wrapQuickTooltip } from '../chrome/QuickTooltip.js';
-
-function EmailRowLayoutFlyout({
-  anchorRef,
-  onClose,
-  onSelect,
-}: {
-  anchorRef: React.RefObject<HTMLElement | null>;
-  onClose: () => void;
-  onSelect: (presetId: EmailRowLayoutPresetId) => void;
-}): ReactElement | null {
-  const { t, tPlural } = useTranslationContext();
-  const [style, setStyle] = useState<CSSProperties>({ visibility: 'hidden' });
-  const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const anchor = anchorRef.current;
-    if (!anchor) return;
-    const doc = anchor.ownerDocument;
-    setPortalRoot(doc.body);
-    const rect = anchor.getBoundingClientRect();
-    setStyle({
-      position: 'fixed',
-      top: rect.bottom + 6,
-      left: rect.left,
-      zIndex: 9999,
-      visibility: 'visible',
-    });
-  }, [anchorRef]);
-
-  useEffect(() => {
-    const anchor = anchorRef.current;
-    const doc = anchor?.ownerDocument ?? document;
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node;
-      if (menuRef.current?.contains(target) || anchorRef.current?.contains(target)) return;
-      onClose();
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    doc.addEventListener('pointerdown', onPointerDown);
-    doc.addEventListener('keydown', onKeyDown);
-    return (): void => {
-      doc.removeEventListener('pointerdown', onPointerDown);
-      doc.removeEventListener('keydown', onKeyDown);
-    };
-  }, [anchorRef, onClose]);
-
-  if (!portalRoot) return null;
-
-  return createPortal(
-    <div ref={menuRef} className="pb-row-action-flyout" style={style} role="menu">
-      <p className="pb-row-action-flyout__heading">{t('core', 'pageBuilder.rowActions.heading')}</p>
-      {EMAIL_ROW_LAYOUT_PRESETS.map((preset) => (
-        <button
-          key={preset.id}
-          type="button"
-          className="pb-row-action-flyout__item"
-          onClick={(): void => onSelect(preset.id)}
-        >
-          {tPlural('core', 'pageBuilder.rowLayout.columns', preset.spans.length)}
-        </button>
-      ))}
-    </div>,
-    portalRoot,
-  );
-}
 
 function EmailRowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
   const dispatch = usePageBuilderPuck((s) => s.dispatch);
@@ -135,8 +57,9 @@ function EmailRowActionBarExtras({ rowId }: { rowId: string }): ReactElement {
         </QuickTooltip>
       </span>
       {layoutOpen ? (
-        <EmailRowLayoutFlyout
+        <RowLayoutFlyout
           anchorRef={layoutAnchorRef}
+          presets={EMAIL_ROW_LAYOUT_PRESETS}
           onClose={(): void => setLayoutOpen(false)}
           onSelect={(presetId): void =>
             applyRow((props) => applyEmailRowLayoutPreset(props, presetId))

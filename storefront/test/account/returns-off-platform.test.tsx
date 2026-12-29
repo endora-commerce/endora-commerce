@@ -48,6 +48,7 @@ vi.mock('../../lib/api/returns', () => ({
     { id: 'r-complaint', label: { 'en-US': 'Defective', en: 'Defective' }, appliesTo: 'complaint', isActive: true, weight: 1 },
     { id: 'r-return', label: { en: 'Changed my mind' }, appliesTo: 'return', isActive: true, weight: 2 },
   ],
+  getWithdrawalAvailability: async () => ({ available: false }),
   getReturnable: async () => ({ eligible: true, freeReturnEligible: false, lines: returnableLines }),
 }));
 

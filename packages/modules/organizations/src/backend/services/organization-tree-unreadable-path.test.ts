@@ -101,7 +101,7 @@ describe('OrganizationTreeService — reads fail closed on an unreadable path [u
 
   it('subtreeNodes of such a row is that row alone, at depth 0', async () => {
     const { tree, issued } = serviceOver({ path: '' });
-    const nodes = await tree.subtreeNodes(A);
+    const nodes = await tree.subtreeNodes(A, () => true);
     expect(nodes.map((n) => n.id)).toEqual([A]);
     expect(nodes[0]?.depth).toBe(0);
     expect(prefixScans(issued)).toEqual([]);

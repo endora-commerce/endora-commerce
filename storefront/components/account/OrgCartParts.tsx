@@ -21,7 +21,8 @@ export function OrgCartOwner({
   return (
     <>
       {name}
-      {email && email !== name ? <small className="block text-subtle">{email}</small> : null}
+      {/* Issue #3386 — an address has no space to wrap at; it breaks anywhere rather than overflow. */}
+      {email && email !== name ? <small className="block text-subtle [overflow-wrap:anywhere]">{email}</small> : null}
     </>
   );
 }

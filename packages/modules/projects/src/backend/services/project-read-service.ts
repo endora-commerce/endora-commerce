@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   pickLocalized,
+  pickOperatorText,
   type AdminUserReadPort,
   type AdminUserRecord,
   type CustomFieldFilters,
@@ -519,7 +520,7 @@ export class ProjectReadService {
       code: row.code,
       name: row.name,
       defaultName: row.default_name,
-      label: pickLocalized(row.name, language) || row.default_name,
+      label: pickOperatorText(row.name, language, row.default_name) || row.default_name,
       isSystem: row.is_system,
       archivedAt: iso(row.archived_at),
       position: row.position,
@@ -703,7 +704,7 @@ export class ProjectReadService {
       viewers: viewerRows.map((v) => ({ id: v.admin_user_id, name: nameOf(v.admin_user_id) })),
       template: templateRows[0] ? { id: templateRows[0].id, name: templateRows[0].name } : null,
       lostStageId: row.lost_stage_id,
-      lossReason: loss ? { id: loss.id, name: pickLocalized(loss.name, language) || loss.default_name } : null,
+      lossReason: loss ? { id: loss.id, name: pickOperatorText(loss.name, language, loss.default_name) || loss.default_name } : null,
       lossComment: row.loss_comment,
       stages,
       moves,
@@ -719,7 +720,7 @@ export class ProjectReadService {
           .filter((role) => role.member_id === member.id)
           .map((role) => ({
             id: role.id,
-            name: pickLocalized(role.name, language) || role.default_name,
+            name: pickOperatorText(role.name, language, role.default_name) || role.default_name,
             archived: role.archived_at !== null,
           })),
         addedAt: new Date(member.added_at).toISOString(),
