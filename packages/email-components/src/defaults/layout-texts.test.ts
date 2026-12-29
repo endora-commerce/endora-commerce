@@ -42,6 +42,25 @@ describe('the default footer', () => {
     }
   });
 
+  describe('stored by a shop set up before 0.118.0 (#3822)', () => {
+    const former =
+      'You are receiving this email because of activity related to your account.\n' +
+      '<a href="{{var unsubscribeUrl}}">Unsubscribe</a>';
+    const stored = withProps(defaultFooterTree(), 'transactional_emails.EmailFooterLegal', { text: former });
+
+    it.each([
+      ['pl-PL', 'HTML', renderEmailHtml, POLISH, 'Wypisz się'],
+      ['pl-PL', 'plain text', renderEmailText, POLISH, 'Wypisz się'],
+      ['en-US', 'HTML', renderEmailHtml, ENGLISH, 'Unsubscribe'],
+      ['en-US', 'plain text', renderEmailText, ENGLISH, 'Unsubscribe'],
+    ] as const)('reads as the new default (%s, %s)', (language, _part, render, reason, unsubscribe) => {
+      const out = render(stored, { language });
+      expect(out).toContain(reason);
+      expect(out).toContain(unsubscribe);
+      expect(out).not.toContain('You are receiving');
+    });
+  });
+
   it('takes the texts the caller resolved, one at a time', () => {
     for (const out of both(defaultFooterTree(), 'de-DE', { footerReason: 'Sie erhalten diese E-Mail.' })) {
       expect(out).toContain('Sie erhalten diese E-Mail.');
