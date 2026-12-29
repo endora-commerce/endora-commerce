@@ -39,15 +39,27 @@ describe('ShoppingListProductCell', () => {
     ['pl-PL', '7a2c90d1-0000-4000-8000-000000000002', 'wariant BOLT-M8-ZN'],
     ['en-US', '7a2c90d1-0000-4000-8000-000000000009', 'Variant no longer available'],
     ['pl-PL', '7a2c90d1-0000-4000-8000-000000000009', 'Wariant nie jest już dostępny'],
-  ])('names a variant by its SKU, or says that it is gone (%s, %s)', (locale, variantId, said) => {
+  ])('names a variant nothing else names by its SKU, or says that it is gone (%s, %s)', (locale, variantId, said) => {
     const html = renderToString(
       <ShoppingListProductCell
-        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt', variants: [{ id: '7a2c90d1-0000-4000-8000-000000000002', sku: 'BOLT-M8-ZN' }] }}
+        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt', variants: [{ id: '7a2c90d1-0000-4000-8000-000000000002', sku: 'BOLT-M8-ZN', name: null }] }}
         variantId={variantId}
         t={tForLocale(locale)}
       />,
     );
     expect(html).toContain(said);
     expect(html).not.toContain('7a2c90d1');
+  });
+
+  it('names a variant by what it is chosen by', () => {
+    const html = renderToString(
+      <ShoppingListProductCell
+        product={{ name: 'Hex bolt', sku: 'BOLT-M8', slug: 'hex-bolt', variants: [{ id: 'v1', sku: 'BOLT-M8-ZN', name: 'Finish: Zinc · Length: 40' }] }}
+        variantId="v1"
+        t={tForLocale('en-US')}
+      />,
+    );
+    expect(html).toContain('Finish: Zinc · Length: 40');
+    expect(html).not.toContain('BOLT-M8-ZN');
   });
 });

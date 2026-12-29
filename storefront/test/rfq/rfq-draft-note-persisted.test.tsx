@@ -14,7 +14,7 @@ const submitted: unknown[] = [];
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 vi.mock('../../app/(commerce)/quote-request/actions', () => ({
-  readDraftMinimums: async () => ({}),
+  readDraftProducts: async () => ({ minimums: {}, variantNames: {} }),
   submitQuoteRequest: async (input: unknown) => {
     submitted.push(input);
     return { ok: true, id: 'rfq-1' };

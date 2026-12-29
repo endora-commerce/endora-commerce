@@ -69,8 +69,8 @@ function product(over: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-async function serve(): Promise<string> {
-  const page = (await ProductPage({ params: Promise.resolve({ slug: 'bolt' }), searchParams: Promise.resolve({}) })) as ReactNode;
+async function serve(query: Record<string, string> = {}): Promise<string> {
+  const page = (await ProductPage({ params: Promise.resolve({ slug: 'bolt' }), searchParams: Promise.resolve(query) })) as ReactNode;
   return renderToString(<>{page}</>).replaceAll('<!-- -->', '');
 }
 
@@ -127,6 +127,19 @@ describe('the availability of the offer (issue #3572)', () => {
     const html = await serve();
     expect(html).toContain(`>${shown}</span>`);
     expect(productData(html)['offers']).toEqual({ ...offer, availability: `https://schema.org/${availability}` });
+  });
+
+  it('a chosen variant with its own stock: the offer says that of the variant (issue #377)', async () => {
+    const own = (variantId: string, isOutOfStock: boolean) =>
+      ({ variantId, displayBand: isOutOfStock ? 'out_of_stock' : 'available', exactOnHand: null, isOutOfStock, showNotifyButton: isOutOfStock }) as const;
+    stock = answer({ variants: [own('v1', false), own('v2', true)] });
+    detail = {
+      ...withOffer(), type: 'configurable',
+      variants: ['v1', 'v2'].map((id) => ({ id, sku: id.toUpperCase(), variantAttributeValues: {}, stockLevel: null, offered: true, price: null })),
+    };
+    const availability = async (variant: string) => (productData(await serve({ variant }))['offers'] as { availability: string }).availability;
+    expect(await availability('V1')).toBe('https://schema.org/InStock');
+    expect(await availability('V2')).toBe('https://schema.org/OutOfStock');
   });
 
   it('no stock on the page, as with the module inventory switched off: no availability', async () => {

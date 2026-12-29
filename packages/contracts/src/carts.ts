@@ -158,7 +158,10 @@ export const cartDroppedLineReasonSchema = z.enum([
 export type CartDroppedLineReason = z.infer<typeof cartDroppedLineReasonSchema>;
 
 export const cartLineUnavailableReasonSchema = z.enum([
+  /** Not one piece can be ordered now. */
   'out_of_stock',
+  /** Some can, but fewer than the line asks for; `orderableQuantity` says how many where the shop shows numbers. */
+  'insufficient_stock',
   'not_purchasable',
   'no_price_in_customer_list',
   /** Issue #3558 — no variant is chosen: the buyer chooses one on the product page. */
@@ -216,6 +219,8 @@ export const cartViewLineSchema = z.object({
   lineTotal: moneySchema,
   unavailable: z.boolean(),
   unavailableReason: cartLineUnavailableReasonSchema.nullable(),
+  /** On `insufficient_stock`: how many pieces can be ordered, only where the channel shows exact stock numbers. */
+  orderableQuantity: z.number().int().nonnegative().optional(),
   /**
    * Feature 043 — set when the line was added as a packaging unit (e.g. a
    * pallet). `displayName` already includes the appended unit name.
@@ -1143,9 +1148,10 @@ export interface CartSeedUnorderableLine {
   /**
    * `unpriced`: nothing prices it for this customer; `quote_only`: sold on request only;
    * `composite`: a bundle or a grouped set without the products it consists of; `variant_required`: sold in
-   * variants, and none is named; `variant_unavailable`: the variant is gone.
+   * variants, and none is named; `variant_unavailable`: the variant is gone;
+   * `out_of_stock`: not one piece of it can be ordered now.
    */
-  reason: 'unpriced' | 'quote_only' | 'composite' | 'variant_required' | 'variant_unavailable';
+  reason: 'unpriced' | 'quote_only' | 'composite' | 'variant_required' | 'variant_unavailable' | 'out_of_stock';
 }
 
 /**

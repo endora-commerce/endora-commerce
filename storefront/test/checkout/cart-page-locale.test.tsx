@@ -165,6 +165,16 @@ describe('cart page — issue #85', () => {
     expect(await render()).toContain(sentence);
   });
 
+  it('does not say that a cart with a sold-out line is ready for checkout (#3842)', async () => {
+    locale = 'en-US';
+    cart = {
+      ...summary([line('1', 1), { ...line('2', 2), unavailable: true, unavailableReason: 'out_of_stock' }]),
+    };
+    const html = await render();
+    expect(html).not.toContain('ready for checkout');
+    expect(html).toContain('2 items in your cart.');
+  });
+
   // Issue #3291 — amounts that carry their VAT have no tax left to calculate.
   it.each([
     ['en-US', 'Delivery is calculated at checkout.', 'Taxes and delivery'],

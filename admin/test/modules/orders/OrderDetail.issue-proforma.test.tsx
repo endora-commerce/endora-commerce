@@ -83,7 +83,7 @@ async function openMore(scene: Scene = {}) {
           <Route path="/orders/:id" element={<OrderDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions: scene.permissions ?? ['*'] }), presence: modulePresence({ present: ['orders', 'payments'] }) },
+      { session: adminSession({ permissions: scene.permissions ?? ['*'] }), presence: modulePresence({ present: ['orders', 'payments', 'invoices'] }) },
     ),
     { core: CORE_EN, orders: ORDERS_EN },
   );

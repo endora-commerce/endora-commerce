@@ -14,7 +14,7 @@
  *
  * **Overview**: the items, totals, parties and status controls. **Payment**: the body of the
  * `order.detail.payment` zone, offered only while that zone has a contributor (Z15). **Delivery**:
- * the shipments. **Comments**: the conversation about the order.
+ * the shipments, offered only while the `shipments` module is on. **Comments**: the conversation about the order.
  */
 export const ORDER_TAB_IDS = ['overview', 'payment', 'delivery', 'comments'] as const;
 
@@ -26,15 +26,15 @@ export const DEFAULT_ORDER_TAB = 'overview' satisfies OrderTab;
 
 /**
  * The tab `?tab=` names: one of the screen's own, or one of `contributedIds` (the tabs other
- * modules contribute that this reader can see now); Overview for anything else, and for Payment
- * while nothing fills it (RT12, FR-014).
+ * modules contribute that this reader can see now); Overview for anything else, and for
+ * Payment or Delivery while it is not `shown` (RT12, FR-014).
  */
 export function orderTabOf(
   value: string | null,
-  paymentShown: boolean,
+  shown: { readonly payment: boolean; readonly delivery: boolean },
   contributedIds: readonly string[] = [],
 ): string {
   if (value !== null && contributedIds.includes(value)) return value;
   const tab = ORDER_TAB_IDS.find((candidate) => candidate === value) ?? DEFAULT_ORDER_TAB;
-  return tab === 'payment' && !paymentShown ? DEFAULT_ORDER_TAB : tab;
+  return (tab === 'payment' && !shown.payment) || (tab === 'delivery' && !shown.delivery) ? DEFAULT_ORDER_TAB : tab;
 }

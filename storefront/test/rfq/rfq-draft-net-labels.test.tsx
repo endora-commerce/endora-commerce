@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({}),
 }));
 vi.mock('../../app/(commerce)/quote-request/actions', () => ({
-  readDraftMinimums: async () => ({}),
+  readDraftProducts: async () => ({ minimums: {}, variantNames: {} }),
   submitQuoteRequest: vi.fn(),
 }));
 

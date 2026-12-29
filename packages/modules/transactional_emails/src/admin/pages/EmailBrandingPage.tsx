@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { SalesChannelListResponse } from '@endora-commerce/contracts';
 import { AssetFieldPicker, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
-import { ApiError, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAuth, useScopeRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -72,7 +72,6 @@ export function EmailBrandingPage(): ReactNode {
   const [draft, setDraft] = useState<BrandingDraft | null>(null);
   /** The all-channels values a channel inherits; `null` for the all-channels scope. */
   const [allChannels, setAllChannels] = useState<BrandingDraft | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -94,31 +93,22 @@ export function EmailBrandingPage(): ReactNode {
     };
   }, [canRead]);
 
-  const load = useCallback(
-    async (scope: string | null): Promise<void> => {
-      setLoaded(null);
-      setDraft(null);
-      setAllChannels(null);
-      setLoadError(null);
-      try {
-        const [own, inherited] = await Promise.all([
-          transactionalEmailsClient.branding(scope),
-          scope === null ? Promise.resolve(null) : transactionalEmailsClient.branding(null),
-        ]);
-        const next = draftOfBranding(own);
-        setLoaded(next);
-        setDraft(next);
-        setAllChannels(inherited === null ? null : draftOfBranding(inherited));
-      } catch (error) {
-        setLoadError(messageOf(error, t('branding.loadError')));
-      }
+  // Issue #3839 — only the answer for the chosen scope is shown, and it never replaces what was
+  // typed after it.
+  const read = useScopeRead(
+    canRead ? (channelId ?? 'all') : null,
+    () =>
+      Promise.all([
+        transactionalEmailsClient.branding(channelId),
+        channelId === null ? Promise.resolve(null) : transactionalEmailsClient.branding(null),
+      ]),
+    ([own, inherited]) => {
+      const next = draftOfBranding(own);
+      setLoaded(next);
+      setDraft(next);
+      setAllChannels(inherited === null ? null : draftOfBranding(inherited));
     },
-    [t],
   );
-
-  useEffect(() => {
-    if (canRead) void load(channelId);
-  }, [canRead, channelId, load]);
 
   const edit = (change: Partial<Pick<BrandingDraft, BrandingDraftField>>): void => {
     setSaved(false);
@@ -281,16 +271,16 @@ export function EmailBrandingPage(): ReactNode {
             </Select>
           </FormField>
 
-          {loadError !== null ? (
+          {read.error !== null ? (
             <Alert variant="destructive">
               <AlertDescription>
-                {loadError}{' '}
-                <Button type="button" variant="link" className="h-auto p-0" onClick={() => void load(channelId)}>
+                {t('branding.loadError')} {read.error}{' '}
+                <Button type="button" variant="link" className="h-auto p-0" onClick={read.retry}>
                   {tc('common.action.retry')}
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : draft === null ? (
+          ) : read.state !== 'ready' || draft === null ? (
             <div aria-busy="true" className="space-y-4">
               <span className="sr-only">{t('branding.loading')}</span>
               <div className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />

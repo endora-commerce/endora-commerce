@@ -51,6 +51,7 @@ export interface CartItem {
   /** Feature 027 — populated when `unavailable` is true. */
   unavailableReason?:
     | 'out_of_stock'
+    | 'insufficient_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
     | 'variant_required'
@@ -58,6 +59,8 @@ export interface CartItem {
     | 'no_variants'
     | 'awaiting_seller'
     | null;
+  /** On `insufficient_stock`, where the shop shows exact stock numbers: how many pieces can be ordered. */
+  orderableQuantity?: number;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
   productName?: string | null;
   /** Feature 027 — for linking the row back to the PDP. */
