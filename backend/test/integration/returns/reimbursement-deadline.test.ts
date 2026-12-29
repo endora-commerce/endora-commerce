@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Migration } from '@mikro-orm/migrations';
-import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, SettlementPrefill, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, ReturnCaseSummary, SettlementPrefill, SubmitWithdrawalResult } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -128,12 +128,13 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
   /** A case the withdrawal function files, on an order in `status`. */
   const withdraw = async (status = 'completed') =>
     withdrawFrom((await seedReturnableOrder(h.em(), { organizationId: consumer.organizationId, placedByCustomerAccountId: consumer.id, status })).orderId);
-  const withdrawFrom = async (orderId: string) => {
+  const withdrawFrom = async (orderId: string, lines?: ReadonlyArray<{ orderItemId: string; quantity: number }>) => {
     const res = await asMember(h, consumer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
       submissionId: randomUUID(),
       consumerName: 'Ewa Nowak',
       confirmationEmail: consumer.email,
-      scope: 'whole_order',
+      scope: lines ? 'lines' : 'whole_order',
+      ...(lines ? { lines } : {}),
       confirm: true,
     });
     expect(res.statusCode, res.body).toBe(201);
@@ -289,6 +290,43 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
       paymentStatus: 'awaiting_payment',
     });
     const id = await withdrawFrom(orderId);
+    // Nothing was paid, so nothing is due, also after the date.
+    const listed = async () => (await list('reimbursement=overdue,on_track,due_soon')).some((r) => r.id === id);
+    const { dueAt } = (await deadline(id))!;
+    expect(await deadline(id)).toMatchObject({ state: null, nothingOwed: true, pastDue: false });
+    // Issue #3800 — both lists and the consumer's page say so, and name no sum as expected.
+    const buyers = async (path: string) =>
+      ((await h.app.inject({ method: 'GET', url: `/api/v1/returns${path}`, cookies: { b2b_session: consumer.cookie } })).json() as { data: never }).data;
+    const shown = async (): Promise<Array<ReturnCaseSummary | undefined>> => [
+      (await list('')).find((r) => r.id === id),
+      (await buyers('') as ReturnCaseSummary[]).find((r) => r.id === id),
+      await buyers(`/${id}`) as ReturnCaseSummary,
+    ];
+    for (const row of await shown()) {
+      expect(row).toMatchObject({ nothingOwed: true });
+      expect(row).not.toHaveProperty('expectedRefundAmount');
+    }
+    await dueIn(id, -DAY);
+    await tick();
+    expect(await rung(id)).toEqual([]);
+    expect(await listed()).toBe(false);
+    // The money arrives after all: the deadline is back, from the same day. Then it turns out it did not.
+    const paid = (status: string) => h.em().getConnection().execute('update "orders" set "payment_status" = ? where "id" = ?', [status, orderId]);
+    await h.em().getConnection().execute('update "return_cases" set "reimbursement_due_at" = ? where "id" = ?', [dueAt, id]);
+    await paid('paid');
+    expect(await deadline(id)).toMatchObject({ state: 'on_track', dueAt });
+    expect((await deadline(id))!.nothingOwed).toBeUndefined();
+    await tick();
+    expect(await listed()).toBe(true);
+    for (const row of await shown()) {
+      expect(row!.expectedRefundAmount).toBeGreaterThan(0);
+      expect(row).not.toHaveProperty('nothingOwed');
+    }
+    await paid('awaiting_payment');
+    await dueIn(id, -DAY);
+    await tick();
+    expect(await rung(id)).toEqual([]);
+    expect(await listed()).toBe(false);
     await received(id);
     const prefill = ((await admin('GET', at(id, '/settlement'))).json() as { data: SettlementPrefill }).data;
     expect(prefill.paymentNotRecorded).toBe(true);
@@ -302,6 +340,52 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(after.amountDueLowered).toBe(after.totalRefundAmount);
     expect(after.refundPayout).toBeUndefined();
     expect(after.reimbursement).toMatchObject({ state: 'reimbursed' });
+    // The lists say what the settlement did: it lowered the amount to pay and gave nothing back.
+    for (const row of await shown()) {
+      expect(row).toMatchObject({ refundLowered: { amount: after.totalRefundAmount, what: 'amount_due', givenBack: 0 } });
+    }
+  });
+
+  it('takes the money as received where another refund of the order was paid out (#905)', async () => {
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
+      organizationId: consumer.organizationId,
+      placedByCustomerAccountId: consumer.id,
+      paymentStatus: 'awaiting_payment',
+    });
+    const first = await withdrawFrom(orderId, [{ orderItemId: itemIds[1]!, quantity: 1 }]);
+    await received(first);
+    const settled = await admin('POST', at(first, '/settlement'), {
+      resolutionType: 'refund',
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
+      paymentNotRecorded: 'payment_received',
+      lines: [],
+    });
+    expect(settled.statusCode, settled.body).toBe(200);
+    expect((await deadline(await withdrawFrom(orderId)))!.nothingOwed).toBeUndefined();
+  });
+
+  it('receives nothing when nothing ever left the shop, and still takes goods that come after all (#905)', async () => {
+    const buyers = async (id: string) =>
+      ((await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: { b2b_session: consumer.cookie } })).json() as { data: ReturnCaseDetail }).data;
+    const receivedAt = async (id: string) =>
+      (await h.em().getConnection().execute<Array<{ at: Date | null }>>('select "goods_received_at" as at from "return_cases" where "id" = ?', [id]))[0]!.at;
+    const id = await withdraw('new');
+    await received(id);
+    expect(await receivedAt(id)).toBeNull();
+    // The way to the settlement only: the consumer does not read that their goods came.
+    expect(await buyers(id)).toMatchObject({ nothingToSendBack: true, statusLabel: 'Authorized' });
+    expect(await deadline(id)).toMatchObject({ state: 'on_track', goodsNotExpected: true });
+
+    const back = await admin('PUT', at(id, '/goods-not-expected'), { reason: null });
+    expect(back.statusCode, back.body).toBe(200);
+    expect(await deadline(id)).toMatchObject({ state: 'awaiting_goods' });
+    const parcel = await admin('POST', at(id, '/shipments'), { direction: 'inbound' });
+    expect(parcel.statusCode, parcel.body).toBe(201);
+    const { id: shipmentId } = (parcel.json() as { data: { id: string } }).data;
+    expect((await admin('POST', at(id, `/shipments/${shipmentId}/receive`))).statusCode).toBe(200);
+    expect(await receivedAt(id)).not.toBeNull();
+    expect(await buyers(id)).toMatchObject({ statusLabel: 'Received' });
+    expect(await deadline(id)).toMatchObject({ state: 'on_track', goodsNotExpected: false });
   });
 
   it('stops waiting for the goods once they are received, or once their sending is proven', async () => {
