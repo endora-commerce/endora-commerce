@@ -125,7 +125,7 @@ describe('returns — erasing a customer’s personal data', () => {
     await vi.waitFor(async () => expect(await auditOf(member.id)).toHaveLength(1), { timeout: 5000 });
     await expectErased(caseId, member.id);
     const entry = (await auditOf(member.id))[0]!;
-    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'withdrawalReceivedAt', 'reimbursementExcludedReason', 'alternativeConsentNote'] });
+    expect(entry.stateAfter).toEqual({ caseCount: 1, attachmentCount: 2, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'alternativeConsentNote'] });
     expect(JSON.stringify(entry)).not.toMatch(/Ewa|Prosta|ewa@example/);
   });
 

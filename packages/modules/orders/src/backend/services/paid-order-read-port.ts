@@ -17,6 +17,7 @@ import { paymentSurchargeOf } from '../payment-surcharge.js';
 import type { OrderAmountDueService } from './order-amount-due-service.js';
 import { orderAmountRows } from './order-money.js';
 import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
+import { variantSnapshotView, withCurrentVariants, type VariantDescriptionReads } from './order-line-variants.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
 
@@ -61,6 +62,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       readonly amountDue: Pick<OrderAmountDueService, 'of'>;
       /** `catalog`'s reads behind a line's `productSlug`. */
       readonly lineLinks: OrderLineLinkDeps;
+      /** `catalog`'s present variants, for a line that recorded none. */
+      readonly variants: VariantDescriptionReads;
     },
   ) {}
 
@@ -94,7 +97,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     const detail = await this.#detail(payerOrganizationId, orderId);
     if (!detail || !reader) return detail;
     // Outside the system scope: which products the payer may open is the payer's own question.
-    return { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    const linked = { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    return withCurrentVariants(this.deps.variants, linked, reader.languageCode);
   }
 
   /**
@@ -139,7 +143,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
           productId: it.productId,
           productSnapshot: it.productSnapshot,
           variantId: it.variantId ?? null,
-          variantSnapshot: it.variantSnapshot ?? null,
+          variantSnapshot: variantSnapshotView(it.variantSnapshot),
           quantity: it.quantity,
           unitPrice: Number(it.unitPrice),
           taxRate: Number(it.taxRate),

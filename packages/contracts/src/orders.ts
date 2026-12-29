@@ -66,12 +66,23 @@ export const orderItemSchema = z.object({
     primaryAssetUrl: z.string().url().nullable(),
   }),
   variantId: uuidSchema.nullable(),
+  /**
+   * Issue #3558 — the variant's own SKU and its label ("Colour: Red · Size: M") in the language the
+   * order was placed in, as they were at placement. `productSnapshot.sku` stays the product's. `null`
+   * on a line without a variant, and on a line placed before the two were recorded.
+   */
   variantSnapshot: z
     .object({
       sku: z.string(),
       label: z.string(),
     })
     .nullable(),
+  /**
+   * The variant's SKU and label as they are now, for a line that names a variant and recorded none:
+   * a reader says that they are the present ones. `null` when that variant was deleted. Answered by
+   * an order's detail and the paid order's detail only; absent on every other line and reply.
+   */
+  variantCurrent: z.object({ sku: z.string(), label: z.string() }).nullable().optional(),
   quantity: z.number().int().positive(),
   unitPrice: z.number().finite().nonnegative(),
   taxRate: z.number().finite().nonnegative(),
@@ -1778,7 +1789,12 @@ export interface OrderItemRecord {
    */
   productNames?: Record<string, string> | null;
   variantId: string | null;
-  variantSnapshot: { sku: string; label: string } | null;
+  /**
+   * Issue #3558 — the variant's SKU and label as they stood at placement. `label` is in the language
+   * the order was placed in, `labels` holds it in every language of the order's channel, by language
+   * tag. `null` without a variant, and on a line placed before the two were recorded.
+   */
+  variantSnapshot: { sku: string; label: string; labels?: Record<string, string> } | null;
   /** `names`: as `productNames`, for the packaging unit; absent on a line placed before it. */
   packagingUnitSnapshot: { name: string; names?: Record<string, string>; baseQuantity: number } | null;
   quantity: number;

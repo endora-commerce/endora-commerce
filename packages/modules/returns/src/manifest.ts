@@ -445,6 +445,8 @@ export const manifest = defineModuleManifest({
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
         variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
         variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
+        variable('goodsExpected', 'The goods are to be sent back ("yes" or empty)', 'yes'),
+        variable('goodsNotExpected', 'The customer withdrew before the order was completed ("yes" or empty)', ''),
       ],
     },
     {

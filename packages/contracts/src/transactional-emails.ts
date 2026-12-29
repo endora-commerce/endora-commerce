@@ -98,6 +98,13 @@ export const resolvedEmailContentSchema = z.object({
   content: puckDataTreeSchema,
   source: z.enum(['channel', 'global', 'default']),
   version: z.number().int().nullable(),
+  /**
+   * Issue #3779 — the language of the text above, which is not always the one asked for: a
+   * language with no text is answered with the text a send falls back to (English, then the
+   * e-mail's first language). When it differs from the language asked for, that language has no
+   * text of its own, and an editor must not show this text as if it did.
+   */
+  language: z.string(),
 });
 export type ResolvedEmailContent = z.infer<typeof resolvedEmailContentSchema>;
 
@@ -116,6 +123,12 @@ export const transactionalEmailDetailSchema = z.object({
    * other tag is refused with `422 VALIDATION_FAILED`.
    */
   editableLanguages: z.array(z.string()),
+  /**
+   * Issue #3779 — the languages the e-mail has text in at this scope: the shipped default's, then
+   * the stored ones (a channel scope counts the shop-wide ones it inherits). The languages an editor
+   * may copy text from into a language that has none.
+   */
+  contentLanguages: z.array(z.string()),
   variables: z.array(emailVariableDescriptorSchema),
   scope: z.object({ salesChannelId: z.string().nullable(), language: z.string() }),
   effective: resolvedEmailContentSchema,

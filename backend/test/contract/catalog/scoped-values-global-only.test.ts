@@ -109,7 +109,7 @@ describe('174 — the save checks Global-only fields like PATCH (code review 1)'
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${parent}/variants`,
       ...ADMIN,
-      payload: { sku: variantSku, variantAttributeValues: { color: 'red' } },
+      payload: { sku: variantSku, variantAttributeValues: {} },
     });
     expect(created.statusCode, created.body).toBe(201);
     const id = await fx.product();

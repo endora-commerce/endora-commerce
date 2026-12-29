@@ -158,6 +158,27 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     expect(rows[0]?.notified_at).not.toBeNull();
   });
 
+  it('tells the others when one message fails, and only that one on another try (#3589)', async () => {
+    const em = h.em();
+    const addresses = ['first@example.test', 'fails@example.test', 'last@example.test'];
+    for (const email of addresses) em.create(AvailabilityNotification, { email, productId: product.id, variantId: null });
+    await em.flush();
+    const { catalogProducts, customerAccounts, catalogAvailability, templateEmail } = ports(h);
+    let broken = true;
+    const failing = {
+      trySend: (input) =>
+        broken && input.to === 'fails@example.test' ? Promise.reject(new Error('mail server')) : templateEmail.trySend(input),
+    } as TemplateEmailPort;
+    const once = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, failing);
+
+    await expect(once.dispatchForStockIncrease({ productId: product.id })).rejects.toThrow('mail server');
+    expect(mailer.sent.map((mail) => mail.to).sort()).toEqual(['first@example.test', 'last@example.test']);
+    broken = false;
+    expect(await once.dispatchForStockIncrease({ productId: product.id })).toEqual({ notified: 1 });
+    expect(mailer.sent.map((mail) => mail.to)).toHaveLength(3);
+    expect(mailer.sent[2]?.to).toBe('fails@example.test');
+  });
+
   it('skips already-consumed notifications on a second run', async () => {
     const em = h.em();
     em.create(AvailabilityNotification, {

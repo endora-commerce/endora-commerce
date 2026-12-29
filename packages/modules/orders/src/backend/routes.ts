@@ -88,6 +88,7 @@ import type { PurchaseConversionService } from './services/purchase-conversion-s
 import { Order } from './entities/order.entity.js';
 import { orderCustomFieldsUpdateCommand } from './services/order-audit-state.js';
 import { withProductSlugs } from './services/order-line-links.js';
+import { withCurrentVariants } from './services/order-line-variants.js';
 import { replyAfterCommittedWrite } from './services/committed-write-reply.js';
 import {
   listExternalReferenceRows,
@@ -479,16 +480,17 @@ export async function registerOrderRoutes(
       const detail = await serializeForBuyer(order, ctx.customerAccountId);
       // On the channel the page is read on, not the order's: that is where a link is opened.
       const channel = getResolvedChannel(request);
+      const languageCode = requestScopeLanguage(channel, request.headers['accept-language']);
       const items = await withProductSlugs(
         { availability: deps.catalogProductAvailability, urlKeys: deps.catalogUrlKeys },
         detail.items,
         {
           channelId: channel.id,
-          languageCode: requestScopeLanguage(channel, request.headers['accept-language']),
+          languageCode,
           audience: productAudienceOf(request),
         },
       );
-      return { data: { ...detail, items } };
+      return { data: await withCurrentVariants(deps.catalogProductRead, { ...detail, items }, languageCode) };
     },
   );
 
@@ -1282,7 +1284,11 @@ export async function registerOrderRoutes(
         deps.customerAccountRead.findById(order.placedByCustomerAccountId),
       ]);
       const data: AdminOrderDetail = {
-        ...(await serializeAdminOrder(em, order, deps.orderAmountDue)),
+        ...(await withCurrentVariants(
+          deps.catalogProductRead,
+          await serializeAdminOrder(em, order, deps.orderAmountDue),
+          await request.responseLanguage(),
+        )),
         organization: organization
           ? {
               id: organization.id,

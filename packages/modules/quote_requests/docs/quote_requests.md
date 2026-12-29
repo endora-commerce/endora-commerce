@@ -462,7 +462,9 @@ branch. A head office pays for a branch only through a payer link, as on any ord
 is not a candidate (issue #3309). With `related_payers` off, there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
 contacts and the preset for the create and change screens, and
 `GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
-the representative reaches. Both need `rfqs:handle`.
+the representative reaches. Each branch comes with its head office; one the representative does not
+reach is given by its name alone (`{ name, outOfReach: true }`). Searching for a head office out of
+reach still finds the branches in reach below it. Both routes need `rfqs:handle`.
 
 **When the payer is fixed.** On a draft the payer may change. It is fixed (`payerFixedAt`) by the
 seller's first response on a shared quote — the share of an operator's quote, the first modify or
@@ -604,7 +606,9 @@ What this means in practice:
 ## The variant of a line {#line-variant}
 
 A product sold in variants is quoted as one of them, so that the order made from
-the quote says what to ship.
+the quote says what to ship. The line keeps the variant's name
+(`variantLabel`, for example `Colour: Red · Size: M`), written when the variant
+is put on the line, in the language the product's name is kept in.
 
 - **A customer's request** names the variant of every such line. A line without
   one is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was

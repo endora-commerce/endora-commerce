@@ -299,6 +299,7 @@ export default async function QuoteRequestDetailPage({
                       <tr key={it.id}>
                         <td className={`${CELL} [overflow-wrap:anywhere]`}>
                           <strong>{it.productName}</strong>
+                          {it.variantLabel ? <small className="block">{it.variantLabel}</small> : null}
                           {/* Issue #3339 — the three middle columns, while the table is too narrow for them. */}
                           <small aria-hidden="true" className={SHOWN_WHEN_FOLDED}>
                             {it.agreedUnitPrice !== null

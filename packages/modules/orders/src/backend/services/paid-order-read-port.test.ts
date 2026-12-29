@@ -109,6 +109,7 @@ function harness() {
       },
       urlKeys: { effectiveKeys: async (ids) => new Map(ids.map((id) => [id, new Map([['pl-PL', 'sruba-m8']])])) },
     },
+    variants: { describeVariants: async () => [] },
   });
   return { service, modes, linkReads };
 }

@@ -15,7 +15,7 @@ import { QuoteLedGuard, QuoteLedQuotes, quoteLedManaged, type QuoteLedManagedTok
  * a quote's opportunity only, never a classic one.
  */
 const OPP = '33333333-3333-4333-8333-333333333333';
-const TOKENS: QuoteLedManagedToken[] = ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'delete'];
+const TOKENS: QuoteLedManagedToken[] = ['create', 'link', 'owner', 'value', 'managed_field', 'closing_stage', 'shared_stage', 'delete'];
 
 function guard(options: { mode: boolean; paired?: boolean; quotesPresent?: boolean }) {
   const settings = { get: vi.fn(async () => options.mode) } as never;

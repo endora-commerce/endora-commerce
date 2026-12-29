@@ -178,6 +178,62 @@ export const shareProductStockResponseSchema = z.object({
 });
 export type ShareProductStockResponse = z.infer<typeof shareProductStockResponseSchema>;
 
+/**
+ * `POST /api/v1/admin/inventory/products/:productId/split-stock` — issue #3558: from now on each
+ * variant of the product has its own stock. `levels` names every variant at least once, so that none
+ * is sold out unnoticed; a variant has 0 in a warehouse where it is not named.
+ */
+export const splitProductStockRequestSchema = z.object({
+  levels: z
+    .array(z.object({ variantId: uuidSchema, warehouseId: uuidSchema, onHand: z.number().int().nonnegative() }))
+    .min(1)
+    .max(10_000)
+    .refine((levels) => new Set(levels.map((level) => `${level.variantId}:${level.warehouseId}`.toLowerCase())).size === levels.length, {
+      message: 'A variant is named twice for one warehouse.',
+    }),
+});
+export type SplitProductStockRequest = z.infer<typeof splitProductStockRequestSchema>;
+
+export const splitProductStockResponseSchema = z.object({
+  data: z.object({
+    productId: uuidSchema,
+    stockMode: productStockModeSchema,
+    /** Warehouses with stock of the product for which `levels` names no variant: they now count 0. */
+    zeroedWarehouses: z.array(z.object({ id: uuidSchema, code: z.string(), name: z.string() })),
+  }),
+});
+export type SplitProductStockResponse = z.infer<typeof splitProductStockResponseSchema>;
+
+/**
+ * `GET /api/v1/admin/inventory/products/:productId/variant-levels` — issue #3558: the variants of a
+ * product with the stock each has in every warehouse where it has a row. While `stockMode` is
+ * `shared` the product's own stock serves them all and these quantities count nowhere.
+ */
+export const productVariantLevelsResponseSchema = z.object({
+  data: z.object({
+    productId: uuidSchema,
+    stockMode: productStockModeSchema,
+    variants: z.array(
+      z.object({
+        variantId: uuidSchema,
+        sku: z.string(),
+        /** `Colour: Red · Size: M`, in the language of the request; the SKU when the variant has no values. */
+        label: z.string(),
+        levels: z.array(
+          z.object({
+            warehouseId: uuidSchema,
+            onHand: z.number().int().nonnegative(),
+            reserved: z.number().int().nonnegative(),
+          }),
+        ),
+      }),
+    ),
+    /** Ordered pieces that are reserved on the product's stock and move to their variants with the first quantity of one. */
+    movableReserved: z.number().int().nonnegative(),
+  }),
+});
+export type ProductVariantLevelsResponse = z.infer<typeof productVariantLevelsResponseSchema>;
+
 export const stockLevelRowSchema = z.object({
   productId: uuidSchema,
   productSku: z.string(),
@@ -237,6 +293,11 @@ export const setStockLevelRequestSchema = z.object({
   warehouseId: uuidSchema,
   variantId: uuidSchema.optional(),
   onHand: z.number().int().nonnegative(),
+  /**
+   * Issue #3558 — how the caller saw the product count its stock. When it counts another way by now,
+   * nothing is written and the answer is `409 STOCK_MODE_CHANGED`. Left out, nothing is compared.
+   */
+  expectedStockMode: productStockModeSchema.optional(),
 });
 export type SetStockLevelRequest = z.infer<typeof setStockLevelRequestSchema>;
 
@@ -461,7 +522,7 @@ export const stockSyncStartedSchema = z.object({
 });
 export type StockSyncStarted = z.infer<typeof stockSyncStartedSchema>;
 
-/** The answer to a batch, under `data`. `unknownSkus` lists every SKU of the batch no product holds. */
+/** The answer to a batch, under `data`. `unknownSkus` lists every SKU of the batch no product and no variant holds. */
 export const stockSyncBatchResultSchema = z.object({
   syncId: uuidSchema,
   batchNumber: z.number().int().positive(),
@@ -475,7 +536,7 @@ export type StockSyncBatchResult = z.infer<typeof stockSyncBatchResultSchema>;
  * What a synchronisation did, or holds so far.
  *
  * - `received` — items staged; `recognised` — of those, the ones whose SKU a
- *   product holds; `unknown` — the rest (all of them, while `unknownSkus`
+ *   product or a variant holds; `unknown` — the rest (all of them, while `unknownSkus`
  *   lists at most {@link STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX}).
  * - `changed` — stock levels of named products whose on-hand the completion
  *   changed (a level it had to open counts when the quantity is not 0).
@@ -496,6 +557,40 @@ export const stockSyncCountsSchema = z.object({
 });
 export type StockSyncCounts = z.infer<typeof stockSyncCountsSchema>;
 
+/** `count` SKUs, of which `skus` lists at most {@link STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX}, ascending. */
+export const stockSyncSkuListSchema = z.object({
+  count: z.number().int().nonnegative(),
+  skus: z.array(z.string()),
+});
+export type StockSyncSkuList = z.infer<typeof stockSyncSkuListSchema>;
+
+/**
+ * Issue #3558 — what a completed synchronisation did with the products it named by the SKUs of
+ * their variants.
+ *
+ * - `switchedToPerVariant` — products whose variants shared their stock. The run named every one of
+ *   their variants and no other warehouse had stock of the product, so each variant has its own
+ *   stock from now on, in every warehouse.
+ * - `stockLeftElsewhere` — products with shared stock of which the run named every variant, and that
+ *   have a quantity in another warehouse. It would count nowhere once the variants had their own
+ *   stock, so nothing was switched: the variants' quantities were not used.
+ * - `partialProducts` — products with shared stock of which the run named some variants only. The
+ *   variants' quantities were not used, and the product kept its stock.
+ * - `variantsNotInRun` — variants the run left out, of products that count stock per variant and
+ *   that it did name. They kept their quantity.
+ * - `ignoredProductQuantities` — products that count stock per variant and that the run named only
+ *   by their own SKU, with a quantity above 0. Nothing says which variants have it, so it was not
+ *   used and the variants kept theirs.
+ */
+export const stockSyncVariantStockSchema = z.object({
+  switchedToPerVariant: stockSyncSkuListSchema,
+  stockLeftElsewhere: stockSyncSkuListSchema,
+  partialProducts: stockSyncSkuListSchema,
+  variantsNotInRun: stockSyncSkuListSchema,
+  ignoredProductQuantities: stockSyncSkuListSchema,
+});
+export type StockSyncVariantStock = z.infer<typeof stockSyncVariantStockSchema>;
+
 /**
  * `GET …/stock-syncs/{syncId}`, the answer to a completion, and the admin's
  * last synchronisation. `receivedBatches` is ascending; `completedAt` is set
@@ -513,6 +608,8 @@ export const stockSyncSummarySchema = z.object({
   receivedBatches: z.array(z.number().int().positive()),
   counts: stockSyncCountsSchema,
   unknownSkus: z.array(z.string()),
+  /** `null` until the synchronisation completed, and on one completed by an older release. */
+  variantStock: stockSyncVariantStockSchema.nullable().optional(),
 });
 export type StockSyncSummary = z.infer<typeof stockSyncSummarySchema>;
 

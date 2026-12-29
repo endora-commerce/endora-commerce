@@ -521,7 +521,7 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   state: reimbursementStateSchema.nullable(),
   /**
    * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
-   * `null` on a case an operator marked, once the customer's personal data was erased.
+   * `null` on a case an operator marked whose day was lost: an erasure before issue #3778 took it.
    */
   receivedAt: isoDateTimeSchema.nullable(),
   receivedNote: z.string().nullable(),
@@ -561,7 +561,7 @@ export const markConsumerWithdrawalRequestSchema = z
   .strict();
 export type MarkConsumerWithdrawalRequest = z.infer<typeof markConsumerWithdrawalRequestSchema>;
 
-/** The mark as the case shows it. The day and the reason are `null` once the customer's personal data was erased. */
+/** The mark as the case shows it. The reason is `null` once the customer's personal data was erased; the day stays (issue #3778). */
 export const consumerWithdrawalMarkSchema = z.object({
   receivedOn: calendarDateSchema.nullable(),
   reason: z.string().nullable(),
@@ -709,6 +709,13 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * case is not authorized — and on the buyer's view, which names no operator.
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /**
+   * Issue #3791 — who filed the case and for which organization, within the reader's reach. `null`
+   * for a guest, an erased account and one the reader may not see. The operator's view only.
+   */
+  customer: z.object({ id: uuidSchema, name: z.string() }).nullable().optional(),
+  /** `hasPage`: whether the admin still has a page for it; a deleted organization has none. */
+  organization: z.object({ id: uuidSchema, name: z.string(), hasPage: z.boolean() }).nullable().optional(),
   // --- 180 phase B (contracts/admin-api.md §B2) ---
   /** The purchase as the customer stated it; `null` on order cases. */
   purchase: z.object({ proofNumber: z.string().nullable(), date: calendarDateSchema }).nullable(),
@@ -1967,6 +1974,13 @@ export const returnNotificationHealthSchema = z.object({
   }),
 });
 export type ReturnNotificationHealth = z.infer<typeof returnNotificationHealthSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/withdrawal-readiness` (issue #905): private customers can order, and no
+ * product is marked as returnable, so none of them can withdraw from a contract in the shop.
+ */
+export const returnWithdrawalReadinessSchema = z.object({ returnableProductsMissing: z.boolean() });
+export type ReturnWithdrawalReadiness = z.infer<typeof returnWithdrawalReadinessSchema>;
 
 export const bulkTransitionResultSchema = z.object({
   moved: z.array(uuidSchema),
