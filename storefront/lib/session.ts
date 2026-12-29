@@ -50,6 +50,7 @@ const ANON_COMPARE_COOKIE = 'compare_token';
 // federated sign-in carries the signed-out basket over (issue #1188).
 const CART_MERGE_FLASH_COOKIE = CART_MERGE_FLASH_COOKIE_NAME;
 const REMOVED_COUPON_FLASH_COOKIE = 'b2b_removed_coupon_flash';
+const SIGN_IN_EMAIL_FLASH_COOKIE = 'b2b_sign_in_email_flash';
 // Published by the contracts package: the backend sets the same cookie when a
 // federated sign-in hands over to the second step.
 const MFA_CHALLENGE_COOKIE = MFA_CHALLENGE_COOKIE_NAME;
@@ -315,6 +316,29 @@ export async function setRemovedCouponFlash(code: string | null): Promise<void> 
 export async function readRemovedCouponFlash(): Promise<string | null> {
   const value = (await cookies()).get(REMOVED_COUPON_FLASH_COOKIE)?.value ?? '';
   return COUPON_CODE.test(value) ? value : null;
+}
+
+/**
+ * The e-mail address of a sign-in that was refused (issue #3822), so that the form shows it again.
+ * It lives for a minute and never travels in the address.
+ */
+export async function setSignInEmailFlash(email: string | null): Promise<void> {
+  const jar = await cookies();
+  if (!email || email.length > 254) {
+    jar.delete(SIGN_IN_EMAIL_FLASH_COOKIE);
+    return;
+  }
+  jar.set(SIGN_IN_EMAIL_FLASH_COOKIE, email, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: await secureCookie(),
+    maxAge: 60,
+  });
+}
+
+export async function readSignInEmailFlash(): Promise<string> {
+  return (await cookies()).get(SIGN_IN_EMAIL_FLASH_COOKIE)?.value ?? '';
 }
 
 const FLASH_COOKIES: Readonly<Record<Flash, string>> = {

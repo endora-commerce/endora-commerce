@@ -27,6 +27,8 @@ const record =
   };
 
 vi.mock('../../lib/session', () => ({
+  readSignInEmailFlash: async () => '',
+  setSignInEmailFlash: async () => undefined,
   getSessionCookie: async () => 'session-cookie',
   getMfaSetupCookie: async () => ({ secret: 'SECRET', otpauthUri: 'otpauth://totp/x' }),
   setMfaSetupCookie: async () => undefined,

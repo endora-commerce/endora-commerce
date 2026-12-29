@@ -19,6 +19,7 @@ import type {
   MfaEnrolmentCountPort,
   MfaEnrolmentStatePort,
   MfaLoginPort,
+  OrganizationDetailsPort,
   OrganizationPermissionPort,
   PermissionReadPort,
   SettingNoticeRegistryPort,
@@ -328,6 +329,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `Session` entity stays behind the boundary, where its `tokenHash`
             // belongs.
             sessionService: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             // Issue #349 — the administrator's role, for its two-factor flag.
             // `admin_roles`' published `permissionService`, a proxy like every
             // port here; `admin_roles` is `nonDeactivatable` and in this

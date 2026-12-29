@@ -199,7 +199,7 @@ export function orderServiceNeighbours(
     // placement reached `inventory` through dynamic imports and there was
     // nothing for a test to withhold.
     inventory: () => ({
-      stockRead: new InventoryStockReadService(emFactory) satisfies InventoryStockReadPort,
+      stockRead: new InventoryStockReadService(emFactory, new OrganizationRestrictionService(emFactory)) satisfies InventoryStockReadPort,
       planning: {
         resolveEffectiveStrategy: resolveEffectiveFulfilmentStrategy,
         planAllocations: resolveAllocations,

@@ -166,7 +166,7 @@ describe('order confirmation — German labels (issue #2457)', () => {
       order: { summaryText: string; discountsText: string; billingAddressText: string };
     };
     expect(vars.order.summaryText).toBe(
-      ['  Zwischensumme: 100.00 EUR', '  Versand netto: 9.76 EUR', '  MwSt. 23%: 25.24 EUR', '  Gesamt: 125.00 EUR'].join('\n'),
+      ['  Zwischensumme: 100,00\u00a0€', '  Versand netto: 9,76\u00a0€', '  MwSt. 23%: 25,24\u00a0€', '  Gesamt: 125,00\u00a0€'].join('\n'),
     );
     expect(vars.order.discountsText).toBe('  keine');
     expect(vars.order.billingAddressText).toContain('  USt-IdNr.: DE123456789');
@@ -175,8 +175,8 @@ describe('order confirmation — German labels (issue #2457)', () => {
   it('writes the in-code e-mail with the German labels', async () => {
     const labels = await resolveOrderTotalsLabels(germanCore(), 'de-DE', 'ch-de');
     const mail = buildOrderConfirmationEmail(input(true), renderers, ORDER_CONFIRMATION_PROSE_EN, labels);
-    expect(mail.text).toContain('  Rabatt netto: -8.13 EUR');
-    expect(mail.text).toContain('  Zwischensumme: 100.00 EUR');
+    expect(mail.text).toContain('  Rabatt netto: -8,13\u00a0€');
+    expect(mail.text).toContain('  Zwischensumme: 100,00\u00a0€');
     expect(mail.text).toContain('  USt-IdNr.: DE123456789');
   });
 
@@ -184,7 +184,7 @@ describe('order confirmation — German labels (issue #2457)', () => {
     const vars = buildOrderConfirmationVariables(input(false), renderers) as {
       order: { summaryText: string; discountsText: string };
     };
-    expect(vars.order.summaryText).toContain('  Subtotal net: 100.00 EUR');
+    expect(vars.order.summaryText).toContain('  Subtotal net: 100,00\u00a0€');
     expect(vars.order.discountsText).toBe('  none');
   });
 });

@@ -401,6 +401,8 @@ export interface PaymentEmailContext {
   /** Flat surcharge applied for this method (order currency). */
   additionalPrice: number;
   currency: string;
+  /** The e-mail's language, for the amount (issue #3822); absent, `12.00 PLN`. */
+  language?: string;
 }
 
 /**

@@ -38,6 +38,8 @@ vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders:
 vi.mock('../../components/newsletter/NewsletterConsent', () => ({ NewsletterConsent: () => null }));
 vi.mock('../../lib/dictionary/pickers/CountryPicker', () => ({ CountryPicker: () => null }));
 vi.mock('../../lib/session', () => ({
+  readSignInEmailFlash: async () => '',
+  setSignInEmailFlash: async () => undefined,
   getSessionCookie: vi.fn(async () => session.cookie),
   getMfaChallengeCookie: vi.fn(async () => 'challenge'),
   getMfaSetupTicketCookie: vi.fn(async () => ({
