@@ -30,6 +30,7 @@ import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
+import { cartTotalsStrings } from '../../../lib/cart-totals-strings';
 import { UpsellStrip } from '../../../components/UpsellStrip';
 import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
@@ -855,20 +856,7 @@ function STRINGS(locale: string): {
       saved: t('commerce.cart.line.saved'),
       failed: t('cart.line.updateFailed'),
     },
-    totals: {
-      subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null, gross?: string) => {
-        if (!code) return t('commerce.common.discount');
-        return gross
-          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
-          : format(t('commerce.common.discountWithCode'), { code });
-      },
-      grandTotalLabel: t('commerce.common.total'),
-      deliveryLabel: t('commerce.cart.totals.delivery'),
-      deliveryValue: t('commerce.cart.totals.deliveryValue'),
-      netSuffix: t('commerce.common.net'),
-      grossSuffix: t('commerce.common.gross'),
-    },
+    totals: cartTotalsStrings(t),
     coupon: {
       label: t('commerce.cart.coupon.label'),
       placeholder: t('commerce.cart.coupon.placeholder'),

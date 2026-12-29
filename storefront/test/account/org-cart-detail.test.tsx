@@ -313,6 +313,49 @@ describe('organization cart detail — issue #751', () => {
   });
 });
 
+/** Issue #3634 — the approver decides on the amount the buyer pays. */
+describe('organization cart detail — the discount and the amount to pay', () => {
+  const AMOUNTS = {
+    discount: { code: 'SPRING', amount: 3.69, currency: 'PLN' },
+    grandTotal: { amount: 27, currency: 'PLN' },
+    vat: {
+      currency: 'PLN',
+      rows: [{ taxRate: 0.23, net: 30, vat: 6.9, gross: 36.9 }],
+      vatTotal: 6.9,
+      subtotalGross: 36.9,
+      discountNet: 3,
+      grandTotalGross: 33.21,
+    },
+  };
+  const text = async (): Promise<string> => (await render()).replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ');
+
+  it.each([
+    ['en-US', ['Subtotal (1 item)', 'Discount (SPRING)', 'To pay', '33.21 gross', '27.00 net', 'calculated at checkout', 'Without delivery and payment charges']],
+    ['pl-PL', ['Suma (1 pozycja)', 'Rabat (SPRING)', 'Do zapłaty', '33,21 zł brutto', '27,00 zł netto', 'naliczana w kasie', 'Bez kosztów dostawy i płatności']],
+  ])('shows them under the lines, without delivery (%s)', async (l, parts) => {
+    locale = l;
+    detail = pendingCart(AMOUNTS);
+    const shown = await text();
+    for (const part of parts) expect(shown).toContain(part);
+    // The gross is what is paid, so it comes first; the discount is a deduction in both columns.
+    expect(shown.indexOf(parts[3]!)).toBeLessThan(shown.indexOf(parts[4]!));
+    expect(shown.match(/−/g)).toHaveLength(2);
+  });
+
+  it('names no discount where there is none, and still the amount to pay', async () => {
+    detail = pendingCart({ ...AMOUNTS, discount: null });
+    const shown = await text();
+    expect(shown).not.toContain('Discount');
+    expect(shown).toContain('To pay');
+  });
+
+  it('keeps the total of the lines where the answer has no amounts', async () => {
+    const shown = await text();
+    expect(shown).not.toContain('To pay');
+    expect(shown).toContain('30.00 net');
+  });
+});
+
 /**
  * Owner ruling on PR #760 (issue #751): a completed cart links to the order it
  * produced, for a viewer the order page would answer — the Administrator, a
