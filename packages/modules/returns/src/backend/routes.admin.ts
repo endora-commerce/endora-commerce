@@ -30,6 +30,7 @@ import {
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
   type ReturnNotificationHealth,
+  type ReturnWithdrawalReadiness,
   correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
@@ -93,6 +94,8 @@ export interface ReturnsAdminRoutesDeps {
   graphService: ReturnStatusGraphService;
   /** `specs/180-off-platform-complaints/` D-7 — where the new-case e-mail goes to nobody. */
   notificationHealth: () => Promise<ReturnNotificationHealth>;
+  /** Issue #905 — whether private customers have nothing they could withdraw from. */
+  withdrawalReadiness: () => Promise<ReturnWithdrawalReadiness>;
   attachmentService: ReturnAttachmentService;
   clauseService: ReturnClauseService;
   /** A sentence of this module's bundle in a language — the CSV export's wording. */
@@ -128,6 +131,7 @@ export async function registerReturnsAdminRoutes(
     transitions,
     graphService,
     notificationHealth,
+    withdrawalReadiness,
     attachmentService,
     clauseService,
     translate,
@@ -222,6 +226,10 @@ export async function registerReturnsAdminRoutes(
   // R-22). A static segment, so the router prefers it to `/:id`.
   app.get('/api/v1/admin/returns/notification-health', { preHandler: requireAdmin('returns:read') }, async () => {
     return { data: await notificationHealth() };
+  });
+  // Issue #905 — read by the warning of the list and of the status configuration screen.
+  app.get('/api/v1/admin/returns/withdrawal-readiness', { preHandler: requireAdmin('returns:read') }, async () => {
+    return { data: await withdrawalReadiness() };
   });
 
   // --- Clauses (`specs/180-off-platform-complaints/` admin-api.md §B5) --------

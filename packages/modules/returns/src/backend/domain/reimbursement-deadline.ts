@@ -71,3 +71,12 @@ export function reimbursementAlert(state: ReimbursementState | null, pastDue: bo
   if (pastDue) return 'overdue';
   return state === 'due_soon' ? 'due_soon' : null;
 }
+
+/** The consumer withdrew before the order was completed, and no goods came back or are on their way. */
+export function goodsNotExpected(facts: {
+  readonly withdrawnBeforeCompletion?: boolean;
+  readonly goodsReceivedAt?: Date | null;
+  readonly returnProofAt?: Date | null;
+}): boolean {
+  return facts.withdrawnBeforeCompletion === true && !facts.goodsReceivedAt && !facts.returnProofAt;
+}
