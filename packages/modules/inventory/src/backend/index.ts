@@ -56,7 +56,6 @@ import { InventoryStockImportService } from './services/stock-import.service.js'
 import { StockImportNotifier, deliverStockImportNotices, type StockImportNotices } from './services/stock-import-notices.js';
 import { createStockImportNoticesQueue, startStockImportNotices } from './workers/stock-import-notices-worker.js';
 import { InventoryProductThresholdWriteService } from './services/product-threshold-write.service.js';
-import { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import { WarehouseChannelReconciler } from './services/warehouse-channel-reconciler.js';
 import { AVAILABILITY_BACK_IN_STOCK_DEFAULT, LOW_STOCK_ALERT_DEFAULT, LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from './email-templates/transactional-defaults.js';
 import { inventoryPromptTools } from './prompt-tools.js';
@@ -219,6 +218,7 @@ export function registerModule(ctx: ModuleContext): void {
           commandBus,
           stockImportNotifier: {
             announce: (...told) => ctx.cradle<InventoryCradle>().stockImportNotifier.announce(...told),
+            announceProducts: (...told) => ctx.cradle<InventoryCradle>().stockImportNotifier.announceProducts(...told),
           },
           settingsService: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           channelResolver: lazyPort<SalesChannelResolutionPort>(
@@ -278,12 +278,9 @@ export function registerModule(ctx: ModuleContext): void {
             (scope: string) =>
             async (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
               ctx.cradle<InventoryCradle>().requireApiKey(scope)(request, reply),
-          resolveOrganizationWarehouseAllowList: async (req: FastifyRequest) => {
-            const cradle = ctx.cradle<InventoryCradle>();
-            const organizationId = cradle.customerOrganizationIdResolver(req);
-            if (organizationId === null) return null;
-            return cradle.organizationRestrictionPort.allowedIdsFor(organizationId, 'warehouseIds');
-          },
+          organizationWarehouses: (organizationId) =>
+            ctx.cradle<InventoryCradle>().organizationRestrictionPort.allowedIdsFor(organizationId, 'warehouseIds'),
+          organizationIdOf: (req: FastifyRequest) => ctx.cradle<InventoryCradle>().customerOrganizationIdResolver(req),
         }),
       )
       .singleton(),
@@ -372,7 +369,12 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InventoryReservationApplyPort>(
     'inventoryReservationApplyPort',
-    ctx.asFunction(() => new InventoryReservationApplyService()).singleton(),
+    ctx
+      .asFunction(
+        ({ stockImportNotifier }: InventoryCradle) =>
+          new InventoryReservationApplyService((productIds) => stockImportNotifier.announceProducts(productIds)),
+      )
+      .singleton(),
   );
 
   /**
@@ -428,7 +430,10 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryAvailabilityPort',
     ctx
       .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
-        const warehouseChannels = new WarehouseChannelService(emFactory, commandBus);
+        // The warehouses placement asks for: these answers belong to no organization.
+        const stock = new InventoryStockReadService(emFactory);
+        const warehousesOf = async (channelId: string): Promise<string[]> =>
+          (await stock.listChannelWarehouses(channelId)).map((warehouse) => warehouse.warehouseId);
         const stockLevels = new StockLevelService(
           emFactory,
           lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -437,21 +442,13 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return {
           async resolveAvailabilityBands(productIds: string[], salesChannelId: string) {
-            const candidateWarehouseIds =
-              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId);
-            return stockLevels.resolveAvailabilityBands(
-              productIds,
-              candidateWarehouseIds.length > 0 ? candidateWarehouseIds : undefined,
-            );
+            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId));
           },
           async resolveVariantAvailability(
             variants: ReadonlyArray<{ productId: string; variantId: string }>,
             salesChannelId: string,
           ) {
-            return stockLevels.resolveVariantAvailability(
-              variants,
-              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId),
-            );
+            return stockLevels.resolveVariantAvailability(variants, await warehousesOf(salesChannelId));
           },
         };
       })
@@ -502,12 +499,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.subscribe('inventory.product_stock_split.v1', async (payload) => {
-    await handle().availabilityWorker.handleProductStockSplit(payload as { productId: string });
+    await handle().availabilityWorker.tellWhoCanOrder((payload as { productId: string }).productId);
     await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
   });
 
   ctx.subscribe('inventory.product_stock_shared.v1', async (payload) => {
-    await handle().availabilityWorker.handleProductStockShared(payload as { productId: string });
+    await handle().availabilityWorker.tellWhoCanOrder((payload as { productId: string }).productId);
     await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
   });
 

@@ -187,6 +187,8 @@ The display-band resolver then maps a number of pieces to one of `high | medium 
 
 The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart. The number is the total over those warehouses, so with a fulfilment strategy that takes a line from one warehouse only (every strategy except `default_first`), an order can be refused although the total covers it.
 
+The external catalogue API and the product feeds answer by the same pieces for their channel, and so does the back-in-stock message below. They belong to no organization, so an Organization's own warehouses do not narrow them.
+
 ## Fulfilment strategies
 
 Five strategies live in `fulfilment-strategy-resolver.ts`:
@@ -211,7 +213,7 @@ The order-placement path writes one `stock_allocations` row per order item. Canc
 
 A cancellation owes the release as a **follow-up**. The `orders` module records it in the same transaction as the cancelled status, attempts it in the same request, and retries it from a background sweep until it completes — so a release that fails no longer leaves a cancelled order holding stock with nothing able to give it back. The credit-limit release is recorded beside it and the two are independent: one failing does not hold the other. The `orders` module's page describes follow-ups, the notice on the admin order page and the operator command that repairs orders stranded by an earlier version.
 
-The write itself is this module's: `InventoryReservationApplyPort.releaseForOrderItems` (`@endora-commerce/mod-inventory/ports`) updates `stock_allocations` and `stock_levels` on the transaction the caller opens, so the counter decrement and the `released_at` stamp are one operation. It is idempotent — already-released rows are filtered out by `released_at IS NULL`, so a retry releases nothing a second time — and it never drives `reserved` below zero.
+The write itself is this module's: `InventoryReservationApplyPort.releaseForOrderItems` (`@endora-commerce/mod-inventory/ports`) updates `stock_allocations` and `stock_levels` on the transaction the caller opens, so the counter decrement and the `released_at` stamp are one operation. It is idempotent — already-released rows are filtered out by `released_at IS NULL`, so a retry releases nothing a second time — and it never drives `reserved` below zero. After that transaction has committed, `orders` calls `announceRelease`, which tells the customers who wait for one of the products.
 
 While `inventory` is switched off nothing is released: the allocation rows and the counters stay exactly as they were, the wait is not counted as a failed attempt, and the release runs within a minute of the module being switched back on.
 
@@ -311,7 +313,8 @@ the whole stock.
 **What is recorded.** A completion that changed a stock level or released an
 allocation writes one audit entry, `stock_sync.complete`, carrying counts and
 no rows, and emits `inventory.adjusted.v1` once per changed level, after the
-commit, so back-in-stock alerts react as they do to any stock change. Each of
+commit, and tells the customers who wait for a product of which a quantity rose or a
+reservation was released (see *Notify-when-available*). Each of
 those events names the run in `syncId`, which no other change sets. The run itself is kept — its counts and up to 100 unknown SKUs — and
 the Inventory screen shows the last completed one; finished runs older than
 30 days are deleted when a new run starts, except the last completed run of
@@ -327,7 +330,9 @@ and response shapes.
 
 The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and idempotent re-subscribes return the existing row.
 
-`AvailabilityWorker.attach(eventBus)` listens for `inventory.adjusted.v1` events. Fan-out fires only when *cumulative across warehouses* crosses 0 → > 0 — single-warehouse top-ups that don't bring the cumulative above zero never trigger emails. While a product's [variants share its stock](#variant-stock), that reaches everybody waiting for the product or any variant of it. Once each variant has its own, it reaches those who wait for the variant that came back, and those who named no variant when the first one does.
+A request is accepted while an order can take none of the product: by the same pieces, in the same warehouses, as the shop's stock answer for that channel and Organization. So every product whose page offers *Notify me* accepts one.
+
+The message goes out when an order can take the product again, whatever made that so: new stock, a cancelled order, or a stock synchronisation that releases reservations. Nobody is told while every piece is reserved, and nobody is told when an order is sent, because on hand and reserved then fall together. Each request is judged in the warehouses of its own channel; one made before the channel was recorded is judged over all warehouses. While a product's [variants share its stock](#variant-stock), the message reaches everybody waiting for the product or any variant of it. Once each variant has its own, it reaches those who wait for a variant that can be ordered, and those who named no variant when any can.
 
 Before anything is sent, the fan-out reads the product once and checks its global state:
 
@@ -341,11 +346,11 @@ The check reads the product's global state only. Status, window or audience over
 
 A subscription records the sales channel and the language it was made in: the channel the request resolved to, and the language resolved from the request's `Accept-Language` against that channel's languages (the channel's default language when it serves none of them). The e-mail names the product as the subscriber saw it — its channel × language name, else its channel name, else its global name. A subscription made before the channel and language were recorded, or whose channel has since been deleted, gets the global name. The message itself is the **Back in stock notification** transactional e-mail (`availability_back_in_stock`), which an operator edits in the e-mail builder like any other, and it is rendered in the subscription's channel and language too: the channel's override for that language, else the global override, else the shipped default (English and Polish). A subscription made before the channel and language were recorded, or whose channel has since been deleted, is rendered on the system-default channel in its default language. An operator who switches the e-mail off stops it for every subscriber: the subscriptions are consumed and nothing is sent — not a fallback text.
 
-**After a stock file.** A stock file, the one of *Import / Export* or the one of a single warehouse, tells the customers who wait by the same rules, once each. The import does not wait for the messages: it puts up to two jobs in the queue `inventory.stock-import-notices`, one for the low-stock e-mail of the file and one for the customers' e-mails. When that job runs, a product that is sold out again is passed over and its customers keep waiting. A job that fails is tried again, up to five times in all. Each customer is marked as told right after their message, so another try writes only to the others, and it does not send the low-stock e-mail again. Only a process that stops between a message and its mark can send that one message twice. Without a queue the process that ran the import sends the messages after it has answered. An import that broke off tells what it stored.
+**After a stock file.** A stock file, the one of *Import / Export* or the one of a single warehouse, tells the customers who wait by the same rules, once each. The import does not wait for the messages: it puts up to two jobs in the queue `inventory.stock-import-notices`, one for the low-stock e-mail of the file and one for the customers' e-mails. A stock synchronisation and a cancelled order use the same queue. When that job runs, a product that is sold out again is passed over and its customers keep waiting. A job that fails is tried again, up to five times in all. Each customer is marked as told right after their message, so another try writes only to the others, and it does not send the low-stock e-mail again. Only a process that stops between a message and its mark can send that one message twice. Without a queue the process that ran the import sends the messages after it has answered. An import that broke off tells what it stored.
 
 `inventory.adjusted.v1` of a warehouse file names the file in `importId`. The file of *Import / Export* emits no such event.
 
-**Known limitation.** The fan-out runs only when stock rises from zero. If a product is restored or switched back on while it already has stock, its queued subscribers are not notified until the next time its stock rises from zero.
+**Known limitation.** The fan-out runs when a quantity rises or a reservation is released. If a product is restored or switched back on while it already has stock, or a warehouse with stock is switched on or assigned to the channel, the queued subscribers are not notified until the next time that happens.
 
 ## Low-stock alerts
 

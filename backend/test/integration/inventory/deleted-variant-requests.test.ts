@@ -7,6 +7,7 @@ import type {
   TemplateEmailPort,
 } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 import { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
 import { retireAllDeletedVariants, retireDeletedVariants } from '../../../../packages/modules/inventory/src/backend/services/retired-variants.js';
@@ -67,6 +68,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
       p.customerAccounts,
       p.catalogAvailability,
       overrides.templateEmail ?? p.templateEmail,
+      async () => [],
     );
   }
 
@@ -100,6 +102,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
       type: 'configurable',
       channelIds: channels,
     });
+    await putOnShelf(h.em(), id);
     return { id, sku, red: await createMinimumVariant(h.em(), id, `${sku}-R`), blue: await createMinimumVariant(h.em(), id, `${sku}-B`) };
   }
 
@@ -159,7 +162,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
       const any = await request(shirt, null);
       await deleteUnheard(shirt.red);
 
-      expect(await workerWith().dispatchForStockIncrease({ productId: shirt.id, everyVariant: true })).toEqual({ notified: 2 });
+      expect(await workerWith().tellWhoCanOrder(shirt.id)).toEqual({ notified: 2 });
       expect(mailedTo()).toEqual([any, blue].sort());
       expect(await statusOf(red)).toEqual({ status: 'cancelled', told: true });
       expect(await statusOf(blue)).toEqual({ status: 'notified', told: true });
@@ -181,7 +184,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
         }),
       });
 
-      const restock = worker.dispatchForStockIncrease({ productId: shirt.id, everyVariant: true });
+      const restock = worker.tellWhoCanOrder(shirt.id);
       await stop.reached;
       await deleteUnheard(shirt.red);
       await cleanUp(shirt);
@@ -206,7 +209,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
         }),
       });
 
-      const restock = worker.dispatchForStockIncrease({ productId: shirt.id, everyVariant: true });
+      const restock = worker.tellWhoCanOrder(shirt.id);
       await stop.reached;
       await deleteUnheard(shirt.red);
       const cleaning = cleanUp(shirt);

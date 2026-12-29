@@ -132,18 +132,6 @@ export class WarehouseChannelService {
     await this.commandBus.run(makeUnassignWarehouseFromChannelCommand(channelId, assignmentId));
   }
 
-  /**
-   * Resolves the warehouses bound to a sales channel for the storefront
-   * cumulative-on-hand readout (research §R7).
-   */
-  async resolveCandidateWarehouseIds(channelId: string): Promise<string[]> {
-    const em = this.emFactory();
-    const rows = await em.find(WarehouseChannelAssignment, { salesChannelId: channelId }, {
-      orderBy: { isDefault: 'desc', sortOrder: 'asc', createdAt: 'asc' },
-    });
-    return rows.map((r) => r.warehouseId);
-  }
-
   private toDTO(
     row: WarehouseChannelAssignment,
     warehouse: Warehouse,

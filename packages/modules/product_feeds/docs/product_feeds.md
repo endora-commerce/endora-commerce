@@ -132,7 +132,9 @@ template with one item per product publishes the product's own price.
 
 The availability is the variant's too: that of the product's stock while its variants share it, and
 of the variant's own stock once the product counts stock per variant, so a sold-out variant is
-`out_of_stock` while another is `in_stock`. It counts the warehouses that serve the feed's channel.
+`out_of_stock` while another is `in_stock`. It goes by the pieces an order can still
+take, on hand less reserved, in the warehouses that orders on the feed's channel are placed against, as
+the product page does: a product whose pieces are all reserved is `out_of_stock`.
 A template with one item per product says `in_stock` when any variant is.
 
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of

@@ -194,6 +194,10 @@ proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stan
 Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
 (każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
+Zewnętrzne API katalogu i feedy produktowe odpowiadają według tych samych sztuk dla swojego kanału, tak samo jak
+powiadomienie o dostępności opisane niżej. Nie należą do żadnej organizacji, więc własne magazyny organizacji ich nie
+zawężają.
+
 ## Strategie realizacji
 
 Pięć strategii znajduje się w `fulfilment-strategy-resolver.ts`:
@@ -248,7 +252,8 @@ Sam zapis należy do tego modułu: `InventoryReservationApplyPort.releaseForOrde
 w transakcji otwartej przez wywołującego, więc zmniejszenie licznika i zapis `released_at` to
 jedna operacja. Jest idempotentny — już zwolnione wiersze są pomijane dzięki
 `released_at IS NULL`, więc ponowienie niczego nie zwalnia drugi raz — i nigdy nie sprowadza
-`reserved` poniżej zera.
+`reserved` poniżej zera. Po zatwierdzeniu tej transakcji moduł `orders` wywołuje `announceRelease`,
+które powiadamia klientów czekających na jeden z tych produktów.
 
 Dopóki moduł `inventory` jest wyłączony, nic nie jest zwalniane: wiersze alokacji i liczniki
 zostają dokładnie takie, jakie były, oczekiwanie nie liczy się jako nieudana próba, a zwolnienie
@@ -339,8 +344,9 @@ stany.
 
 **Co jest zapisywane.** Zatwierdzenie, które zmieniło stan albo zwolniło alokację, zapisuje jeden wpis
 audytu, `stock_sync.complete`, z licznikami, bez pozycji, i po zatwierdzeniu transakcji emituje
-`inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności reagują
-jak na każdą zmianę stanu. Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
+`inventory.adjusted.v1` raz dla każdego zmienionego stanu, i powiadamia klientów czekających na
+produkt, którego ilość wzrosła albo którego rezerwacja została zwolniona (patrz *Powiadomienia o
+dostępności*). Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
 ustawia żadna inna zmiana. Sama synchronizacja zostaje zachowana — jej
 liczniki i najwyżej 100 nieznanych SKU — a ekran Magazyn pokazuje ostatnią zatwierdzoną; zakończone
 synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa, z wyjątkiem ostatniej
@@ -360,12 +366,17 @@ w treści żądania). Zapis jest
 odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
 idempotentny i zwraca istniejący wiersz.
 
-`AvailabilityWorker.attach(eventBus)` nasłuchuje zdarzeń `inventory.adjusted.v1`. Powiadomienia są
-rozsyłane tylko wtedy, gdy stan *łączny we wszystkich magazynach* zmienia się z 0 na > 0 — uzupełnienie
-jednego magazynu, które nie podnosi stanu łącznego powyżej zera, nigdy nie wywołuje e-maili. Gdy
-warianty produktu [dzielą stan](#variant-stock), powiadomienie dostaje każdy, kto czeka na produkt albo
-na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają je osoby czekające na wariant, który
-wrócił, a te, które nie wskazały wariantu, gdy wraca pierwszy z nich.
+Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
+tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,
+którego strona proponuje *Powiadom mnie*, przyjmuje więc zapis.
+
+Wiadomość wychodzi, gdy zamówienie znów może objąć produkt, bez względu na przyczynę: nowy towar, anulowane
+zamówienie albo synchronizację stanów, która zwalnia rezerwacje. Nikt nie jest powiadamiany, dopóki wszystkie
+sztuki są zarezerwowane, ani wtedy, gdy zamówienie zostaje wysłane, bo ilość na stanie i rezerwacja spadają wtedy
+razem. Każdy zapis jest oceniany w magazynach swojego kanału, a zapis sprzed zapamiętywania kanału — we wszystkich
+magazynach. Gdy warianty produktu [dzielą stan](#variant-stock), wiadomość dostaje każdy, kto czeka na produkt albo
+na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają ją osoby czekające na wariant, który można
+zamówić, a te, które nie wskazały wariantu, gdy można zamówić którykolwiek.
 
 Zanim cokolwiek zostanie wysłane, rozsyłka raz odczytuje produkt i sprawdza jego stan globalny:
 
@@ -400,7 +411,8 @@ subskrybentów: zapisy zostają zużyte i nic nie jest wysyłane — także żad
 **Po pliku ze stanami.** Plik ze stanami, ten z *Import / Eksport* i ten jednego magazynu, powiadamia
 czekających klientów według tych samych reguł, każdego raz. Import nie czeka na wiadomości: wstawia
 najwyżej dwa zadania do kolejki `inventory.stock-import-notices`, jedno z e-mailem o niskich stanach z
-tego pliku i jedno z e-mailami do klientów. Produkt, który w chwili wykonania tego drugiego znów jest
+tego pliku i jedno z e-mailami do klientów. Z tej samej kolejki korzystają synchronizacja
+stanów i anulowane zamówienie. Produkt, który w chwili wykonania tego drugiego znów jest
 wyprzedany, zostaje pominięty, a jego klienci czekają dalej. Zadanie, które się nie powiodło, jest
 ponawiane, najwyżej pięć razy w sumie. Klient jest oznaczany jako powiadomiony zaraz po swojej
 wiadomości, więc kolejna próba pisze tylko do pozostałych i nie wysyła ponownie e-maila o niskich
@@ -411,9 +423,9 @@ powiadamia o tym, co zapisał.
 Zdarzenie `inventory.adjusted.v1` z pliku jednego magazynu wskazuje plik w polu `importId`. Plik z
 *Import / Eksport* nie emituje tego zdarzenia.
 
-**Znane ograniczenie.** Rozsyłka uruchamia się tylko wtedy, gdy stan rośnie od zera. Jeśli produkt
-zostanie przywrócony albo ponownie włączony, gdy ma już stan, oczekujący subskrybenci dostaną
-powiadomienie dopiero przy następnym wzroście stanu od zera.
+**Znane ograniczenie.** Rozsyłka uruchamia się, gdy ilość wzrośnie albo zostanie zwolniona rezerwacja. Jeśli produkt
+zostanie przywrócony albo ponownie włączony, gdy ma już stan, albo magazyn z towarem zostanie włączony lub
+przypisany do kanału, oczekujący subskrybenci dostaną powiadomienie dopiero wtedy, gdy znów się to zdarzy.
 
 ## Alerty o niskim stanie
 

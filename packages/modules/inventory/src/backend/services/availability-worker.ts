@@ -11,7 +11,8 @@ import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
 import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { countedRows, productStockMode } from './stock-scope.js';
+import type { OrderWarehouses } from './order-warehouses.js';
+import { orderableStock, productStockMode, type OrderableStock } from './stock-scope.js';
 import { cancelRequestsOfDeletedVariants } from './retired-variants.js';
 
 export interface AdjustedPayload {
@@ -22,19 +23,21 @@ export interface AdjustedPayload {
   after: number;
   /** The product's total before, on the write that made it count stock per variant (issue #3558). */
   cumulativeBefore?: number;
-  /** The stock file that made the change, when one did (issue #3589). */
+  /** The stock file or the synchronisation that made the change, when one did (issue #3589). */
   importId?: string;
+  syncId?: string;
 }
 
 /**
  * Availability worker (T136 / FR-061).
  *
- * Call `dispatchForStockIncrease({ productId, variantId? })` after any
- * stock-mutation path that raises a (product, variant) row's onHand. The
- * worker:
+ * Call `tellWhoCanOrder(productId)` after anything that may let an order take more of a product: a
+ * raised quantity, a released reservation, another way of counting. The worker:
  *
- *   1. Loads every AvailabilityNotification for that (productId, variantId)
- *      that hasn't yet been notified.
+ *   1. Loads the AvailabilityNotifications of the product that wait, and keeps those whose stock can
+ *      be ordered now (issue #377): on hand less reserved, in the warehouses of the request's channel,
+ *      by the rule of the product page. A request is accepted only while that is 0, so whoever waits
+ *      and could order now is told of a rise, and nobody is told while every piece is reserved.
  *   2. For each subscriber, sends the `availability_back_in_stock`
  *      template in the subscription's channel and language (issue #1256),
  *      through `transactional_emails`' `templateEmailPort`.
@@ -79,44 +82,31 @@ export class AvailabilityWorker {
      * that no definition exists.
      */
     private readonly templateEmail: InventoryTemplateEmailPort,
+    /** The warehouses the product page counts, for the channel and organization of a request. */
+    private readonly orderWarehouses: OrderWarehouses,
   ) {}
 
-  async dispatchForStockIncrease(input: {
-    productId: string;
-    variantId?: string | null;
-    /** Everybody waiting for the product, whichever variant they named (issue #3558). */
-    everyVariant?: boolean;
-  }): Promise<{ notified: number }> {
+  async tellWhoCanOrder(productId: string): Promise<{ notified: number }> {
     // command-coverage-ignore: background restock fan-out — flips subscriptions to
     // 'notified' as it sends, delivery bookkeeping (not an audited domain write).
     // Feature 050 — triggered off a stock-increase event; may run detached, so
     // scope the AvailabilityNotification reads under a system context.
     return withSystemScope('availability stock-increase', async () => {
     const em = this.emFactory();
+    // Most changes of stock concern nobody who waits.
+    if ((await em.count(AvailabilityNotification, { productId, status: 'queued', notifiedAt: null })) === 0) return { notified: 0 };
     // The wider read (no `liveOnly`), so a deleted product resolves and is told apart from an
     // archived or switched-off one.
-    const product = await this.catalogProducts.findById(input.productId);
+    const product = await this.catalogProducts.findById(productId);
     const now = new Date();
     // Issue #468 — asked once, before any subscriber is mailed. `hold` leaves every row as it
     // is, for a later restock to send once the product is for sale again.
     const disposition = restockDisposition(product, now);
     if (disposition === 'hold') return { notified: 0 };
 
-    const where: Record<string, unknown> = {
-      productId: input.productId,
-      // A row the customer or an admin cancelled keeps `notifiedAt` null, so the status is what
-      // keeps it from being mailed (issue #468).
-      status: 'queued',
-      notifiedAt: null,
-    };
-    if (input.everyVariant) {
-      // No condition on the variant.
-    } else if (input.variantId === undefined || input.variantId === null) {
-      where['variantId'] = null;
-    } else {
-      where['variantId'] = input.variantId;
-    }
-    const subscriptions = await em.find(AvailabilityNotification, where);
+    // A row the customer or an admin cancelled keeps `notifiedAt` null, so the status is what
+    // keeps it from being mailed (issue #468).
+    const subscriptions = await em.find(AvailabilityNotification, { productId, status: 'queued', notifiedAt: null });
     if (subscriptions.length === 0) return { notified: 0 };
 
     if (disposition === 'cancel' || product === null) {
@@ -135,13 +125,15 @@ export class AvailabilityWorker {
     // answered above.
     let waiting = subscriptions;
     if (subscriptions.some((sub) => sub.variantId)) {
-      const live = new Set((await this.catalogProducts.listVariantsByProductIds([input.productId])).map((variant) => variant.id));
+      const live = new Set((await this.catalogProducts.listVariantsByProductIds([productId])).map((variant) => variant.id));
       const gone = [...new Set(subscriptions.flatMap((sub) => (sub.variantId && !live.has(sub.variantId) ? [sub.variantId] : [])))];
       if (gone.length > 0) {
-        await cancelRequestsOfDeletedVariants(em, [input.productId], gone);
+        await cancelRequestsOfDeletedVariants(em, [productId], gone);
         waiting = subscriptions.filter((sub) => !sub.variantId || live.has(sub.variantId));
       }
     }
+    // A product whose stock is not tracked can always be ordered.
+    if (product.manageStock) waiting = await this.#orderable(em, productId, waiting);
     if (waiting.length === 0) return { notified: 0 };
 
     const customerIds = Array.from(
@@ -190,7 +182,7 @@ export class AvailabilityWorker {
             salesChannelId: sub.salesChannelId ?? null,
             languageCode: sub.languageCode ?? null,
             meta: {
-              productId: input.productId,
+              productId: productId,
               variantId: sub.variantId ?? null,
               notificationId: sub.id,
             },
@@ -213,74 +205,36 @@ export class AvailabilityWorker {
     });
   }
 
+  /** The requests whose product or variant an order can take now, each in the warehouses of its own channel. */
+  async #orderable(em: EntityManager, productId: string, waiting: AvailabilityNotification[]): Promise<AvailabilityNotification[]> {
+    const perVariant = (await productStockMode(em, productId)) === 'per_variant';
+    const stocks = new Map<string, OrderableStock>();
+    const orderable: AvailabilityNotification[] = [];
+    for (const sub of waiting) {
+      const scope = `${sub.salesChannelId ?? ''}|${sub.organizationId ?? ''}`;
+      let stock = stocks.get(scope);
+      if (!stock) {
+        // A request made before its channel was recorded waits for any warehouse.
+        const warehouses = sub.salesChannelId ? await this.orderWarehouses(sub.salesChannelId, sub.organizationId ?? null) : undefined;
+        stock = await orderableStock(em, productId, warehouses);
+        stocks.set(scope, stock);
+      }
+      const pieces = perVariant && sub.variantId ? (stock.ofVariant.get(sub.variantId) ?? 0) : stock.total;
+      if (pieces > 0) orderable.push(sub);
+    }
+    return orderable;
+  }
+
   /**
-   * `inventory.adjusted.v1` — fan out only when cumulative on-hand across all
-   * warehouses crossed from 0 to > 0 for the stock the variant uses, its own or
-   * the product's, not on every `stock_levels` row tweak.
-   *
-   * The subscription lives in this module's `backend.ts` and goes through
-   * `ctx.subscribe`, so a switched-off `inventory` sends no back-in-stock mail
-   * (issue #107). It used to be a bare `eventBus.on` here.
+   * `inventory.adjusted.v1`. The subscription lives in this module's `backend.ts` and goes through
+   * `ctx.subscribe`, so a switched-off `inventory` sends no back-in-stock mail (issue #107). It used
+   * to be a bare `eventBus.on` here.
    */
   async handleAdjusted(payload: AdjustedPayload): Promise<void> {
-    // The customers a stock file brings something back for are told from its queue (issue #3589).
-    if (payload.importId || payload.after <= 0) return;
-    const em = this.emFactory();
-    // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
-    // connection, so a caller that raised this event from inside a transaction
-    // would have the sum answered from outside it (issue #207).
-    const perVariant = (await productStockMode(em, payload.productId)) === 'per_variant';
-    // Issue #3558 — a quantity that does not count puts nothing back in stock.
-    if (perVariant !== (payload.variantId !== null)) return;
-    const crossed = async (variantId: string | null): Promise<boolean> => {
-      const sumRows = (await em.execute(
-        `select sum(on_hand) as on_hand from stock_levels sl
-          where product_id = ? and ${countedRows('sl')}${variantId ? ' and variant_id = ?' : ''}`,
-        [payload.productId, ...(variantId ? [variantId] : [])],
-      )) as Array<{ on_hand: string | null }>;
-      const cumulativeAfter = Number(sumRows[0]?.on_hand ?? 0);
-      if (variantId === null && payload.cumulativeBefore !== undefined) return cumulativeAfter > 0 && payload.cumulativeBefore <= 0;
-      return cumulativeAfter > 0 && cumulativeAfter - (payload.after - payload.before) <= 0;
-    };
-    if (!perVariant) {
-      // The variants share this stock: whoever waits for any of them can have it now.
-      if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, everyVariant: true });
-      return;
-    }
-    if (await crossed(payload.variantId)) {
-      await this.dispatchForStockIncrease({ productId: payload.productId, variantId: payload.variantId });
-    }
-    // Who asked about the product and named no variant waits for the first variant to come back.
-    if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, variantId: null });
-  }
-
-  /** Stock that a file brought back (issue #3589), told by a job: whoever waits, unless it is gone again. */
-  async handleRestocked(stock: { productId: string; variantId: string | null; everyVariant?: true }): Promise<void> {
-    const rows = (await this.emFactory().execute(
-      `select sum(on_hand) as on_hand from stock_levels sl
-        where product_id = ? and ${countedRows('sl')}${stock.variantId ? ' and variant_id = ?' : ''}`,
-      [stock.productId, ...(stock.variantId ? [stock.variantId] : [])],
-    )) as Array<{ on_hand: string | null }>;
-    if (Number(rows[0]?.on_hand ?? 0) > 0) await this.dispatchForStockIncrease(stock);
-  }
-
-  /** `inventory.product_stock_split.v1` — each variant has its own stock now: whoever waits for one that has some is told. */
-  async handleProductStockSplit({ productId }: { productId: string }): Promise<void> {
-    const rows = (await this.emFactory().execute(
-      `select variant_id from stock_levels sl where product_id = ? and ${countedRows('sl')} group by variant_id having sum(on_hand) > 0 order by variant_id`,
-      [productId],
-    )) as Array<{ variant_id: string }>;
-    for (const { variant_id: variantId } of rows) await this.dispatchForStockIncrease({ productId, variantId });
-    if (rows.length > 0) await this.dispatchForStockIncrease({ productId, variantId: null });
-  }
-
-  /** `inventory.product_stock_shared.v1` — the product's own stock serves its variants again. */
-  async handleProductStockShared(payload: { productId: string }): Promise<void> {
-    const rows = (await this.emFactory().execute(
-      `select sum(on_hand) as on_hand from stock_levels sl where product_id = ? and ${countedRows('sl')}`,
-      [payload.productId],
-    )) as Array<{ on_hand: string | null }>;
-    if (Number(rows[0]?.on_hand ?? 0) <= 0) return;
-    await this.dispatchForStockIncrease({ productId: payload.productId, everyVariant: true });
+    // A stock file and a synchronisation tell all their products at once, from a queue (issue #3589).
+    if (payload.importId || payload.syncId) return;
+    // A quantity that fell lets nobody order more; one that made the product count per variant may.
+    if (payload.after <= payload.before && payload.cumulativeBefore === undefined) return;
+    await this.tellWhoCanOrder(payload.productId);
   }
 }

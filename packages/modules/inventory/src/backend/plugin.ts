@@ -7,6 +7,8 @@ import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
 import { perVariantProducts } from './services/stock-scope.js';
 import type { StockImportNotifier } from './services/stock-import-notices.js';
+import { InventoryStockReadService } from './services/inventory-read-port.js';
+import { createOrderWarehouses } from './services/order-warehouses.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -122,11 +124,12 @@ export interface InventoryModuleOptions {
    */
   commandBus: CommandBus;
   /**
-   * Feature 026 US4 — when provided, the storefront stock-figure endpoint
-   * intersects its candidate warehouse set with the Organization's assigned
-   * warehouses. Empty / null ⇒ platform defaults apply.
+   * Feature 026 US4 — the Organization's own warehouses. They narrow the shop's stock figure and
+   * the back-in-stock message; none or `null` narrows nothing.
    */
-  resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  organizationWarehouses: (organizationId: string) => Promise<string[] | null>;
+  /** The Organization of the caller; `null` for an anonymous request. */
+  organizationIdOf: (req: FastifyRequest) => string | null;
   /**
    * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
    * synchronisation's completion asks which allocations the ERP already holds
@@ -134,7 +137,7 @@ export interface InventoryModuleOptions {
    */
   orderReferences: OrderExternalReferencePort;
   /** Issue #3589 — tells what a warehouse's stock file changed. */
-  stockImportNotifier?: Pick<StockImportNotifier, 'announce'>;
+  stockImportNotifier?: Pick<StockImportNotifier, 'announce' | 'announceProducts'>;
   /**
    * `api_keys`' gate for the ERP's stock synchronisation routes. When supplied,
    * `/api/v1/external/inventory/stock-syncs` is registered.
@@ -164,6 +167,10 @@ export interface InventoryModuleResult {
 
 export function inventoryModule(options: InventoryModuleOptions): InventoryModuleResult {
   const mailer = options.mailer;
+  const orderWarehouses = createOrderWarehouses(
+    new InventoryStockReadService(options.emFactory),
+    options.organizationWarehouses,
+  );
   const availabilityWorker = new AvailabilityWorker(
     options.emFactory,
     mailer,
@@ -171,6 +178,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.customerAccounts,
     options.catalogAvailability,
     options.templateEmail,
+    orderWarehouses,
   );
   const lowStockAlertService = new LowStockAlertService(
     options.emFactory,
@@ -218,6 +226,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.customerAccounts,
       options.catalogAvailability,
+      orderWarehouses,
       mailer,
       options.templateEmail,
     );
@@ -241,6 +250,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       catalogProducts: options.catalogProducts,
       orderReferences: options.orderReferences,
       lowStockAlerts: lowStockAlertService,
+      ...(options.stockImportNotifier ? { notifier: options.stockImportNotifier } : {}),
       ...(options.eventBus ? { eventBus: options.eventBus } : {}),
     });
     if (options.requireApiKey) {
@@ -258,9 +268,8 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       stockLevelService,
       ...(options.channelResolver ? { channelResolver: options.channelResolver } : {}),
       ...(options.settingsService ? { settingsService: options.settingsService } : {}),
-      ...(options.resolveOrganizationWarehouseAllowList
-        ? { resolveOrganizationWarehouseAllowList: options.resolveOrganizationWarehouseAllowList }
-        : {}),
+      orderWarehouses,
+      organizationIdOf: options.organizationIdOf,
     });
     if (options.requireAdmin) {
       const warehouseService = new WarehouseService(

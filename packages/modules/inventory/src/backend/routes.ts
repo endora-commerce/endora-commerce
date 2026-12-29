@@ -22,7 +22,7 @@ import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { InventoryStockReadService } from './services/inventory-read-port.js';
+import type { OrderWarehouses } from './services/order-warehouses.js';
 import { orderableStock, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
@@ -50,15 +50,10 @@ export interface InventoryRoutesDeps {
   channelResolver?: SalesChannelResolutionPort;
   stockLevelService?: StockLevelService;
   settingsService?: SettingsReadPort;
-  /**
-   * Feature 026 US4 — Per-request resolver that returns the warehouse-id
-   * allow-list for the caller's Organization, or `null` when no restriction
-   * applies (anonymous request, no-org Customer, or org has no warehouses
-   * explicitly assigned). When the returned list is non-empty, the
-   * storefront stock-figure endpoint intersects its candidate warehouse
-   * set with this list before counting what can be ordered.
-   */
-  resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  /** The warehouses the stock figure counts, for a channel and an Organization. */
+  orderWarehouses: OrderWarehouses;
+  /** The caller's Organization; `null` for an anonymous request. */
+  organizationIdOf: (req: FastifyRequest) => string | null;
 }
 
 export async function registerInventoryRoutes(
@@ -224,17 +219,9 @@ export async function registerInventoryRoutes(
       }
 
       const channelId = await resolveChannelId(request, channelResolver);
-      // The warehouses an order on this channel is placed against, asked where placement asks.
-      let warehouseIds = (await new InventoryStockReadService(emFactory).listChannelWarehouses(channelId)).map(
-        (warehouse) => warehouse.warehouseId,
-      );
-
-      // Feature 026 US4 — intersect with the caller's Organization allow-
-      // list when one is configured. Empty per-org assignment (or no
-      // resolver wired) falls through to the platform defaults above. A list
-      // that names none of the channel's warehouses leaves nothing to order.
-      const allowList = (await deps.resolveOrganizationWarehouseAllowList?.(request)) ?? [];
-      if (allowList.length > 0) warehouseIds = warehouseIds.filter((id) => allowList.includes(id));
+      // The warehouses an order on this channel is placed against, narrowed by the caller's
+      // Organization when it has a list of its own (feature 026 US4).
+      const warehouseIds = await deps.orderWarehouses(channelId, deps.organizationIdOf(request));
 
       // Issue #377 — what an order can still take, not what lies on the shelf.
       const orderable = await orderableStock(em, productId, warehouseIds);

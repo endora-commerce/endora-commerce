@@ -1236,8 +1236,9 @@ export interface InventoryFulfilmentPlanningPort {
  * for a caller that is projecting a catalogue outward — `catalog`'s external
  * product surface and `product_feeds`' generation pipeline.
  *
- * Cumulative on-hand across the warehouses the sales channel is served from,
- * mapped through the product / category / global threshold chain. A product
+ * The pieces an order can still take, on hand less reserved, in the warehouses
+ * an order on the sales channel is placed against (issue #377: what the shop's
+ * stock answer counts, for a caller without an organization), mapped through the product / category / global threshold chain. A product
  * with no stock rows still gets an entry: `out_of_stock`, or `available` when
  * stock is not managed for it. That is what makes the result usable as a map —
  * a caller can tell "no stock" from "not asked about".
