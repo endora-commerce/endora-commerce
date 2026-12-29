@@ -14,5 +14,6 @@
   "conversionSkip.product_not_found": "Produkt nie jest już dostępny",
   "conversionSkip.below_minimum": "Poniżej minimum ({minimum} szt.)",
   "conversionSkip.composite_product": "To zestaw — dodaj go ze strony produktu",
-  "conversionSkip.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie"
+  "conversionSkip.variant_required": "Ten produkt ma warianty — wybierz jeden na jego stronie",
+  "conversionSkip.out_of_stock": "Brak w magazynie"
 }

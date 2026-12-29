@@ -1,4 +1,4 @@
-import { tForLocale, type Translator } from './i18n/messages';
+import { tForLocale, type MessageKey, type Translator } from './i18n/messages';
 import { BELOW_MINIMUM_CODES, CART_ERRORS } from './commerce-errors';
 import { formatCount } from './orderMinimum';
 import { readCount } from './url-typed-values';
@@ -125,6 +125,15 @@ export function cartLineDisplayName(
   return item.displayName || item.productName || item.productSku || t('cart.line.unknownProduct');
 }
 
+/** The line's name with its variant, where the line is named on its own: "Shirt (Colour: Red)". */
+export function cartLineNameWithVariant(
+  item: Parameters<typeof cartLineDisplayName>[0] & { variantLabel?: string | null },
+  locale: string,
+): string {
+  const name = cartLineDisplayName(item, locale);
+  return item.variantLabel ? `${name} (${item.variantLabel})` : name;
+}
+
 /** One row of the checkout's "cannot be ordered yet" summary. */
 export interface CheckoutBelowMinimumRow {
   cartItemId: string;
@@ -132,10 +141,43 @@ export interface CheckoutBelowMinimumRow {
   reasons: string[];
 }
 
+const UNAVAILABLE_KEYS = {
+  out_of_stock: 'commerce.cart.line.unavailable.outOfStock',
+  not_purchasable: 'commerce.cart.line.unavailable.notPurchasable',
+  no_price_in_customer_list: 'commerce.cart.line.unavailable.noPriceInCustomerList',
+  variant_required: 'commerce.cart.line.unavailable.variantRequired',
+  variant_unavailable: 'commerce.cart.line.unavailable.variantUnavailable',
+  no_variants: 'commerce.cart.line.unavailable.noVariants',
+  awaiting_seller: 'commerce.cart.line.unavailable.awaitingSeller',
+} as const satisfies Record<string, MessageKey>;
+
+/** Why a cart line cannot be ordered: one wording for the cart, the checkout and a refused order. */
+export function cartLineUnavailableText(
+  line: { unavailableReason?: string | null | undefined; orderableQuantity?: number | undefined },
+  locale: string,
+  t: Translator = tForLocale(locale),
+): string {
+  if (line.unavailableReason === 'insufficient_stock') {
+    // None left for this line, the other lines of the product took them: no figure to reduce it to.
+    return line.orderableQuantity !== undefined && line.orderableQuantity > 0
+      ? t('commerce.cart.line.unavailable.insufficientStockCount').replace('{count}', formatCount(line.orderableQuantity, locale))
+      : t('commerce.cart.line.unavailable.insufficientStock');
+  }
+  const reason = line.unavailableReason ?? '';
+  return Object.hasOwn(UNAVAILABLE_KEYS, reason)
+    ? t(UNAVAILABLE_KEYS[reason as keyof typeof UNAVAILABLE_KEYS])
+    : t('cart.line.noLongerAvailable');
+}
+
+/** Whether what is left in stock is the reason: the buyer changes the quantity or removes the line. */
+export function isShortOfStock(line: { unavailableReason?: string | null | undefined }): boolean {
+  return line.unavailableReason === 'out_of_stock' || line.unavailableReason === 'insufficient_stock';
+}
+
 /**
  * The checkout summary rows: one per cart line, in the preview's order. A line breaking two
  * minima appears twice in the preview (§8) and once here, with both reasons; a
- * `product_unavailable` line is named by the cart's own line name, "no longer available".
+ * `product_unavailable` line is named by the cart's own line name and says the cart's own reason.
  */
 export function checkoutBelowMinimumRows(
   lines: ReadonlyArray<CheckoutBelowMinimumLine>,
@@ -144,6 +186,9 @@ export function checkoutBelowMinimumRows(
     displayName?: string | null;
     productName?: string | null;
     productSku?: string | null;
+    variantLabel?: string | null;
+    unavailableReason?: string | null;
+    orderableQuantity?: number;
   }>,
   locale: string,
   t: Translator = tForLocale(locale),
@@ -154,7 +199,7 @@ export function checkoutBelowMinimumRows(
     const item = itemsById.get(line.cartItemId);
     let reason: string;
     if (line.kind === 'product_unavailable') {
-      reason = t('cart.line.noLongerAvailable');
+      reason = cartLineUnavailableText(item ?? {}, locale, t);
     } else if (line.minimum === undefined) {
       reason = t('order.minimum.below.bare');
     } else {
@@ -171,7 +216,7 @@ export function checkoutBelowMinimumRows(
     }
     const name =
       item !== undefined
-        ? cartLineDisplayName(item, locale)
+        ? cartLineNameWithVariant(item, locale)
         : line.kind !== 'product_unavailable' && line.productName
           ? line.productName
           : t('cart.line.unknownProduct');
