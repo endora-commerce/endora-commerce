@@ -205,18 +205,16 @@ export class CartApprovalService {
     cartId: string,
     buyer: ApproveActor,
   ): Promise<{ required: boolean; limit: CartApprovalLimit | null }> {
-    return this.#submissionRequired(cartId, buyer, (err) => {
-      rethrowIfModuleDisabled(err);
-      this.log('cart not valued for the approval limit; it is shown as one to send for approval', { err, cartId });
-      return null;
-    });
+    return this.#submissionRequired(cartId, buyer, (err) =>
+      this.log('cart not valued for the approval limit; it is shown as one to send for approval', { err, cartId }),
+    );
   }
 
-  /** `notValued` answers for a cart whose value could not be worked out, or throws. */
+  /** `notValued` is told of a cart whose value could not be worked out; unless it throws, the limit does not cover the cart. */
   async #submissionRequired(
     cartId: string,
     buyer: ApproveActor,
-    notValued: (err: unknown) => null,
+    notValued: (err: unknown) => void,
   ): Promise<{ required: boolean; limit: CartApprovalLimit | null }> {
     let limit: CartApprovalLimit | null = null;
     const required = await basketAwaitsApproval(
@@ -233,7 +231,13 @@ export class CartApprovalService {
           if (!limit) return false;
           const em = this.emFactory();
           const cart = await em.findOne(Cart, { id: cartId });
-          return cart !== null && (await limits.approvalWithin(em, cart).catch(notValued)) !== null;
+          try {
+            return cart !== null && (await limits.approvalWithin(em, cart)) !== null;
+          } catch (err) {
+            rethrowIfModuleDisabled(err);
+            notValued(err);
+            return false;
+          }
         },
       },
     );
