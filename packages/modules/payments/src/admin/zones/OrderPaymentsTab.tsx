@@ -4,6 +4,8 @@ import { FileDown } from 'lucide-react';
 import type { AdminZoneProps } from '@endora-commerce/contracts';
 import { apiBaseUrl, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import {
+  Alert,
+  AlertDescription,
   Badge,
   type BadgeProps,
   Button,
@@ -48,6 +50,26 @@ interface PaymentRow {
     notifiedAmount: string | null;
     notifiedCurrency: string | null;
   } | null;
+}
+
+/** The order's own payment status, which an operator can change without any attempt. */
+interface OrderPaymentState {
+  paymentStatus: string;
+  changedAt: string | null;
+}
+
+/**
+ * Whether the order says paid (or refunded) and none of its attempts does
+ * (issue #3838): an operator marked the order, or an integration did, and the
+ * attempts below keep the status their own provider gave them.
+ */
+function settledOutsideAttempts(
+  order: OrderPaymentState | null,
+  payments: readonly PaymentRow[],
+): 'paid' | 'refunded' | null {
+  if (order?.paymentStatus === 'paid') return payments.some((p) => p.status === 'paid' || p.paidAt !== null) ? null : 'paid';
+  if (order?.paymentStatus === 'refunded') return payments.some((p) => p.refundedAmount > 0 || p.status === 'refunded') ? null : 'refunded';
+  return null;
 }
 
 /**
@@ -192,6 +214,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
   const tp = useTranslation('payments');
   const { language } = useTranslationContext();
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [order, setOrder] = useState<OrderPaymentState | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -201,7 +224,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
     setLoading(true);
     setError(false);
     void Promise.all([
-      apiClient.get<{ data: PaymentRow[] }>(`/api/v1/admin/orders/${props.orderId}/payments`),
+      apiClient.get<{ data: PaymentRow[]; order?: OrderPaymentState }>(`/api/v1/admin/orders/${props.orderId}/payments`),
       apiClient.get<{ data: InvoiceRow[] }>(
         `/api/v1/admin/invoices?filter[orderId]=${props.orderId}`,
       ),
@@ -209,6 +232,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
       .then(([p, inv]) => {
         if (!alive) return;
         setPayments(p.data);
+        setOrder(p.order ?? null);
         setInvoices(inv.data);
       })
       .catch(() => {
@@ -232,9 +256,22 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
     return <p className="text-sm text-destructive">{t('common.state.error')}</p>;
   }
 
+  const outside = settledOutsideAttempts(order, payments);
   return (
     <>
       <Section title={t('orderDetail.payments.title')}>
+        {outside !== null ? (
+          <Alert className="mb-4">
+            <AlertDescription>
+              <p>
+                {order?.changedAt
+                  ? tp(`orderPayments.outside.${outside}On`, { date: formatDateTime(order.changedAt, language) })
+                  : tp(`orderPayments.outside.${outside}`)}
+              </p>
+              {payments.length > 0 ? <p>{tp('orderPayments.outside.attempts')}</p> : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {payments.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('orderDetail.payments.empty')}</p>
         ) : (
