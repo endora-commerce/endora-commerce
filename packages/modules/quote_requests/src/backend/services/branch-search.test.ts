@@ -124,13 +124,39 @@ describe('searchBranches', () => {
   it('keeps only what the operator reaches, the match included', async () => {
     const { deps, branches } = harness({ canSee: (orgId) => orgId === branches[3]!.id });
     expect((await searchBranches(deps, { q: 'Head office', limit: 20 })).items.map((i) => i.organizationId)).toEqual([branches[3]!.id]);
-    expect((await searchBranches(deps, { q: 'Branch 25', limit: 20 })).items.map((i) => i.organizationId)).toEqual([branches[3]!.id]);
+  });
+
+  it('names a head office out of reach, and nothing else of it', async () => {
+    const { deps, branches } = harness({ canSee: (orgId) => orgId === branches[3]!.id });
+    const { items } = await searchBranches(deps, { q: 'Branch 04', limit: 20 });
+    expect(items).toEqual([
+      { organizationId: branches[3]!.id, name: 'Branch 04', taxId: null, depth: 1, isRoot: false, root: { name: 'Head office', outOfReach: true } },
+    ]);
+  });
+
+  it('a match out of reach beside the branches in reach does not list them', async () => {
+    const { deps, branches } = harness({ canSee: (orgId) => orgId === branches[3]!.id });
+    expect((await searchBranches(deps, { q: 'Branch 25', limit: 20 })).items).toEqual([]);
+  });
+
+  it('a match out of reach between the root and a branch in reach lists what is below it', async () => {
+    const [region, shop, sister] = [id(901), id(902), id(903)];
+    const { deps } = harness({
+      names: () => [record(region, 'Region', `/${OTHER}/${region}/`)],
+      canSee: (orgId) => orgId === shop || orgId === sister,
+      extraTrees: {
+        [OTHER]: [node(OTHER, 'Other head', 0, null), node(region, 'Region', 1, OTHER), node(shop, 'Shop', 2, region), node(sister, 'Sister', 1, OTHER)],
+      },
+    });
+    const { items } = await searchBranches(deps, { q: 'Region', limit: 20 });
+    expect(items.map((i) => i.organizationId)).toEqual([shop]);
+    expect(items[0]!.root).toEqual({ name: 'Other head', outOfReach: true });
   });
 
   it('stops asking for reach once the limit is filled', async () => {
     const { deps, reached } = harness();
     await searchBranches(deps, { q: 'Branch 25', limit: 3 });
-    expect(reached).toHaveLength(3);
+    expect(new Set(reached).size).toBe(3);
   });
 
   it('resolves the operator\'s reach once per search, however many nodes it judges (PR B item 2)', async () => {

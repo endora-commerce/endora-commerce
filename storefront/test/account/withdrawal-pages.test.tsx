@@ -24,6 +24,9 @@ vi.mock('../../lib/i18n/localized-link', () => ({
 }));
 vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale, ctx: {} }) }));
 
+const shop = vi.hoisted(() => ({ getShopInfo: vi.fn() }));
+vi.mock('../../lib/api/shop', () => shop);
+
 const ORDER = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const CASE = '7c3d0e22-2222-4222-8222-222222222222';
 const ITEM = '00000001-1111-4111-8111-111111111111';
@@ -57,6 +60,7 @@ const received = async () =>
   text(renderToString(await (await import('../../app/(account)/orders/[id]/withdraw/received/page')).default({ params, searchParams: Promise.resolve({ case: CASE }) })));
 
 beforeEach(() => {
+  shop.getShopInfo.mockReset().mockResolvedValue({ supportEmail: 'help@shop.example', contactEmail: 'office@shop.example', phone: '+48 22 000 00 00' });
   session = 'sess-1';
   cookie = undefined;
   locale = 'en-US';
@@ -96,7 +100,7 @@ describe('the form', () => {
   });
 
   it.each([
-    ['not_consumer', 'placed by a company account', '/returns/new?orderId='],
+    ['not_consumer', 'This form is for orders placed by private customers', '/returns/new?orderId='],
     ['period_ended', 'We accepted withdrawals from this order until January 22, 2999.', '/returns/new?orderId='],
     ['order_cancelled', 'This order is cancelled', `/orders/${ORDER}`],
     ['nothing_to_withdraw', 'nothing left to withdraw from', 'href="/returns"'],
@@ -220,5 +224,22 @@ describe('the labels the law asks for', () => {
       ['Withdraw from contract here', 'Confirm withdrawal'],
       ['Odstąp od umowy tutaj', 'Potwierdź odstąpienie od umowy'],
     ]);
+  });
+});
+
+describe('an order the form is not for', () => {
+  it('says how to reach the shop, and nothing where the shop gave no contact', async () => {
+    available({ available: false, reason: 'not_consumer' });
+    const shown = await form();
+    expect(shown).toContain('href="mailto:help@shop.example"');
+    expect(shown).toContain('href="tel:+48220000000"');
+    shop.getShopInfo.mockResolvedValue({ supportEmail: '', contactEmail: '', phone: '' });
+    expect(await form()).not.toMatch(/mailto:|tel:/);
+  });
+
+  it('asks for no contact on another refusal', async () => {
+    available({ available: false, reason: 'order_cancelled' });
+    expect(await form()).not.toMatch(/mailto:|tel:/);
+    expect(shop.getShopInfo).not.toHaveBeenCalled();
   });
 });

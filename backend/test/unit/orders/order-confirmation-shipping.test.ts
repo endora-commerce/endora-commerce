@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PaymentEmailRendererPort, ShippingEmailRendererPort } from '@endora-commerce/contracts';
-import { buildOrderConfirmationEmail } from '../../../../packages/modules/orders/src/backend/email-templates/order-confirmation.js';
+import { buildOrderConfirmationEmail, buildOrderConfirmationVariables } from '../../../../packages/modules/orders/src/backend/email-templates/order-confirmation.js';
 import {
   noCarrierShippingLineRenderer,
   noGatewayPaymentLineRenderer,
@@ -54,6 +54,26 @@ function input(shippingRendererKey: string | null) {
     ],
   };
 }
+
+describe('order-confirmation e-mail lines (issue #3558)', () => {
+  it('name the variant ordered, by its label and its own SKU', () => {
+    const order = input(null);
+    const msg = buildOrderConfirmationEmail(
+      { ...order, items: [{ ...order.items[0]!, variantSnapshot: { sku: 'SKU1-RED', label: 'Colour: Red' } }] },
+      { payment: paymentPort, shipping: shippingPort },
+    );
+    expect(msg.text).toContain('Widget — Colour: Red (SKU1-RED)');
+    const variables = buildOrderConfirmationVariables(
+      { ...order, items: [{ ...order.items[0]!, variantSnapshot: { sku: 'SKU1-RED', label: 'Colour: Red' } }, order.items[0]!] },
+      { payment: paymentPort, shipping: shippingPort },
+    ) as { order: { items: unknown[] } };
+    expect(variables.order.items).toMatchObject([
+      { name: 'Widget — Colour: Red', sku: 'SKU1-RED', productName: 'Widget', productSku: 'SKU1', variantLabel: 'Colour: Red' },
+      { name: 'Widget', sku: 'SKU1', productName: 'Widget', productSku: 'SKU1', variantLabel: '' },
+    ]);
+    expect(buildOrderConfirmationEmail(order, { payment: paymentPort, shipping: shippingPort }).text).toContain('Widget (SKU1)');
+  });
+});
 
 describe('order-confirmation e-mail shipping line', () => {
   it('uses the default shipping renderer when no key is set', () => {

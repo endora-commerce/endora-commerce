@@ -18,7 +18,8 @@ import { PROJECTS_WRITE_PERMISSION, type ProjectAccess } from './project-access.
  * (`specs/207-new-quote-entry-points/contracts/entry-points.md` §1). The
  * Project screen's *New quote request* sends it; `quote_requests` hands it on
  * unread and does not know the word. The admin keeps its own copy in
- * `src/admin/lib/quote-request-origin.ts`; a test holds the two equal.
+ * `src/admin/lib/quote-request-origin.ts`; each layer's test pins its copy to
+ * the same literal.
  */
 export const PROJECT_ORIGIN_TYPE = 'projects_project';
 

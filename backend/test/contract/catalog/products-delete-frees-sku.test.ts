@@ -56,7 +56,7 @@ describe('Issue #693 — a deleted product frees its SKU', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${parentId}/variants`,
-      payload: { sku, variantAttributeValues: { color: 'red' } },
+      payload: { sku, variantAttributeValues: {} },
       cookies: adminCookie,
     });
     return res.statusCode;

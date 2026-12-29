@@ -7,12 +7,7 @@ import {
   type ParticipantIssues,
   type SaveParticipantHandlers,
 } from '@endora-commerce/admin-kit/lib';
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  EditorSection,
-} from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, EditorSection, EditorSectionWork, type EditorSectionWorkState } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 /**
@@ -41,6 +36,11 @@ export interface NegotiationCardState {
   saving: boolean;
   saveError: string | null;
   retry: () => void;
+  /**
+   * The part's unsaved work, told to a folding section around the card. The card reports it from
+   * inside its section: the participant is created above it, out of the section's reach.
+   */
+  work?: EditorSectionWorkState;
 }
 
 /**
@@ -143,6 +143,12 @@ export function useNegotiationParticipant<T>(
       retry: resource.retry,
       saving: participant.status === 'saving',
       saveError: participant.error ?? participant.issues?.message ?? null,
+      work:
+        participant.status === 'invalid' || participant.status === 'failed'
+          ? 'invalid'
+          : participant.status === 'clean'
+            ? 'clean'
+            : 'dirty',
     },
   };
 }
@@ -173,6 +179,7 @@ export function NegotiationCard({
   const { loading, loadError, saving, saveError, retry } = resource;
   return (
     <EditorSection title={t('negotiation.title')} className="mb-4" aria-busy={loading || saving}>
+      <EditorSectionWork dirty={resource.work === 'dirty'} invalid={resource.work === 'invalid'} />
       {before}
 
       {loadError ? (

@@ -4681,6 +4681,24 @@
         }
       }
     },
+    "/api/v1/admin/inventory/products/{productId}/split-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/products/{productId}/variant-levels": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/inventory/stock-syncs/latest": {
       "get": {
         "responses": {
@@ -5949,6 +5967,15 @@
     },
     "/api/v1/admin/organizations/custom-field-filters": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/organizations/registry-lookup": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8942,6 +8969,15 @@
     },
     "/api/v1/admin/returns/transitions": {
       "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/withdrawal-readiness": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

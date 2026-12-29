@@ -62,6 +62,18 @@ describe('VariantPicker — SSR contract', () => {
     expect(aMatch?.[0] ?? '').toContain('href="/p/widget?variant=WID-A"');
   });
 
+  it('leaves out a variant the shop does not offer, unless it is the one selected (#3579)', () => {
+    const variants = [
+      { id: 'a', sku: 'WID-WHOLE', variantAttributeValues: { color: 'red' }, offered: true },
+      { id: 'b', sku: 'WID-EMPTY', variantAttributeValues: {}, offered: false },
+    ];
+    const render = (selectedSku: string | null) =>
+      renderToString(<VariantPicker productSlug="widget" variants={variants} selectedSku={selectedSku} labels={labels} />);
+    expect(render(null)).toContain('WID-WHOLE');
+    expect(render(null)).not.toContain('WID-EMPTY');
+    expect(render('WID-EMPTY')).toContain('WID-EMPTY');
+  });
+
   it('says nothing about stock, not even for a record that carries a level (#3558)', () => {
     // The level on the product record is not the inventory: every variant without one read as
     // sold out. The stock is said by the page, from the inventory.

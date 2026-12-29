@@ -144,7 +144,10 @@ function harness() {
       // Every product has the two variants the line cases name.
       listVariantsByProductIds: async (ids: string[]) => ids.flatMap((parentProductId) => LINE_VARIANTS.map((id) => ({ id, parentProductId }))),
     },
-    rfqService: { generateBusinessId: vi.fn(async () => 'QR-000192'), lineNames: async () => new Map<string, string>() },
+    rfqService: { generateBusinessId: vi.fn(async () => 'QR-000192'), lineNames: async () => new Map<string, string>(),
+      // Issue #3558 — a variant is named "Label of <id>".
+      lineVariantLabels: async (ids: ReadonlyArray<string | null | undefined>) => new Map(ids.flatMap((id) => (id ? [[id, `Label of ${id}`]] : []))),
+    },
     // Spec 202 — the line check passes every line unless a case says otherwise.
     productVisibility: { assertLinesInCategory: vi.fn(async () => {}) },
     revisionService: {

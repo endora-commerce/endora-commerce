@@ -169,6 +169,8 @@
   "visibility.line.outside": "Outside your visibility category. Remove this line to continue.",
   "visibility.refused.hint": "Remove the marked lines to continue.",
   "lineGroups.otherItems": "Other items",
+  "orderDetail.items.variantNow": "Variant: {label} (SKU {sku}). Present details: the order did not record them.",
+  "orderDetail.items.variantDeleted": "The variant ordered was deleted, and the order did not record its name.",
   "orderDetail.comments.systemAuthor": "System",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.quote_request": "Not carried from quote request {reference}:",
   "orderDetail.comments.systemNote.customFieldCarrySkipped.opportunity": "Not carried from sales opportunity {reference}:",

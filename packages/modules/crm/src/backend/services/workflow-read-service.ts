@@ -58,13 +58,14 @@ export class WorkflowReadService {
   async getWorkflow(): Promise<OpportunityWorkflow> {
     const em = this.emFactory();
     const graph = await this.loadGraph(em);
-    const [counts, unknownOrderStatuses, mappings, counting] = await Promise.all([
+    const [counts, unknownOrderStatuses, mappings, counting, shared] = await Promise.all([
       this.statusUsageCounts(em),
       this.orderStatusesRefusedAsUnknown(em),
       em.find(CrmOrderStatusMapping, {}, {
         orderBy: { direction: 'asc', opportunityStatusCode: 'asc', orderStatusCode: 'asc' },
       }),
       em.find(CrmValueCountingStatus, {}, { orderBy: { statusCode: 'asc' } }),
+      em.findOne(CrmQuoteTriggerMapping, { triggerCode: 'shared' }),
     ]);
     return {
       statuses: graph.statuses.map((status) => ({
@@ -88,6 +89,7 @@ export class WorkflowReadService {
           .filter((row) => row.documentKind === 'quote_request')
           .map((row) => row.statusCode),
       },
+      quoteSharedStatusCode: shared?.opportunityStatusCode ?? null,
     };
   }
 

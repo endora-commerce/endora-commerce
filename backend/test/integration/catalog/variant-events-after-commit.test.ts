@@ -109,7 +109,7 @@ describe('variant writes announce product.updated.v1 after commit (#1987) [real 
       method: 'POST',
       url: `${PRODUCTS}/${productId}/variants`,
       cookies: ADMIN,
-      payload: { sku, variantAttributeValues: { color: 'red' }, stockLevel: 4 },
+      payload: { sku, variantAttributeValues: {}, stockLevel: 4 },
     });
     expect(created.statusCode, created.body).toBe(201);
     expectAnnounced(productId, 1, [{ sku, stock_level: 4 }]);
@@ -138,7 +138,7 @@ describe('variant writes announce product.updated.v1 after commit (#1987) [real 
     const sku = `VEV-BLUE-${randomUUID().slice(0, 8)}`;
 
     const record = await asAdmin(() =>
-      port.createVariant(productId, { sku, variantAttributeValues: { color: 'blue' }, stockLevel: 1 }),
+      port.createVariant(productId, { sku, variantAttributeValues: {}, stockLevel: 1 }),
     );
     expectAnnounced(productId, 1, [{ sku, stock_level: 1 }]);
 

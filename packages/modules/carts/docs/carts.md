@@ -424,7 +424,10 @@ price for the line's **current** quantity:
   chooses a variant on the product page and removes the old line. When the product
   has no variant left the reason is `no_variants`, and the line can only be
   removed. The cart never
-  picks a variant by itself. On a line priced by a quote the reason is
+  picks a variant by itself. A line with a variant answers its SKU and its label
+  (`variantSku`, `variantLabel`) in the language of the request, beside the
+  product's `productSku`; the basket, the checkout and the approval screen show
+  them. On a line priced by a quote the reason is
   `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price

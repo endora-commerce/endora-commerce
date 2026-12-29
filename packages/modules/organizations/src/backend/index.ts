@@ -40,6 +40,7 @@ import type {
   EmailMailerPort,
   NewsletterAccountSubscriptionPort,
   OrganizationDetailsPort,
+  PersonalOrganizationReadPort,
   OrganizationCommandPort,
   OrganizationInheritancePort,
   OrganizationPermissionPort,
@@ -110,6 +111,7 @@ import {
   OrganizationDetailsService,
   toOrganizationRecord,
 } from './services/organization-details-port.js';
+import { PersonalOrganizationReadService } from './services/personal-organization-read-port.js';
 import { PersonalOrganizationService } from './services/personal-organization-service.js';
 import { ORGANIZATION_ANONYMIZED_ACTION } from './commands/anonymize-personal-organization.command.js';
 import type { PersonalOrganizationProvisionApi } from '../ports/index.js';
@@ -215,6 +217,7 @@ import { organizationsModule, type OrganizationsModuleOptions } from './plugin.j
 import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
+import { registerAdminRegistryLookupRoutes } from './routes.admin-registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import {
@@ -1251,6 +1254,12 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  // Issue #905 — whether the shop has a private customer at all.
+  ctx.di.providePort<PersonalOrganizationReadPort>(
+    'personalOrganizationReadPort',
+    ctx.asFunction(({ emFactory }: OrganizationsCradle) => new PersonalOrganizationReadService(emFactory)).singleton(),
+  );
+
   // --- Organization merge (`specs/192-organization-merge/`) -----------------
   //
   // This module hosts the `organization` record type in the platform's merge
@@ -1789,6 +1798,12 @@ export function registerModule(ctx: ModuleContext): void {
       isEnabled: readRegistryLookupEnabled,
       lookupService: () => cradle().organizationsRegistryLookupService,
       joinRequestsOffered: () => composedJoinRequests().offered(),
+    });
+    // *Fetch company data* on the admin *New organization* form: the same
+    // lookup behind the create's own code, whatever the storefront switch says.
+    await registerAdminRegistryLookupRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      lookupService: () => cradle().organizationsRegistryLookupService,
     });
   });
 

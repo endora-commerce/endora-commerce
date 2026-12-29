@@ -568,10 +568,10 @@ describe('returns — admin list, bulk, saved views (US8)', () => {
       expect(all).toEqual(expect.arrayContaining([orderCaseId, customerOffId, guestCase.caseId]));
     });
 
-    it('marks the guest row and names the guest in the customer column, never a customer’s', async () => {
+    it('marks the guest row and names the guest in the customer column, and a customer by their account', async () => {
       const byId = new Map((await rows('')).map((r) => [r.id, r]));
       expect(byId.get(guestCase.caseId)).toMatchObject({ guest: true, customerAccountId: null, customerName: 'Gość Kowalski' });
-      expect(byId.get(customerOffId)).toMatchObject({ guest: false, customerName: null });
+      expect(byId.get(customerOffId)).toMatchObject({ guest: false, customerName: expect.stringMatching(/\S/) });
       expect(byId.get(orderCaseId)).toMatchObject({ guest: false, offPlatform: false });
     });
 

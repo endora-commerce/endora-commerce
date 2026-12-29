@@ -54,6 +54,8 @@ odstąpienia. Zanim otworzysz sklep dla konsumentów:
 
 Zamówienie zachowuje ustawienie, które produkty miały w chwili jego złożenia. Późniejsza zmiana go nie obejmie.
 
+Gdy klienci prywatni mogą zamawiać, a żaden produkt nie jest oznaczony, ostrzega o tym pusta lista zwrotów.
+
 ### Sprawdza odstąpienie wysłane po 14 dniach {#late-withdrawal}
 
 Platforma nie zna dnia dostawy. Liczy 14 dni od dnia, w którym oznaczono zamówienie jako zrealizowane, i przyjmuje

@@ -21,6 +21,8 @@ export interface AdjustedPayload {
   after: number;
   /** The product's total before, on the write that made it count stock per variant (issue #3558). */
   cumulativeBefore?: number;
+  /** The stock file that made the change, when one did (issue #3589). */
+  importId?: string;
 }
 
 /**
@@ -135,6 +137,8 @@ export class AvailabilityWorker {
     // subscribed in; a subscription with none (written before #696) keeps the Global name.
     const productNames = await backInStockNames(subscriptions, product, this.catalogTexts);
 
+    const failures: unknown[] = [];
+    let notified = 0;
     for (const sub of subscriptions) {
       const productName = productNames.get(sub.id) ?? (product.name || product.sku);
       // Feature 010: subscriptions can carry an `email` directly
@@ -147,29 +151,38 @@ export class AvailabilityWorker {
         sub.notifiedAt = now;
         continue;
       }
-      await sendBackInStockEmail(
-        { templateEmail: this.templateEmail, mailer: this.mailer },
-        {
-          notificationId: sub.id,
-          to,
-          productName,
-          salesChannelId: sub.salesChannelId ?? null,
-          languageCode: sub.languageCode ?? null,
-          meta: {
-            productId: input.productId,
-            variantId: sub.variantId ?? null,
+      try {
+        await sendBackInStockEmail(
+          { templateEmail: this.templateEmail, mailer: this.mailer },
+          {
             notificationId: sub.id,
+            to,
+            productName,
+            salesChannelId: sub.salesChannelId ?? null,
+            languageCode: sub.languageCode ?? null,
+            meta: {
+              productId: input.productId,
+              variantId: sub.variantId ?? null,
+              notificationId: sub.id,
+            },
           },
-        },
-      );
+        );
+      } catch (err) {
+        failures.push(err);
+        continue;
+      }
       // Issue #1291 — consumed is `notified`, whether a mail left or the operator switched the
       // e-mail off (`sendBackInStockEmail` returns either way); `notifiedAt` alone left the row
       // reading `queued` in the admin list and its status filter.
       sub.status = 'notified';
       sub.notifiedAt = now;
+      notified += 1;
+      // Issue #3589 — stored at once: whoever comes later may fail, and another try tells only them.
+      await em.flush();
     }
     await em.flush();
-    return { notified: subscriptions.length };
+    if (failures.length > 0) throw failures[0];
+    return { notified };
     });
   }
 
@@ -183,7 +196,8 @@ export class AvailabilityWorker {
    * (issue #107). It used to be a bare `eventBus.on` here.
    */
   async handleAdjusted(payload: AdjustedPayload): Promise<void> {
-    if (payload.after <= 0) return;
+    // The customers a stock file brings something back for are told from its queue (issue #3589).
+    if (payload.importId || payload.after <= 0) return;
     const em = this.emFactory();
     // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
     // connection, so a caller that raised this event from inside a transaction
@@ -211,6 +225,26 @@ export class AvailabilityWorker {
     }
     // Who asked about the product and named no variant waits for the first variant to come back.
     if (await crossed(null)) await this.dispatchForStockIncrease({ productId: payload.productId, variantId: null });
+  }
+
+  /** Stock that a file brought back (issue #3589), told by a job: whoever waits, unless it is gone again. */
+  async handleRestocked(stock: { productId: string; variantId: string | null; everyVariant?: true }): Promise<void> {
+    const rows = (await this.emFactory().execute(
+      `select sum(on_hand) as on_hand from stock_levels sl
+        where product_id = ? and ${countedRows('sl')}${stock.variantId ? ' and variant_id = ?' : ''}`,
+      [stock.productId, ...(stock.variantId ? [stock.variantId] : [])],
+    )) as Array<{ on_hand: string | null }>;
+    if (Number(rows[0]?.on_hand ?? 0) > 0) await this.dispatchForStockIncrease(stock);
+  }
+
+  /** `inventory.product_stock_split.v1` — each variant has its own stock now: whoever waits for one that has some is told. */
+  async handleProductStockSplit({ productId }: { productId: string }): Promise<void> {
+    const rows = (await this.emFactory().execute(
+      `select variant_id from stock_levels sl where product_id = ? and ${countedRows('sl')} group by variant_id having sum(on_hand) > 0 order by variant_id`,
+      [productId],
+    )) as Array<{ variant_id: string }>;
+    for (const { variant_id: variantId } of rows) await this.dispatchForStockIncrease({ productId, variantId });
+    if (rows.length > 0) await this.dispatchForStockIncrease({ productId, variantId: null });
   }
 
   /** `inventory.product_stock_shared.v1` — the product's own stock serves its variants again. */

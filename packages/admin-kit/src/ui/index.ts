@@ -68,10 +68,22 @@ export type { RouteTab, RouteTabsProps, RouteTabLinkProps } from './route-tabs.j
 export { SaveButtonGroup } from './save-button-group.js';
 export type { SaveButtonGroupProps } from './save-button-group.js';
 // Issue #1437 (UX audit DS-03) — an editor's section: heading, one line, a divider; a card only on request.
-export { EditorSection, EditorSectionChromeProvider, useEditorSectionChrome } from './editor-section.js';
+export {
+  EditorSection,
+  EditorSectionChromeProvider,
+  EditorSectionCollapseProvider,
+  EditorSectionWork,
+  SECTION_ATTENTION_ATTRIBUTE,
+  revealEditorSections,
+  useEditorSectionChrome,
+  useEditorSectionWork,
+} from './editor-section.js';
 export type {
   EditorSectionChrome,
   EditorSectionChromeProviderProps,
+  EditorSectionCollapseProviderProps,
+  EditorSectionWorkProps,
+  EditorSectionWorkState,
   EditorSectionHeading,
   EditorSectionProps,
 } from './editor-section.js';

@@ -9,6 +9,7 @@ import type {
   CatalogAttributeReadService,
   CatalogAttributeView,
 } from './catalog-attribute-read.service.js';
+import { variantAxesBySet, variantsToOffer } from './variant-values.js';
 import { GalleryItem } from '../entities/gallery-item.entity.js';
 import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
 import { ProductAttachment } from '../entities/product-attachment.entity.js';
@@ -945,6 +946,20 @@ export class CatalogQueryService {
       );
     }
     return this.assets;
+  }
+
+  /** Issue #3579 — which of the variants the shop offers, by {@link variantsToOffer}, product by product. */
+  async #variantsToOffer(em: EntityManager, products: readonly Product[], variants: readonly ProductVariant[]): Promise<Set<string>> {
+    if (variants.length === 0) return new Set();
+    const axes = await variantAxesBySet(em, this.#requireAttributeRead(), products.map((product) => product.attributeSetId));
+    return new Set(
+      products.flatMap((product) => [
+        ...variantsToOffer(
+          axes.get(product.attributeSetId ?? '') ?? [],
+          variants.filter((variant) => variant.parentProductId === product.id),
+        ),
+      ]),
+    );
   }
 
   #requireAttributeRead(): CatalogAttributeReadService {
@@ -2606,6 +2621,7 @@ export class CatalogQueryService {
 
     // Variants
     const variants = product.type === 'configurable' ? await em.find(ProductVariant, { parentProductId: product.id }) : [];
+    const offered = await this.#variantsToOffer(em, [product], variants);
 
     // Feature 002 — Attribute Set wired to this Product. Pulled in a
     // single findOne so PDP renders include the set's localized name
@@ -2786,6 +2802,7 @@ export class CatalogQueryService {
         sku: v.sku,
         variantAttributeValues: v.variantAttributeValues,
         stockLevel: v.stockLevel ?? null,
+        offered: offered.has(v.id),
       })),
       categories: categories.map((c) => ({
         id: c.id,
@@ -3055,6 +3072,7 @@ export class CatalogQueryService {
       configurable.length > 0
         ? await em.find(ProductVariant, { parentProductId: { $in: configurable }, deletedAt: null }, { orderBy: { sku: 'asc' } })
         : [];
+    const offered = await this.#variantsToOffer(em, products, variants);
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
       result.set(p.id, {
@@ -3073,7 +3091,7 @@ export class CatalogQueryService {
         ...(p.type === 'configurable'
           ? {
               variants: variants
-                .filter((variant) => variant.parentProductId === p.id)
+                .filter((variant) => variant.parentProductId === p.id && offered.has(variant.id))
                 .map(({ id, sku, variantAttributeValues }) => ({ id, sku, variantAttributeValues })),
               ...(this.#summaryPriceBookFields(resolvedPrices, p.id).priceVariesByVariant ? { priceVariesByVariant: true } : {}),
             }
