@@ -115,8 +115,20 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie wartości negocjacji cen organizacji. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie nadpisania na koncie klienta, z wynikową obowiązującą wartością. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 
-Treść żądania utworzenia i edycji szkicu przez klienta przyjmuje najwyżej **200 pozycji**; dłuższa
-lista jest odrzucana z `400 VALIDATION_FAILED`.
+Zapytanie ofertowe zawiera najwyżej **1000 pozycji**. Utworzenie i edycja szkicu przez klienta oraz
+utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `400 VALIDATION_FAILED`.
+Te cztery zapisy przyjmują treść żądania do **4 MiB** (po stronie klienta) i **8 MiB** (po stronie
+opiekuna); zwykłe zapytanie z 1000 pozycji i uwagami po 200 znaków ma około 0,31 MiB. Większa
+treść jest odrzucana z `413 QUOTE_REQUEST_TOO_LARGE`, którego komunikat prosi o skrócenie uwag albo
+podzielenie oferty na kilka; formularze tworzenia i modyfikacji w panelu administracyjnym pokazują
+go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki zachowują domyślny limit serwera, 1 MiB.
+
+Limit 4 MiB po stronie klienta dotyczy własnych programów sklepu — integracji, które wywołują API
+bezpośrednio. Formularz zapytania w referencyjnym sklepie wysyła szkic do **900 KiB** (około
+0,9 MB): wysyła go przez akcję serwera Next.js, a Next odrzuca treść akcji większą niż 1 MB, zanim
+API zostanie wywołane. Większy szkic nie jest wysyłany; formularz pokazuje to samo zdanie co
+`QUOTE_REQUEST_TOO_LARGE` i zachowuje pozycje oraz uwagi. Zwykły szkic z 1000 pozycji i uwagami
+o długości 2000 znaków ma około 93 KB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione
@@ -1042,7 +1054,7 @@ włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5x
 bez filtra.
 
 **Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
-oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 200 — i czyta katalog raz na
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 1000 — i czyta katalog raz na
 żądanie, niezależnie od liczby pozycji.
 
 ## Podpowiedzi akcesoriów {#accessory-suggestions}

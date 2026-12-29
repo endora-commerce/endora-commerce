@@ -203,7 +203,8 @@ The module adds two entries to the **Catalog** section of the sidebar, both also
   report, the most reported first.
 
 The lists can be searched by title, text and public name, and filtered by sales channel, language,
-verification, source and open reports. On every tab except *Pending* they can also be filtered by
+verification, source and open reports. *More filters* also has a filter by product, for an
+administrator with **View catalog**. On every tab except *Pending* they can also be filtered by
 rating and sorted by rating; *Pending* offers neither, so the queue cannot be worked through by rating.
 
 Clicking a review opens it in a side panel: the rating, the text, the product, the sales channel and

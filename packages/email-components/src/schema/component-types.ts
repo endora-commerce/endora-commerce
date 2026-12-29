@@ -318,6 +318,7 @@ export const EMAIL_SAFE_COMPONENT_NAMES = [
   'transactional_emails.EmailSpacer',
   'transactional_emails.EmailTable',
   'transactional_emails.EmailInsertBlock',
+  'transactional_emails.EmailInsertTemplate',
   'transactional_emails.EmailSection',
   'transactional_emails.EmailRow',
   'transactional_emails.EmailColumn',

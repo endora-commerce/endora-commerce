@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { StorefrontApiError } from '../../../../../lib/api/client';
-import { submitWithdrawal } from '../../../../../lib/api/returns';
+import { getWithdrawalAvailability, submitWithdrawal } from '../../../../../lib/api/returns';
 import { localizePath } from '../../../../../lib/i18n/locale-path';
 import {
   WITHDRAWAL_DRAFT_COOKIE,
@@ -40,11 +40,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       status: 303,
       headers: { Location: at(path), 'Cache-Control': 'no-store', ...(setCookie ? { 'Set-Cookie': setCookie } : {}) },
     });
-  const keep = (path: string, draft: WithdrawalDraft): Response => {
-    const value = encodeWithdrawalDraft(draft);
+  let session: string | null = null;
+  const keep = async (path: string, draft: WithdrawalDraft): Promise<Response> => {
+    const value = encodeWithdrawalDraft(draft) ?? (await encodedByPlace(draft));
     if (value !== null) return seeOther(path, cookie(value, WITHDRAWAL_DRAFT_MAX_AGE));
     const short = encodeWithdrawalDraft({ ...draft, lines: [], errors: ['too_many_lines'] });
     return seeOther(refused, short === null ? undefined : cookie(short, WITHDRAWAL_DRAFT_MAX_AGE));
+  };
+  // Issue #943 — an order of up to 1,000 lines: the lines go by their place among the order's,
+  // which only the order's own lines can say. Without them the draft does not fit, as before.
+  const encodedByPlace = async (draft: WithdrawalDraft): Promise<string | null> => {
+    if (!session || draft.lines.length === 0) return null;
+    try {
+      return encodeWithdrawalDraft(draft, await getWithdrawalAvailability(session, id));
+    } catch {
+      return null;
+    }
   };
 
   let data: FormData;
@@ -57,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const sent = String(data.get('submissionId') ?? '');
   const draft = withdrawalDraftOf(data, confirming && isUuidShape(sent) ? sent : randomUUID());
 
-  const session = await getSessionCookie();
+  session = await getSessionCookie();
   if (!session) return keep(`/login?next=${encodeURIComponent(form)}`, draft);
 
   const read = withdrawalRequestOf(draft);

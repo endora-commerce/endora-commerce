@@ -6,13 +6,15 @@ import {
 } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { LINE_QUANTITY_MAX, REQUEST_LINE_ITEMS_MAX, expectQuantityRefused, expectLineCountRefused } from '../../helpers/line-bounds.js';
+import { QUOTE_REQUEST_LINE_ITEMS_MAX } from '@endora-commerce/contracts';
+import { LINE_QUANTITY_MAX, expectQuantityRefused, expectLineCountRefused } from '../../helpers/line-bounds.js';
 
 /**
  * Issue #351 — the quote request create and edit routes, the customer's and the
  * operator's, bound a line's quantity at `LINE_QUANTITY_MAX` and the line array
- * at `REQUEST_LINE_ITEMS_MAX`. One past either bound is `400 VALIDATION_FAILED`
- * naming the field; the bound itself is accepted.
+ * at `QUOTE_REQUEST_LINE_ITEMS_MAX` (1,000 since issue #943; the other request
+ * line arrays keep `REQUEST_LINE_ITEMS_MAX`). One past either bound is
+ * `400 VALIDATION_FAILED` naming the field; the bound itself is accepted.
  */
 describe('quote requests — line bounds (issue #351)', () => {
   let h: BackendServerHandle;
@@ -65,8 +67,8 @@ describe('quote requests — line bounds (issue #351)', () => {
       expect(res.statusCode, res.body).toBe(201);
     });
     it('refuses one line past the line bound and accepts the bound', async () => {
-      expectLineCountRefused(await customerCreate(lines(REQUEST_LINE_ITEMS_MAX + 1)), 'items');
-      expect((await customerCreate(lines(REQUEST_LINE_ITEMS_MAX))).statusCode).toBe(201);
+      expectLineCountRefused(await customerCreate(lines(QUOTE_REQUEST_LINE_ITEMS_MAX + 1)), 'items');
+      expect((await customerCreate(lines(QUOTE_REQUEST_LINE_ITEMS_MAX))).statusCode).toBe(201);
     });
   });
 
@@ -79,8 +81,8 @@ describe('quote requests — line bounds (issue #351)', () => {
     });
     it('refuses one line past the line bound and accepts the bound', async () => {
       const { id } = await pending();
-      expectLineCountRefused(await customerPatch(id, lines(REQUEST_LINE_ITEMS_MAX + 1)), 'items');
-      const res = await customerPatch(id, lines(REQUEST_LINE_ITEMS_MAX));
+      expectLineCountRefused(await customerPatch(id, lines(QUOTE_REQUEST_LINE_ITEMS_MAX + 1)), 'items');
+      const res = await customerPatch(id, lines(QUOTE_REQUEST_LINE_ITEMS_MAX));
       expect(res.statusCode, res.body).toBe(200);
     });
   });
@@ -92,8 +94,8 @@ describe('quote requests — line bounds (issue #351)', () => {
       expect(res.statusCode, res.body).toBe(201);
     });
     it('refuses one line past the line bound and accepts the bound', async () => {
-      expectLineCountRefused(await adminCreate(adminLines(REQUEST_LINE_ITEMS_MAX + 1)), 'items');
-      const res = await adminCreate(adminLines(REQUEST_LINE_ITEMS_MAX));
+      expectLineCountRefused(await adminCreate(adminLines(QUOTE_REQUEST_LINE_ITEMS_MAX + 1)), 'items');
+      const res = await adminCreate(adminLines(QUOTE_REQUEST_LINE_ITEMS_MAX));
       expect(res.statusCode, res.body).toBe(201);
     });
   });
@@ -107,8 +109,8 @@ describe('quote requests — line bounds (issue #351)', () => {
     });
     it('refuses one line past the line bound and accepts the bound', async () => {
       const { id, version } = await pending();
-      expectLineCountRefused(await adminPatch(id, version, adminLines(REQUEST_LINE_ITEMS_MAX + 1)), 'items');
-      const res = await adminPatch(id, version, adminLines(REQUEST_LINE_ITEMS_MAX));
+      expectLineCountRefused(await adminPatch(id, version, adminLines(QUOTE_REQUEST_LINE_ITEMS_MAX + 1)), 'items');
+      const res = await adminPatch(id, version, adminLines(QUOTE_REQUEST_LINE_ITEMS_MAX));
       expect(res.statusCode, res.body).toBe(200);
     });
   });

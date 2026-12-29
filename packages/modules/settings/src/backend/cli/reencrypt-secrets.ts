@@ -11,11 +11,15 @@
  * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, restart, run this (and the
  * `reencrypt-secrets` command of every other module storing values under the
  * same key), then remove the previous key once nothing is reported unreadable.
+ *
+ * The stores other modules register in `secretReencryptionRegistry` are covered too, each with a report of
+ * its own; one whose module is switched off is named and left as it is, and the run then exits 1.
  * The cached copies of the codes it re-encrypts are dropped, through the same
  * cache the admin screen writes through.
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { ModuleCliCommandContext } from '@endora-commerce/contracts';
+import type { ModuleCliCommandContext, SecretReencryptionOutcome } from '@endora-commerce/contracts';
+import type { SecretReencryptionRegistry } from '../services/secret-reencryption-registry.js';
 import {
   formatReencryptionReport,
   parseEncryptionKeyList,
@@ -28,6 +32,7 @@ import {
 interface ReencryptCradle {
   readonly emFactory: () => EntityManager;
   readonly settingsCache: SettingsCacheInvalidation;
+  readonly secretReencryptionRegistry: SecretReencryptionRegistry;
 }
 
 export async function reencryptSecrets({
@@ -56,14 +61,22 @@ export async function reencryptSecrets({
     batchSize: args.batchSize,
     cache: cradle.settingsCache,
   });
-  for (const line of formatReencryptionReport({
-    subject: 'secret setting values',
-    keyId: outcome.keyId,
-    dryRun: args.dryRun,
-    counts: outcome.counts,
-    unreadable: outcome.unreadable,
-  })) {
-    out(line);
+  let complete = true;
+  const report = (subject: string, done: SecretReencryptionOutcome): void => {
+    for (const line of formatReencryptionReport({ subject, dryRun: args.dryRun, ...done })) out(line);
+    if (done.counts.unreadable > 0) complete = false;
+  };
+  report('secret setting values', outcome);
+  const registry = cradle.secretReencryptionRegistry;
+  for (const store of registry.present()) {
+    report(store.subject, await store.reencrypt({ dryRun: args.dryRun, batchSize: args.batchSize }));
   }
-  return outcome.counts.unreadable > 0 ? 1 : 0;
+  for (const store of registry.absent()) {
+    err(
+      `Stored ${store.subject} were not re-encrypted, because the module "${store.contributorModuleId}" is off. ` +
+        'Keep the previous key until it is on and this command has run again.',
+    );
+    complete = false;
+  }
+  return complete ? 0 : 1;
 }

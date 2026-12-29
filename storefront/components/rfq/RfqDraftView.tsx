@@ -24,6 +24,7 @@ import {
 } from '../../lib/rfqDraft';
 import { readDraftMinimums, submitQuoteRequest } from '../../app/(commerce)/quote-request/actions';
 import type { CreateRfqLine } from '../../lib/api/rfq';
+import { fitsServerActionBody } from '../../lib/server-action-body';
 import { belowMinimumText } from '../../lib/cartMinimum';
 import { formatCount, minimumStatement } from '../../lib/orderMinimum';
 import { amountLabel } from '../../lib/i18n/amount-label';
@@ -137,30 +138,44 @@ export function RfqDraftView(props: {
   const canSubmit = props.canSubmit ?? true;
   const submit = async (): Promise<void> => {
     if (items.length === 0 || submitting || !canSubmit) return;
+    const payload = {
+      ...(note.trim() ? { headerNote: note.trim() } : {}),
+      items: buildSubmitItems(items, proposalsAllowed),
+    };
+    // PR #3716 review (issue #943) — Next refuses an action body past its limit before the
+    // action runs, with no sentence of ours; a draft that large is told what the API would
+    // say, sends nothing and keeps everything typed (`lib/server-action-body`).
+    if (!fitsServerActionBody([payload])) {
+      setError(t.tooLarge);
+      return;
+    }
     setSubmitting(true);
     setError(null);
+    let result: Awaited<ReturnType<typeof submitQuoteRequest>>;
     try {
       // Submit through a server action so the httpOnly `b2b_session` cookie is
       // read server-side and forwarded to the backend with the buyer's
       // identity. A browser fetch to the backend origin cannot carry that
       // cookie, which previously 401'd logged-in buyers and dropped the draft.
-      const result = await submitQuoteRequest({
-        ...(note.trim() ? { headerNote: note.trim() } : {}),
-        items: buildSubmitItems(items, proposalsAllowed),
-      });
-      if (!result.ok && result.reason === 'auth') {
-        window.location.href = localize(`/login?next=${encodeURIComponent(localize('/quote-request'))}`);
-        return;
-      }
-      if (!result.ok) {
-        throw new Error(result.message || t.errorGeneric);
-      }
-      clearRfqDraft();
-      router.push(localize(`/quote-requests/success?id=${result.id}`));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.errorGeneric);
+      result = await submitQuoteRequest(payload);
+    } catch {
+      // An action that failed before it answered — a network error, or Next's own refusal,
+      // whose text in a production build is a placeholder meant for no buyer. The draft stays.
+      setError(t.errorGeneric);
       setSubmitting(false);
+      return;
     }
+    if (!result.ok && result.reason === 'auth') {
+      window.location.href = localize(`/login?next=${encodeURIComponent(localize('/quote-request'))}`);
+      return;
+    }
+    if (!result.ok) {
+      setError(result.message || t.errorGeneric);
+      setSubmitting(false);
+      return;
+    }
+    clearRfqDraft();
+    router.push(localize(`/quote-requests/success?id=${result.id}`));
   };
 
   if (!hydrated) {
@@ -660,6 +675,7 @@ export interface Strings {
   submitNotAllowed: string;
   note: string;
   errorGeneric: string;
+  tooLarge: string;
 }
 
 /**
@@ -698,5 +714,7 @@ export function strings(locale: string, t: Translator = tForLocale(locale)): Str
     submitNotAllowed: t('commerce.rfqDraft.submitNotAllowed'),
     note: t('commerce.rfqDraft.afterSubmitNote'),
     errorGeneric: t('commerce.rfqDraft.errorGeneric'),
+    // Issue #943 — the API's own sentence for a quote request past its size limit.
+    tooLarge: t('commerce.error.QUOTE_REQUEST_TOO_LARGE'),
   };
 }

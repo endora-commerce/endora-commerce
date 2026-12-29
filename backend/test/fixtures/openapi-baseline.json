@@ -1994,6 +1994,22 @@
         }
       }
     },
+    "/api/v1/admin/cms/footer-pages/{salesChannelId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/cms/hooks": {
       "get": {
         "responses": {
@@ -2271,6 +2287,24 @@
     },
     "/api/v1/admin/command-outbox/{id}/retry": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/communication-consent-proofs/lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/communication-consent-proofs/search-options": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -7183,6 +7217,15 @@
     },
     "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}": {
       "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}/left-off": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

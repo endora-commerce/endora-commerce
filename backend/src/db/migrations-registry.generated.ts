@@ -49,6 +49,7 @@ import { Migration20261228T050319AdminActionsRequiredPermissions } from '@endora
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261007T194748AdminNotificationsMessageKeys } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261214T142419AdminNotificationsSourceModule } from '@endora-commerce/mod-admin-notifications/migrations';
+import { Migration20261228T190300AdminNotificationsRequiredPermission } from '@endora-commerce/mod-admin-notifications/migrations';
 
 // ── admin_users ─────────────────────────────────────────────────────────────
 import { Migration20260425T053028AdminUsersInit } from '@endora-commerce/mod-admin-users/migrations';
@@ -160,6 +161,7 @@ import { Migration20261023T052237CmsPageTreeAndShare } from '@endora-commerce/mo
 import { Migration20261027T165458CmsPageParentPathInUrl } from '@endora-commerce/mod-cms/migrations';
 import { Migration20261028T090524CmsPageBreadcrumbsOverlay } from '@endora-commerce/mod-cms/migrations';
 import { Migration20261029T131218CmsPageTranslations } from '@endora-commerce/mod-cms/migrations';
+import { Migration20261228T182048CmsFooterPages } from '@endora-commerce/mod-cms/migrations';
 
 // ── comparisons ─────────────────────────────────────────────────────────────
 import { Migration20260501T185834ComparisonsInit } from '@endora-commerce/mod-comparisons/migrations';
@@ -247,6 +249,7 @@ import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from '@end
 import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T140500CustomerAccountsValueChanges } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -638,6 +641,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
   migration('admin_notifications', Migration20261007T194748AdminNotificationsMessageKeys),
   migration('admin_notifications', Migration20261214T142419AdminNotificationsSourceModule),
+  migration('admin_notifications', Migration20261228T190300AdminNotificationsRequiredPermission),
 
   // ── admin_users ─────────────────────────────────────────────────────────────
   migration('admin_users', Migration20260425T053028AdminUsersInit),
@@ -749,6 +753,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('cms', Migration20261027T165458CmsPageParentPathInUrl),
   migration('cms', Migration20261028T090524CmsPageBreadcrumbsOverlay),
   migration('cms', Migration20261029T131218CmsPageTranslations),
+  migration('cms', Migration20261228T182048CmsFooterPages),
 
   // ── comparisons ─────────────────────────────────────────────────────────────
   migration('comparisons', Migration20260501T185834ComparisonsInit),
@@ -836,6 +841,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261225T024500CustomerAccountsResetTokenRecipient),
   migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
   migration('customer_accounts', Migration20261228T140500CustomerAccountsValueChanges),
+  migration('customer_accounts', Migration20261228T181831CustomerAccountsCommunicationConsentProofs),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),

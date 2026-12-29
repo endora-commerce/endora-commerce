@@ -473,6 +473,17 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCmsBrand.keywords',
       weight: 136,
     },
+    {
+      id: 'open-cms-footer',
+      labelKey: 'actions.openCmsFooter.label',
+      descriptionKey: 'actions.openCmsFooter.description',
+      icon: 'Newspaper',
+      targetRoute: '/cms/footer',
+      requiredPermission: 'cms.read',
+      keywords: ['footer', 'links', 'pages', 'privacy', 'terms'],
+      keywordsKey: 'actions.openCmsFooter.keywords',
+      weight: 138,
+    },
     // Feature 169 (FR-023) — the recipients are edited on the generic Settings screen, which
     // has no per-group address, so the entry opens it under the code it is gated by.
     {
