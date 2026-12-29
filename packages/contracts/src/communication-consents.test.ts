@@ -4,6 +4,7 @@ import {
   COMMUNICATION_CONSENT_SOURCES,
   COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES,
   ERROR_CODES,
+  communicationConsentProofEndingSchema,
   communicationConsentPurposeCodeSchema,
   communicationConsentTextHashSchema,
   communicationConsentWithdrawBodySchema,
@@ -107,7 +108,20 @@ describe('the error codes', () => {
     'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
     'COMMUNICATION_CONSENT_LINK_INVALID',
     'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
+    'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
+    'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+    'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
+    'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
   ])('declares %s', (code) => {
     expect((ERROR_CODES as Record<string, string>)[code]).toBe(code);
+  });
+});
+
+describe('how an archived consent ended (issue #3020)', () => {
+  it('has every way a consent is withdrawn, and the anonymisation of its account', () => {
+    expect(communicationConsentProofEndingSchema.options).toEqual([
+      ...COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES,
+      'anonymized',
+    ]);
   });
 });

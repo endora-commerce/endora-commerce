@@ -183,6 +183,11 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['AssetFieldPicker'],
   },
   {
+    file: 'packages/modules/cms/src/admin/components/FooterPageList.tsx',
+    codes: ['cms.write'],
+    pickers: ['CmsPagePicker'],
+  },
+  {
     file: 'packages/modules/credit_limits/src/admin/pages/CreditLimitsPage.tsx',
     codes: ['credit_limits:manage'],
     pickers: ['OrganizationPicker'],
@@ -263,6 +268,13 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     file: 'packages/modules/price_lists/src/admin/pages/PriceExplainerPage.tsx',
     codes: ['price_lists:read'],
     pickers: ['CustomerPicker', 'ProductPicker'],
+  },
+  {
+    // Permission gate: admin/test/modules/product_reviews/ProductReviewsPage.test.tsx.
+    file: 'packages/modules/product_reviews/src/admin/components/ReviewList.tsx',
+    codes: ['product_reviews:read'],
+    pickers: ['ProductPicker'],
+    permissionGatedPickers: ['ProductPicker'],
   },
   {
     file: 'packages/modules/quick_order/src/admin/pages/QuickOrderOnBehalfPage.tsx',

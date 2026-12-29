@@ -21,6 +21,7 @@ import {
 import { assertCallerSource, withCallerOptions, type BuyerSelfServiceGrant, type CallerOptions, type Command, type CommandBus, type ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
+import type { ConsentProofAddressCodec } from './consent-proof-address-codec.js';
 import { makeAnonymizeCustomerAccountCommand } from '../commands/customer-account-anonymize.command.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { prepareCustomerAccountCreate } from '../commands/customer-account-create.command.js';
@@ -107,6 +108,8 @@ export interface CustomerAccountCommandServiceDeps {
    * absent, the composed bus refuses the scrub `COMMAND_ERASURE_UNBOUND`.
    */
   readonly anonymization?: ErasureGrant;
+  /** Issue #3020 — encrypts the address kept with the proofs of an anonymised account's consents. */
+  readonly proofAddressCodec?: (() => ConsentProofAddressCodec | null) | undefined;
   /**
    * Issue #3585 — the erasure grant of `customer_account.history_redaction_recorded`,
    * declared in the manifest's `erasureActions`. The version write carries it;
@@ -407,7 +410,11 @@ export class CustomerAccountCommandService implements CustomerAccountCommandPort
 
   async anonymize(id: string, options: AggregateCommandOptions = {}): Promise<CustomerAccountRecord> {
     const caller = callerOf(options);
-    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({ customerAccountId: id, erasure: this.deps.anonymization }),
+    const { account, transitioned } = await this.#run(makeAnonymizeCustomerAccountCommand({
+        customerAccountId: id,
+        erasure: this.deps.anonymization,
+        proofAddressCodec: this.deps.proofAddressCodec,
+      }),
       caller,
     );
     // Committed by now. Ids only — never the e-mail or a name the scrub removed.

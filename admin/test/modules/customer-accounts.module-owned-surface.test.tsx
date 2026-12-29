@@ -272,13 +272,17 @@ describe('the shell no longer names customer_accounts by hand', () => {
     // the two write handlers beside it take `customer_groups:write`, which
     // gates controls inside it.
     const { contributions } = await import('@endora-commerce/mod-customer-accounts/admin');
-    expect(contributions.routes?.map((route) => route.path)).toEqual(['/customer-groups']);
+    // The search of the consent proofs (issue #3020) has a permission of its own and no nav entry.
+    expect(contributions.routes?.map((route) => [route.path, route.requiredPermission])).toEqual([
+      ['/customer-groups', 'customer_groups:read'],
+      ['/communication-consent-proofs', 'communication_consent_proofs:read'],
+    ]);
     for (const route of contributions.routes ?? []) {
-      expect(route.requiredPermission).toBe('customer_groups:read');
       // FR-013: the only function-valued field is a dynamic-import factory, so
       // Vite has a split point whether or not anybody asks for one.
       expect(typeof route.component).toBe('function');
     }
+    expect(contributions.nav).toHaveLength(1);
     expect(contributions.nav?.[0]?.requiredPermission).toBe('customer_groups:read');
     expect(contributions.nav?.[0]?.section).toBe('customers');
   });
