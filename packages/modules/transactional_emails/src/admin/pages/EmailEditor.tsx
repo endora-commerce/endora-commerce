@@ -12,7 +12,7 @@ import type {
   SalesChannelListResponse,
   TransactionalEmailDetail,
 } from '@endora-commerce/contracts';
-import { apiClient, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { apiClient, isDraftEqual, useAuth, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -37,7 +37,7 @@ import {
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
 } from '@endora-commerce/page-builder-admin/email';
-import { CanvasPlaceholder, ignoreLoadCompletion, PageBuilderEditorLayout, useEditorRead } from '@endora-commerce/page-builder-admin';
+import { CanvasPlaceholder, ignoreLoadCompletion, PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
 import { EmailEditorPane } from '../components/EmailEditorPane.js';
 
 /**

@@ -10,7 +10,7 @@ import type {
   NewsletterCustomField,
   NewsletterTag,
 } from '@endora-commerce/contracts';
-import { ApiError, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, isDraftEqual, useAuth, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConfirmDialog, UnsavedChangesHint, contentLanguageName, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import {
@@ -35,7 +35,7 @@ import {
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
 import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
-import { CanvasPlaceholder, ignoreLoadCompletion, useEditorRead } from '@endora-commerce/page-builder-admin';
+import { CanvasPlaceholder, ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';

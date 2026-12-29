@@ -37,8 +37,7 @@
  * of either are a `null` context and an action bar that never updates.
  */
 export { emptyPageBuilderData, hasUnsavedCanvas, isEmptyPageBuilderData } from './chrome/page-builder-data.js';
-export { CanvasPlaceholder, useEditorRead } from './chrome/editor-read.js';
-export type { EditorRead } from './chrome/editor-read.js';
+export { CanvasPlaceholder } from './chrome/canvas-placeholder.js';
 export { ignoreLoadCompletion, useLoadCompletionFilter } from './chrome/load-completion.js';
 export type { LoadCompletionFilter } from './chrome/load-completion.js';
 export {

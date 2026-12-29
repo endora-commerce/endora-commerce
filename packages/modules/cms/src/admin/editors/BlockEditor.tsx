@@ -5,14 +5,13 @@ import { slugify, type CmsBlockDetail } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, EditorSection, FormField, Input, PageHeader, SaveButtonGroup, Textarea } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { ContentLanguageTabs, ScopePicker, UnsavedChangesHint, type ScopePickerValue } from '@endora-commerce/admin-kit/components';
-import { isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, useAuth, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
 import { CanvasLanguagePanel } from '../components/CanvasLanguagePanel.js';
 import {
   CanvasPlaceholder,
   emptyPageBuilderData,
   PageBuilderEditorLayout,
-  useEditorRead,
   usePageBuilderEditorSettingsPanel,
 } from '@endora-commerce/page-builder-admin';
 import {

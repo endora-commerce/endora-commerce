@@ -23,13 +23,12 @@ import {
   UnsavedChangesHint,
   type ScopePickerValue,
 } from '@endora-commerce/admin-kit/components';
-import { isDraftEqual, useAuth, useDerivedKey } from '@endora-commerce/admin-kit/lib';
+import { isDraftEqual, useAuth, useDerivedKey, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { PageBuilderEditor } from '../components/PageBuilderEditor.js';
 import {
   CanvasPlaceholder,
   emptyPageBuilderData,
   PageBuilderEditorLayout,
-  useEditorRead,
   usePageBuilderEditorSettingsPanel,
 } from '@endora-commerce/page-builder-admin';
 import {

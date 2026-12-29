@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { Button, Skeleton } from '@endora-commerce/admin-kit/ui';
+import { useEffect, useRef, useState } from 'react';
 
 export interface EditorRead {
   /** `ready` once the screen holds what `missing` named; before that nothing of it may be edited or stored. */
@@ -11,9 +9,9 @@ export interface EditorRead {
 }
 
 /**
- * Issue #3829 — reads what an editor is to show, and says when it has it. A canvas takes its
- * document when it mounts, so one drawn before the answer keeps the document shown before, and a
- * save stores that under what was chosen meanwhile.
+ * Issue #3829 — reads what an editor or a settings form is to show, and says when it has it. One
+ * drawn before the answer still holds what was shown before, and a save stores that under what was
+ * chosen meanwhile.
  *
  * - `missing` names what the screen still has to read — the record, with the language or channel
  *   where each is read on its own — and is `null` once the screen holds it. Derive it from what is
@@ -49,23 +47,4 @@ export function useEditorRead<T>(missing: string | null, read: () => Promise<T>,
     error: failed ? failure.message : null,
     retry: () => setAttempt((n) => n + 1),
   };
-}
-
-/** What stands in a canvas's place until its document is there. The screen itself shows `read.error`. */
-export function CanvasPlaceholder({ read }: { read: EditorRead }): ReactElement {
-  const t = useTranslation('core');
-  return (
-    <div role="status" aria-busy={read.state === 'loading'}>
-      {read.state === 'failed' ? (
-        <Button type="button" variant="outline" onClick={read.retry}>
-          {t('common.action.retry')}
-        </Button>
-      ) : (
-        <>
-          <p className="mb-2 text-sm text-muted-foreground">{t('common.state.loading')}</p>
-          <Skeleton className="h-96 w-full" />
-        </>
-      )}
-    </div>
-  );
 }
