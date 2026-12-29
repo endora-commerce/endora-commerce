@@ -73,7 +73,7 @@ PDF otwiera się w oknie nad edytorem; **Otwórz w nowej karcie** pokazuje go w 
 przeglądarki.
 
 **Ustawienia strony** (korzeń drzewa) określają rozmiar strony (A4 lub Letter), orientację
-(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pkt),
+(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pt),
 bazowy rozmiar czcionki (od 6 do 18), opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
 Edytor pokazuje dozwolone wartości liczby obok jej nazwy; zapis z inną wartością jest odrzucany, a
 komunikat podaje pole i te wartości.

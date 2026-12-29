@@ -96,6 +96,7 @@ import {
   useEmailBlockRenderers,
   type LoadedEmailBlockRenderers,
 } from './email-block-editor-config.js';
+import { withEmailFieldLabels } from './email-field-labels.js';
 
 export type EmailPreviewWidth = 600 | 320;
 
@@ -147,7 +148,10 @@ export interface EmailEditorPaneProps {
   onLoadNormalized?: (data: Data) => void;
   editorKey: string;
   builderContext?: PageBuilderContext;
+  /** The blocks *Insert block* offers. A host that embeds none leaves it out, and the block is not offered. */
   blockOptions?: EmailEmbedCodeOption[];
+  /** The templates *Insert template* offers, in the same way. */
+  templateOptions?: EmailEmbedCodeOption[];
   embeds?: EmailEmbeds;
   /** Block/template trees for expanding EmailInsert* in HTML preview. */
   embedTrees?: EmailRenderEmbeds;
@@ -234,6 +238,25 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
 }
 
 
+/** The stored trees of the e-mail blocks and templates: by code, then by content language. */
+export interface StoredEmailEmbeds {
+  blocks: Record<string, Record<string, PuckDataTree>>;
+  templates: Record<string, Record<string, PuckDataTree>>;
+}
+
+/** Each embed's tree for `language` (issue #2602): exact, primary, English, then any. */
+export function emailEmbedsIn(stored: StoredEmailEmbeds, language: string | null | undefined): EmailRenderEmbeds {
+  const pick = (trees: Record<string, Record<string, PuckDataTree>>): Record<string, PuckDataTree> => {
+    const picked: Record<string, PuckDataTree> = {};
+    for (const [code, content] of Object.entries(trees)) {
+      const tree = pickLocalizedEntry(content, language);
+      if (tree) picked[code] = tree;
+    }
+    return picked;
+  };
+  return { blocks: pick(stored.blocks), templates: pick(stored.templates) };
+}
+
 /**
  * Canvas preview for an embedded block/template. Resolves branding (and other
  * sample) directives so `{{var branding.logoUrl}}` becomes a real `<img src>`.
@@ -241,9 +264,11 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
 function EmbedPreviewHtml({
   content,
   builderContext,
+  nested,
 }: {
   content: Record<string, unknown>;
   builderContext: PageBuilderContext;
+  nested?: StoredEmailEmbeds;
 }): React.ReactElement {
   const { logoUrl } = useEmailBrandingPreview();
   // The contributed renderers the pane loaded (feature 141): an embedded block
@@ -255,8 +280,13 @@ function EmbedPreviewHtml({
   const { language: adminLanguage } = useTranslationContext();
   const contentLocale = useContentLocale();
   // Issue #2602 — the edited language's tree: exact, primary, English, then any.
-  const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, contentLocale ?? adminLanguage);
-  const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), { document: false, blockRenderers });
+  const language = contentLocale ?? adminLanguage;
+  const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, language);
+  const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), {
+    document: false,
+    blockRenderers,
+    ...(nested ? { embeds: withCatalogLinks(emailEmbedsIn(nested, language), PREVIEW_LINKS) } : {}),
+  });
   const html = renderDirectives(
     raw,
     {
@@ -326,8 +356,13 @@ function SandboxedEmailHtml({ html }: { html: string }): React.ReactElement {
  * Canvas preview of an embedded block or template. `builderContext` is the
  * editor's: the sample Unsubscribe link is drawn for `'newsletter'` only.
  */
-function previewNode(content: Record<string, unknown>, builderContext: PageBuilderContext = 'email'): ReactNode {
-  return <EmbedPreviewHtml content={content} builderContext={builderContext} />;
+function previewNode(
+  content: Record<string, unknown>,
+  builderContext: PageBuilderContext = 'email',
+  /** What the previewed tree embeds itself, such as a template's header and footer blocks. */
+  nested?: StoredEmailEmbeds,
+): ReactNode {
+  return <EmbedPreviewHtml content={content} builderContext={builderContext} {...(nested ? { nested } : {})} />;
 }
 
 const STOREFRONT_BASE_URL = (
@@ -676,15 +711,32 @@ function withEditorFields(base: Config, language: string): Config {
   return { ...base, components };
 }
 
-function mergeEmbedSelects(base: Config, blockOptions: EmailEmbedCodeOption[]): Config {
+const INSERT_BLOCK = 'transactional_emails.EmailInsertBlock';
+const INSERT_TEMPLATE = 'transactional_emails.EmailInsertTemplate';
+
+function mergeEmbedSelects(
+  base: Config,
+  blockOptions: EmailEmbedCodeOption[] | undefined,
+  templateOptions: EmailEmbedCodeOption[] | undefined,
+): Config {
   const components: Record<string, ComponentConfig> = { ...(base.components ?? {}) };
-  const insertBlock = components['transactional_emails.EmailInsertBlock'];
-  if (insertBlock) {
-    components['transactional_emails.EmailInsertBlock'] = {
+  const insertBlock = components[INSERT_BLOCK];
+  if (insertBlock && blockOptions) {
+    components[INSERT_BLOCK] = {
       ...insertBlock,
       fields: {
         ...insertBlock.fields,
         code: { type: 'select', label: 'Block', options: [{ label: '—', value: '' }, ...blockOptions] },
+      },
+    } as ComponentConfig;
+  }
+  const insertTemplate = components[INSERT_TEMPLATE];
+  if (insertTemplate && templateOptions) {
+    components[INSERT_TEMPLATE] = {
+      ...insertTemplate,
+      fields: {
+        ...insertTemplate.fields,
+        code: { ...insertTemplate.fields?.code, type: 'select', options: [{ label: '—', value: '' }, ...templateOptions] },
       },
     } as ComponentConfig;
   }
@@ -816,7 +868,8 @@ export function EmailEditorPane({
   onLoadNormalized,
   editorKey,
   builderContext = 'email',
-  blockOptions = [],
+  blockOptions,
+  templateOptions,
   embeds: embedsProp,
   embedTrees: embedTreesProp,
   previewLanguage = null,
@@ -1087,7 +1140,7 @@ export function EmailEditorPane({
 
   const composed = useMemo(() => {
     const withFields = withEditorFields(defaultEmailBuilderConfig, canvasLanguage);
-    const withEmbeds = mergeEmbedSelects(withFields, blockOptions);
+    const withEmbeds = mergeEmbedSelects(withFields, blockOptions, templateOptions);
     const byContext = filterConfigByContext(withEmbeds, builderContext);
     // Feature 141 — every declared block the bundle does not draw: the renderer
     // its module contributes, or an editor built from its declared fields. The
@@ -1107,6 +1160,10 @@ export function EmailEditorPane({
       language: previewLanguage || 'en-US',
       report: reportBlockContribution,
     });
+    if (!blockOptions) delete blocks.components[INSERT_BLOCK];
+    if (!templateOptions) delete blocks.components[INSERT_TEMPLATE];
+    // Issue #3198 — a block's field labels in the admin's language.
+    const components = withEmailFieldLabels(blocks.components, declared, translateInScope);
     // Feature 096, T302/T305 — the sections come from the modules that declared
     // them, merged and presence-filtered by the server, and are resolved for
     // `builderContext` through `contextAdmits`. That last part is what keeps the
@@ -1118,7 +1175,7 @@ export function EmailEditorPane({
     // module owns.
     const sectioned: Config = {
       ...byContext,
-      components: blocks.components,
+      components,
       categories: buildPaletteCategories(
         descriptor?.components ?? [],
         descriptor?.categories ?? [],
@@ -1129,7 +1186,7 @@ export function EmailEditorPane({
             const resolved = translateInScope(owner, section.titleKey);
             return resolved === `${owner}.${section.titleKey}` ? section.key : resolved;
           },
-          renderable: new Set(Object.keys(blocks.components)),
+          renderable: new Set(Object.keys(components)),
         },
       ),
     } as Config;
@@ -1160,6 +1217,7 @@ export function EmailEditorPane({
     descriptor,
     previewLanguage,
     storedBlockNamesKey,
+    templateOptions,
     translateInScope,
     variables,
   ]);
