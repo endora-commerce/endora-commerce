@@ -54,7 +54,8 @@ export class CouponService {
     couponIds: string[],
     isActive: boolean,
   ): Promise<number> {
-    if (couponIds.length === 0) return 0;
+    // An id that is no UUID names no promotion, so it has no coupon to change.
+    if (couponIds.length === 0 || !isUuidShape(promotionId)) return 0;
     const coupons = await this.commandBus.run(makeSetCouponsActiveCommand({ promotionId, couponIds, isActive }));
     return coupons.length;
   }
