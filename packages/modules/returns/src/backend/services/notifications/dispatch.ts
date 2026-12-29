@@ -4,6 +4,7 @@ import {
   type CustomerAccountReadPort,
   type OrganizationDetailsPort,
   type TransactionalEmailSender,
+  type WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../../domain/case-reference.js';
@@ -11,6 +12,7 @@ import type { DebitNoteEmail } from '../debit-note-email.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
 import type { CaseLanguageResolver } from '../notification-context.js';
+import { acknowledgementPlainText } from './acknowledgement-text.js';
 import { acknowledgementAddresses, customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
 import {
   caseLink,
@@ -315,6 +317,24 @@ export class ReturnsNotificationDispatch {
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
     const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
     return this.sendAcknowledgement(run, rc, statement, language, timeZone);
+  }
+
+  /**
+   * The acknowledgement as plain text, for the operator to send or print when the e-mail cannot go
+   * out (issue #905, owner ruling of 2026-12-29): the same content, language and time of receipt as
+   * the e-mail. `null` when the case or its statement is gone. Sends nothing.
+   */
+  async acknowledgementText(returnCaseId: string): Promise<WithdrawalAcknowledgementText | null> {
+    const [rc, statement] = await Promise.all([
+      this.deps.store.loadCase(returnCaseId),
+      this.deps.store.loadStatement(returnCaseId),
+    ]);
+    if (!rc || !statement) return null;
+    const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
+    const account = rc.customerAccountId ? await this.deps.customers.findById(rc.customerAccountId) : null;
+    const to = acknowledgementAddresses(statement.confirmationEmail, account);
+    const variables = await this.acknowledgementVariables(rc, statement, to.stated ?? '', language, timeZone);
+    return acknowledgementPlainText(language, variables);
   }
 
   // --- the three jobs --------------------------------------------------------------

@@ -19,6 +19,7 @@ import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
 import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
+import { WithdrawalAcknowledgementCard } from '../components/WithdrawalAcknowledgementCard.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
   DeductionKindField,
@@ -683,6 +684,7 @@ export function ReturnDetail(): ReactNode {
           onChanged={refresh}
         />
       )}
+      {rc.withdrawalStatement && <WithdrawalAcknowledgementCard caseId={id} statement={rc.withdrawalStatement} onChanged={refresh} />}
 
       {/*
         The case (180 FR-A41, design review R-5.2): when it was filed and who

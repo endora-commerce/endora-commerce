@@ -412,6 +412,11 @@ export function registerModule(ctx: ModuleContext): void {
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
+          // Issue #905 — the operator sends a withdrawal's acknowledgement through the retry's own send.
+          acknowledgements: {
+            sendNow: (returnCaseId) => cradle().returnsNotificationDispatch.sendAcknowledgementNow(returnCaseId),
+            text: (returnCaseId) => cradle().returnsNotificationDispatch.acknowledgementText(returnCaseId),
+          },
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           refundDetails: refundDetailsAsked({

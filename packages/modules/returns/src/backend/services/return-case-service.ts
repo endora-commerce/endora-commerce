@@ -1568,7 +1568,13 @@ export class ReturnCaseService {
       ...(rc.debitNoteOutcome && (!opts.customerView || rc.debitNoteOutcome === 'issued')
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
-      withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,
+      withdrawalStatement: statement
+        ? withdrawalStatementOf(statement, {
+            hideEmail: opts.hideStatementEmail === true,
+            operatorView: !opts.customerView,
+            personalDataErased: rc.personalDataErasedAt != null,
+          })
+        : null,
       refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,

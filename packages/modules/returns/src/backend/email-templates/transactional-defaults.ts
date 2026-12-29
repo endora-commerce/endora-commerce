@@ -167,52 +167,74 @@ export const RETURN_SUBMITTED_DEFAULT = {
  * text the operator may edit; every variable named here is part of what the law asks for, apart
  * from the case's reference and link.
  */
+/**
+ * The wording of the acknowledgement in each language it comes in: the e-mail's default, and the
+ * plain text the operator is offered when the e-mail cannot go out (issue #905, owner ruling of
+ * 2026-12-29). It states when the statement was received and nothing about when it is sent, so it
+ * reads right also when it goes out days later.
+ */
+export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING: Readonly<
+  Record<'en-US' | 'pl-PL', { subject: string; heading: string; lines: readonly string[]; ctaLabel: string }>
+> = {
+  'en-US': {
+    subject: 'We received your withdrawal from the contract (order {{var orderNumber}})',
+    heading: 'We received your withdrawal from the contract',
+    lines: [
+      'We received your statement of withdrawal on {{var submittedAt}}. Keep this e-mail as your confirmation.',
+      'Name: {{var consumerName}}',
+      'Order: {{var orderNumber}}',
+      '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
+      '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
+      'E-mail address for this confirmation: {{var confirmationEmail}}',
+      'Case: {{var caseReference}}',
+      '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
+      'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
+      '{{if caseUrl}}You can follow the case and write to us on its page.{{/if}}',
+      '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
+    ],
+    ctaLabel: 'View the case',
+  },
+  'pl-PL': {
+    subject: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy (zamówienie {{var orderNumber}})',
+    heading: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy',
+    lines: [
+      'Twoje oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}. Zachowaj tę wiadomość jako potwierdzenie.',
+      'Imię i nazwisko: {{var consumerName}}',
+      'Zamówienie: {{var orderNumber}}',
+      '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
+      '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
+      'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
+      'Sprawa: {{var caseReference}}',
+      '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
+      'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
+      '{{if caseUrl}}Na stronie sprawy sprawdzisz jej stan i napiszesz do nas.{{/if}}',
+      '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
+    ],
+    ctaLabel: 'Zobacz sprawę',
+  },
+};
+
+const acknowledgementBody = (language: 'en-US' | 'pl-PL') => {
+  const wording = RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING[language];
+  return simpleEmailBodyTree({
+    idPrefix: 'return-withdrawal',
+    heading: wording.heading,
+    text: wording.lines.join('\n'),
+    ctaLabel: wording.ctaLabel,
+    ctaHref: '{{var caseUrl}}',
+  });
+};
+
 export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
   defaultSubject: {
-    'en-US': 'We received your withdrawal from the contract (order {{var orderNumber}})',
-    'pl-PL': 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy (zamówienie {{var orderNumber}})',
+    'en-US': RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING['en-US'].subject,
+    'pl-PL': RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING['pl-PL'].subject,
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
-      'en-US': simpleEmailBodyTree({
-        idPrefix: 'return-withdrawal',
-        heading: 'We received your withdrawal from the contract',
-        text: [
-          'We received your statement of withdrawal on {{var submittedAt}}. Keep this e-mail as your confirmation.',
-          'Name: {{var consumerName}}',
-          'Order: {{var orderNumber}}',
-          '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
-          '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
-          'E-mail address for this confirmation: {{var confirmationEmail}}',
-          'Case: {{var caseReference}}',
-          '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
-          'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
-          '{{if caseUrl}}You can follow the case and write to us on its page.{{/if}}',
-          '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
-        ].join('\n'),
-        ctaLabel: 'View the case',
-        ctaHref: '{{var caseUrl}}',
-      }),
-      'pl-PL': simpleEmailBodyTree({
-        idPrefix: 'return-withdrawal',
-        heading: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy',
-        text: [
-          'Twoje oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}. Zachowaj tę wiadomość jako potwierdzenie.',
-          'Imię i nazwisko: {{var consumerName}}',
-          'Zamówienie: {{var orderNumber}}',
-          '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
-          '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
-          'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
-          'Sprawa: {{var caseReference}}',
-          '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
-          'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
-          '{{if caseUrl}}Na stronie sprawy sprawdzisz jej stan i napiszesz do nas.{{/if}}',
-          '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
-        ].join('\n'),
-        ctaLabel: 'Zobacz sprawę',
-        ctaHref: '{{var caseUrl}}',
-      }),
+      'en-US': acknowledgementBody('en-US'),
+      'pl-PL': acknowledgementBody('pl-PL'),
     },
   } as Record<string, unknown>,
   languages: LANGS,
