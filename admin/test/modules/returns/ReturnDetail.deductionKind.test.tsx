@@ -255,7 +255,7 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     stub(RECEIVED);
     api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
     render();
-    await reduceTo('10');
+    await reduceTo('10,00');
     await userEvent.click(settleButton());
     expect(await screen.findByText(KIND_REQUIRED)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();

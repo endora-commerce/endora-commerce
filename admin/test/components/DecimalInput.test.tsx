@@ -107,4 +107,37 @@ describe('DecimalInput', () => {
     expect(field()).toHaveFocus();
     await waitFor(() => expect(field()).toHaveAttribute('aria-invalid', 'true'));
   });
+
+  it('says what is wrong only once the press that left the field is released', async () => {
+    renderWithI18n(<Host hold="text" initial="" />, EN);
+    const user = userEvent.setup();
+    await user.click(field());
+    await user.keyboard('abc');
+    await user.pointer({ keys: '[MouseLeft>]', target: screen.getByRole('button') });
+    expect(field()).not.toHaveFocus();
+    expect(screen.queryByText(/is not a number/)).toBeNull();
+    await user.pointer({ keys: '[/MouseLeft]', target: document.body });
+    expect(await screen.findByText(/is not a number/)).toBeInTheDocument();
+  });
+
+  it('stops the submit of its form, takes the focus and says why in one place', async () => {
+    const submit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    renderWithI18n(
+      <form onSubmit={submit}>
+        <input aria-label="Name" />
+        <Host hold="text" initial="" />
+        <button type="submit">Save</button>
+      </form>,
+      EN,
+    );
+    await userEvent.type(field(), 'abc');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submit).not.toHaveBeenCalled();
+    expect(field()).toHaveFocus();
+    expect(await screen.findByText(/is not a number/)).toBeInTheDocument();
+    await userEvent.clear(field());
+    await userEvent.type(field(), '1,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
 });

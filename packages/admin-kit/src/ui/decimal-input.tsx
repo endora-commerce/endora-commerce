@@ -10,6 +10,7 @@ import {
   type Ref,
 } from 'react';
 import { decimalSign, plainDecimal } from '../lib/decimal.js';
+import { useAfterPress } from '../lib/use-after-press.js';
 import { cn } from '../lib/utils.js';
 import { useTranslation } from '../i18n/useTranslation.js';
 import { useTranslationContext } from '../i18n/TranslationProvider.js';
@@ -59,13 +60,14 @@ function problemOf(text: string, limits: { min?: number | undefined; max?: numbe
  * way calls {@link focusInvalidDecimal} first.
  */
 export const DecimalInput = forwardRef<HTMLInputElement, DecimalInputProps>(function DecimalInput(
-  { value, onValueChange, min, max, places, className, onBlur, onInvalid, ...rest },
+  { value, onValueChange, min, max, places, className, onFocus, onBlur, onInvalid, ...rest },
   ref,
 ) {
   const t = useTranslation('core');
   const { language } = useTranslationContext();
   const [typed, setTyped] = useState<string | null>(null);
   const [left, setLeft] = useState(false);
+  const { watch, afterPress } = useAfterPress();
   const element = useRef<HTMLInputElement | null>(null);
   const seen = useRef(value);
   const emitted = useRef(false);
@@ -128,15 +130,26 @@ export const DecimalInput = forwardRef<HTMLInputElement, DecimalInputProps>(func
           const plain = plainDecimal(next);
           emitted.current = true;
           setTyped(next);
+          // Nothing is said in the middle of a number.
+          setLeft(false);
           onValueChange(plain ?? next.trim(), plain !== null || next.trim() === '');
         }}
+        onFocus={(event): void => {
+          watch();
+          onFocus?.(event);
+        }}
         onBlur={(event): void => {
-          setLeft(true);
+          afterPress(() => setLeft(true));
           onBlur?.(event);
         }}
         onInvalid={(event: FormEvent<HTMLInputElement>): void => {
           setLeft(true);
           onInvalid?.(event);
+          if (problem === null) return;
+          // The browser's own bubble would cover the message below the field; the focus is its other half.
+          event.preventDefault();
+          const field = event.currentTarget;
+          if (field.form?.querySelector('input:invalid, select:invalid, textarea:invalid') === field) field.focus();
         }}
       />
       <p id={problemId} aria-live="polite" className={marked ? 'mt-1 text-xs text-destructive' : 'sr-only'}>

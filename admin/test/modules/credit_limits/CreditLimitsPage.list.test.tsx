@@ -195,11 +195,11 @@ describe('CreditLimitsPage (issue #1664)', () => {
     );
     const amount = within(dialog).getByRole('textbox', { name: new RegExp(escape(fill(core['creditLimits.field.newGranted']!, { currency: 'PLN' }))) });
     await userEvent.clear(amount);
-    await userEvent.type(amount, '2000');
+    await userEvent.type(amount, '2000,50');
     await userEvent.click(within(dialog).getByRole('button', { name: core['creditLimits.action.saveAdjust']! }));
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/organizations/00000000-0000-4000-8000-000000000001/credit-limit', {
-        grantedAmount: 2000,
+        grantedAmount: 2000.5,
         allowOverAllocation: false,
       }),
     );
