@@ -73,8 +73,10 @@ export interface QuickOrderSearchResult {
   slug: string;
   status: 'active' | 'inactive';
   matchedOn?: Array<'sku' | 'name' | 'attribute'>;
-  /** Issue #3558 — its product page offers the variants; it cannot be added from the search. */
+  /** Issue #3558 — sold in variants: added as one of `variants`, or chosen on its product page. */
   variantRequired?: boolean;
+  /** The variants whose SKU matched the search, named in the page's language. */
+  variants?: Array<{ variantId: string; sku: string; label: string }>;
 }
 
 /** Import a pasted CSV blob. */

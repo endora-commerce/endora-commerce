@@ -213,7 +213,11 @@ of the session. A buyer of another Organization, or the same buyer signed in
 from another session, reads nothing. All three need a signed-in buyer, and no
 preview id travels in a URL. Writing needs the import's permission
 (`carts.create` or `quote_requests.create`); reading and dropping one's own
-preview need only the session.
+preview need only the session. A line of a variant is read with
+`variantLabel`, the variant's name in the request's language, which the page
+shows in the *Variant* column. It is there only when the line's SKU stands for
+that variant and the buyer is shown its product; otherwise the page shows the
+SKU. The label is not stored, and a `PUT` that sends it has it ignored.
 
 - **The line cap is `quick_order.import_max_rows`** as it stands when the
   preview is written (clamped to 1–10 000). It counts the rows the import read,
@@ -312,7 +316,13 @@ values of attributes flagged **`quick_searchable`** (an independent boolean on
 `product_attributes`, toggled in the admin Attributes manager). Values of
 non-flagged attributes never match. Session-gated; channel-scoped.
 A product sold in variants is found with `variantRequired: true`: the page leads
-to its product page to choose one instead of adding it.
+to its product page to choose one instead of adding it. It is also found by the
+SKU of a variant, or a part of it. The result then carries `variants`: each
+variant whose SKU matched, with its `variantId`, `sku` and `label` (such as
+`Colour: Blue · Size: M`), at most 10 in SKU order. The page lists them below the
+product, each with its own quantity and **Add**. While the text is a part of the
+product's own SKU, no variant is listed, because every one of them would match;
+the full SKU of a variant always lists it.
 Availability and the hits' names follow the request's language: `Accept-Language`
 is read as a q-weighted list matched against the sales channel's languages,
 else the channel's default. The build, and one-click buy, judge their products
