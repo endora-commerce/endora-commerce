@@ -516,6 +516,14 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `returns.rma_number_suffix`, nadawana przy autoryzacji, unikalna i nigdy nieużywana ponownie.
 - **Zwroty częściowe i wielokrotne** — ilość w każdej pozycji jest ograniczona do pozostałej ilości
   możliwej do zwrotu, bez ilości objętych już sprawami, które nie zostały odrzucone ani anulowane.
+- **Kwota zwrotu na listach** (zgłoszenie #3800) — dopóki sprawa nie jest rozliczona, lista *Zwroty*
+  kupującego i lista w panelu pokazują, ile sprawa ma zwrócić: jej pozycje oraz, przy odstąpieniu od
+  całego zamówienia, dostawę i dopłatę za płatność, z dopiskiem *(oczekiwana)* albo *(oczekiwany)*.
+  Kreska stoi tam, gdzie kwoty nie ma: w sprawie zakończonej bez rozliczenia albo takiej, która nic nie
+  zwraca. Eksport CSV zostawia `totalRefundAmount` puste do rozliczenia. W API `resolutionType` ma
+  wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
+- **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
+  kupującego, w jego języku, oraz podany numer seryjny i opis.
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
