@@ -94,13 +94,25 @@ describe('RefundAccountField', () => {
   });
 
   it.each([
-    ['an open case', {}, 1],
-    ['a payout still to be made', { closed: true, settled: true, refundPayout: { paidOutAt: null } }, 1],
-    ['a payout made', { closed: true, settled: true, refundPayout: { paidOutAt: '2026-11-21T10:00:00Z' } }, 0],
-    ['no payout', { closed: true, settled: true }, 0],
-  ])('of an erased customer, asks for a number only while money is owed: %s', (_what, over, buttons) => {
+    ['an open case', {}],
+    ['a payout still to be made', { closed: true, settled: true, refundPayout: { paidOutAt: null } }],
+    ['a payout made', { closed: true, settled: true, refundPayout: { paidOutAt: '2026-11-21T10:00:00Z' } }],
+    ['no payout', { closed: true, settled: true }],
+  ])('of an erased customer, takes no number: %s', (_what, over) => {
     show({ ...over, erased: true });
-    expect(screen.queryAllByRole('button')).toHaveLength(buttons);
+    expect(screen.queryByRole('button', { name: 'Record an account number' })).toBeNull();
+  });
+
+  // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+  // until 30 days after payout).
+  it.each([
+    ['until 30 days after the payout', null, 'The customer deleted their account. The account number is kept until 30 days after the refund is paid out.'],
+    ['until a date', '2026-12-31T10:00:00.000Z', /The customer deleted their account\. The account number is kept until .*2026/],
+  ])('says, of an erased customer’s kept number, that it is kept %s, and offers no change', (_what, until, text) => {
+    show({ account: { ...ON_RECORD, keptAfterErasure: { until } }, erased: true, settled: true });
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change the account number' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show the whole number' })).toBeInTheDocument();
   });
 
   it('says that a wrong number was not kept', () => {

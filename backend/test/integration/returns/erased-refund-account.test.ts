@@ -1,0 +1,351 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { RefundAccountView, ReturnCaseDetail, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { Order, Organization, Refund, ReturnCase, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
+import {
+  runReturnsHousekeepingJob,
+  type ReturnsHousekeepingJobDeps,
+} from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
+
+/**
+ * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+ * until 30 days after payout). Everything else of the customer goes at once, as before; the number
+ * stays only on a consumer's withdrawal that can still end in a transfer, nobody can add or change it
+ * there, and the hourly pass clears it — by the state of the case, whatever the erasure stamped —
+ * once nothing is left to transfer.
+ */
+const DAY_MS = 86_400_000;
+const TYPED = '61 1090 1014 0000 0712 1981 2874';
+const IBAN = 'PL61109010140000071219812874';
+const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
+
+describe('905 — the refund account number of an erased account', () => {
+  let h: BackendServerHandle;
+  let organizationId: string;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    await resetReturnGraph(h.em());
+    organizationId = await makeOrganization(h.em().fork(), '905 Erased account');
+    await withSystemScope('test: make the organization personal', async () => {
+      const em = h.em().fork();
+      const org = await em.findOneOrFail(Organization, { id: organizationId });
+      org.isPersonal = true;
+      org.taxId = null;
+      await em.flush();
+    });
+  }, 90_000);
+
+  afterAll(async () => {
+    releaseMembers();
+    await teardownBackendServer(h);
+  });
+
+  const dataOf = <T>(res: { json: () => unknown }): T => (res.json() as { data: T }).data;
+  const erasure = () => h.container.resolve('returnsErasureService') as ReturnErasureService;
+  const pass = () => runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps, new Date());
+  const stored = (id: string) => h.em().fork().findOneOrFail(ReturnCase, { id }, { filters: false });
+  const numberOf = async (id: string) => (await stored(id)).refundAccountNumber ?? null;
+  const customer = (label: string) => makeMember(h.em().fork(), organizationId, 'member', { label });
+
+  /** A consumer's withdrawal of a new order, with the number and the consent sent with it. */
+  async function withdraw(placer: ReturnsFixtureMember): Promise<string> {
+    const { orderId } = await seedReturnableOrder(h.em().fork(), { organizationId, placedByCustomerAccountId: placer.id });
+    await h.em().fork().nativeUpdate(Order, { id: orderId }, { paymentMethodSnapshot: { code: 'cod', name: 'COD', kind: 'pickup' } } as never, {
+      filters: false,
+    });
+    const res = await asMember(h, placer, 'POST', `/api/v1/orders/${orderId}/withdrawal`, {
+      submissionId: randomUUID(),
+      consumerName: 'Ewa Nowak',
+      confirmationEmail: placer.email,
+      scope: 'whole_order',
+      confirm: true,
+      refund: { accountNumber: TYPED, transferConsent: true },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { id } = dataOf<SubmitWithdrawalResult>(res).returnCase;
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { refundMethodConsentNote: 'Ewa Nowak called' }, { filters: false });
+    return id;
+  }
+
+  /** The case settled with one refund: `paidDaysAgo` null = a person still has to send it. */
+  async function settle(
+    id: string,
+    refund: { payoutDue: boolean; paidDaysAgo?: number | null; closedDaysAgo?: number | null },
+    em: EntityManager = h.em().fork(),
+  ): Promise<void> {
+    const closedAt = refund.closedDaysAgo === null ? null : daysAgo(refund.closedDaysAgo ?? 40);
+    await em.nativeUpdate(
+      ReturnCase,
+      { id },
+      { statusCode: closedAt ? 'resolved' : 'received', closedAt, resolutionType: 'refund', resolvedAt: new Date() },
+      { filters: false },
+    );
+    em.create(Refund, {
+      returnCaseId: id,
+      resolutionType: 'refund',
+      amount: '10.00',
+      currency: 'PLN',
+      settlementState: 'issued',
+      payoutDue: refund.payoutDue,
+      paidOutAt: refund.paidDaysAgo == null ? null : daysAgo(refund.paidDaysAgo),
+    } as never);
+    await em.flush();
+  }
+
+  const cancel = (id: string) =>
+    h.em().fork().nativeUpdate(ReturnCase, { id }, { statusCode: 'cancelled', closedAt: new Date() }, { filters: false });
+
+  const adminDetail = async (id: string) => {
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}`, cookies: ADMIN_COOKIE });
+    expect(res.statusCode, res.body).toBe(200);
+    return dataOf<ReturnCaseDetail>(res);
+  };
+  const putNumber = (id: string) =>
+    h.app.inject({ method: 'PUT', url: `/api/v1/admin/returns/${id}/refund-account`, cookies: ADMIN_COOKIE, payload: { accountNumber: IBAN } });
+
+  it('keeps the number only where a transfer can still follow; everything else goes at once', async () => {
+    const placer = await customer('Kept905');
+    const open = await withdraw(placer);
+    const waiting = await withdraw(placer);
+    await settle(waiting, { payoutDue: true, paidDaysAgo: null });
+    const recent = await withdraw(placer);
+    await settle(recent, { payoutDue: true, paidDaysAgo: 10 });
+    const old = await withdraw(placer);
+    await settle(old, { payoutDue: true, paidDaysAgo: 31, closedDaysAgo: 1 });
+    const byGateway = await withdraw(placer);
+    await settle(byGateway, { payoutDue: false });
+    const cancelled = await withdraw(placer);
+    await cancel(cancelled);
+
+    // What the customer's account deletion is told before it is confirmed.
+    const told = await h.app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/returns/customer-accounts/${placer.id}/refund-accounts-kept`,
+      cookies: ADMIN_COOKIE,
+    });
+    expect(told.statusCode, told.body).toBe(200);
+    expect(dataOf(told)).toEqual({ count: 3 });
+
+    expect(await erasure().eraseForAccount(placer.id)).toBe(6);
+
+    for (const id of [open, waiting, recent]) expect(await numberOf(id), 'kept').toBe(IBAN);
+    for (const id of [old, byGateway, cancelled]) expect(await numberOf(id), 'cleared').toBeNull();
+    for (const id of [open, waiting, recent, old, byGateway, cancelled]) {
+      const rc = await stored(id);
+      expect(rc.personalDataErasedAt).toBeInstanceOf(Date);
+      expect(rc.refundMethodConsentNote ?? null).toBeNull();
+      expect(rc.refundMethodConsentAt, 'the consent stays as evidence').toBeInstanceOf(Date);
+      const statement = await h.em().fork().findOneOrFail(ReturnWithdrawalStatement, { returnCaseId: id }, { filters: false });
+      expect([statement.consumerName ?? null, statement.confirmationEmail ?? null, statement.submissionDigest ?? null]).toEqual([null, null, null]);
+    }
+
+    const entries = await h.em().fork().find(AuditLogEntry, { objectId: placer.id, action: 'return_case.erase_personal_data' });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.stateAfter).toMatchObject({ caseCount: 6, refundAccountsKept: 3 });
+    expect(JSON.stringify(entries)).not.toMatch(/2874|PL61|Ewa/);
+  });
+
+  it('takes no number on such a case, and the case page says until when it is kept', async () => {
+    const placer = await customer('Shown905');
+    const open = await withdraw(placer);
+    const recent = await withdraw(placer);
+    await settle(recent, { payoutDue: true, paidDaysAgo: 10 });
+    const cleared = await withdraw(placer);
+    await cancel(cleared);
+    await erasure().eraseForAccount(placer.id);
+
+    for (const id of [open, cleared]) {
+      const refused = await putNumber(id);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect((refused.json() as { error: { details: { code: string } } }).error.details.code).toBe('customer_erased');
+    }
+    expect(await numberOf(open)).toBe(IBAN);
+    expect(await numberOf(cleared)).toBeNull();
+
+    expect((await adminDetail(open)).refundAccount).toMatchObject({ keptAfterErasure: { until: null } });
+    const paidOutAt = (await h.em().fork().findOneOrFail(Refund, { returnCaseId: recent })).paidOutAt!;
+    expect(((await adminDetail(recent)).refundAccount as RefundAccountView).keptAfterErasure).toEqual({
+      until: new Date(paidOutAt.getTime() + 30 * DAY_MS).toISOString(),
+    });
+    expect(((await adminDetail(cleared)).refundAccount as RefundAccountView | null)?.keptAfterErasure).toBeUndefined();
+  });
+
+  it('the hourly pass clears a kept number once nothing is left to transfer, counting from the payout', async () => {
+    const placer = await customer('Later905');
+    const paidNotClosed = await withdraw(placer);
+    await settle(paidNotClosed, { payoutDue: true, paidDaysAgo: 20, closedDaysAgo: null });
+    const closesWithout = await withdraw(placer);
+    const waiting = await withdraw(placer);
+    await settle(waiting, { payoutDue: true, paidDaysAgo: null });
+    const recent = await withdraw(placer);
+    await settle(recent, { payoutDue: true, paidDaysAgo: 29, closedDaysAgo: 60 });
+    await erasure().eraseForAccount(placer.id);
+    for (const id of [paidNotClosed, closesWithout, waiting, recent]) expect(await numberOf(id)).toBe(IBAN);
+
+    await h.em().fork().nativeUpdate(Refund, { returnCaseId: paidNotClosed }, { paidOutAt: daysAgo(31) });
+    await cancel(closesWithout);
+    await pass();
+
+    for (const id of [paidNotClosed, closesWithout]) {
+      expect(await numberOf(id), 'cleared').toBeNull();
+      const cleared = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.refund_account.clear' });
+      expect(cleared.map((e) => e.stateAfter!['trigger'])).toEqual(['retention']);
+    }
+    for (const id of [waiting, recent]) expect(await numberOf(id), 'kept').toBe(IBAN);
+  });
+
+  it('finds a kept number by itself once the module is back on', async () => {
+    const placer = await customer('Off905');
+    const id = await withdraw(placer);
+    await settle(id, { payoutDue: true, paidDaysAgo: null });
+    await erasure().eraseForAccount(placer.id);
+    await withModuleOff('returns', 'deactivated', async () => {
+      await h.em().fork().nativeUpdate(Refund, { returnCaseId: id }, { paidOutAt: daysAgo(31) });
+      await pass();
+      expect(await numberOf(id)).toBe(IBAN);
+    });
+    await pass();
+    expect(await numberOf(id)).toBeNull();
+  });
+
+  /**
+   * Two at once. The erasure locks the account's cases and their refunds before it decides, and
+   * decides on what is committed when it holds them; the other side waits for it, or it for them.
+   */
+  describe('two at once', () => {
+    interface Gate {
+      readonly opened: Promise<void>;
+      open(): void;
+    }
+    const gate = (): Gate => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { opened, open };
+    };
+    /** Resolves `'waiting'` if the promise is still pending after a while. */
+    const stillWaiting = <T>(p: Promise<T>) =>
+      Promise.race([p.then(() => 'done' as const), new Promise<'waiting'>((resolve) => setTimeout(() => resolve('waiting'), 400))]);
+
+    /**
+     * The erasure, held open after it took its locks and decided: the account's pending upload is
+     * the first thing it deletes once it has.
+     */
+    async function heldErasure(placer: ReturnsFixtureMember): Promise<{ done: Promise<number>; release: () => void }> {
+      await h
+        .em()
+        .getConnection()
+        .execute(
+          `insert into "return_case_attachments" ("id", "organization_id", "customer_account_id", "type", "uploaded_by_guest", "created_at") values (?, ?, ?, 'other', false, now())`,
+          [randomUUID(), organizationId, placer.id],
+        );
+      const service = erasure();
+      const decided = gate();
+      const held = gate();
+      const spy = vi.spyOn(service as unknown as { deleteObject: () => Promise<void> }, 'deleteObject').mockImplementation(async () => {
+        decided.open();
+        await held.opened;
+      });
+      const done = service.eraseForAccount(placer.id).finally(() => spy.mockRestore());
+      await decided.opened;
+      return { done, release: held.open };
+    }
+
+    /** A transaction of the other side, held open once it wrote. */
+    function heldTransaction(write: (tx: EntityManager) => Promise<void>): { written: Promise<void>; done: Promise<void>; release: () => void } {
+      const written = gate();
+      const held = gate();
+      const done = h
+        .em()
+        .fork()
+        .transactional(async (tx) => {
+          await write(tx);
+          written.open();
+          await held.opened;
+        });
+      return { written: written.opened, done, release: held.open };
+    }
+
+    it('a payout confirmation taken back first: the erasure waits for it and keeps the number', async () => {
+      const placer = await customer('TakeBack905');
+      const id = await withdraw(placer);
+      await settle(id, { payoutDue: true, paidDaysAgo: 31 });
+      const takeBack = heldTransaction(async (tx) => {
+        await tx.execute(`select 1 from "refunds" where "return_case_id" = ? for update`, [id]);
+        await tx.nativeUpdate(Refund, { returnCaseId: id }, { paidOutAt: null });
+      });
+      await takeBack.written;
+      const erased = erasure().eraseForAccount(placer.id);
+      expect(await stillWaiting(erased)).toBe('waiting');
+      takeBack.release();
+      await takeBack.done;
+      await erased;
+      expect(await numberOf(id)).toBe(IBAN);
+    });
+
+    it('an erasure first: marking the payout waits for it, and the number stays for the payout', async () => {
+      const placer = await customer('MarkAfter905');
+      const id = await withdraw(placer);
+      await settle(id, { payoutDue: true, paidDaysAgo: null });
+      const held = await heldErasure(placer);
+      const marked = h.app.inject({ method: 'PUT', url: `/api/v1/admin/returns/${id}/refund-payout`, cookies: ADMIN_COOKIE, payload: { paidOut: true } });
+      expect(await stillWaiting(marked)).toBe('waiting');
+      held.release();
+      await held.done;
+      expect((await marked).statusCode).toBe(200);
+      expect(await numberOf(id)).toBe(IBAN);
+      await pass();
+      expect(await numberOf(id), 'paid out just now: 30 days to go').toBe(IBAN);
+    });
+
+    it.each([
+      ['a person sends', true, IBAN],
+      ['the gateway sent', false, null],
+    ])('a settlement first, whose refund %s: the erasure waits for it and decides on it', async (_how, payoutDue, expected) => {
+      const placer = await customer(`SettleFirst905${String(payoutDue)}`);
+      const id = await withdraw(placer);
+      const settlement = heldTransaction(async (tx) => {
+        await tx.execute(`select 1 from "return_cases" where "id" = ? for update`, [id]);
+        await settle(id, { payoutDue, paidDaysAgo: null, closedDaysAgo: 0 }, tx);
+      });
+      await settlement.written;
+      const erased = erasure().eraseForAccount(placer.id);
+      expect(await stillWaiting(erased)).toBe('waiting');
+      settlement.release();
+      await settlement.done;
+      await erased;
+      expect(await numberOf(id)).toBe(expected);
+    });
+
+    it.each([
+      ['a person sends', true, IBAN],
+      ['the gateway sent', false, null],
+    ])('an erasure first, then a settlement whose refund %s: the number waits for it, and the pass decides', async (_how, payoutDue, expected) => {
+      const placer = await customer(`EraseFirst905${String(payoutDue)}`);
+      const id = await withdraw(placer);
+      const held = await heldErasure(placer);
+      const settlement = h
+        .em()
+        .fork()
+        .transactional(async (tx) => {
+          await tx.execute(`select 1 from "return_cases" where "id" = ? for update`, [id]);
+          await settle(id, { payoutDue, paidDaysAgo: null, closedDaysAgo: 0 }, tx);
+        });
+      expect(await stillWaiting(settlement)).toBe('waiting');
+      held.release();
+      await held.done;
+      await settlement;
+      expect(await numberOf(id), 'not settled when it was erased').toBe(IBAN);
+      await pass();
+      expect(await numberOf(id)).toBe(expected);
+    });
+  });
+});

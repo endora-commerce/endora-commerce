@@ -391,7 +391,9 @@ describe('905 — the account of a consumer’s refund', () => {
     warn.mockRestore();
   });
 
-  it('takes a number of an erased customer only while money is still owed to them', async () => {
+  it('takes no number of an erased customer, even while money is still owed to them', async () => {
+    // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+    // until 30 days after payout) — the number that is kept stays as it was given.
     const erased = async (payout: 'open case' | 'waiting' | 'paid' | 'nothing') => {
       const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: `Owed-${payout.replace(" ", "-")}` });
       const { id } = await withdraw(undefined, placer);
@@ -414,11 +416,7 @@ describe('905 — the account of a consumer’s refund', () => {
       await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
       return id;
     };
-    for (const payout of ['open case', 'waiting'] as const) {
-      const taken = await account(await erased(payout), 'PUT', { accountNumber: IBAN });
-      expect(taken.statusCode, `${payout}: ${taken.body}`).toBe(200);
-    }
-    for (const payout of ['paid', 'nothing'] as const) {
+    for (const payout of ['open case', 'waiting', 'paid', 'nothing'] as const) {
       const id = await erased(payout);
       const refused = await account(id, 'PUT', { accountNumber: IBAN });
       expect(refused.statusCode, `${payout}: ${refused.body}`).toBe(409);
@@ -427,10 +425,11 @@ describe('905 — the account of a consumer’s refund', () => {
     }
   });
 
-  it('goes with the customer’s data; that and when the consent was given stays', async () => {
+  it('goes with the customer’s data where no transfer can follow; that and when the consent was given stays', async () => {
     const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: 'Erased' });
     const { id } = await withdraw(undefined, placer);
     await account(id, 'PUT', { accountNumber: IBAN, consent: consentNow('Ewa Nowak called') });
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { statusCode: 'cancelled', closedAt: new Date() }, { filters: false });
     await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
     const rc = await stored(id);
     expect([rc.refundAccountNumber ?? null, rc.refundMethodConsentNote ?? null]).toEqual([null, null]);
