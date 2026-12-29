@@ -421,6 +421,8 @@ interface VariantPlan {
   skuByProduct: Map<string, string>;
   /** One named variant of each product that switches. */
   anyVariant: Map<string, string>;
+  /** The variants each product that switches has, as `catalog` answered for this plan (issue #3793). */
+  variantsOf: Map<string, string[]>;
 }
 
 /**
@@ -447,6 +449,7 @@ async function planVariants(em: EntityManager, values: StockSyncCompleteValues, 
     variantsNotInRun: [],
     skuByProduct: new Map(),
     anyVariant: new Map(),
+    variantsOf: new Map(),
   };
   const rows = (await em.execute(
     `select "product_id", "variant_id" from "stock_sync_items" where "sync_id" = ? and "variant_id" is not null`,
@@ -497,6 +500,7 @@ async function planVariants(em: EntityManager, values: StockSyncCompleteValues, 
     else {
       plan.toSwitch.push(productId);
       plan.anyVariant.set(productId, inRun[0]!.id);
+      plan.variantsOf.set(productId, variants.map((variant) => variant.id));
     }
   }
   return plan;
@@ -665,7 +669,8 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
           JSON.stringify(contained),
         ],
       );
-      const switched = await switchToPerVariant(em, plan.toSwitch);
+      // The variants the plan was made with: the switch retires the rows of no variant this run names.
+      const switched = await switchToPerVariant(em, plan.toSwitch, async (ids) => ids.flatMap((id) => plan.variantsOf.get(id) ?? []));
       const totalsBefore = await countedTotals(em, plan.productIds);
       for (const product of switched) totalsBefore.set(product.productId, product.countedBefore);
 

@@ -531,6 +531,8 @@ export class StockLevelService {
           variantId: input.variantId ?? null,
           onHand: input.onHand,
           ...(input.expectedStockMode ? { expectedStockMode: input.expectedStockMode } : {}),
+          liveVariantIds: async (productIds) =>
+            (await this.catalogProducts.listVariantsByProductIds(productIds)).map((variant) => variant.id),
         }),
       ),
     );

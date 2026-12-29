@@ -13,7 +13,7 @@ import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { importedProducts, type ImportedProduct, type ImportedQuantity, type StockImportNotifier } from './stock-import-notices.js';
 import { lockStockLevels } from './stock-level-locks.js';
-import { productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
+import { productLockBucket, switchToPerVariant, withStableStockMode, type LiveVariantIds } from './stock-scope.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
@@ -112,6 +112,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       parts.push(withVariants.slice(at, at + PRODUCTS_PER_SWITCH).flatMap((id) => rowsByProduct.get(id)!));
     }
 
+    // The variants the rows were checked against: a switch then retires no row the file writes to.
+    const liveVariantIds: LiveVariantIds = async () => productByVariant.keys();
     const skuById = new Map(products.map((product) => [product.id, product.sku]));
     const switched: string[] = [];
     const changed: ImportedProduct[] = [];
@@ -119,7 +121,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
     for (const [at, rows] of parts.entries()) {
       let part: Awaited<ReturnType<ReturnType<typeof makeStockLevelsImportCommand>['run']>>['result'];
       try {
-        part = await withStableStockMode(() => this.commandBus.run(makeStockLevelsImportCommand(rows, operationId)));
+        part = await withStableStockMode(() => this.commandBus.run(makeStockLevelsImportCommand(rows, operationId, liveVariantIds)));
       } catch (err) {
         if (imported === 0) throw err;
         this.log?.error(
@@ -165,6 +167,7 @@ interface ResolvedRow {
 function makeStockLevelsImportCommand(
   rows: readonly ResolvedRow[],
   operationId: string,
+  liveVariantIds: LiveVariantIds,
 ): Command<{ imported: number; errors: BulkImportRowError[]; switched: string[]; changed: ImportedProduct[] }> {
   return {
     action: 'inventory.stock_levels.import',
@@ -188,6 +191,7 @@ function makeStockLevelsImportCommand(
       const switched = await switchToPerVariant(
         em,
         stored.filter((row) => row.variantId !== null).map((row) => row.productId),
+        liveVariantIds,
       );
       // Locked in the shared order before the flush below updates them in whatever order it does.
       const levels = await lockStockLevels(em, {
@@ -199,9 +203,17 @@ function makeStockLevelsImportCommand(
       );
 
       const quantities = new Map<string, ImportedQuantity>();
-      for (const { productId, variantId, warehouseId, onHand } of stored) {
+      let written = 0;
+      for (const { index, productId, variantId, warehouseId, onHand } of stored) {
         const key = levelKey(productId, variantId, warehouseId);
         const existing = byKey.get(key);
+        // Issue #3793 — the row of a variant deleted while the file waited counts nowhere: a
+        // quantity put there would be stored and never sold.
+        if (existing?.retiredAt) {
+          errors.push({ index, reason: `unknown variant_id: ${variantId}` });
+          continue;
+        }
+        written += 1;
         // A later row for the same level replaces an earlier one, so what was there before stays the first.
         quantities.set(key, { productId, variantId, before: quantities.get(key)?.before ?? existing?.onHand ?? 0, after: onHand });
         if (existing) {
@@ -223,13 +235,13 @@ function makeStockLevelsImportCommand(
 
       return {
         result: {
-          imported: stored.length,
+          imported: written,
           errors,
           switched: switched.map((product) => product.productId),
           changed: await importedProducts(em, [...quantities.values()], switched),
         },
         after: {
-          rows: stored.length,
+          rows: written,
           ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),
           warehouseIds,
           ...(switched.length > 0 ? { nowCountedPerVariant: switched } : {}),

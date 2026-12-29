@@ -133,6 +133,13 @@ export async function withStableStockMode<T>(write: () => Promise<T>): Promise<T
   }
 }
 
+/**
+ * The ids of the variants `productIds` have now: `catalog`'s answer, through its port. A write that
+ * checked its own variants against such an answer passes that one, so the switch never retires a
+ * row the write gives a quantity to.
+ */
+export type LiveVariantIds = (productIds: readonly string[]) => Promise<Iterable<string>>;
+
 /** What a switch to per-variant stock did to one product. */
 export interface PerVariantSwitch {
   productId: string;
@@ -151,12 +158,24 @@ export interface PerVariantSwitch {
  * is the true state, and it is neither refused nor cut. A reservation that names no variant stays
  * on the product's row until it is released.
  *
+ * A row of a variant the product no longer has counts nowhere from the switch on, as the clean-up
+ * after a deletion leaves it (`retired-variants.ts`, issue #3793): a reservation of such a variant
+ * moves to a row that is retired at once, and one the variant kept from an earlier time is retired
+ * with it. Neither holds a quantity: the switch moves reservations, never `on_hand`, and while the
+ * stock is shared a variant's row holds none — it is opened at 0 and set to 0 whenever the stock
+ * goes back to shared. The reservation keeps its row, so a cancellation still gives the pieces back
+ * there.
+ *
  * Every product is locked until the transaction ends: exclusively when it has to switch, shared when
  * it counts per variant already, so an operator who returns it to shared stock comes before the write
  * or after it, never in between. Throws {@link StockModeChangedError} for the first of the two: run
  * the write inside {@link withStableStockMode}.
  */
-export async function switchToPerVariant(em: EntityManager, productIds: readonly string[]): Promise<PerVariantSwitch[]> {
+export async function switchToPerVariant(
+  em: EntityManager,
+  productIds: readonly string[],
+  liveVariantIds: LiveVariantIds,
+): Promise<PerVariantSwitch[]> {
   const ids = [...new Set(productIds)];
   const known = await perVariantProducts(em, ids);
   await lockProducts(em, ids, (id) => !known.has(id));
@@ -192,8 +211,14 @@ export async function switchToPerVariant(em: EntityManager, productIds: readonly
           { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC }, refresh: true },
         );
   const moved = new Map<string, string[]>(products.map((id) => [id, []]));
-  if (allocations.length > 0) {
+  const variantRows = await em.count(StockLevel, { productId: { $in: products }, variantId: { $ne: null }, retiredAt: null });
+  if (allocations.length > 0 || variantRows > 0) {
+    const live = new Set([...(await liveVariantIds(products))].map((id) => id.toLowerCase()));
+    const retiredAt = new Date();
     const levels = await lockStockLevels(em, { productId: { $in: products } });
+    for (const level of levels) {
+      if (level.variantId && !level.retiredAt && !live.has(level.variantId)) level.retiredAt = retiredAt;
+    }
     const byId = new Map(levels.map((level) => [level.id, level]));
     const key = (productId: string, variantId: string, warehouseId: string): string =>
       `${productId}|${variantId}|${warehouseId}`;
@@ -211,6 +236,7 @@ export async function switchToPerVariant(em: EntityManager, productIds: readonly
           warehouseId: from.warehouseId,
           onHand: 0,
           reserved: 0,
+          retiredAt: live.has(allocation.variantId!) ? null : retiredAt,
         });
         em.persist(to);
         ofVariant.set(at, to);
