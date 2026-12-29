@@ -8,6 +8,7 @@ import type {
   AssetReadPort,
   AssetsLibraryPort,
   ModuleManifest,
+  SecretReencryptionCommandPort,
   SettingsAdminPort,
   SettingsManifestCollectionPort,
 } from '@endora-commerce/contracts';
@@ -22,6 +23,7 @@ import {
   type ModulePresencePort,
 } from './services/settings-admin.service.js';
 import { SecretReencryptionRegistry } from './services/secret-reencryption-registry.js';
+import { reencryptSecrets } from './cli/reencrypt-secrets.js';
 import { SettingWriteValidatorRegistry } from './services/setting-write-validators.js';
 import { SettingNoticeRegistry } from './services/setting-notices.js';
 import { CacheAdminService } from './services/cache-admin.service.js';
@@ -107,6 +109,8 @@ export interface SettingsCradle {
   readonly settingNoticeRegistry: SettingNoticeRegistry;
   /** Issue #3020 — what `settings reencrypt-secrets` covers besides the settings. */
   readonly secretReencryptionRegistry: SecretReencryptionRegistry;
+  /** Issue #3721 — the same command, for the modules whose own one stands in for it. */
+  readonly secretReencryptionCommand: SecretReencryptionCommandPort;
   readonly settingsCacheAdminService: CacheAdminService;
   readonly settingsShopInfoResolver: ShopInfoResolver;
   readonly settingsHomepageResolver: HomepageResolver;
@@ -126,6 +130,9 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     secretReencryptionRegistry: ctx
       .asFunction(({ settingsModulePresence }: SettingsCradle) => new SecretReencryptionRegistry(settingsModulePresence))
+      .singleton(),
+    secretReencryptionCommand: ctx
+      .asFunction((): SecretReencryptionCommandPort => ({ run: (context) => reencryptSecrets({ ...context, ctx }) }))
       .singleton(),
     settingWriteValidatorRegistry: ctx
       .asFunction(({ settingsModulePresence }: SettingsCradle) => {
