@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   SEED_ADDRESS_BILLING_ID,
@@ -543,6 +543,74 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await roster(shirt)).cumulativeOnHand).toBe(4);
     });
 
+    /** The rows of the Import/Export stock file for the product. */
+    async function exported(shirt: Shirt): Promise<string[]> {
+      const file = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/stock.csv', cookies: ADMIN });
+      expect(file.statusCode, file.body).toBe(200);
+      return file.body.split(/\r?\n/).filter((row) => row.includes(shirt.sku));
+    }
+
+    const rowOf = async (shirt: Shirt, variantId: string) =>
+      sql<{ on_hand: number; reserved: number; retired: boolean }>(
+        `select on_hand, reserved, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ?`,
+        [shirt.id, variantId],
+      );
+
+    it('opens the row of a deleted variant for its reservation as retired: in no total, not exported, and released there (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await deleteVariant(shirt, shirt.red);
+      await setStock(shirt, warehouse.id, shirt.blue, 3);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0`]);
+      await release(shirt);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
+    });
+
+    it('retires at the switch the row a deleted variant kept from an earlier time, which holds no quantity (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 2);
+      const shared = await share(shirt, [{ warehouseId: warehouse.id, onHand: 5 }]);
+      expect(shared.statusCode, shared.body).toBe(200);
+      // Deleted while nobody listened: the row stays as the share left it.
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: false }]);
+      await setStock(shirt, warehouse.id, shirt.blue, 3);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0`]);
+    });
+
+    it('refuses a quantity for a variant deleted while the write waited, and keeps the stock shared (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const letGo = await holdProduct(shirt);
+      const answer = putStock(shirt, warehouse.id, shirt.red, 4);
+      await someoneWaits();
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBe(422);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 5, stockMode: 'shared' });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 5, reserved: 2 }]);
+    });
+
+    it('refuses a quantity for a variant whose row was retired while the write waited, and writes nothing there (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      await setStock(shirt, warehouse.id, shirt.blue, 1);
+      const letGo = await holdProduct(shirt);
+      const answer = putStock(shirt, warehouse.id, shirt.red, 4);
+      await someoneWaits();
+      await deleteVariant(shirt, shirt.red);
+      await vi.waitFor(async () => expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 3, reserved: 0, retired: true }]));
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBe(422);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 3, reserved: 0, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 1, stockMode: 'per_variant' });
+    });
+
     it('has nothing for a line without a variant nor for one with no stock, as the shop shows, and everything again once the stock is shared', async () => {
       const { warehouse, shirt } = await shelf(5);
       await setStock(shirt, warehouse.id, shirt.red, 0);
@@ -626,6 +694,33 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await rows()).toEqual([`${shirt.sku},,5,0`]);
       await setStock(shirt, warehouse.id, shirt.red, 3);
       expect(await rows()).toEqual([`${shirt.sku},${shirt.red},3,0`]);
+    });
+
+    it('refuses the row of a variant whose stock row was retired while the file waited, and stores the others (issue #3793)', async () => {
+      const shirt = await createShirt();
+      await setStock(shirt, DEFAULT_WAREHOUSE_ID, shirt.red, 3);
+      await setStock(shirt, DEFAULT_WAREHOUSE_ID, shirt.blue, 1);
+      const letGo = await holdProduct(shirt);
+      const answer = upload(`product_sku,variant_id,on_hand\n${shirt.sku},${shirt.red},4\n${shirt.sku},${shirt.blue},2\n`);
+      await someoneWaits();
+      await deleteVariant(shirt, shirt.red);
+      const red = () =>
+        sql<{ on_hand: number; retired: boolean }>(
+          `select on_hand, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ? and warehouse_id = ?`,
+          [shirt.id, shirt.red, DEFAULT_WAREHOUSE_ID],
+        );
+      await vi.waitFor(async () => expect(await red()).toEqual([{ on_hand: 3, retired: true }]));
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBeLessThan(300);
+      expect(response.body).toContain(`unknown variant_id`);
+      expect(response.body).toContain(shirt.red);
+      expect(await red()).toEqual([{ on_hand: 3, retired: true }]);
+      const [blue] = await sql<{ on_hand: number }>(
+        `select on_hand from stock_levels where product_id = ? and variant_id = ? and warehouse_id = ?`,
+        [shirt.id, shirt.blue, DEFAULT_WAREHOUSE_ID],
+      );
+      expect(blue).toEqual({ on_hand: 2 });
     });
 
     it('reports a wrong variant id and an unreadable quantity by their rows, and stores the others', async () => {
