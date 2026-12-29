@@ -48,7 +48,7 @@ export interface RefusedTotal {
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
-type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'variantSku' | 'variantLabel' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
 type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & {
   items: readonly ReviewItem[];
   /** What the discount takes off the net subtotal; absent on an older backend. */
@@ -307,7 +307,10 @@ export function CheckoutReview({
               <tr key={item.id}>
                 <td style={{ fontFamily: 'var(--font-sans)' }}>
                   <div>{item.displayName || item.productName || item.productId}</div>
-                  {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
+                  {item.variantLabel ? <div className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{item.variantLabel}</div> : null}
+                  {(item.variantSku ?? item.productSku) ? (
+                    <div className="font-mono text-[11px] uppercase text-muted">{item.variantSku ?? item.productSku}</div>
+                  ) : null}
                 </td>
                 <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
                 {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
