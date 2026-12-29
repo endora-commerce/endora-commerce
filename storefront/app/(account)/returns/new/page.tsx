@@ -4,7 +4,7 @@ import type { ReturnFormConfig } from '@endora-commerce/contracts';
 import { listMyOrders } from '../../../../lib/api/orders';
 import { publicApiBaseUrl } from '../../../../lib/env.mjs';
 import type { RequestContext } from '../../../../lib/api/client';
-import { getReturnFormConfig, getReturnable, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
+import { getReturnFormConfig, getReturnable, getWithdrawalAvailability, listReturnReasons, type ReturnReason } from '../../../../lib/api/returns';
 import { listAddresses, type AddressSummary } from '../../../../lib/api/organization';
 import { RETURN_FORM_LIMITS } from '../../../../lib/returns/attachments';
 import {
@@ -31,10 +31,12 @@ import {
   submissionKeyFor,
   type ReturnKind,
 } from '../../../../lib/returns/returnForm';
+import { withdrawalHref } from '../../../../lib/returns/withdrawal';
 import { ReturnFormLines } from '../../../../components/returns/ReturnFormLines';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -59,7 +61,7 @@ export default async function NewReturnPage({
 }: {
   searchParams: Promise<{ orderId?: string; kind?: string; origin?: string; error?: string }>;
 }): Promise<ReactNode> {
-  const [params, { locale, ctx }] = await Promise.all([searchParams, getServerContext()]);
+  const [params, { locale, ctx, timeZone }] = await Promise.all([searchParams, getServerContext()]);
   const { orderId, kind: kindParam } = params;
   const session = await getSessionCookie();
   // D-14 — back to the very page asked for, query included (a CMS link to the no-order form).
@@ -158,7 +160,7 @@ export default async function NewReturnPage({
             {orders.map((o) => (
               <li key={o.id}>
                 <LocalizedLink href={`/returns/new?orderId=${encodeURIComponent(o.id)}`} className="b2b-account__link b2b-account__link--standalone">
-                  {o.businessId} — {new Date(o.placedAt).toLocaleDateString(locale)}
+                  {o.businessId} — {formatDay(o.placedAt, locale, timeZone)}
                 </LocalizedLink>
               </li>
             ))}
@@ -172,9 +174,11 @@ export default async function NewReturnPage({
   }
 
   // Step 2 — pick lines + reasons.
-  const [returnable, allReasons] = await Promise.all([
+  const [returnable, allReasons, withdrawal] = await Promise.all([
     getReturnable(session, orderId),
     listReturnReasons(session),
+    // Issue #905 — a consumer who came here to withdraw is shown the function made for it.
+    getWithdrawalAvailability(session, orderId).catch(() => null),
   ]);
   const model = returnFormModel(returnable, locale, parseReturnKind(kindParam));
 
@@ -218,6 +222,12 @@ export default async function NewReturnPage({
             </LocalizedLink>
           ))}
         </nav>
+      ) : null}
+      {kind === 'return' && withdrawal?.available ? (
+        <p className="b2b-auth__notice">
+          {t('account.withdraw.fromReturn')}{' '}
+          <LocalizedLink href={withdrawalHref(orderId)} className="b2b-account__link">{t('account.withdraw.here')} <span aria-hidden="true">→</span></LocalizedLink>
+        </p>
       ) : null}
       {model.notice ? (
         <p role="note" className="rounded-md border border-line bg-surface-alt px-[14px] py-[10px] text-[13px] text-fg-soft">

@@ -686,8 +686,25 @@ export interface ResolvedPromotionCode {
   validUntil: Date | null;
   /** When set, only carts of that organisation may use the code. */
   organizationId: string | null;
+  /** When set, only buyers of that customer group may use the code. */
+  customerGroupId?: string | null;
   /** Decimal string, or `null` for no minimum. Compared against the subtotal. */
   minCartSubtotal: string | null;
+  /**
+   * Why the buyer the caller named may not use the code now, whatever the dates and the minimum
+   * say: the promotion is not offered on their sales channel, or a usage limit is used up.
+   * `null` when neither holds, or no buyer was named.
+   */
+  refusal?: 'wrong_channel' | 'usage_limit_reached' | null;
+}
+
+/** Who presents a coupon code, and where: what its channels and its usage limits are read for. */
+export interface PromotionCodeBuyer {
+  /** The Organization the usage is counted for: the payer's on its commercial terms. */
+  organizationId: string | null;
+  customerAccountId: string | null;
+  /** `null` when the caller does not know the channel, which is then not judged. */
+  salesChannelId: string | null;
 }
 
 /**
@@ -699,8 +716,8 @@ export interface ResolvedPromotionCode {
  * only notices on the invoice.
  */
 export interface PromotionCodePort {
-  /** `null` when no live promotion answers to the code. */
-  resolveByCode(code: string): Promise<ResolvedPromotionCode | null>;
+  /** `null` when no live promotion answers to the code. With a `buyer` the answer carries `refusal`. */
+  resolveByCode(code: string, buyer?: PromotionCodeBuyer): Promise<ResolvedPromotionCode | null>;
 }
 
 /**

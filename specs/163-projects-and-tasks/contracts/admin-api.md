@@ -88,7 +88,7 @@ stale → 409 `PROJECT_CHANGED`, nothing written. None of them moves the Project
 | `GET /projects/:id/links` | `projects:read` | → `ProjectLink[] { id, kind, recordId, available, number?, status?, amount?, currency?, href? }` |
 | `POST /projects/:id/links` | `projects:write` (+ owner's read permission for the kind, else 403 — CRM's linking rule) | `{ kind, recordId }` → `ProjectLink`; 404 `PROJECT_RECORD_NOT_FOUND`; 409 `PROJECT_RECORD_ALREADY_LINKED { project? }`; 422 `PROJECT_LINK_ORGANIZATION_MISMATCH`; 503 `MODULE_DISABLED` (crm / quote_requests off) |
 | `DELETE /projects/:id/links/:linkId` | `projects:write` | → 204 |
-| `GET /projects/records/:kind/:recordId/project` | `projects:read` (+ owner's read permission for the kind) | → `ProjectSummary` \| 404 (R-11) |
+| `GET /projects/records/:kind/:recordId/project` | `projects:read` (+ owner's read permission for the kind) | → `ProjectSummary` \| `null` (R-11; 404 until #3242) |
 | `GET /projects/:id/tasks` | `projects:read` | → `{ tasksAvailable, stages: { stageId, tasks: TaskSummary[] }[] }` via `taskReadPort`; `tasksAvailable: false` when `tasks` is off or the reader lacks `tasks:read` |
 
 ### 2.4 Collaboration

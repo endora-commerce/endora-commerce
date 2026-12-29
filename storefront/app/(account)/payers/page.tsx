@@ -54,7 +54,7 @@ export default async function PayersPage({
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login?next=/payers');
-  const { locale, ctx, modules } = await getServerContext();
+  const { locale, ctx, modules, timeZone } = await getServerContext();
   const me = await getMe(session);
   if (!showsPayers(me, modules)) notFound();
   // FR-002 — off on this channel, the module present: absent, not an empty form the API refuses.
@@ -75,8 +75,10 @@ export default async function PayersPage({
   const done = query.done && DONE.has(query.done) ? (`account.payers.done.${query.done}` as MessageKey) : null;
   const error = PAYERS_ERRORS.errorKey(query.error);
 
+  // Issue #3386 — no `.b2b-auth` card: the account panel is already one, and a card inside it took
+  // a phone's width from the tables (Law of Common Region).
   return (
-    <div className="b2b-auth max-w-[960px] space-y-8">
+    <div className="max-w-[960px] space-y-8">
       <h1>{t('account.payers.heading')}</h1>
       {done ? <p className="b2b-auth__success">{t(done)}</p> : null}
       {error ? (
@@ -87,14 +89,14 @@ export default async function PayersPage({
       {sections.payers ? (
         <section>
           <h2>{t('account.payers.links.heading')}</h2>
-          <PayerLinksTable links={links} locale={locale} canRevoke={sections.requests} revokeAction={revokePayerAction} />
+          <PayerLinksTable links={links} locale={locale} timeZone={timeZone} canRevoke={sections.requests} revokeAction={revokePayerAction} />
         </section>
       ) : null}
       {sections.requests ? (
         <>
           <section>
             <h2>{t('account.payers.requests.heading')}</h2>
-            <SentRequestsTable requests={sent} locale={locale} label={t('account.payers.requests.heading')} withdrawAction={withdrawPayerRequestAction} />
+            <SentRequestsTable requests={sent} locale={locale} timeZone={timeZone} label={t('account.payers.requests.heading')} withdrawAction={withdrawPayerRequestAction} />
           </section>
           <section>
             <h2>{t('account.payers.request.heading')}</h2>
@@ -107,7 +109,7 @@ export default async function PayersPage({
           <h2>{t('account.payers.incoming.heading')}</h2>
           <IncomingRequestsTable
             requests={incoming}
-            locale={locale}
+            locale={locale} timeZone={timeZone}
             acceptAction={acceptPayerRequestAction}
             rejectAction={rejectPayerRequestAction}
           />
@@ -118,7 +120,7 @@ export default async function PayersPage({
           <h2>{t('account.payers.incomingInvitations.heading')}</h2>
           <IncomingRequestsTable
             requests={incomingInvitations}
-            locale={locale}
+            locale={locale} timeZone={timeZone}
             acceptAction={acceptPayerRequestAction}
             rejectAction={rejectPayerRequestAction}
             kind="invitations"
@@ -128,7 +130,7 @@ export default async function PayersPage({
       {sections.payees ? (
         <section>
           <h2>{t('account.payers.payees.heading')}</h2>
-          <PayeesTable links={payees} locale={locale} revokeAction={revokePayeeAction} />
+          <PayeesTable links={payees} locale={locale} timeZone={timeZone} revokeAction={revokePayeeAction} />
         </section>
       ) : null}
       {invitations ? (
@@ -137,7 +139,7 @@ export default async function PayersPage({
           {invitations.length === 0 ? (
             <p>{t('account.payers.invitations.empty')}</p>
           ) : (
-            <SentRequestsTable requests={invitations} locale={locale} label={t('account.payers.invitations.heading')} withdrawAction={withdrawPayeeInvitationAction} />
+            <SentRequestsTable requests={invitations} locale={locale} timeZone={timeZone} label={t('account.payers.invitations.heading')} withdrawAction={withdrawPayeeInvitationAction} />
           )}
           <InviteBuyerForm locale={locale} action={invitePayeeAction} />
         </section>

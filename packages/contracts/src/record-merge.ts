@@ -533,12 +533,82 @@ export function isHostReferenceProperty(host: RecordMergeHostType, moduleId: str
   return property === 'projectId' || /[a-z0-9]ProjectId$/.test(property);
 }
 
+/** The entity a merge host's records are, as a manifest's `extends` names it. */
+export const RECORD_MERGE_HOST_ENTITIES: Readonly<Record<RecordMergeHostType, string>> = {
+  organization: 'organizations.Organization',
+  project: 'projects.Project',
+};
+
+/**
+ * The module id of an entity no host could attribute (issue #1984). Not a
+ * module id a manifest can carry, so it never meets a real one. Its references
+ * are reported and refuse a start like any other; they are not left out.
+ */
+export const MERGE_UNATTRIBUTED_MODULE = '(unknown module)';
+
 /** One persisted entity class, as either host reads it. */
 export interface MergePopulationEntity {
+  /** The owning module, or {@link MERGE_UNATTRIBUTED_MODULE}. */
   readonly moduleId: string;
   readonly entity: string;
   /** Every persisted property name of the class. */
   readonly properties: readonly string[];
+  /** The table it maps — what a declared side table is matched by. */
+  readonly table?: string | undefined;
+  /** Its primary key's property names. */
+  readonly primaryKeys?: readonly string[] | undefined;
+}
+
+/** One `extends` entry of a manifest, with the module that declares it. */
+export interface MergeSideTable {
+  readonly moduleId: string;
+  /** `<ownerModuleId>.<EntityClassName>` of the extended record. */
+  readonly entity: string;
+  readonly table: string;
+}
+
+/** One reference no participation declares, as a refused start names it (`details.references`). */
+export interface MergeUndeclaredReference {
+  readonly module: string;
+  readonly entity: string;
+  readonly property: string;
+}
+
+/** `my_module: MyEntity.organizationId`, one after another — text an operator can pass on. */
+export function describeUndeclaredReferences(references: readonly MergeUndeclaredReference[]): string {
+  return references.map((reference) => `${reference.module}: ${reference.entity}.${reference.property}`).join(', ');
+}
+
+/**
+ * The words the `409`, `check:merge-participation`, `endora check`, the
+ * `endora generate` warning and the upgrade note share, so a search for one
+ * finds them all.
+ */
+export function undeclaredReferenceSentence(references: readonly MergeUndeclaredReference[]): string {
+  return `nothing says what a merge does with ${describeUndeclaredReferences(references)}`;
+}
+
+/** `details.references` of a `RECORD_MERGE_PARTICIPATION_INCOMPLETE` refusal; empty for any other. */
+export function undeclaredReferencesOf(refusal: {
+  readonly details?: Readonly<Record<string, unknown>> | undefined;
+}): readonly MergeUndeclaredReference[] {
+  const references = refusal.details?.['references'];
+  return Array.isArray(references) ? (references as MergeUndeclaredReference[]) : [];
+}
+
+/**
+ * The `409`'s sentence for a refusal that names undeclared references, for
+ * whoever reads the API's answer; `null` for any other refusal.
+ */
+export function mergeIncompleteMessage(refusal: {
+  readonly details?: Readonly<Record<string, unknown>> | undefined;
+}): string | null {
+  const references = undeclaredReferencesOf(refusal);
+  if (references.length === 0) return null;
+  return (
+    `This merge cannot start: ${undeclaredReferenceSentence(references)}. ` +
+    "Whoever maintains the shop has to declare it, with a disposition, in `merge.participates` of that module's manifest."
+  );
 }
 
 /** One composed participation, with the module that declared it. */
@@ -563,7 +633,8 @@ export type MergeCoverageFindingKind =
   | 'declared-missing-property'
   | 'foreign-declaration'
   | 'double-coverage'
-  | 'stale-pending';
+  | 'stale-pending'
+  | 'unmapped-side-table';
 
 export interface MergeCoverageFinding {
   readonly kind: MergeCoverageFindingKind;
@@ -597,6 +668,11 @@ export function analyseMergeCoverage(input: {
   readonly population: readonly MergePopulationEntity[];
   readonly declarations: readonly MergeDeclarationWithModule[];
   readonly pending?: readonly MergePendingEntry[];
+  /**
+   * Every composed manifest's `extends`. The key of one on a merge host is a
+   * reference to it whatever the property is called (issue #1984).
+   */
+  readonly sideTables?: readonly MergeSideTable[];
 }): MergeCoverageResult {
   const findings: MergeCoverageFinding[] = [];
   const entities = new Map<string, MergePopulationEntity>();
@@ -605,16 +681,40 @@ export function analyseMergeCoverage(input: {
   // The population by name, per host.
   const references = new Map<string, { moduleId: string; entity: string; property: string; hosts: Set<RecordMergeHostType> }>();
   const refKey = (entity: string, property: string): string => `${entity}.${property}`;
+  const refer = (entity: MergePopulationEntity, property: string, host: RecordMergeHostType): void => {
+    const key = refKey(entity.entity, property);
+    const row = references.get(key) ?? { moduleId: entity.moduleId, entity: entity.entity, property, hosts: new Set() };
+    row.hosts.add(host);
+    references.set(key, row);
+  };
   for (const entity of input.population) {
     for (const property of entity.properties) {
       for (const host of RECORD_MERGE_HOST_TYPES) {
-        if (!isHostReferenceProperty(host, entity.moduleId, property)) continue;
-        const key = refKey(entity.entity, property);
-        const row = references.get(key) ?? { moduleId: entity.moduleId, entity: entity.entity, property, hosts: new Set() };
-        row.hosts.add(host);
-        references.set(key, row);
+        if (isHostReferenceProperty(host, entity.moduleId, property)) refer(entity, property, host);
       }
     }
+  }
+  for (const side of input.sideTables ?? []) {
+    const host = RECORD_MERGE_HOST_TYPES.find((type) => RECORD_MERGE_HOST_ENTITIES[type] === side.entity);
+    if (host === undefined) continue;
+    const mapped = input.population.filter((candidate) => candidate.table === side.table);
+    const entity = mapped.find((candidate) => candidate.moduleId === side.moduleId) ?? mapped[0];
+    const key = entity?.primaryKeys?.[0];
+    if (entity !== undefined && key !== undefined) {
+      refer(entity, key, host);
+      continue;
+    }
+    findings.push({
+      kind: 'unmapped-side-table',
+      moduleId: side.moduleId,
+      entity: side.table,
+      property: '',
+      host,
+      message:
+        `module "${side.moduleId}" extends ${side.entity} with the table "${side.table}", and no persisted entity ` +
+        `with a primary key was found for it, so whether a merge moves its rows cannot be judged. Write the table's name ` +
+        "in the entity's @Entity({ tableName }) as a string literal, or as a constant of the same file",
+    });
   }
 
   // Coverage by declaration.
@@ -634,7 +734,8 @@ export function analyseMergeCoverage(input: {
         });
         continue;
       }
-      if (found.moduleId !== declaration.moduleId) {
+      // An entity nobody could attribute is taken at the declaring module's word.
+      if (found.moduleId !== declaration.moduleId && found.moduleId !== MERGE_UNATTRIBUTED_MODULE) {
         findings.push({
           kind: 'foreign-declaration',
           moduleId: declaration.moduleId,
@@ -700,9 +801,9 @@ export function analyseMergeCoverage(input: {
         property: row.property,
         host,
         message:
-          `${row.entity}.${row.property} in module "${row.moduleId}" references a ${host} and no merge ` +
-          'participation of that module declares it (FR-045). Declare it in the manifest `merge.participates` ' +
-          'with a disposition, and register the participant with ctx.merge.participate.',
+          `${undeclaredReferenceSentence([{ module: row.moduleId, entity: row.entity, property: row.property }])}, ` +
+          `which references a ${host}. Declare it, with a disposition, in \`merge.participates\` of the module's manifest, ` +
+          'and register a participant with ctx.merge.participate when the disposition moves rows.',
       });
     }
   }

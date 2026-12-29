@@ -295,6 +295,9 @@ audytowane `drop … --confirm`, i to tylko dla elementów osieroconych i już n
 obsługiwany przy następnym `migrate`: jego wiersze w rejestrze są oznaczane jako osierocone (a jego
 generowany krok znika z historii migracji), więc `drop … --confirm` może po nim posprzątać. Ten
 `migrate` niczego nie usuwa, a jeśli ten sam pakiet wróci, jego kolumny zostaną ponownie dołączone.
+`migrate` uruchomione z innym `DEPLOYMENT` tak samo traktuje moduły nakładkowe, których nie widzi,
+a wcześniej wypisuje komunikat z nazwą ich wdrożenia
+([Wzorzec nakładki](./overlay-pattern.md#in-an-instance)).
 Start backendu nigdy nie zmienia rejestru; jedynie ostrzega o osieroconych kolumnach.
 Odinstalowanie gospodarza, gdy twój moduł jest zainstalowany, jest odrzucane z
 `dependents-block`.

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { withdrawalHref } from '../../../../lib/returns/withdrawal';
 import { revalidatePath } from 'next/cache';
 import { addReturnComment, getMyReturn, getReturnFormConfig } from '../../../../lib/api/returns';
 import { RETURN_ATTACHMENT_TYPES, RETURN_FORM_LIMITS, acceptAttribute } from '../../../../lib/returns/attachments';
@@ -21,6 +22,7 @@ import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
 import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -52,7 +54,7 @@ export default async function ReturnDetailPage({
   // Issue #749 — an id that cannot name a case goes where an unknown one does, unasked.
   if (!isRecordId(id)) return await localeRedirect('/returns');
 
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   let detail;
   let me;
   try {
@@ -219,6 +221,16 @@ export default async function ReturnDetailPage({
           t={t}
         />
       ) : null}
+      {detail.withdrawalStatement && !isColleaguesCase ? (
+        <p className="mt-3">
+          <LocalizedLink
+            href={`${withdrawalHref(detail.withdrawalStatement.orderId)}/received?case=${detail.id}`}
+            className="b2b-account__link b2b-account__link--standalone"
+          >
+            {t('account.withdraw.statementLink')}
+          </LocalizedLink>
+        </p>
+      ) : null}
 
       <CasePurchaseContact view={view} t={t} locale={locale} />
 
@@ -299,7 +311,7 @@ export default async function ReturnDetailPage({
               <summary>
                 {c.label}
                 {detail.clausesAcceptedAt && c.mode === 'must_accept'
-                  ? ` · ${new Date(detail.clausesAcceptedAt).toLocaleDateString(locale)}`
+                  ? ` · ${formatDay(detail.clausesAcceptedAt, locale, timeZone)}`
                   : ''}
               </summary>
               <p className="whitespace-pre-line text-[13px] text-fg-soft">{c.text}</p>
@@ -317,7 +329,7 @@ export default async function ReturnDetailPage({
 
       <section className="b2b-stacked__card">
         <h2>{t('account.return.conversation')}</h2>
-        <CaseConversation view={view} t={t} locale={locale} authorLabel={(author) => author} />
+        <CaseConversation view={view} t={t} locale={locale} timeZone={timeZone} authorLabel={(author) => author} />
 
         {isTerminal ? (
           <p className="text-[13px] text-muted">{t('account.return.closed')}</p>

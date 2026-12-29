@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Spinner } from './PlaceOrderButton';
+import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
 /**
@@ -77,7 +78,7 @@ export function CouponScope({
 
 export interface CouponFieldProps {
   applied: { code: string | null; amount: number; currency: string } | null;
-  /** Active storefront locale; resolves the PL/EN copy. */
+  /** The page's locale, for the copy and the discount. */
   locale: string;
 }
 
@@ -146,7 +147,7 @@ export function CouponField({ applied, locale }: CouponFieldProps): ReactNode {
             <>
               {t('checkout.coupon.appliedPrefix')}
               <strong>{applied.code}</strong>{' '}
-              {`${t('checkout.coupon.appliedSuffix')}−${applied.amount.toFixed(2)} ${applied.currency}`}
+              {`${t('checkout.coupon.appliedSuffix')}−${formatMoney(applied.amount, applied.currency, locale)}`}
             </>
           ) : removed ? (
             t('checkout.coupon.removed')

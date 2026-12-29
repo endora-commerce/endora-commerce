@@ -109,6 +109,7 @@ const orders: OrderReadPort = {
   listItems: async () => [ITEM],
   listItemsForOrders: async () => [ITEM],
   findIdsByBusinessIdLike: async () => [ORDER.id],
+  findIdsByBusinessId: async () => [ORDER.id],
   salesChannelIdsForCustomer: async () => [ORDER.salesChannelId],
   findStatusDefinition: async () => null,
   isTerminal: async () => false,
@@ -135,7 +136,6 @@ function returnsThatThrow(error: unknown): ReturnRefundsLookup {
     refundedChargesFor: async () => ({ delivery: '0.00', surcharge: '0.00' }),
     priceReductionsFor: async () => [],
     unfinishedSettlementFor: async () => null,
-    returnsTimeZoneFor: async () => 'UTC',
     issuePendingCorrections: async () => {
       throw error;
     },

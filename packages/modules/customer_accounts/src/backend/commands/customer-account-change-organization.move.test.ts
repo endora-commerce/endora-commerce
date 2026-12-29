@@ -75,6 +75,7 @@ function world(
   const findOptions: unknown[] = [];
   let flushed = 0;
   let locked = 0;
+  let marked = 0;
   const asked: Array<[string, string]> = [];
   const askedOn: unknown[] = [];
   // Issue #1966 — every Organization read with its lock, the em the facts
@@ -91,7 +92,12 @@ function world(
       flushed += 1;
     },
     // Issue #2211 — the one account lock: the subject, and the administrators when the guard applies.
-    execute: async (_sql: string, params: string[]) => {
+    execute: async (sql: string, params: string[]) => {
+      // Issue #3627 — the stored history values are marked as from before the move.
+      if (sql.includes('customer_account_value_changes')) {
+        marked += 1;
+        return [];
+      }
       locked += 1;
       steps.push(params.length > 1 ? `accounts:${params[0]}+administrators:${params[1]}` : `accounts:${params[0]}`);
       options.beforeLock?.(account);
@@ -171,7 +177,7 @@ function world(
     },
     actor: { kind: 'system', actorAdminUserId: null, impersonatedCustomerAccountId: null },
   } as unknown as CommandContext;
-  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, asked, askedOn, organizationReads, factsOn, steps, findOptions };
+  return { account, deps, ctx, em, flushed: () => flushed, locked: () => locked, marked: () => marked, asked, askedOn, organizationReads, factsOn, steps, findOptions };
 }
 
 const moveInput = (overrides: Partial<MembershipChangeInput> = {}): MembershipChangeInput => ({
@@ -296,6 +302,8 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     ]);
     expect(w.findOptions).toEqual([{}]);
     expect(w.factsOn).toEqual([w.em, w.em, w.em]);
+    // Issue #3627 — the stored history values are marked as from before the move.
+    expect(w.marked()).toBe(1);
   });
 
   it('asks the membership rule first when the target’s id sorts below the source’s', async () => {
@@ -353,6 +361,7 @@ describe('customer_account.organization.change — the lock order (#1966, #2211)
     expect(outcome.skipAudit).toBe(true);
     expect(outcome.result).toMatchObject({ changed: false, toOrganizationId: COMPANY, organizationRoleId: COMPANY_MEMBER });
     expect(w.flushed()).toBe(0);
+    expect(w.marked()).toBe(0);
   });
 
   it('a detach holds its source for share, locks the account, and only then provisions its destination', async () => {

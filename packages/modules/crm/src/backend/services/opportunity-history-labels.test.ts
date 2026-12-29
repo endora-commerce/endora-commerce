@@ -26,6 +26,10 @@ const NEVER_AUDITED = new Set([
   // The sweep's reconcile stamp and the error-text retention: bookkeeping of the pairing row.
   'crm.quote_opportunity.reconciled',
   'crm.quote_opportunity.purge_errors',
+  // `specs/224-crm-stalled-opportunities/` — the stall job's bookkeeping about derived facts.
+  'crm.opportunity_stall.detect',
+  'crm.opportunity_stall.claim',
+  'crm.opportunity_stall.record',
 ]);
 
 /** Bell-entry kinds of `crm-notifier.ts`: the same three-part shape, and not Commands. */
@@ -34,6 +38,9 @@ const NOTIFICATION_KINDS = new Set([
   'crm.opportunity.message',
   'crm.opportunity.mention',
   'crm.opportunity.event_reminder',
+  'crm.opportunity.stalled',
+  'crm.opportunity.stalled_unassigned',
+  'crm.opportunity.stalled_digest',
 ]);
 
 const servicesDir = new URL('.', import.meta.url);

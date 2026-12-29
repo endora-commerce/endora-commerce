@@ -43,7 +43,7 @@ const decided = (overrides: Partial<CompanyJoinRequestView>): CompanyJoinRequest
 
 const render = (pending: CompanyJoinRequestView[], recent: CompanyJoinRequestView[], locale = 'en-US') =>
   renderToString(
-    <JoinRequestsTab
+    <JoinRequestsTab timeZone="Europe/Warsaw"
       pending={pending}
       decided={recent}
       locale={locale}
@@ -67,6 +67,10 @@ describe('the Join requests tab (T063)', () => {
     expect(html).toContain('I run the Gdańsk office');
     expect(html).toContain('>Approve</button>');
     expect(html).toContain('>Reject</button>');
+  });
+
+  it('lets the e-mail break inside its column, so on a phone the actions are a shorter scroll away (issue #3386)', () => {
+    expect(render([PENDING], [])).toMatch(/<span class="[^"]*\[overflow-wrap:anywhere\][^"]*">anna@example\.test<\/span>/);
   });
 
   it('says so when nothing is waiting', () => {

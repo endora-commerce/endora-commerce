@@ -61,8 +61,8 @@ export function paymentStatusTargets(current: string): string[] {
 
 /**
  * The confirm step's consequence sentence for a move to `to` (issue #1574).
- * Marking an order refunded only records it — no money moves — and nothing
- * follows a refund, so that one target has its own warning.
+ * Marking an order refunded only records it — no money moves — and says that
+ * everything received was given back, so that one target has its own sentence.
  */
 export function paymentStatusConsequenceKey(to: string): string {
   return to === 'refunded'

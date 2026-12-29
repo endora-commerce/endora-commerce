@@ -21,6 +21,7 @@ import { RevokeInvitationButton } from '../../../../components/account/RevokeInv
 import { changeRoleAction, inviteAction, removeAction, revokeAction } from './actions';
 import { approveJoinRequestAction, loadJoinRequestPlacementsAction, rejectJoinRequestAction } from './join-request-actions';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDay } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -62,6 +63,7 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 const ROW_SELECT_CLASS = 'industria-select h-touch text-[13px]';
 const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
 const ROW_DESTRUCTIVE_CLASS = `${ROW_ACTION_CLASS} border-bad text-bad`;
+const TAB_CLASS = 'btn btn--ghost btn--sm min-h-touch';
 
 export default async function MembersPage({
   searchParams,
@@ -74,7 +76,7 @@ export default async function MembersPage({
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'members');
   if (access === 'absent') return await localeRedirect('/account');
-  const { locale, ctx } = await getServerContext();
+  const { locale, ctx, timeZone } = await getServerContext();
   const t = tForLocale(locale);
   if (access === 'refused') {
     return (
@@ -103,17 +105,18 @@ export default async function MembersPage({
   const joinRequestsShown = showsJoinRequestsTab({ pendingCount: pendingJoinRequestCount, decidedCount });
   const onJoinRequests = joinRequestsShown && params.tab === 'join-requests';
   const tabs = joinRequestsShown ? (
-    <nav aria-label={t('account.members.heading')} className="flex flex-wrap gap-2 mb-[16px]">
+    // Issue #3386 — `.b2b-account__tabs` paints the link marked current as the open tab.
+    <nav aria-label={t('account.members.heading')} className="b2b-account__tabs">
       <LocalizedLink
         href="/organization/members"
-        className="btn btn--outline btn--sm min-h-touch"
+        className={TAB_CLASS}
         aria-current={onJoinRequests ? undefined : 'page'}
       >
         {t('account.members.tab.members')}
       </LocalizedLink>
       <LocalizedLink
         href="/organization/members?tab=join-requests"
-        className="btn btn--outline btn--sm min-h-touch"
+        className={TAB_CLASS}
         aria-current={onJoinRequests ? 'page' : undefined}
       >
         {pendingJoinRequestCount > 0
@@ -150,6 +153,7 @@ export default async function MembersPage({
             pending={lists[0].data as CompanyJoinRequestView[]}
             decided={lists[1].data as CompanyJoinRequestView[]}
             locale={locale}
+            timeZone={timeZone}
             loadPlacements={loadJoinRequestPlacementsAction}
             approveAction={approveJoinRequestAction}
             rejectAction={rejectJoinRequestAction}
@@ -194,12 +198,13 @@ export default async function MembersPage({
         </p>
       ) : null}
 
+      {/* Issue #3386 — the person in one column, the e-mail under the name, as the join requests
+          tab shows a person: on a phone the role and the actions are then a shorter scroll away. */}
       <TableScroll label={t('account.members.heading')}>
         <table className="b2b-account__table">
           <thead>
             <tr>
-              <th>{t('account.common.name')}</th>
-              <th>{t('account.common.email')}</th>
+              <th>{t('account.members.col.person')}</th>
               <th>{t('account.common.role')}</th>
               <th>{t('account.members.col.actions')}</th>
             </tr>
@@ -209,8 +214,8 @@ export default async function MembersPage({
               <tr key={m.id}>
                 <td>
                   {m.firstName} {m.lastName}
+                  <small className="block text-muted [overflow-wrap:anywhere]">{m.email}</small>
                 </td>
-                <td>{m.email}</td>
                 <td>
                   <form action={changeRoleAction} className="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="memberId" value={m.id} />
@@ -264,8 +269,8 @@ export default async function MembersPage({
                   <tr key={inv.id}>
                     <td>{inv.email}</td>
                     <td>{inv.organizationRole.name}</td>
-                    <td>{new Date(inv.createdAt).toLocaleDateString(locale)}</td>
-                    <td>{new Date(inv.expiresAt).toLocaleDateString(locale)}</td>
+                    <td>{formatDay(inv.createdAt, locale, timeZone)}</td>
+                    <td>{formatDay(inv.expiresAt, locale, timeZone)}</td>
                     <td>
                       <RevokeInvitationButton
                         invitationId={inv.id}

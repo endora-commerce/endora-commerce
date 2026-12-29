@@ -47,11 +47,23 @@ export interface RfqDetailActionsProps {
    * missing actions, plus disabled Place order / Submit again that point at it.
    */
   convertRefusal?: 'head_office_contact' | null;
+  /** Issue #3558 — a line has no variant and only the seller can set it: said in a note, *Place order* waits. */
+  awaitingSeller?: boolean;
 }
 
 const NOTICE_ID = 'rfq-validity-notice';
 /** Issue #2371 — outside-org refusal note; disabled Place order / Submit again point here. */
 const CONVERT_REFUSAL_ID = 'rfq-convert-refusal-notice';
+const AWAITING_SELLER_ID = 'rfq-awaiting-seller-notice';
+const NOTE_STYLE = {
+  color: 'var(--ink-900)',
+  background: 'var(--surface)',
+  border: '1px solid var(--line)',
+  borderRadius: 'var(--r-sm)',
+  padding: '10px 12px',
+  marginBottom: 12,
+  fontSize: 13,
+} as const;
 
 export function RfqDetailActions({
   rfqId,
@@ -67,6 +79,7 @@ export function RfqDetailActions({
   canConvert = true,
   canResubmit = true,
   convertRefusal = null,
+  awaitingSeller = false,
 }: RfqDetailActionsProps): ReactNode {
   const t = tForLocale(locale);
   /**
@@ -89,6 +102,7 @@ export function RfqDetailActions({
   const showResubmitRefusal = canResubmit && convertRefusal !== null && outsideOrgActionStatus;
   // Note even when both abilities are off: the sentence still explains why the actions are gone.
   const showOutsideOrgNote = convertRefusal !== null && outsideOrgActionStatus;
+  const showAwaitingSeller = awaitingSeller && (status === 'Approved' || awaitingCustomerRevisionAcceptance);
 
   return (
     <>
@@ -104,17 +118,14 @@ export function RfqDetailActions({
         <p
           id={CONVERT_REFUSAL_ID}
           role="note"
-          style={{
-            color: 'var(--ink-900)',
-            background: 'var(--surface)',
-            border: '1px solid var(--line)',
-            borderRadius: 'var(--r-sm)',
-            padding: '10px 12px',
-            marginBottom: 12,
-            fontSize: 13,
-          }}
+          style={NOTE_STYLE}
         >
           {t(`account.quoteRequest.error.RFQ_PARTY_CHANGE_NOT_ALLOWED.${convertRefusal}`)}
+        </p>
+      ) : null}
+      {showAwaitingSeller ? (
+        <p id={AWAITING_SELLER_ID} role="note" style={NOTE_STYLE}>
+          {t('account.quoteRequest.error.QUOTE_AWAITING_SELLER')}
         </p>
       ) : null}
 
@@ -176,8 +187,12 @@ export function RfqDetailActions({
             <button
               type="submit"
               className="btn btn--dark"
-              disabled={gate.convertBlocked}
-              aria-describedby={gate.convertBlocked ? NOTICE_ID : undefined}
+              disabled={gate.convertBlocked || awaitingSeller}
+              aria-describedby={
+                [gate.convertBlocked ? NOTICE_ID : null, awaitingSeller ? AWAITING_SELLER_ID : null]
+                  .filter((id) => id !== null)
+                  .join(' ') || undefined
+              }
             >
               {t('quoteRequests.actions.placeOrder')}
             </button>

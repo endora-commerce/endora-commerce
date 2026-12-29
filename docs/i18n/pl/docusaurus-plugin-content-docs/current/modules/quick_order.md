@@ -33,7 +33,9 @@ sprawdzane względem katalogu:
 - Odpowiedź dzieli wiersze na `recognized` i `rejected` (każdy odrzucony z powodem: `sku_missing`,
   `quantity_invalid`, `product_not_found`, `product_archived`, `malformed_row`,
   `variant_not_resolved`, `variant_ambiguous`, `row_limit_exceeded`, `below_minimum`) i zawiera
-  `summary`. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
+  `summary`. Wiersz z samym SKU produktu sprzedawanego w wariantach bierze jego wariant, gdy produkt ma
+  dokładnie jeden, a dostaje `variant_ambiguous`, gdy ma ich kilka: podaj SKU wariantu albo dodaj
+  kolumny jego atrybutów. `product_archived` oznacza, że produkt jest zarchiwizowany (akcją Archiwizuj
   katalogu), niezależnie od statusu; produkt jedynie wyłączony w kanale kupującego dostaje
   `product_not_found`, jak każdy produkt, którego kupujący nie może tam zamówić.
 - SKU jest najpierw dopasowywane w dokładnym brzmieniu. SKU, które w takim brzmieniu niczego nie
@@ -50,6 +52,11 @@ sprawdzane względem katalogu:
   po rozpakowaniu ma ponad **50 MB** albo gdy arkusz ma ponad **10 000** wierszy pod nagłówkiem:
   `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`, `expanded_bytes` lub `rows`.
   Wiersz skoroszytu jest czytany do 256. kolumny.
+- Strona szybkiego zamówienia w sklepie wysyła wklejoną listę albo plik (jako base64) przez akcję
+  serwerową, której treść Next odrzuca powyżej 1 MB. Dlatego strona najpierw mierzy tę treść
+  w przeglądarce i powyżej **900 KiB** niczego nie wysyła: podaje, jak duży może być plik (około
+  674 KB, bo base64 jest o jedną trzecią większy) albo wklejona lista (około 899 KB), prosi
+  o podzielenie go i zostawia plik lub tekst.
 
 `POST /api/v1/quick-order/build` zamienia potwierdzone, rozpoznane wiersze w **koszyk**
 (`CartService`) albo **zapytanie ofertowe** (`RfqService`), z bieżącymi cenami kupującego z
@@ -91,9 +98,11 @@ budowania mogą się różnić. Wiersze odrzucone z innego powodu nie liczą si�
   `warningCount`. Ekran zamawiania w imieniu klienta oznacza wiersz plakietką i nadal go buduje — do
   zapytania ofertowego bez zmian, do koszyka z zastrzeżeniem sprawdzenia koszyka.
 
-**Budowanie.** Budowanie z więcej niż **200** pozycjami jest odrzucane w całości z kodem
-`422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum: 200 }`, przed czymkolwiek
-innym, dla obu celów, tak samo dla kupującego i operatora.
+**Budowanie.** Budowanie koszyka z więcej niż **200** pozycjami albo zapytania ofertowego z więcej
+niż **1000** pozycjami (zgłoszenie #943) jest odrzucane w całości z kodem `422 VALIDATION_FAILED`,
+`details: { code: 'too_many_items', maximum }`, gdzie `maximum` to limit danego celu, przed
+czymkolwiek innym, tak samo dla kupującego i operatora. Do 1000 pozycji trafia do jednego zapytania
+ofertowego.
 
 - Cel `cart` dodaje pozycje jedną partią ocenianą razem z koszykiem. Dodaje **każdą pozycję, którą
   może**, a każdą pozostałą zgłasza w `rejected[]`, w kolejności z żądania, z kluczem `index`
@@ -109,8 +118,14 @@ innym, dla obu celów, tak samo dla kupującego i operatora.
     wiersz 13).
   - `refused`: produkt został rozpoznany, ale koszyk nie przyjął pozycji. Wpis zawiera `code`, kod
     błędu API: `CART_PRODUCT_QUOTE_ONLY`, `CART_PRODUCT_UNPRICED`,
-    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `CART_LINE_CAP_EXCEEDED` albo
+    `CART_PRODUCT_COMPOSITE` (zestaw albo produkt grupowany), `PRODUCT_VARIANT_REQUIRED` albo
+    `PRODUCT_VARIANT_NOT_FOUND` (produkt sprzedawany w wariantach bez wariantu albo z wariantem,
+    którego nie ma), `CART_LINE_CAP_EXCEEDED` albo
     `LINE_QUANTITY_EXCEEDED`.
+
+  Każdy wpis może też mieć `message`: powód jako zdanie w języku odpowiedzi. Pozycję `refused`
+  opisuje moduł, do którego należy jej kod, więc klient API może pokazać odmowę, której kodu nie zna.
+  Kod bez zdania przychodzi bez `message`.
 
   Odpowiedź zawiera też `addedCount`, liczbę dodanych pozycji, więc `addedCount + rejected.length`
   to liczba wysłanych pozycji. Budowanie, które niczego nie dodaje, również odpowiada `200`, z
@@ -141,7 +156,7 @@ administrator, który wysyła żądanie; nic nie jest wnioskowane z rodzaju wywo
   `variant_not_resolved`. Administrator, który nie widzi żadnych produktów, dostaje każdy wiersz
   z SKU jako nieznany.
 - **Budowanie** (`/api/v1/admin/quick-order/build`) sprawdza każdą pozycję, dla obu celów, po limicie
-  200 pozycji i zanim zapyta koszyk lub zapytanie ofertowe. Gdy którakolwiek pozycja jest poza
+  pozycji i zanim zapyta koszyk lub zapytanie ofertowe. Gdy którakolwiek pozycja jest poza
   kategorią, całe budowanie jest odrzucane kodem `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, a każda
   odrzucona pozycja jest wskazana jako `{ path: 'items.<i>' }` według indeksu w `items`; nic nie jest
   zapisywane: koszyk klienta się nie zmienia, a żadne zapytanie ofertowe nie powstaje ani nie
@@ -185,10 +200,12 @@ sesji.
   przyjmowany nawet wtedy, gdy ustawienie obniżono poniżej zapisanego podglądu.
 - Treść większa niż 2 MiB jest odrzucana z kodem `413`, niezależnie od ustawienia. Odrzucony zapis
   zostawia poprzedni podgląd bez zmian.
-- **Budowanie obejmuje najwyżej 200 pozycji.** Gdy podgląd ma więcej niż 200 rozpoznanych pozycji
-  (odrzucone wiersze nie są budowane i się nie liczą), sklep informuje o tym nad przyciskami i
-  wyłącza *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie usunie części pozycji albo nie
-  podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako zabezpieczenie.
+- **Budowanie koszyka obejmuje najwyżej 200 pozycji, zapytania ofertowego 1000.** Gdy podgląd ma
+  więcej niż 200 rozpoznanych pozycji (odrzucone wiersze nie są budowane i się nie liczą), koszyk
+  buduje się partiami (poniżej), a *Wyślij jako zapytanie ofertowe* nadal wysyła wszystkie pozycje
+  w jednym zapytaniu ofertowym (zgłoszenie #943). Powyżej 1000 pozycji sklep informuje o tym nad
+  przyciskami i wyłącza *Wyślij jako zapytanie ofertowe*, dopóki kupujący nie usunie części pozycji
+  albo nie podzieli pliku. Odmowa `too_many_items` przy budowaniu zostaje jako zabezpieczenie.
 - **Powyżej 200 pozycji koszyk buduje się partiami** (zgłoszenie #943). Kupujący, który może
   budować koszyk, dostaje *Dodaj kolejne pozycje do koszyka (200)* zamiast *Dodaj wszystko do
   koszyka*, na stronie i na pasku akcji w widoku mobilnym. Partia wysyła pierwsze 200 rozpoznanych
@@ -203,10 +220,11 @@ sesji.
   podglądu je usuwa. Tak jak po ostatnim budowaniu lista obejmuje najwyżej liczbę podaną w adresie, a
   *+N więcej* liczy pozycje, których nie da się nazwać. Gdy zostanie
   200 pozycji lub mniej, wraca *Dodaj wszystko do koszyka* i buduje resztę. Kupujący, który może
-  tylko wysyłać zapytania ofertowe, widzi komunikat i nie dostaje partii. Ekran *Szybkie zamówienie
-  w imieniu klienta* w panelu administracyjnym działa tak samo: powyżej 200 pozycji *Dodaj kolejne
-  pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, ekran podaje, ile pozycji zostało, i wymienia
-  pozycje, których ta partia nie dodała, a *Zbuduj zapytanie ofertowe* jest wyłączone z komunikatem.
+  tylko wysyłać zapytania ofertowe, nie dostaje partii ani komunikatu, dopóki lista nie przekroczy
+  1000 pozycji. Ekran *Szybkie zamówienie w imieniu klienta* w panelu administracyjnym działa tak
+  samo: powyżej 200 pozycji *Dodaj kolejne pozycje do koszyka (200)* zastępuje *Zbuduj koszyk*, a
+  ekran podaje, ile pozycji zostało, i wymienia pozycje, których ta partia nie dodała. *Zbuduj
+  zapytanie ofertowe* buduje do 1000 pozycji, a powyżej jest wyłączone z komunikatem.
   Gdy każda pozostała pozycja została pominięta przez wcześniejszą partię, *Zbuduj koszyk* jest
   wyłączone, a komunikat każe poprawić plik i zaimportować go ponownie.
 - **Odpowiedź, która nie dotarła** (zgłoszenie #943). Gdy odpowiedź na budowanie koszyka nie dotrze
@@ -254,6 +272,8 @@ każdej części i ile wierszy ma każdy arkusz.
 oznaczonych jako **`quick_searchable`** (osobna flaga logiczna w `product_attributes`, przełączana w
 zarządzaniu atrybutami w panelu). Wartości atrybutów bez tej flagi nigdy nie są dopasowywane.
 Wymaga sesji; ograniczone do kanału sprzedaży.
+Produkt sprzedawany w wariantach ma w wyniku `variantRequired: true`: zamiast go dodać, strona
+prowadzi na stronę produktu, na której wybiera się wariant.
 Dostępność i nazwy wyników zależą od języka żądania: `Accept-Language` jest czytany jako lista z
 wagami `q` dopasowywana do języków kanału sprzedaży, a w braku dopasowania obowiązuje język domyślny
 kanału. W tym samym języku oceniane są produkty przy budowaniu i przy zakupie jednym kliknięciem.

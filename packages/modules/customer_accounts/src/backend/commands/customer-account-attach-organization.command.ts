@@ -4,6 +4,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import { organizationMoveAuditState } from '../services/customer-account-audit-state.js';
+import { markAccountValuesBeforeMove } from '../services/customer-account-value-store.js';
 
 export interface AttachCustomerAccountToOrganizationDeps {
   /**
@@ -72,6 +73,7 @@ export function makeAttachCustomerAccountToOrganizationCommand(
       row.organizationId = input.organizationId;
       row.organizationRoleId = input.organizationRoleId;
       await em.flush();
+      if (before.organizationId !== input.organizationId) await markAccountValuesBeforeMove(em, row.id);
       // A tenant move by name: the Organization ids stay out of the audit log (D-288).
       const move = organizationMoveAuditState(before, {
         organizationId: input.organizationId,

@@ -15,6 +15,7 @@ import type {
   PaymentReferencePort,
   PaymentRefundPort,
   PaymentRefundRecordReadPort,
+  PaymentRefundRouteReadPort,
   ReceivePaymentPort,
 } from '@endora-commerce/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -35,13 +36,14 @@ import {
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
+import { PaymentRefundRouteReadService } from './services/payment-refund-route-read-port.js';
 import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
 import { PaymentReadService } from './services/payment-read-port.js';
 import { PaymentReferenceService } from './services/payment-reference-port.js';
 import { PaymentPlacementApplyService } from './services/payment-placement-apply-port.js';
 import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentRefundProvider } from './services/payment-refund.js';
-import { PaymentRefundLedger } from './services/payment-refund-ledger.js';
+import { PAYMENT_ERASE_STATEMENT_REASON_ACTION, PaymentRefundLedger } from './services/payment-refund-ledger.js';
 import { gatewayRefundRegistry } from './services/registry-singleton.js';
 import { PaymentEmailNotifier } from './services/payment-email-notifier.js';
 import { resolvePaymentEmailRenderer } from './services/payment-email-renderer.js';
@@ -227,6 +229,7 @@ export function registerModule(ctx: ModuleContext): void {
    * already made for the same idempotency key. The bus is read per call, as
    * `credit_limits` reads it.
    */
+  const statementReasonErasure = ctx.erasureGrant(PAYMENT_ERASE_STATEMENT_REASON_ACTION);
   ctx.di.providePort<PaymentRefundPort>(
     'paymentRefundPort',
     ctx
@@ -235,7 +238,21 @@ export function registerModule(ctx: ModuleContext): void {
           new PaymentRefundProvider(
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
-            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus),
+            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
+          ),
+      )
+      .singleton(),
+  );
+
+  // Issue #905 — how an order's payment can be given back.
+  ctx.di.providePort<PaymentRefundRouteReadPort>(
+    'paymentRefundRouteReadPort',
+    ctx
+      .asFunction(
+        () =>
+          new PaymentRefundRouteReadService(
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
           ),
       )
       .singleton(),

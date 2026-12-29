@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
@@ -10,6 +11,8 @@ import {
   removeFromDefaultListAction,
 } from '../lib/actions/shoppingList';
 import { addRfqDraftItem } from '../lib/rfqDraft';
+import { CartAddedPopup } from './CartAddedPopup';
+import { ADD_TO_CART_IDLE, nextAddToCartToken, type AddToCartResult } from '../lib/cartAddState';
 import { addProductToCartAction, getProductCardStateAction } from '../lib/actions/cart';
 import {
   cardActionVisibility,
@@ -20,7 +23,7 @@ import {
 import { cardAddToCartPayload, quoteAddQuantity } from '../lib/orderMinimum';
 import { productCardActionLabels, type CardActionState } from '../lib/buyActionLabels';
 import { useTranslator } from '../lib/i18n/translation-overrides';
-import { useLocalizedPath } from '../lib/i18n/localized-link';
+import { LocalizedAnchor, useLocalizedPath } from '../lib/i18n/localized-link';
 import { withModulePresence, type ModuleActionPresence } from '../lib/module-action-presence';
 
 /**
@@ -106,12 +109,19 @@ export function ProductCardActions(props: {
    * they were Polish literals whatever the page's language). Polish when absent, as before.
    */
   locale?: string | undefined;
+  /**
+   * Issue #3558 — a configurable product: basket, list and quote all need a variant, so the card
+   * leads to the product page to choose one instead of adding.
+   */
+  needsVariant?: boolean | undefined;
   /** Which action modules are present, resolved by the server page (issue #672). */
   presence: ModuleActionPresence;
 }): ReactNode {
   const translate = useTranslator(props.locale ?? 'pl-PL');
   const [cfg, setCfg] = useState<CardState | null>(null);
   const [cartState, setCartState] = useState<ActionState>('idle');
+  /** Shown only for an add that withdrew the cart's approval: the button's tooltip has no room for it. */
+  const [withdrawn, setWithdrawn] = useState<AddToCartResult>(ADD_TO_CART_IDLE);
   const [listState, setListState] = useState<ActionState>('idle');
   /** Whether this product is currently in the customer's default list. */
   const localize = useLocalizedPath();
@@ -161,6 +171,9 @@ export function ProductCardActions(props: {
       );
       if (!res.ok) throw new Error('cart');
       window.dispatchEvent(new CustomEvent('b2b:cart:changed'));
+      if (res.approvalWithdrawn) {
+        setWithdrawn((prev) => ({ status: 'success', token: nextAddToCartToken(prev), approvalWithdrawn: true }));
+      }
       setCartState('done');
       window.setTimeout(() => setCartState('idle'), 1500);
     } catch {
@@ -243,9 +256,20 @@ export function ProductCardActions(props: {
     addToCartLabel: props.addToCartMinimumLabel,
   });
 
+  const chooseVariant = translate('card.chooseVariant');
   return (
     <div className="mt-[10px] flex flex-wrap gap-[6px]">
-      {visible.list ? (
+      {props.needsVariant ? (
+        <LocalizedAnchor
+          href={`/p/${encodeURIComponent(props.productSlug)}#variants`}
+          className="btn btn--outline btn--sm"
+          aria-label={`${chooseVariant}: ${props.productName}`}
+        >
+          {chooseVariant}
+        </LocalizedAnchor>
+      ) : null}
+      {/* On the list already: taking it off needs no variant. */}
+      {visible.list && (!props.needsVariant || inList) ? (
         <WithTooltip label={labels.list}>
           <button
             type="button"
@@ -259,7 +283,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.quote ? (
+      {visible.quote && !props.needsVariant ? (
         <WithTooltip label={labels.quote}>
           <button
             type="button"
@@ -271,7 +295,7 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
-      {visible.cart ? (
+      {visible.cart && !props.needsVariant ? (
         <WithTooltip label={labels.cart}>
           <button
             type="button"
@@ -284,6 +308,10 @@ export function ProductCardActions(props: {
           </button>
         </WithTooltip>
       ) : null}
+      {/* On the page, not in the card: a card moves under the pointer, and would hold a fixed popup in itself. */}
+      {withdrawn.status === 'success'
+        ? createPortal(<CartAddedPopup state={withdrawn} locale={props.locale ?? 'pl-PL'} />, document.body)
+        : null}
     </div>
   );
 }

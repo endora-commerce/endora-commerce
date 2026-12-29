@@ -33,7 +33,7 @@
  * No entity class leaves by this door, type-only included (D-168).
  */
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CartCustomerContext, CartRecord, CartWithItems } from '@endora-commerce/contracts';
+import type { CartApprovalStatus, CartCustomerContext, CartRecord, CartWithItems, CouponDropReason } from '@endora-commerce/contracts';
 export type CartLinePriceDrift = import('@endora-commerce/contracts').CartLinePriceDrift;
 
 /**
@@ -139,7 +139,12 @@ export interface CartPlacementApplyPort {
    */
   closeForOrder(
     em: EntityManager,
-    input: { judged: CartWithItems; orderId: string },
+    input: {
+      judged: CartWithItems;
+      orderId: string;
+      /** The approval {@link judgeApproval} found the limit gives; written to the cart's history. */
+      automaticApproval?: CartApprovalJudgement['automatic'];
+    },
   ): Promise<void>;
   /**
    * {@link closeForOrder} without the comparison: it completes the cart with
@@ -189,13 +194,16 @@ export interface CartPlacementApplyPort {
    *
    * "Approved as it stands": the basket is `approved` **and** its lines
    * (product, variant, quantity, unit price) and its payer are those the
-   * approval covered. An `approved` basket whose contents moved is judged as
-   * one that was never approved. That needs the basket's id, which
+   * approval covered, **and** its coupon still counts. An `approved` basket
+   * whose contents moved, or whose coupon expired, is judged as one that was
+   * never approved. That needs the basket's id, which
    * `readActiveForPlacement`'s record carries; an `approved` basket named
    * without one cannot be matched to its approval and is judged the same way.
    * Pass `em` — the transaction the basket was read on — so the comparison
    * reads the basket placement holds; without it the basket is read on this
    * module's own `EntityManager`.
+   *
+   * @deprecated since 0.118.0; use {@link CartPlacementApplyPort.judgeApproval} instead.
    */
   awaitsApproval(
     input: {
@@ -211,4 +219,48 @@ export interface CartPlacementApplyPort {
     },
     em?: EntityManager,
   ): Promise<boolean>;
+  /**
+   * {@link awaitsApproval}, and why not: `automatic` is set when the basket's owner
+   * needs approval and only the Organization's approval limit makes it unnecessary
+   * (`specs/225-cart-approval-limit/`). The caller hands it to {@link closeForOrder}.
+   * The basket is judged as it stands on `em`, the transaction it was read on.
+   */
+  judgeApproval(
+    input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],
+    em: EntityManager,
+  ): Promise<CartApprovalJudgement>;
+  /**
+   * The basket's coupon when it no longer counts — it expired, its usage limit
+   * is used up, its minimum spend is not reached, or the basket's sales channel
+   * does not offer it — else `null`. A coupon that counts and gives nothing
+   * because another promotion is better for the buyer answers `null`.
+   *
+   * Placement asks on the `em` it reads the basket with, so it never orders at
+   * a total the buyer was not shown. It changes nothing.
+   */
+  unusableCoupon(em: EntityManager, input: { cartId: string }): Promise<CartUnusableCoupon | null>;
+  /**
+   * Take a coupon that no longer counts off the basket, on this module's **own**
+   * `EntityManager`, and send a basket in approval back one step — for the
+   * caller whose placement refused the basket for its coupon, after that
+   * transaction rolled back. Answers the coupon and the approval state it left,
+   * or `null` when the basket has no such coupon.
+   */
+  dropUnusableCoupon(input: {
+    cartId: string;
+  }): Promise<(CartUnusableCoupon & { approvalStatus: CartApprovalStatus }) | null>;
+}
+
+/** A coupon that no longer counts for the basket it is on, and why. */
+export interface CartUnusableCoupon {
+  readonly code: string;
+  readonly reason: CouponDropReason;
+}
+
+/** {@link CartPlacementApplyPort.judgeApproval}'s answer. */
+export interface CartApprovalJudgement {
+  /** The basket may not be ordered yet. */
+  readonly awaits: boolean;
+  /** The limit and the net value of the goods it covered, two-place decimals of one currency. */
+  readonly automatic: { readonly limit: string; readonly amount: string; readonly currency: string } | null;
 }

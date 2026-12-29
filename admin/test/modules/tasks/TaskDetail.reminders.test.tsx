@@ -207,7 +207,7 @@ describe('TaskDetail — reminders (US7)', () => {
 
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${TASK_PATH}/reminders/${reminder().id}`));
     await waitFor(() => expect(taskReads()).toBeGreaterThan(before));
-    expect(within(section()).getByRole('heading', { name: en('detail.reminders') })).toHaveFocus();
+    await waitFor(() => expect(within(section()).getByRole('heading', { name: en('detail.reminders') })).toHaveFocus());
   });
 
   it('gives a reader no add control, and a remove control only on a reminder they set', async () => {

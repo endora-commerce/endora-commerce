@@ -3,7 +3,8 @@
  * module that owns them (feature 091, Phase 4, batch four;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`).
  *
- * **The zone contribution is gone.** P7b added a cart-approval policy panel to
+ * **One panel on the Organization screen**, the approval limit
+ * (`specs/225-cart-approval-limit/`), in `organization.detail.after`. P7b had added a cart-approval policy panel to
  * `organization.detail.after`; `specs/170-organization-roles/` (OR-3) removed
  * the per-Organization policy it toggled, and the panel with it: whether a
  * buyer's basket needs approval is now their role's
@@ -44,7 +45,7 @@
  * qualify, so a consumer reaching into another module's `./admin` stays a
  * counted boundary reach.
  */
-import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
 /** The module's landing route: the platform-wide cart list. */
 const ROUTE_PATH = '/carts';
@@ -62,6 +63,13 @@ export const contributions: AdminContributions = {
       component: () => import('./pages/CartDetail.js'),
       requiredPermission: 'carts:read',
     },
+  ],
+  // After the credit limit (450), the other amount an organization is given.
+  zones: [
+    zoneComponent('organization.detail.after', () => import('./zones/OrganizationApprovalLimit.js'), {
+      weight: 460,
+      requiredPermission: 'carts:approval_limit:write',
+    }),
   ],
   nav: [
     {

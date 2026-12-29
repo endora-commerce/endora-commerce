@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import { AlertCircle, Plus, Trash2 } from 'lucide-react';
 import {
   FORM_CONDITION_OPERATORS_BY_TYPE,
@@ -82,7 +82,8 @@ export function ConditionRuleEditor(props: ConditionRuleEditorProps): ReactNode 
   const { definition, language, ownerId, rule, issues = [], disabled = false, onChange } = props;
   const t = useTranslation('forms');
   const baseId = useId();
-  const pendingFocus = useRef<string | null>(null);
+  /** The control an edit hands focus to, by id: set with the edit, so that only the render that shows it moves focus. */
+  const [pendingFocus, setPendingFocus] = useState<{ id: string } | null>(null);
   const candidates = candidatesOf(definition, ownerId);
   const byId = new Map(candidates.map((field) => [field.id, field]));
   const ownIssues = issues.filter((issue) => issue.elementId === ownerId && RULE_ISSUES.has(issue.code));
@@ -91,10 +92,8 @@ export function ConditionRuleEditor(props: ConditionRuleEditorProps): ReactNode 
   const canAdd = !disabled && candidates.length > 0 && conditionCount < FORMS_LIMITS.conditionsPerRule;
 
   useEffect(() => {
-    if (pendingFocus.current === null) return;
-    document.getElementById(pendingFocus.current)?.focus();
-    pendingFocus.current = null;
-  });
+    if (pendingFocus !== null) document.getElementById(pendingFocus.id)?.focus();
+  }, [pendingFocus]);
 
   const id = (suffix: string): string => `${baseId}-${suffix}`;
   const fieldControlId = (group: number, index: number): string => id(`c-${group}-${index}-field`);
@@ -113,33 +112,33 @@ export function ConditionRuleEditor(props: ConditionRuleEditorProps): ReactNode 
   const addFirst = (): void => {
     const first = candidates[0];
     if (!first) return;
-    pendingFocus.current = fieldControlId(0, 0);
+    setPendingFocus({ id: fieldControlId(0, 0) });
     write([[conditionFor(first)]], 'and');
   };
 
   const addToGroup = (group: number): void => {
     const first = candidates[0];
     if (!first) return;
-    pendingFocus.current = fieldControlId(group, groups[group]!.length);
+    setPendingFocus({ id: fieldControlId(group, groups[group]!.length) });
     write(groups.map((conditions, g) => (g === group ? [...conditions, conditionFor(first)] : conditions)));
   };
 
   const addGroup = (): void => {
     const first = candidates[0];
     if (!first) return;
-    pendingFocus.current = fieldControlId(groups.length, 0);
+    setPendingFocus({ id: fieldControlId(groups.length, 0) });
     write([...groups, [conditionFor(first)]]);
   };
 
   const remove = (group: number, index: number): void => {
     const next = groups.map((conditions, g) => (g === group ? conditions.filter((_, i) => i !== index) : conditions));
     const remaining = next.filter((conditions) => conditions.length > 0);
-    if (remaining.length === 0) pendingFocus.current = id('add');
+    if (remaining.length === 0) setPendingFocus({ id: id('add') });
     else {
       // The condition now in its place, else the one before it.
       const groupIndex = Math.min(remaining.length - 1, next[group]!.length === 0 ? Math.max(0, group - 1) : group);
       const conditionIndex = Math.min(index, remaining[groupIndex]!.length - 1);
-      pendingFocus.current = fieldControlId(groupIndex, conditionIndex);
+      setPendingFocus({ id: fieldControlId(groupIndex, conditionIndex) });
     }
     write(next);
   };

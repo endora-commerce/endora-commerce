@@ -142,7 +142,8 @@ Its tabs:
   changes*. A note or a message is recorded by its length, never by what it
   says. A change of the title, the value or a custom field shows it before and
   after — the project keeps those itself; the platform's audit log, which is
-  not kept per Organization, names only *which* fields changed. A stage's
+  not kept per Organization, names only *which* fields changed. A change made by
+  a customer in the storefront says *Customer*, without naming the person. A stage's
   name, the titles of a stage's tasks and an attachment's file name are kept
   the same way: the audit log names a stage and a file by identifier and a
   stage task by its place, and the change history shows their names. Entries
@@ -351,15 +352,20 @@ rules of *Who sees a project*. Being a member of a project, whatever the role,
 is one of the ways to *see* it, never a way to change it.
 
 **Roles** (`/projects/settings/roles`) lists every role with its name in each
-language of the Admin UI. *Sales Rep* and *Project Manager* are there from the
-start, marked **Built-in**.
+language enabled on the Languages screen. *Sales Rep* and *Project Manager* are
+there from the start, marked **Built-in**.
 
-- **Add role** asks for the name in each language. The English name is
-  required: it is the name shown in any language that has none of its own.
+- **Add role** asks for the name in each language enabled on the Languages
+  screen, one field per language. The English name is required: it is the name
+  shown in any language that has none of its own. Everyone reads a role in
+  their own language, then in a name stored for the same primary language
+  (*de* for *de-AT*), then in the English name.
   Two roles cannot have the same English name, whatever its case — archived
   roles included; restore an archived role rather than adding it again.
 - **Rename** changes the names; the role stays the same role everywhere it is
-  used. Built-in roles can be renamed too.
+  used. Built-in roles can be renamed too. A name stored in a language that is
+  no longer enabled is still shown, and saving keeps it; clearing a field
+  removes that language's name.
 - **Archive** takes a role out of the choices — for a member, a stage or a
   template — but leaves it on every project and template that uses it, marked
   as archived. **Restore** offers it again. Tick *Show archived roles* to see
@@ -876,7 +882,7 @@ project `version`. Re-read the project after a `409`.
 | `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, oldest first: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` is the owner's code and `statusName` its name for it in the response language. The record's fields are present only when `available` — the reader holds its owner's read code (`orders:read`, `rfqs:read` or `rfqs:handle`, `crm:read`), its module is on and it still exists. |
 | `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED` while the kind's module is off; `403` without its owner's read code (for a quote request `rfqs:handle`: `rfqs:read` reads one and does not link it); `404` `PROJECT_RECORD_NOT_FOUND` for a record that does not exist or is out of the caller's reach; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` for a record of an Organization the project does not have; `409` `PROJECT_RECORD_ALREADY_LINKED`, whose `details.project` (`{ id, number, title }`) names the project holding it only to a caller who may see that project. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` for a link of another project or one that does not exist. |
-| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `404` `PROJECT_NOT_FOUND` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
+| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary \| null }` — the project an `order`, `quote_request`, `opportunity` or `task` (through its context) belongs to; `null` alike for a record in no project and one in a project the caller may not see. Needs the kind's read code as well (`403`), and its module on (`503`). |
 | `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, oldest first, deleted notes left out; each with `references` — what its tokens name for the reader — and `customFieldValues` (`{}` on a message). |
 | `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body, customFieldValues? }` → `201` `{ data: ProjectComment }`; the values for a note only. A message notifies every member who may see the project except its author; a newly mentioned person who may see it is notified once. |
 | `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | `PATCH` takes `{ body, customFieldValues? }`, the values merged key by key. A note, by its author only — `403` `PROJECT_NOTE_NOT_AUTHOR` for anybody else; a message never — `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` keeps the row, marked. |

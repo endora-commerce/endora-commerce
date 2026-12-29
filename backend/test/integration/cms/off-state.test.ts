@@ -81,14 +81,24 @@ describe('cms off-state (Constitution XVII)', () => {
       `insert into cms_brand_tokens (id, sales_channel_id, tokens, version) values (?, ?, ?::jsonb, 1)`,
       [rowId, randomUUID(), JSON.stringify(DEFAULT_BRAND_TOKENS)],
     );
+    const footerChannelId = randomUUID();
+    await h.em().execute(
+      `insert into cms_footer_pages (sales_channel_id, support_page_ids, legal_page_ids, version) values (?, '[]'::jsonb, '[]'::jsonb, 1)`,
+      [footerChannelId],
+    );
     try {
       await expectCmsAbsent();
+      expect(
+        await h.em().execute('select 1 from cms_footer_pages where sales_channel_id = ?', [footerChannelId]),
+        'a footer-pages row must survive the off/on cycle',
+      ).toHaveLength(1);
       const survived = (await h.em().execute('select id from cms_brand_tokens where id = ?', [
         rowId,
       ])) as Array<{ id: string }>;
       expect(survived, 'a brand-token row must survive the off/on cycle').toHaveLength(1);
     } finally {
       await h.em().execute('delete from cms_brand_tokens where id = ?', [rowId]);
+      await h.em().execute('delete from cms_footer_pages where sales_channel_id = ?', [footerChannelId]);
     }
   });
 
@@ -191,6 +201,14 @@ describe('cms off-state (Constitution XVII)', () => {
           payload: { scope: { kind: 'all' }, tokens: null, expectedVersion: 0 },
         },
         { url: '/api/v1/storefront/cms/brand-tokens', headers: channel },
+        // Issue #3044 — the footer pages. The channel id names none, so a restored probe answers 404.
+        { url: `/api/v1/admin/cms/footer-pages/${randomUUID()}`, cookies: admin },
+        {
+          method: 'PUT',
+          url: `/api/v1/admin/cms/footer-pages/${randomUUID()}`,
+          cookies: admin,
+          payload: { support: null, legal: [], expectedVersion: 0 },
+        },
         // Feature 169 (T104) — the contact form's public endpoint goes with the module. The
         // honeypot is filled, so the restored probe answers `sent` and sends nothing.
         {

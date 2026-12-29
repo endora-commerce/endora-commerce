@@ -119,6 +119,12 @@ function addDays(d: CalendarDay, days: number): CalendarDay {
   return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate() };
 }
 
+/** The first instant of `day` (`YYYY-MM-DD`) in `timeZone`. */
+export function startOfDay(day: string, timeZone: string): Date {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  return new Date(endOfDay(addDays({ year, month, day: date }, -1), timeZone).getTime() + 1);
+}
+
 /** The last millisecond of `d` in `timeZone`: one before the next day's midnight there. */
 function endOfDay(d: CalendarDay, timeZone: string): Date {
   const next = addDays(d, 1);

@@ -11,11 +11,13 @@ import { tForLocale } from '../../../lib/i18n/messages';
 export function BlogCategoryPage({
   payload,
   locale,
+  timeZone,
   origin,
 }: {
   payload: BlogBySlugCategoryResponse;
   /** The page language, for the page's own words and the cards' dates. */
   locale: string;
+  timeZone: string;
   /** The page's origin (`pageOrigin()`), for the trail's structured data. */
   origin: string;
 }): ReactNode {
@@ -56,7 +58,7 @@ export function BlogCategoryPage({
           ) : (
             <div className="grid gap-6 md:grid-cols-2">
               {posts.data.map((post) => (
-                <PostCard key={post.id} post={post} locale={locale} />
+                <PostCard key={post.id} post={post} locale={locale} timeZone={timeZone} />
               ))}
             </div>
           )}

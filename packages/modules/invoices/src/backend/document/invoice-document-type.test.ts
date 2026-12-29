@@ -63,7 +63,7 @@ function invoice(over: Partial<InvoiceDetail> = {}): InvoiceDetail {
   };
 }
 
-const context: DocumentRenderContext = { documentType: 'invoices.invoice', language: 'pl-PL', salesChannelId: null, preview: false, pageWidth: 515 };
+const context: DocumentRenderContext = { documentType: 'invoices.invoice', language: 'pl-PL', salesChannelId: null, preview: false, pageWidth: 515, timeZone: 'Europe/Warsaw' };
 
 async function walk(
   type: ReturnType<typeof createInvoiceDocumentType>,

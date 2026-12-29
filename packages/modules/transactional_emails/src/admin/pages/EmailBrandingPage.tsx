@@ -129,18 +129,17 @@ export function EmailBrandingPage(): ReactNode {
   // "Use all-channels value" goes with the click that staged it, so focus moves to Save —
   // the next step, enabled by that click — rather than falling to the page (WCAG 2.4.3).
   const saveButtonRef = useRef<HTMLButtonElement>(null);
-  const focusSaveNext = useRef(false);
+  // State, set with the edit, so that only the render with Save enabled moves focus.
+  const [staged, setStaged] = useState<object | null>(null);
   useEffect(() => {
-    if (!focusSaveNext.current) return;
-    focusSaveNext.current = false;
-    saveButtonRef.current?.focus();
-  }, [draft]);
+    if (staged !== null) saveButtonRef.current?.focus();
+  }, [staged]);
 
   const inherit = (field: BrandingDraftField): void => {
     if (!allChannels) return;
     setSaved(false);
     setSaveError(null);
-    focusSaveNext.current = true;
+    setStaged({});
     setDraft((current) => (current ? inheritField(current, allChannels, field) : current));
   };
 

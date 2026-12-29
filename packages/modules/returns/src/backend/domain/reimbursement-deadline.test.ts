@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { reimbursementAlert, reimbursementDueAt, reimbursementState, type ReimbursementFacts } from './reimbursement-deadline.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date('2026-11-18T12:00:00Z');
+const inDays = (days: number) => new Date(NOW.getTime() + days * DAY);
+
+const facts = (over: Partial<ReimbursementFacts> = {}): ReimbursementFacts => ({
+  consumerWithdrawal: true,
+  reimbursementDueAt: inDays(10),
+  goodsReceivedAt: inDays(-1),
+  payoutPending: false,
+  closed: false,
+  ...over,
+});
+const stateOf = (over?: Partial<ReimbursementFacts>) => reimbursementState(facts(over), NOW);
+
+describe('the deadline to reimburse a withdrawal (#905)', () => {
+  it('ends with the 14th day after the withdrawal was received, moved off a weekend', () => {
+    // Received on Wednesday 4 November; the 14th day after is Wednesday 18 November.
+    expect(reimbursementDueAt(new Date('2026-11-04T10:00:00Z'), 'Europe/Warsaw').toISOString()).toBe('2026-11-18T22:59:59.999Z');
+    // Received on Saturday 7 November; the 14th day after is a Saturday, so it is Monday 23 November.
+    expect(reimbursementDueAt(new Date('2026-11-07T10:00:00Z'), 'Europe/Warsaw').toISOString()).toBe('2026-11-23T22:59:59.999Z');
+  });
+
+  it('applies to a consumer withdrawal with a due date that nobody took out of it', () => {
+    expect(stateOf({ consumerWithdrawal: false })).toBeNull();
+    expect(stateOf({ consumerWithdrawal: null })).toBeNull();
+    expect(stateOf({ reimbursementDueAt: null })).toBeNull();
+    expect(stateOf({ reimbursementExcludedAt: NOW })).toBeNull();
+  });
+
+  it('waits for the goods or the proof of sending, also past the due date', () => {
+    expect(stateOf({ goodsReceivedAt: null })).toBe('awaiting_goods');
+    expect(stateOf({ goodsReceivedAt: null, reimbursementDueAt: inDays(-1) })).toBe('awaiting_goods');
+    expect(stateOf({ goodsReceivedAt: null, returnProofAt: NOW })).toBe('on_track');
+  });
+
+  it('waits for nothing when the consumer withdrew before the order was completed', () => {
+    const early = { goodsReceivedAt: null, withdrawnBeforeCompletion: true };
+    expect(stateOf(early)).toBe('on_track');
+    expect(stateOf({ ...early, reimbursementDueAt: inDays(2) })).toBe('due_soon');
+    expect(stateOf({ ...early, reimbursementDueAt: inDays(-1) })).toBe('overdue');
+  });
+
+  it('warns three days before the due date, and says when it passed', () => {
+    expect(stateOf({ reimbursementDueAt: new Date(inDays(3).getTime() + 1) })).toBe('on_track');
+    expect(stateOf({ reimbursementDueAt: inDays(3) })).toBe('due_soon');
+    expect(stateOf({ reimbursementDueAt: NOW })).toBe('due_soon');
+    expect(stateOf({ reimbursementDueAt: new Date(NOW.getTime() - 1) })).toBe('overdue');
+  });
+
+  it('is met by the settlement, or by the payout when a person sends the money, also on a closed case', () => {
+    for (const closed of [false, true]) {
+      expect(stateOf({ resolutionType: 'refund', closed })).toBe('reimbursed');
+      expect(stateOf({ resolutionType: 'refund', payoutPending: true, closed })).toBe('payout_pending');
+      expect(stateOf({ resolutionType: 'replacement', closed })).toBe('reimbursed');
+    }
+  });
+
+  it('keeps a settlement that was not finished apart, whatever the gateway did', () => {
+    expect(stateOf({ settlementDecidedAt: NOW, reimbursementDueAt: inDays(-1) })).toBe('settlement_unfinished');
+  });
+
+  it('ends when the case is closed without a settlement', () => {
+    expect(stateOf({ closed: true })).toBeNull();
+  });
+
+  it('says that it is due soon and that it has passed, and nothing while the refund may wait', () => {
+    expect(reimbursementAlert('due_soon', false)).toBe('due_soon');
+    for (const state of ['overdue', 'payout_pending', 'settlement_unfinished'] as const) expect(reimbursementAlert(state, true)).toBe('overdue');
+    for (const state of ['on_track', 'payout_pending', 'settlement_unfinished', 'awaiting_goods', 'reimbursed', null] as const) {
+      expect(reimbursementAlert(state, false)).toBeNull();
+    }
+    expect(reimbursementAlert('awaiting_goods', true)).toBeNull();
+  });
+});

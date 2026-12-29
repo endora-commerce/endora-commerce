@@ -1,4 +1,10 @@
 import type { CustomerAccountReadPort, OrganizationDetailsPort } from '@endora-commerce/contracts';
+import type { Cart } from '../entities/cart.entity.js';
+
+export interface CustomerGroupPorts {
+  customerAccounts: CustomerAccountReadPort;
+  organizations: OrganizationDetailsPort;
+}
 
 /**
  * The effective customer group of a cart's owner (issue #177).
@@ -19,10 +25,7 @@ import type { CustomerAccountReadPort, OrganizationDetailsPort } from '@endora-c
  * `null`, which is the correct answer rather than a degraded one.
  */
 export async function resolveCartCustomerGroupId(
-  ports: {
-    customerAccounts: CustomerAccountReadPort;
-    organizations: OrganizationDetailsPort;
-  },
+  ports: CustomerGroupPorts,
   owner: { customerAccountId: string | null; organizationId: string | null },
 ): Promise<string | null> {
   if (owner.customerAccountId) {
@@ -34,4 +37,21 @@ export async function resolveCartCustomerGroupId(
     if (organization?.customerGroupId) return organization.customerGroupId;
   }
   return null;
+}
+
+/**
+ * `specs/182-related-payers/` FR-112 — the customer group a cart's promotions are judged for: on a
+ * payer's commercial terms the payer's, otherwise the buyer's effective one.
+ */
+export async function resolvePromotionGroupId(
+  ports: CustomerGroupPorts,
+  cart: Partial<Pick<Cart, 'customerAccountId' | 'organizationId' | 'buyingForTerms' | 'buyingForOrganizationId'>>,
+): Promise<string | null> {
+  if (cart.buyingForTerms === 'payer' && cart.buyingForOrganizationId) {
+    return (await ports.organizations.findById(cart.buyingForOrganizationId))?.customerGroupId ?? null;
+  }
+  return resolveCartCustomerGroupId(ports, {
+    customerAccountId: cart.customerAccountId ?? null,
+    organizationId: cart.organizationId ?? null,
+  });
 }

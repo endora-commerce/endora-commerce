@@ -129,8 +129,8 @@ describe.each(['en', 'pl'] as const)('RfqList — the amount and its agreement m
     );
     const rowOf = (n: number) => screen.getByText(`#QR-${n}`).closest('tr')!;
     await screen.findByText('#QR-1');
-    // The Total column: RFQ, Organization, Payer, Customer, Status, Lines, Currency, Total (199 R3-R8).
-    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[7]!;
+    // The Total column: RFQ, Organization, Payer, Customer, Status, Origin, Lines, Currency, Total (199 R3-R8).
+    const total = (n: number) => within(rowOf(n)).getAllByRole('cell')[8]!;
 
     // Issue #2604 — in the admin language's conventions, not Polish for everyone.
     const decimal = language === 'en' ? '.' : ',';

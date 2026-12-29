@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
@@ -56,6 +56,14 @@ const BUNDLE = {
     'detail.refundUnconfirmed.settleAnew',
     'detail.refundUnconfirmed.confirm',
     'detail.refundUnconfirmed.back',
+    'detail.takeBack.open',
+    'detail.takeBack.effect',
+    'detail.takeBack.debt',
+    'detail.takeBack.risk',
+    'detail.takeBack.submit',
+    'detail.takeBack.done',
+    'detail.closedRefund.reason',
+    'detail.closedRefund.reasonMissing',
     'detail.refundUnconfirmed.notMade.partly_reported',
     'detail.refundUnconfirmed.otherStatedMade',
     'detail.refundUnconfirmed.notMade.corrected',
@@ -257,6 +265,73 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ refundNotMade: true });
+  });
+
+  // Issue #3342 — the settlement is taken back, and the case is not settled now.
+  it('takes the settlement back with a reason, says what that does, and offers the form again', async () => {
+    const decided = { ...PREFILL, decision: { ...DECISION, creditDebt: { lowered: 7, rest: 5.3 } }, refundUnconfirmed: UNCONFIRMED };
+    stub(RECEIVED, decided, PREFILL);
+    api.post.mockResolvedValue({ data: { outcome: 'not_made' } });
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'detail.takeBack.open' }));
+    for (const text of ['detail.takeBack.effect', 'detail.takeBack.debt', 'detail.takeBack.risk']) expect(screen.getByText(text)).toBeInTheDocument();
+    const send = screen.getByRole('button', { name: 'detail.takeBack.submit' });
+    await userEvent.click(send);
+    expect(screen.getByText('detail.closedRefund.reasonMissing')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByLabelText('detail.closedRefund.reason'), 'Seen in the panel');
+    await userEvent.click(send);
+    expect(await screen.findByText('detail.takeBack.done')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledWith('/api/v1/admin/returns/r1/refund-statement', { outcome: 'not_made', reason: 'Seen in the panel' });
+    expect(screen.getByRole('button', { name: SETTLE })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FINISH })).toBeNull();
+  });
+
+  const refuseTakeBack = async (...rereads: Array<Record<string, unknown>>): Promise<void> => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED }, ...rereads);
+    api.post.mockRejectedValue(new ApiError(409, { error: { code: 'X', message: 'No refund is waiting.', requestId: 'r' } } as never));
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'detail.takeBack.open' }));
+    await userEvent.type(screen.getByLabelText('detail.closedRefund.reason'), 'Seen in the panel');
+    await userEvent.click(screen.getByRole('button', { name: 'detail.takeBack.submit' }));
+    await waitFor(() => expect(screen.getByText('No refund is waiting.').closest('[tabindex="-1"]')).toHaveFocus());
+  };
+
+  it('keeps the message and the focus when a settlement at the same moment refused it and the card has gone', async () => {
+    await refuseTakeBack(PREFILL);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'detail.takeBack.submit' })).toBeNull());
+    await waitFor(() => expect(screen.getByText('No refund is waiting.').closest('[tabindex="-1"]')).toHaveFocus());
+    expect(screen.queryByText('detail.takeBack.done')).toBeNull();
+  });
+
+  it('keeps the form, with the reason and the message, while it can be sent again', async () => {
+    await refuseTakeBack({ ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
+    expect(screen.getByLabelText('detail.closedRefund.reason')).toHaveValue('Seen in the panel');
+    expect(screen.getByRole('button', { name: 'detail.takeBack.submit' })).toBeEnabled();
+  });
+
+  it('focuses the message, of the page and of the form, when the page is drawn later than the next frame', async () => {
+    // A frame that comes at once, so before React has drawn the message.
+    const frame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 0;
+    });
+    try {
+      await refuseTakeBack(PREFILL);
+      cleanup();
+      await refuseTakeBack({ ...PREFILL, decision: DECISION, refundUnconfirmed: UNCONFIRMED });
+    } finally {
+      frame.mockRestore();
+    }
+  });
+
+  it('offers it only where that can be stated', async () => {
+    stub(RECEIVED, { ...PREFILL, decision: DECISION, refundUnconfirmed: { ...UNCONFIRMED, notMade: 'partly_reported' } });
+    render();
+    await screen.findByRole('button', { name: FINISH });
+    expect(screen.queryByRole('button', { name: 'detail.takeBack.open' })).toBeNull();
   });
 
   it('offers no statement about a refund whose answer is known', async () => {

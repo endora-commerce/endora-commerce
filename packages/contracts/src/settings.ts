@@ -465,6 +465,8 @@ export const SettingValueByChannelSchema = z.object({
 export const SettingNoticeSchema = z.object({
   code: z.string().min(1),
   message: z.string().min(1),
+  /** What the translated sentence interpolates, a sales channel's name say. */
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
 });
 export type SettingNotice = z.infer<typeof SettingNoticeSchema>;
 
@@ -973,6 +975,8 @@ export interface SettingNoticeInput {
    * whose value never leaves `settings`.
    */
   readonly value: unknown;
+  /** The reader's language, for a name the notice carries in `params`. */
+  readonly language?: string;
 }
 
 export interface SettingNoticeProvider {
@@ -1027,6 +1031,36 @@ export interface SettingsValueChangedPayload {
    */
   readonly actorAdminUserId?: string | null;
   readonly actorSessionId?: string | null;
+}
+
+/** What re-encrypting one store did. */
+export interface SecretReencryptionOutcome {
+  /** The id of the key the values are under now. */
+  readonly keyId: string;
+  readonly counts: { readonly reencrypted: number; readonly alreadyCurrent: number; readonly unreadable: number };
+  /** One line per value no configured key opens: where it is stored and why, never the value. */
+  readonly unreadable: readonly string[];
+}
+
+/** Values a module keeps encrypted under `SETTINGS_SECRET_ENCRYPTION_KEY`, outside the settings. */
+export interface SecretReencryptionStore {
+  readonly contributorModuleId: string;
+  /** What is stored, as a plural noun for the command's report, in English. */
+  readonly subject: string;
+  /**
+   * Re-encrypts every value that is not under the current key, reading those under a previous one. A value
+   * no configured key opens is counted and left as stored. With `dryRun` it writes nothing.
+   */
+  reencrypt(options: { readonly dryRun: boolean; readonly batchSize: number }): Promise<SecretReencryptionOutcome>;
+}
+
+/**
+ * Container name: `secretReencryptionRegistry`. Owner: `settings`. A contribution seam like
+ * {@link SettingWriteValidatorRegistryPort}: pushed into once from a boot hook. `settings
+ * reencrypt-secrets` re-encrypts every store whose module is present, after the secret settings.
+ */
+export interface SecretReencryptionRegistryPort {
+  register(store: SecretReencryptionStore): void;
 }
 
 /**

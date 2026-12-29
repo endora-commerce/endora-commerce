@@ -14,7 +14,7 @@ import {
   type QuickOrderImportResponse,
   type QuickOrderTarget,
 } from '../api/quick-order-client.js';
-import { QUICK_ORDER_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
+import { QUICK_ORDER_BUILD_MAX_ITEMS, QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS } from '@endora-commerce/contracts';
 import { buildOutcomeUnknown, buildStepIndices, isCartFullRefusal, previewAfterStep } from './build-step.js';
 import { previewEmptyKey } from './preview-empty-message.js';
 import { rejectionReasonLabel } from './rejection-reason-label.js';
@@ -30,6 +30,8 @@ const LABELLED_REFUSALS: ReadonlySet<string> = new Set([
   'CART_PRODUCT_QUOTE_ONLY',
   'CART_PRODUCT_UNPRICED',
   'CART_PRODUCT_COMPOSITE',
+  'PRODUCT_VARIANT_REQUIRED',
+  'PRODUCT_VARIANT_NOT_FOUND',
   'CART_LINE_CAP_EXCEEDED',
   'LINE_QUANTITY_EXCEEDED',
 ]);
@@ -53,9 +55,10 @@ export function buildRejectionLabel(line: QuickOrderBuildReportLine, t: Translat
     return t('onBehalf.build.rejectedLine', {
       sku,
       quantity: line.quantity,
+      // Issue #2143 — a code this page has no words for is worded by the build.
       reason: LABELLED_REFUSALS.has(line.code)
         ? t(`onBehalf.build.refused.${line.code}`)
-        : t('onBehalf.build.refusedGeneric'),
+        : (line.message ?? t('onBehalf.build.refusedGeneric')),
     });
   }
   const key =
@@ -133,11 +136,14 @@ export function QuickOrderOnBehalfPage(): ReactNode {
   const warnedCount = preview?.recognized.filter((r) => r.warning).length ?? 0;
   // FR-104 — a marked row still on the preview holds both builds back: the same lines would be refused again.
   const heldBack = refusedLines !== null && (preview?.recognized.some((r) => refusedLines.has(String(r.line))) ?? false);
-  // Issue #943 — a build takes at most 200 lines: past that, the cart is built in steps and the quote
-  // request waits, described by the notice that says why.
+  // Issue #943 — a cart build takes at most 200 lines: past that, the cart is built in steps. A quote
+  // request takes up to 1,000, the whole preview at once; past that it waits. Each action that is
+  // held back is described by the notice that says why.
   const overLimit = (preview?.recognized.length ?? 0) > QUICK_ORDER_BUILD_MAX_ITEMS;
+  const overQuoteLimit = (preview?.recognized.length ?? 0) > QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS;
   const step = preview && overLimit ? buildStepIndices(preview.recognized, leftOut) : [];
-  const describedBy = [heldBack ? refusedHintId : null, overLimit ? limitNoticeId : null].filter(Boolean).join(' ') || undefined;
+  const describedByWith = (held: boolean): string | undefined =>
+    [heldBack ? refusedHintId : null, held ? limitNoticeId : null].filter(Boolean).join(' ') || undefined;
   /**
    * Issue #943, coordinator ruling (b) — the lines the customer's full cart refused are not listed
    * one by one: the cart being full is said once, and the lines stay on the preview to send again.
@@ -552,7 +558,7 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                   <Button
                     ref={cartButtonRef}
                     disabled={busy || heldBack || (overLimit && step.length === 0)}
-                    aria-describedby={describedBy}
+                    aria-describedby={describedByWith(overLimit)}
                     onClick={() => void (overLimit ? buildStep() : build('cart'))}
                   >
                     {step.length > 0
@@ -561,8 +567,8 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                   </Button>
                   <Button
                     variant="outline"
-                    disabled={busy || heldBack || overLimit}
-                    aria-describedby={describedBy}
+                    disabled={busy || heldBack || overQuoteLimit}
+                    aria-describedby={describedByWith(overQuoteLimit)}
                     onClick={() => void build('quote_request')}
                   >
                     {t('onBehalf.action.buildQuoteRequest')}
@@ -582,6 +588,9 @@ export function QuickOrderOnBehalfPage(): ReactNode {
                       count: preview.recognized.length,
                       max: QUICK_ORDER_BUILD_MAX_ITEMS,
                     })}
+                    {overQuoteLimit
+                      ? ` ${t('onBehalf.buildLimit.quote', { quoteMax: QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS })}`
+                      : null}
                   </p>
                 ) : null}
               </div>

@@ -232,8 +232,8 @@ export class CommunicationConsentService implements CommunicationConsentPort {
   }
 
   /** The present names of the shop and the purpose; the purpose has none while its module is off. */
-  private async namesOf(
-    row: CustomerCommunicationConsent,
+  async namesOf(
+    row: Pick<CustomerCommunicationConsent, 'purposeCode' | 'salesChannelId'>,
     language: string,
   ): Promise<{ shopName: string | null; label: string | null }> {
     const label = this.deps.purposes.available(row.purposeCode)?.labelMessage;

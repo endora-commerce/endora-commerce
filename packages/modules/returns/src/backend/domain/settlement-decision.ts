@@ -165,15 +165,26 @@ export function correctionWaiverRefused(rc: DecidedCase, code: CorrectionWaiverR
 /** The refusal of what the operator states about the case's refund (issue #2903). */
 export function refundStatementRefused(
   rc: DecidedCase & { readonly currency: string },
-  code: Exclude<RefundUnconfirmed['notMade'], 'allowed'> | 'none_unconfirmed' | 'future_date',
-  refund: RefundUnconfirmed | null = null,
+  code:
+    | Exclude<RefundUnconfirmed['notMade'], 'allowed'>
+    | 'none_unconfirmed'
+    | 'future_date'
+    | 'case_open'
+    | 'before_request'
+    | 'already_stated'
+    | 'no_payout_due'
+    | 'gateway_asked'
+    | 'reported_after_statement',
+  refund: Pick<RefundUnconfirmed, 'amount' | 'reported'> | null = null,
+  more: Record<string, string> = {},
 ): HttpError {
   return new HttpError(409, ERROR_CODES.RETURN_REFUND_STATEMENT_REFUSED, 'What is known about the refund of this return does not allow that statement.', {
     code,
     returnCaseId: rc.id,
-    ...(code === 'partly_reported' && refund
+    ...((code === 'partly_reported' || code === 'reported_after_statement') && refund
       ? { amount: roundHalfUp(refund.amount), reported: roundHalfUp(refund.reported), currency: rc.currency }
       : {}),
+    ...more,
   });
 }
 

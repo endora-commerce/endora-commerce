@@ -30,6 +30,7 @@ import type {
   OrganizationDetailsPort,
   RelatedPayerPolicyPort,
   OrganizationTaxProfilePort,
+  ProductTaxRateResolver,
   PromotionApplyPort,
   PromotionCodePort,
   QuoteRequestReadPort,
@@ -57,10 +58,12 @@ import { createCartReadPort, createCartWritePort } from './services/cart-read-po
 import { CartShoppingListRegistry } from './services/cart-shopping-list-registry.js';
 import { CartService } from './services/cart-service.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
+import { CartCouponCheck } from './services/cart-coupon-check.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
 import { CartConversionService } from './services/cart-conversion-service.js';
 import { CartAdminService } from './services/cart-admin-service.js';
 import { CartAuditService } from './services/cart-audit-service.js';
+import { CartApprovalLimitService } from './services/cart-approval-limit-service.js';
 import { CartApprovalService } from './services/cart-approval-service.js';
 import { createCartApprovalEmailDispatch } from './services/cart-approval-emails.js';
 import {
@@ -83,6 +86,7 @@ import { registerCartsOrganizationRoutes } from './routes.organization.js';
 import { CartAuditEntry } from './entities/cart-audit-entry.entity.js';
 import { CartItem } from './entities/cart-item.entity.js';
 import { Cart } from './entities/cart.entity.js';
+import { CartApprovalLimit } from './entities/cart-approval-limit.entity.js';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { z } from 'zod';
 import {
@@ -192,6 +196,7 @@ export interface CartsCradle {
   readonly cartService: CartService;
   readonly cartAuditService: CartAuditService;
   readonly cartApprovalService: CartApprovalService;
+  readonly cartApprovalLimitService: CartApprovalLimitService;
   readonly cartPlacementApplyService: CartPlacementApplyService;
   readonly cartRecomputeCache: CartRecomputeCache;
   readonly cartAbandonmentWorker: CartAbandonmentWorker;
@@ -257,9 +262,26 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
 
+    cartApprovalLimitService: ctx
+      .asFunction(
+        ({ emFactory, commandBus }: CartsCradle) =>
+          new CartApprovalLimitService(emFactory, commandBus, {
+            linePricing: new CartLinePricing(
+              lazyPort<LinePricesPort>(ctx, 'pricingService'),
+              lazyPort<ProductDisplayModePort>(ctx, 'productDisplayModePort'),
+              lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            ),
+            catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            taxRates: productTaxRatesOf(ctx),
+            // Without the approval service: only the promotions are asked, nothing is written.
+            promotions: couponServiceOf(ctx, emFactory),
+          }),
+      )
+      .singleton(),
+
     cartApprovalService: ctx
       .asFunction(
-        ({ emFactory, cartAuditService, commandBus }: CartsCradle) =>
+        ({ emFactory, cartAuditService, commandBus, cartApprovalLimitService }: CartsCradle) =>
           new CartApprovalService(
             emFactory,
             cartAuditService,
@@ -300,6 +322,8 @@ export function registerModule(ctx: ModuleContext): void {
               },
               log: (message, context) => ctx.log.warn(context, message),
             }),
+            couponCheckOf(ctx),
+            cartApprovalLimitService,
           ),
       )
       .singleton(),
@@ -411,7 +435,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     cartPlacementApplyService: ctx
       .asFunction(
-        ({ emFactory, cartApprovalService }: CartsCradle) =>
+        ({ emFactory, cartApprovalService, cartApprovalLimitService }: CartsCradle) =>
           new CartPlacementApplyService(
             emFactory,
             new CartLinePricing(
@@ -425,6 +449,8 @@ export function registerModule(ctx: ModuleContext): void {
             { permissions: lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort') },
             // A stored price brought up to date is a change an approval covers.
             cartApprovalService,
+            couponCheckOf(ctx),
+            cartApprovalLimitService,
           ),
       )
       .singleton(),
@@ -471,14 +497,7 @@ export function registerModule(ctx: ModuleContext): void {
     const organizationPermissions = (): OrganizationPermissionPort =>
       lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort');
 
-    const cartCouponService = new CartCouponService(
-      emFactory,
-      lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
-      lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
-      lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-      lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-      cradle.cartApprovalService,
-    );
+    const cartCouponService = couponServiceOf(ctx, emFactory, cradle.cartApprovalService);
     // One chain names the buyer for the basket's lines and for its up-sells (issue #3195).
     const cartLinePricing = new CartLinePricing(
       lazyPort<LinePricesPort>(ctx, 'pricingService'),
@@ -525,14 +544,11 @@ export function registerModule(ctx: ModuleContext): void {
       // (`degrades-without`): absent, no payer can be named and a payer's-terms cart returns to
       // the buyer's own prices on its next read (FR-116).
       cartBuyingFor: buyingForRoutes(ctx, emFactory, cradle.cartRecomputeCache),
-      cartTaxRates: createProductTaxRateResolver({
-        taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
-        taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
-      }),
+      cartTaxRates: productTaxRatesOf(ctx),
       assertOrganizationCanTransact: async (organizationId) => {
         await ctx.cradle<CartsCradle>().organizationReadPort.assertCanTransact(organizationId);
       },
-      cartApprovalPolicy: (buyer) => cradle.cartApprovalService.submissionRequired(buyer),
+      cartApprovalPolicy: (cartId, buyer) => cradle.cartApprovalService.submissionRequired(cartId, buyer),
       pushLineToShoppingList: (input) =>
         ctx.cradle<CartsCradle>().cartShoppingListBridge.pushLineToShoppingList(input),
       appendShoppingListToCart: (input) =>
@@ -550,8 +566,11 @@ export function registerModule(ctx: ModuleContext): void {
       organizationPermissions,
       cartService,
       cartApprovalService: cradle.cartApprovalService,
+      cartApprovalLimits: cradle.cartApprovalLimitService,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+      cartPromotions: cartCouponService,
+      taxRates: productTaxRatesOf(ctx),
       visibilityService: new CartOrganizationVisibilityService(
         emFactory,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -560,6 +579,8 @@ export function registerModule(ctx: ModuleContext): void {
 
     await registerCartsAdminRoutes(app, {
       requireAdmin: cradle.requireAdmin,
+      cartApprovalLimits: cradle.cartApprovalLimitService,
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
       cartAdminService: new CartAdminService(
         emFactory,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -569,10 +590,7 @@ export function registerModule(ctx: ModuleContext): void {
         cradle.commandBus,
         lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
         // Issue #1350 — the rates the buyer's cart read resolves, for the gross discount.
-        createProductTaxRateResolver({
-          taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
-          taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
-        }),
+        productTaxRatesOf(ctx),
       ),
       resolveAdminUserId: (req: FastifyRequest): string | null => {
         const prodActor = (req as { actor?: { kind?: string; adminUserId?: string } }).actor;
@@ -692,7 +710,46 @@ export const entities = [
   CartAuditEntry,
   CartItem,
   Cart,
+  CartApprovalLimit,
 ];
+
+/** Whether a cart's coupon still counts: one rule for the cart read, the approver's decision and placement. */
+function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
+  return new CartCouponCheck(
+    lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
+    productTaxRatesOf(ctx),
+    lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    {
+      customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    },
+  );
+}
+
+/** Each product class' VAT rate for a buyer, as placement resolves it. */
+function productTaxRatesOf(ctx: ModuleContext): ProductTaxRateResolver {
+  return createProductTaxRateResolver({
+    taxProfiles: lazyPort<OrganizationTaxProfilePort>(ctx, 'organizationTaxProfilePort'),
+    taxes: lazyPort<TaxServicePort>(ctx, 'taxService'),
+  });
+}
+
+/** The cart's coupon and promotions; `approval` is what its writes re-arm. */
+function couponServiceOf(
+  ctx: ModuleContext,
+  emFactory: () => EntityManager,
+  approval?: CartApprovalService,
+): CartCouponService {
+  return new CartCouponService(
+    emFactory,
+    lazyPort<PromotionApplyPort>(ctx, 'promotionService'),
+    lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
+    lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+    lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    couponCheckOf(ctx),
+    approval,
+  );
+}
 
 /** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
 function relatedPayerPolicy(ctx: ModuleContext): RelatedPayerPolicyPort | null {
@@ -716,7 +773,9 @@ function buyingForRoutes(
     ),
     catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
     invalidate: (cartId) => cache.invalidate(cartId),
-    approval: { writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args) },
+    approval: {
+      writeContents: (...args) => ctx.cradle<CartsCradle>().cartApprovalService.writeContents(...args),
+    },
   });
   return {
     set: service.set.bind(service),

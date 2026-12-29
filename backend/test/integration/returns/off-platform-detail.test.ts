@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { OrderReturnContextPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { csvLines } from '../../helpers/csv-lines.js';
 import { ADMIN_COOKIE, resetReturnGraph } from './helpers.js';
 import { allowOffPlatform, complaintReasonId, file, noOrderBody } from './off-platform-fixtures.js';
 
@@ -73,7 +74,7 @@ describe('returns — a case without a platform order on the order paths (R-10)'
 
   it('leaves orderId empty in the export, and an order-id search does not find it', async () => {
     const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns/export?origin=off_platform', cookies: ADMIN_COOKIE });
-    const [header, ...rows] = csv.body.split('\r\n');
+    const [header, ...rows] = csvLines(csv.body);
     const columns = header!.split(',');
     const detail = await h.app.inject({ method: 'GET', url: `/api/v1/admin/returns/${id}`, cookies: ADMIN_COOKIE });
     const reference = (detail.json() as { data: { reference: string } }).data.reference;

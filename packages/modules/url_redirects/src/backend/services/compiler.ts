@@ -14,6 +14,7 @@ import {
 } from '@endora-commerce/contracts';
 import type { GraphChannel } from './graph-check.js';
 import { hopLanguages, type HopChannelLanguages, type HopLanguage } from './hop-language.js';
+import { isProtectedSource } from './protected-source.js';
 import { findLoops, ruleToLeaveOut, type RedirectLoop } from './loop-walk.js';
 import { pagesAtSource, pageToCheck, sourceKey } from './source-page.js';
 
@@ -74,6 +75,7 @@ export type CompileWarningCode =
   | 'disabled'
   | 'channel_inactive'
   | 'language_not_served'
+  | 'source_protected'
   | 'unsafe_target'
   | 'dropped_loop'
   | 'shadowed_by_live_page'
@@ -194,6 +196,7 @@ export async function compileChannel(input: CompileInput): Promise<CompileResult
     if (!rule.enabled) warn(rule.id, 'disabled');
     else if (!channel.active) warn(rule.id, 'channel_inactive');
     else if (rule.languageCode !== null && !served.has(rule.languageCode.toLowerCase())) warn(rule.id, 'language_not_served');
+    else if (isProtectedSource(rule, languages)) warn(rule.id, 'source_protected');
     else if (!targetIsSafe(rule, allowedHosts)) warn(rule.id, 'unsafe_target');
     else candidates.push(rule);
   }

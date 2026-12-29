@@ -25,6 +25,7 @@ import {
   unpricedLinesRefusal,
   type ApplyShareDeps,
 } from '../services/operator-quote-sharing.js';
+import { missingVariantRefusal, type QuoteLineVariantReads } from '../services/quote-line-variants.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { payerFreezeRefusal } from '../services/party-rules.js';
 import { assertNotSuperseded } from '../services/superseded-guard.js';
@@ -45,7 +46,7 @@ import { makeSupersedeQuoteRequestCommand } from './supersede-command.js';
  * Not reversible: a share sends e-mail, which no undo can recall.
  *
  * The checks run in the contract's order and each refusal writes nothing:
- * visibility → already shared → status → version → unpriced lines → payer →
+ * visibility → already shared → status → version → unpriced lines → lines without a variant → payer →
  * customer. `specs/199-quote-request-parties/` T024: the payer must be picked
  * and still one of the branch's candidates, and the share fixes it (research
  * R-03); the customer may be a head-office account holding roll-up (R-05). The row is read `for update`, so concurrent shares serialise and
@@ -59,6 +60,8 @@ export interface ShareCommandDeps extends ApplyShareDeps {
   readonly salesRepScope: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
   /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
+  /** Issue #3558 — the products and variants the quote's lines name. */
+  readonly catalogProducts: QuoteLineVariantReads;
   /** `specs/199-quote-request-parties/` — the branch's root and payer candidates now. */
   readonly partyCandidates: Pick<PartyCandidatesService, 'resolve' | 'contactFacts'>;
   /** Whether the ambient scope reaches every organisation. Injectable for the unit test only. */
@@ -132,12 +135,21 @@ export function makeShareQuoteRequestCommand(
         [input.quoteRequestId],
       );
       if (!plain) throw notFound();
-      // Reach is judged on the plain read first, so a caller who may not see B is answered the `404`
-      // of an unknown id before any lock is taken, the orders lock included; it is judged again on
-      // the locked row below.
+      // Reach and `quote_requests.visibility` are judged on the plain read first, so a caller who may
+      // not see B is answered the `404` of an unknown id before any lock is taken, the orders lock
+      // included; both are judged again on the locked row below.
       const canSee = (organizationId: string) =>
         adminCanSeeOrganization(deps.salesRepScope, actor.actorAdminUserId, organizationId, deps.isPlatformAdmin ?? isPlatformWideScope);
-      if (!(await canSee(plain.organization_id))) throw notFound();
+      if (
+        !(await canSee(plain.organization_id)) ||
+        !(await deps.quoteVisibility.sees({
+          organizationId: plain.organization_id,
+          createdByAdminUserId: plain.created_by_admin_user_id,
+          assignedAdminUserId: plain.assigned_admin_user_id,
+        }))
+      ) {
+        throw notFound();
+      }
       const baseId = plain.base_quote_request_id;
       const closingAtStart = baseId !== null && plain.base_quote_on_share === 'close';
       let orderExists = false;
@@ -170,8 +182,11 @@ export function makeShareQuoteRequestCommand(
       if (input.expectedVersion !== null && quote.version !== input.expectedVersion) {
         throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'Quote Request was updated concurrently.');
       }
-      const unpriced = unpricedLinesRefusal(await loadArrangedQuoteLines(em, quote.id));
+      const arranged = await loadArrangedQuoteLines(em, quote.id);
+      const unpriced = unpricedLinesRefusal(arranged);
       if (unpriced) throw unpriced;
+      const variantMissing = await missingVariantRefusal(deps.catalogProducts, arranged);
+      if (variantMissing) throw variantMissing;
       const parties = await deps.partyCandidates.resolve(quote.organizationId, quote.salesChannelId ?? null);
       const payerRefusal = payerFreezeRefusal(
         quote.payerOrganizationId ?? null,

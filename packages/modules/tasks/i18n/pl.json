@@ -497,8 +497,7 @@
   "workflow.dialog.editTitle": "Edytuj status „{name}”",
   "workflow.field.code": "Kod",
   "workflow.field.codeHint": "Nie można go później zmienić.",
-  "workflow.field.name.en": "Nazwa po angielsku",
-  "workflow.field.name.pl": "Nazwa po polsku",
+  "workflow.field.nameHint": "Nazwa angielska jest wymagana; język bez własnej nazwy pokazuje angielską.",
   "workflow.field.category": "Kategoria",
   "workflow.field.initial": "Nowe zadania zaczynają w tym statusie",
   "workflow.field.initialLockedHint": "Aby to zmienić, oznacz inny status jako początkowy.",
@@ -506,7 +505,7 @@
   "workflow.field.colorCustom": "Własny kolor",
   "workflow.error.code": "Użyj małych liter, cyfr i podkreśleń, zaczynając od litery.",
   "workflow.error.codeTaken": "Status o tym kodzie już istnieje. Wybierz inny kod.",
-  "workflow.error.name": "Wpisz nazwę w obu językach.",
+  "workflow.error.name": "Wpisz nazwę po angielsku.",
   "workflow.error.load": "Nie udało się wczytać przebiegu zadań.",
   "workflow.error.save": "Nie udało się zapisać zmiany.",
   "workflow.transitions.title": "Przejścia między statusami",
@@ -570,5 +569,6 @@
   "transactionalEmails.tasks_task_reminder.description": "Wysyłany do każdego odbiorcy przypomnienia o zadaniu w jego momencie — w wybranym czasie albo określony czas przed terminem — jeśli nadal może widzieć zadanie, a zadanie jest otwarte.",
   "transactionalEmails.tasks_daily_digest.name": "Dzienne podsumowanie zadań",
   "transactionalEmails.tasks_daily_digest.description": "Wysyłany raz dziennie, o godzinie wybranej przez każdą osobę, do wszystkich, którzy włączyli podsumowanie: lista ich otwartych przypisanych zadań z terminem na ten dzień lub przeterminowanych. Nie jest wysyłany w dni bez takich zadań.",
-  "module.description": "Zadania przypisane administratorom: statusy, priorytety, etykiety, komentarze, załączniki, podzadania, przypomnienia i tablica; każdy moduł może przypisać zadanie do swojego rekordu przez nieprzezroczysty kontekst."
+  "module.description": "Zadania przypisane administratorom: statusy, priorytety, etykiety, komentarze, załączniki, podzadania, przypomnienia i tablica; każdy moduł może przypisać zadanie do swojego rekordu przez nieprzezroczysty kontekst.",
+  "assetReferences.task": "Zadanie {number}"
 }

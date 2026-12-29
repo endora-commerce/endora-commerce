@@ -956,14 +956,13 @@ describe('products file — the SEO columns of the export (216 T044)', () => {
     const r = seoRig(full);
     const table = await productsAdapter(r.ports, { isPresent: () => true }).exportTable!({ columns: 'all' });
     expect(calls).toEqual([{ columns: 'all' }]);
-    expect(table.byteOrderMark).toBe(true);
     expect(table.header.slice(10)).toEqual(['seo:title', 'seo:description', 'name@pl_b2b_vip', 'seo:title@pl_b2b_vip/pl-PL']);
     expect(table.rows[0]!.slice(10)).toEqual(["'=Drill", 'NULL', 'Wiertarka', "'-PL"]);
     // No Global value: an empty cell, never INHERIT; no scoped value: INHERIT.
     expect(table.rows[1]!.slice(10)).toEqual(['', '', 'INHERIT', 'INHERIT']);
   });
 
-  it('asks for nothing new by default: catalog columns only and no byte order mark, seo on or off (ruling 2026-12-23)', async () => {
+  it('asks for nothing new by default: catalog columns only, seo on or off (ruling 2026-12-23)', async () => {
     for (const present of [true, false]) {
       const r = seoRig(full);
       const adapter = productsAdapter(r.ports, { isPresent: () => present });
@@ -972,7 +971,6 @@ describe('products file — the SEO columns of the export (216 T044)', () => {
       expect(calls).toEqual([{ columns: 'catalog' }, { columns: 'catalog' }]);
       expect(byDefault).toEqual(catalog);
       expect(byDefault.header.slice(10)).toEqual(['name@pl_b2b_vip']);
-      expect(byDefault.byteOrderMark).toBeUndefined();
     }
   });
 
@@ -983,8 +981,6 @@ describe('products file — the SEO columns of the export (216 T044)', () => {
     expect(catalog.header.slice(10)).toEqual(['name@pl_b2b_vip']);
     const seo = await adapter.exportTable!({ columns: 'seo' });
     expect(seo.header).toEqual(['sku', 'seo:title', 'seo:description', 'seo:title@pl_b2b_vip/pl-PL']);
-    expect(seo.byteOrderMark).toBe(true);
-    expect(catalog.byteOrderMark).toBeUndefined();
     expect(seo.rows).toEqual([
       ['A', "'=Drill", 'NULL', "'-PL"],
       ['B', '', '', 'INHERIT'],
@@ -1033,11 +1029,6 @@ describe('products file — the SEO columns of the export (216 T044)', () => {
     // seo: sku + 500 SEO columns = 501.
     await expect(adapterOf(0, 500).exportTable!({ columns: 'seo' })).rejects.toMatchObject({ statusCode: 422, details: { columns: 501, limit: 500 } });
     expect((await adapterOf(0, 499).exportTable!({ columns: 'seo' })).header).toHaveLength(500);
-  });
-
-  it('declares no adapter-wide byte order mark: only an export with SEO columns asks for one', async () => {
-    const r = seoRig(full);
-    expect(productsAdapter(r.ports, { isPresent: () => true }).exportByteOrderMark).toBeUndefined();
   });
 });
 

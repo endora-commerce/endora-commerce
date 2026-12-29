@@ -39,6 +39,15 @@ The edit page has **one Save**. It writes the channel's own fields and, when ano
 
 **Warehouses for this channel**, the section the Inventory module adds below the form, is not part of the Save: assigning or removing a warehouse, or making one the default, applies the moment you do it, and the section's heading carries an **Applies immediately** badge.
 
+## Time zone of the channel {#time-zone}
+
+The **Time zone** section of the edit page sets the zone in which customers of this channel see dates: on the store's pages, in e-mails, and in the PDFs of quotes and comparisons. The choice is one of the known time zone names, such as `Europe/Warsaw`, which is also the default.
+
+- It is the setting `sales_channels.time_zone`, so reading it needs `settings:read` and changing it needs `settings:write`. The *Settings* screen can set one zone for every channel; a zone set on a channel's page applies to that channel only.
+- Return and withdrawal periods are counted in this zone too, unless `returns.time_zone` names another one.
+- Invoices, proformas, corrections and debit notes are dated and numbered by the day in this zone. A document already issued keeps its date. Change the zone only when no document was issued that day, and not around the turn of a month or a year: the next document could otherwise be dated a day before the last one.
+- It does not change the other dates in the admin panel.
+
 ## Opening and closing a store to anonymous visitors {#anonymous-access}
 
 The **Open to anonymous visitors** checkbox on the channel form decides who may use the channel's storefront:

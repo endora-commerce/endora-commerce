@@ -1,4 +1,6 @@
 import {
+  DEFAULT_SALES_CHANNEL_TIME_ZONE,
+  SALES_CHANNEL_TIME_ZONE_SETTING,
   defineModuleManifest,
   defineModuleSettingsManifest,
   SALES_CHANNEL_HOOKABLE_ACTIONS,
@@ -28,6 +30,17 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'sales_channels',
       valueType: 'string',
       defaultValue: '',
+    },
+    {
+      // Issue #2991 — one zone per channel for the pages, the e-mails and the quote and
+      // comparison PDFs. Edited on the channel's own page; `returns.time_zone` overrides
+      // it for counting return days.
+      code: SALES_CHANNEL_TIME_ZONE_SETTING,
+      name: 'Time zone',
+      description: 'IANA time zone of the dates customers see and of invoice dates. Do not change it on a day documents were issued.',
+      groupCode: 'sales_channels',
+      valueType: 'string',
+      defaultValue: DEFAULT_SALES_CHANNEL_TIME_ZONE,
     },
   ],
 });

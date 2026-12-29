@@ -280,9 +280,10 @@ describe('quote request history — entries and response', () => {
       expect(quoteRequestHistoryEntrySchema.parse({ ...ENTRY, kind }).kind).toBe(kind);
     }
     // 192 added `shared`; `specs/199-quote-request-parties/` added `parties_changed` and `parties_filled`;
-    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`.
-    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(19);
-    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded']));
+    // `specs/219-quote-base-document/` added `derived_quote_created` (projected) and `superseded`;
+    // issue #3558 added `variant_completed`.
+    expect(quoteRequestHistoryEntryKindSchema.options).toHaveLength(20);
+    expect(quoteRequestHistoryEntryKindSchema.options).toEqual(expect.arrayContaining(['derived_quote_created', 'superseded', 'variant_completed']));
   });
 
   it('219 — an entry may name its related quote, as its reader may see it', () => {
@@ -369,14 +370,15 @@ describe('price negotiation DTOs', () => {
 describe('customer-facing request schemas (T11, M4)', () => {
   const items = (n: number) => Array.from({ length: n }, (_, i) => line(i));
 
-  it('createQuoteRequestSchema accepts 200 items and refuses 201', () => {
-    expect(createQuoteRequestSchema.parse({ items: items(200) }).items).toHaveLength(200);
-    expect(() => createQuoteRequestSchema.parse({ items: items(201) })).toThrow();
+  // Issue #943 — a quote request holds up to 1,000 lines.
+  it('createQuoteRequestSchema accepts 1000 items and refuses 1001', () => {
+    expect(createQuoteRequestSchema.parse({ items: items(1000) }).items).toHaveLength(1000);
+    expect(() => createQuoteRequestSchema.parse({ items: items(1001) })).toThrow();
   });
 
-  it('patchQuoteRequestSchema accepts 200 items and refuses 201', () => {
-    expect(patchQuoteRequestSchema.parse({ items: items(200) }).items).toHaveLength(200);
-    expect(() => patchQuoteRequestSchema.parse({ items: items(201) })).toThrow();
+  it('patchQuoteRequestSchema accepts 1000 items and refuses 1001', () => {
+    expect(patchQuoteRequestSchema.parse({ items: items(1000) }).items).toHaveLength(1000);
+    expect(() => patchQuoteRequestSchema.parse({ items: items(1001) })).toThrow();
   });
 
   it('createQuoteRequestSchema is not strict: an unknown line or body key is stripped, not refused', () => {
@@ -513,7 +515,7 @@ describe('quote PDF — the remembered template and the choices (T020)', () => {
     const data = {
       generatedAt: AT,
       quote: {
-        id: ID(1), businessId: 'QR-1', status: 'pending', revisionNumber: 1, createdAt: AT, submittedAt: null,
+        id: ID(1), businessId: 'QR-1', status: 'pending', revisionNumber: 1, createdAt: AT, issuedAt: AT, submittedAt: null,
         approvedAt: null, expiresAt: null, headerNote: null, taxRate: 0.23, currency: 'PLN',
       },
       channel: null,

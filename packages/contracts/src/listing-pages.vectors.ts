@@ -104,6 +104,7 @@ export const DEFAULT_LISTING_ORDER_VECTORS: readonly { readonly sort: string | u
   { sort: '-name', expected: false },
   { sort: 'price', expected: false },
   { sort: '-price', expected: false },
+  { sort: '-rating', expected: false },
   { sort: '', expected: true },
   { sort: 'createdAt', expected: true },
   { sort: 'bogus', expected: true },

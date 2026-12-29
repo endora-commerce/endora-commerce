@@ -1641,7 +1641,9 @@ they are, with the same props. The four PIM modules render their protection togg
 - **FR-092**: `label`, `help` and `placeholder` MUST be per-language maps over the supported admin
   languages (`en`, `pl`), all present. Each is at most 200 characters, and `help` follows the
   280-character budget. For a language added to the platform later, the field falls back to the code
-  value, or to core. It never falls back to another language.
+  value, or to core. It never falls back to another language. *Amended by issue #2599: the map takes
+  any translation language, only `en` is required, and a reader whose language has no text sees the
+  English one (`pickOperatorText`) before the code value.*
 - **FR-093**: Writes MUST be Commands: `custom_fields.form_layout.set` (one form, a batch of fields)
   and `custom_fields.form_layout.reset` (one form, some or all fields). Both MUST be reversible
   (pre-state captured per row in an operation row, undo with a conflict report through

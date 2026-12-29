@@ -23,10 +23,12 @@ const basket = (
   customerAccountId: string | null,
   approvalStatus: CartApprovalStatus,
   approvedContentsCurrent = true,
+  withinLimit: () => Promise<boolean> = async () => false,
 ) => ({
   cart: { customerAccountId, approvalStatus },
   organizationId: ORG,
   approvedContentsCurrent,
+  withinLimit,
 });
 
 /**
@@ -60,6 +62,22 @@ describe('basketAwaitsApproval', () => {
     for (const status of ['not_required', 'pending'] as const) {
       expect(await basketAwaitsApproval(reads(), basket(TRUSTED, status))).toBe(false);
     }
+  });
+
+  // `specs/225-cart-approval-limit/` FR-012, FR-014.
+  it('a basket the Organization’s limit covers awaits none, unless it already waits', async () => {
+    const covered = async (): Promise<boolean> => true;
+    expect(await basketAwaitsApproval(reads(), basket(MEMBER, 'not_required', true, covered))).toBe(false);
+    expect(await basketAwaitsApproval(reads(), basket(MEMBER, 'approved', false, covered))).toBe(false);
+    expect(await basketAwaitsApproval(reads(), basket(MEMBER, 'pending', true, covered))).toBe(true);
+  });
+
+  it('asks for the limit only when it decides', async () => {
+    const withinLimit = vi.fn(async () => true);
+    await basketAwaitsApproval(reads(), basket(MEMBER, 'approved', true, withinLimit));
+    await basketAwaitsApproval(reads(), basket(MEMBER, 'pending', true, withinLimit));
+    await basketAwaitsApproval(reads(), basket(TRUSTED, 'not_required', true, withinLimit));
+    expect(withinLimit).not.toHaveBeenCalled();
   });
 
   it('judges the basket owner in the basket’s Organization', async () => {

@@ -19,6 +19,7 @@ import {
   ENTITY_EXTENSIONS_INPUT_KEY,
   EntityExtensionsInputSchema,
   ExtensionsQuerySchema,
+  RecordHistoryQuerySchema,
   validateCustomerVatRequestSchema,
   ERROR_CODES,
   isCustomFieldFilterUnavailableFailure,
@@ -40,6 +41,7 @@ import {
   type ImpersonationPort,
   type OrderListPort,
   type OrganizationRoleReadPort,
+  type PermissionReadPort,
   type RfqCustomerPort,
   type VatValidator,
   isUuidShape,
@@ -47,6 +49,8 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
+import { createCustomFieldsReadCheck, readCustomerHistory, type CustomerHistoryDeps } from './services/customer-history.js';
 import type { CustomerModerationService } from './services/customer-moderation-service.js';
 import type { CustomerAdminQueryService } from './services/customer-admin-query-service.js';
 import type { CustomerOrgAssignmentService } from './services/customer-org-assignment-service.js';
@@ -192,6 +196,10 @@ export interface CustomersAdminDeps {
    */
   orderList: OrderListPort;
   rfqService: RfqCustomerPort;
+  /** What the change history is read from (issue #3627); every port is resolved per call. */
+  history: Omit<CustomerHistoryDeps, 'mayReadCustomFields'> & {
+    readonly permissions: Pick<PermissionReadPort, 'listPermissions'>;
+  };
   /** `customer_accounts`' register of consents to e-mails (issue #2986). */
   communicationConsents: Pick<CommunicationConsentPort, 'history'>;
   vatValidator: VatValidator;
@@ -244,6 +252,7 @@ export async function registerCustomersAdminRoutes(
   const { requireAdmin, resolveModerationActor, moderationService } = deps;
   const { impersonationService, queryService, accounts, accountWrites } = deps;
   const customFieldValues = deps.customFieldValues;
+  const mayReadCustomFields = createCustomFieldsReadCheck(deps.history.permissions);
 
   /**
    * The guard chain of every `/api/v1/admin/customers/:id…` route: the
@@ -694,6 +703,30 @@ export async function registerCustomersAdminRoutes(
       await resolveModerationActor(request);
       const data = await deps.communicationConsents.history(request.params.id, await request.responseLanguage());
       return reply.header('Cache-Control', 'private, no-store').send({ data });
+    },
+  );
+
+  // The change history (issue #3627). Under the code and the reach of the customer's page, deliberately
+  // not `audit_log:read`: whoever may open the page may read what happened to the account.
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/customers/:id/history',
+    { preHandler: forCustomerSubResource('customers:read') },
+    async (request, reply) => {
+      const query = RecordHistoryQuerySchema.parse(request.query ?? {});
+      const { adminUserId } = await resolveModerationActor(request);
+      const page = await readCustomerHistory(
+        {
+          auditLog: deps.history.auditLog,
+          adminUsers: deps.history.adminUsers,
+          valueChanges: deps.history.valueChanges,
+          customerGroups: deps.history.customerGroups,
+          mayReadCustomFields: () => mayReadCustomFields(adminUserId),
+        },
+        request.params.id,
+        query,
+        { limitedReach: orgConstraintFor().kind !== 'all' },
+      );
+      return reply.header('Cache-Control', 'private, no-store').send(page);
     },
   );
 

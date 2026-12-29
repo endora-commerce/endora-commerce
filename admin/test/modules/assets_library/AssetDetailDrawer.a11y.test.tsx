@@ -183,7 +183,7 @@ describe('AssetDetailDrawer — focus', () => {
     await user.click(within(dialog).getByRole('button', { name: en('detail.previous.restore') }));
     await screen.findByText("Someone else changed this asset's file since you opened it.");
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: en('detail.previous.restore') }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: en('detail.previous.restore') })));
   });
 
   it('marks the confirming button busy, not disabled, while its own request is in flight', async () => {

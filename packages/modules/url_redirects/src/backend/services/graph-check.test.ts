@@ -646,7 +646,13 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
         allowedHosts: ALLOWED,
       });
     };
-    const left = { ruleId: 'K', code: 'KEEP_REMAINDER_CHAIN_LEFT', via: ['Y'] };
+    const left = {
+      ruleId: 'K',
+      code: 'KEEP_REMAINDER_CHAIN_LEFT',
+      via: ['Y'],
+      left: { source: '/old', languageCode: null },
+      exposedBy: ['C'],
+    };
 
     it.each(['move', 'disable', 'delete'] as const)('warns when C answered K’s bare source (%s), and refuses nothing', async (change) => {
       // K keep-the-rest /old → /mid, Y exact /mid → /new, C exact /old → /new: without C, the bare /old takes two hops.
@@ -665,6 +671,32 @@ describe('checkRuleGraph (213 T017, research R-12)', () => {
       const report = await removing(rules, 'delete');
       expect(report.warnings).toEqual([left]);
       expect(report.chains).toEqual([]);
+    });
+
+    it('names only the removed rule that answered for the one left (T140)', async () => {
+      const stored = [rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('C', '/old', '/new'), rule('D', '/other', '/new')];
+      const report = await checkRuleGraph({
+        changed: [],
+        previous: stored.filter((r) => r.id === 'C' || r.id === 'D'),
+        removed: ['C', 'D'],
+        store: memoryGraphStore(stored),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(report.warnings).toEqual([left]);
+    });
+
+    it('warns of nothing when the rule left is removed with it (T140)', async () => {
+      const stored = [rule('K', '/old', '/mid', keep), rule('Y', '/mid', '/new'), rule('C', '/old', '/new')];
+      const report = await checkRuleGraph({
+        changed: [],
+        previous: stored.filter((r) => r.id !== 'Y'),
+        removed: ['C', 'K'],
+        store: memoryGraphStore(stored),
+        channels: CHANNELS,
+        allowedHosts: ALLOWED,
+      });
+      expect(report.warnings).toEqual([]);
     });
 
     it('warns of nothing when the next rule keeps the rest too, or another rule still answers the bare source', async () => {

@@ -24,6 +24,8 @@ vi.mock('@endora-commerce/admin-kit/components', async () => ({
   useChannelLanguages: () => ({ languages: ['en-US', 'pl-PL'] }),
 }));
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div />,
   EmailSubjectWithVariables: ({ value }: { value: string }): ReactNode => <input aria-label="subject" value={value} readOnly />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,
@@ -105,6 +107,22 @@ describe('CampaignEditor — audience filters', () => {
     expect(byChannel()).toBeNull();
     expect(screen.queryByText(OPEN)).toBeNull();
     expect(byLanguage()).toBeEnabled();
+  });
+
+  it.each([
+    ['in a shop with one', ready({ id: PL, label: 'Poland' })],
+    ['while the channels load', { status: 'loading', retry: () => undefined, channels: [] }],
+    ['when they were not read', { status: 'error', retry: () => undefined, channels: [] }],
+  ])('shows a channel that is set, and takes it off: %s', async (_when, options) => {
+    const user = userEvent.setup();
+    api.channels.mockReturnValue(options);
+    await open(detail({ salesChannelId: PL }));
+    const field = screen.getByRole('combobox', { name: en['campaign.field.salesChannel'] });
+    expect(field).toHaveValue(PL);
+    await user.selectOptions(field, '');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(api.update).toHaveBeenCalled());
+    expect(api.update.mock.calls[0]![1]).toMatchObject({ salesChannelId: null });
   });
 
   it('counts the audience as it is chosen, before it is saved, and names who is left out', async () => {

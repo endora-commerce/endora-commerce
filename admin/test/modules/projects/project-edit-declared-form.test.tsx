@@ -224,7 +224,7 @@ describe('the Project page — the declared form project.edit', () => {
     await userEvent.click(await slotPencil());
     fireEvent.change(await screen.findByLabelText('ERP project code'), { target: { value: 'bad' } });
     await save();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Use the ERP format.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Use the ERP format.'));
     expect(screen.getByLabelText('ERP project code')).toHaveValue('bad');
     expect(screen.getByLabelText('ERP project code')).toHaveAttribute('aria-invalid', 'true');
   });
@@ -262,7 +262,7 @@ describe('the Project page — the declared form project.edit', () => {
     );
     fireEvent.change(await screen.findByLabelText('ERP project code'), { target: { value: 'E-2' } });
     await save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(en('inlineEdit.conflict'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(en('inlineEdit.conflict')));
     await userEvent.click(screen.getByRole('button', { name: core('common.action.cancel') }));
     expect(await screen.findByText('E-9')).toBeInTheDocument();
   });
@@ -274,7 +274,7 @@ describe('the Project page — the declared form project.edit', () => {
     current = detail({ description: 'Changed by somebody else.', version: 4 });
     fireEvent.change(screen.getByLabelText(en('overview.startOn')), { target: { value: '12/01/2026' } });
     await save();
-    expect(await screen.findByRole('alert')).toHaveTextContent(en('inlineEdit.conflict'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(en('inlineEdit.conflict')));
     // The draft is kept; the newer read is on screen around it.
     // The kit's DateInput (#1881): the kept draft is shown in the admin UI language.
     expect(screen.getByRole('textbox', { name: en('overview.startOn') })).toHaveValue('12/01/2026');

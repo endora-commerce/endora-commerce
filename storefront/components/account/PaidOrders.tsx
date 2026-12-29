@@ -11,6 +11,7 @@ import { codeLabel } from '../../lib/account/labels';
 import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
 import { publicApiBaseUrl } from '../../lib/env.mjs';
 import { TableScroll } from '../TableScroll';
+import { formatDay, formatDayAndTime } from '../../lib/i18n/moment';
 
 /**
  * `specs/182-related-payers/` US3 — *Orders we pay for*, the payer's read-only view of the
@@ -39,7 +40,7 @@ export function paidOrderInvoiceDownloadUrl(orderId: string, invoiceId: string):
   return `${publicApiBaseUrl()}/api/v1/account/paid-orders/${orderId}/invoices/${invoiceId}/pdf`;
 }
 
-export function PaidOrdersTable({ orders, locale }: { orders: readonly PaidOrderSummary[]; locale: string }): ReactNode {
+export function PaidOrdersTable({ orders, locale, timeZone }: { orders: readonly PaidOrderSummary[]; locale: string; timeZone: string }): ReactNode {
   const t = tForLocale(locale);
   if (orders.length === 0) return <p>{t('account.paidOrders.empty')}</p>;
   return (
@@ -64,7 +65,7 @@ export function PaidOrdersTable({ orders, locale }: { orders: readonly PaidOrder
                 </LocalizedLink>
               </td>
               <td>{o.buyerName}</td>
-              <td>{new Date(o.placedAt).toLocaleDateString(locale)}</td>
+              <td>{formatDay(o.placedAt, locale, timeZone)}</td>
               <td>{o.statusLabel}</td>
               <td>{codeLabel(t, 'account.paymentStatus', o.paymentStatus)}</td>
               <td className="text-right">{formatMoney(o.total, o.currency, locale)}</td>
@@ -77,9 +78,10 @@ export function PaidOrdersTable({ orders, locale }: { orders: readonly PaidOrder
 }
 
 /** FR-071 — read-only: what the payer pays and is invoiced for, and no buyer action. */
-export function PaidOrderDetailView({ order, locale, side = 'net' }: {
+export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
   order: PaidOrderDetail;
   locale: string;
+  timeZone: string;
   /** The side the shop shows this buyer prices on. */
   side?: 'net' | 'gross';
 }): ReactNode {
@@ -121,7 +123,7 @@ export function PaidOrderDetailView({ order, locale, side = 'net' }: {
             </tr>
             <tr>
               <th scope="row">{t('account.order.status.placed')}</th>
-              <td>{new Date(order.placedAt).toLocaleString(locale)}</td>
+              <td>{formatDayAndTime(order.placedAt, locale, timeZone)}</td>
             </tr>
             <tr>
               <th scope="row">{t('account.paidOrders.deliveryMethod')}</th>

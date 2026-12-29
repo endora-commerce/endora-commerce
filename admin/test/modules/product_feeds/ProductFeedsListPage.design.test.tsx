@@ -89,6 +89,8 @@ function feed(over: Partial<ProductFeedDto> = {}): ProductFeedDto {
     selectionRule: { kind: 'all' },
     schedule: null,
     enabled: true,
+    earlyRunOnChange: false,
+    waitingChange: null,
     token: { status: 'active' },
     lastRun: null,
     nextRunAt: null,

@@ -4,10 +4,14 @@
 // `@endora-commerce/contracts/assets-library`. Components consume this rather than
 // touching `apiClient` directly.
 
-import { ApiError, apiBaseUrl, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, getBlob } from '@endora-commerce/admin-kit/lib';
 import type {
+  AssetAccessCounts,
   AssetDetail,
   AssetFolder,
+  AssetQrCodeCheckResult,
+  AssetQrCodeFormat,
+  AssetQrCodeState,
   AssetSummary,
   CreateFolderRequest,
   DeleteFolderRequest,
@@ -145,6 +149,38 @@ export const assetsLibraryClient = {
   async removePermalink(id: string): Promise<AssetDetail> {
     const out = await apiClient.delete<{ data: AssetDetail }>(`/api/v1/admin/assets/${encodeURIComponent(id)}/permalink`);
     return out.data;
+  },
+
+  // — QR code and openings (`specs/225-asset-qr-codes/`) -------------------
+
+  async getQrCode(id: string): Promise<AssetQrCodeState> {
+    return (await apiClient.get<{ data: AssetQrCodeState }>(`/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code`)).data;
+  },
+
+  /** Makes the code; asked again it answers the one there is. */
+  async createQrCode(id: string): Promise<AssetQrCodeState> {
+    return (await apiClient.post<{ data: AssetQrCodeState }>(`/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code`, {}))
+      .data;
+  },
+
+  /** The image of the code with one channel's domain. */
+  async getQrCodeImage(id: string, channelId: string, format: AssetQrCodeFormat): Promise<Blob> {
+    const query = new URLSearchParams({ channelId, format });
+    return (await getBlob(`/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code/image?${query.toString()}`)).blob;
+  },
+
+  /** Has the server open the code's address once and say what the shop answered. */
+  async checkQrCode(id: string, channelId: string): Promise<AssetQrCodeCheckResult> {
+    const out = await apiClient.post<{ data: { result: AssetQrCodeCheckResult } }>(
+      `/api/v1/admin/assets/${encodeURIComponent(id)}/qr-code/check`,
+      { channelId },
+    );
+    return out.data.result;
+  },
+
+  async getAccessCounts(id: string): Promise<AssetAccessCounts> {
+    return (await apiClient.get<{ data: AssetAccessCounts }>(`/api/v1/admin/assets/${encodeURIComponent(id)}/access-counts`))
+      .data;
   },
 
   // — Folders --------------------------------------------------------------

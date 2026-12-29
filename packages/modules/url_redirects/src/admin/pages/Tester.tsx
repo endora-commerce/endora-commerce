@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'r
 import { Download, Play, Square } from 'lucide-react';
 import {
   csvCell,
+  csvDownload,
   neutraliseSpreadsheetCell,
   URL_REDIRECT_TEST_RESULTS_CSV_COLUMNS,
   type UrlRedirectChannelStatus,
@@ -94,7 +95,7 @@ export function simulateCsv(rows: readonly UrlRedirectSimulatedRow[]): string {
     ];
     lines.push(cells.map((cell) => csvCell(cell)).join(','));
   }
-  return `${lines.join('\n')}\n`;
+  return csvDownload(`${lines.join('\n')}\n`);
 }
 
 function downloadText(name: string, text: string): void {

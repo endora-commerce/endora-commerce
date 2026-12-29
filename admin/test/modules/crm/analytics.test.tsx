@@ -125,10 +125,34 @@ const AVERAGE: OpportunityAverageValueRow[] = [
   { currency: 'PLN', average: '1675.00', count: 4 },
 ];
 
+const NOTHING = { count: 0, values: [] };
+const NO_STALLS_NOW = {
+  groupBy: 'status',
+  rows: [],
+  totals: { stalled: NOTHING, overdue: NOTHING, both: { count: 0 } },
+  truncated: false,
+};
+const NO_STALL_TREND = { bucket: 'day', firstRecordedAt: null, rows: [] };
+const NO_STALL_OUTCOMES = {
+  groupBy: 'status',
+  rows: [],
+  totals: { won: NOTHING, lost: NOTHING, closed: NOTHING, movedOn: NOTHING, stillStalled: NOTHING },
+  truncated: false,
+};
+
 /** The zone the server says it counted in (issue #475); a test may move it. */
 let reportingZone = 'UTC';
 
-type Figure = 'handling-time' | 'time-in-status' | 'rep-effectiveness' | 'top-opportunities' | 'average-value';
+type Figure =
+  | 'handling-time'
+  | 'time-in-status'
+  | 'rep-effectiveness'
+  | 'top-opportunities'
+  | 'average-value'
+  // `specs/224-crm-stalled-opportunities/` — the stall section, judged in `stall-analytics.test.tsx`.
+  | 'stalled-now'
+  | 'stall-trend'
+  | 'stall-outcomes';
 let answers: Record<Figure, () => Promise<unknown>>;
 
 const figureOf = (path: string): Figure | null =>
@@ -154,6 +178,9 @@ beforeEach(() => {
     'rep-effectiveness': () => Promise.resolve({ data: REPS, timeZone: reportingZone }),
     'top-opportunities': () => Promise.resolve({ data: TOP, timeZone: reportingZone }),
     'average-value': () => Promise.resolve({ data: AVERAGE, timeZone: reportingZone }),
+    'stalled-now': () => Promise.resolve({ data: NO_STALLS_NOW, timeZone: reportingZone }),
+    'stall-trend': () => Promise.resolve({ data: NO_STALL_TREND, timeZone: reportingZone }),
+    'stall-outcomes': () => Promise.resolve({ data: NO_STALL_OUTCOMES, timeZone: reportingZone }),
   };
   getSpy.mockImplementation((path: string) => {
     const lookup = crmLookupResponse(path);

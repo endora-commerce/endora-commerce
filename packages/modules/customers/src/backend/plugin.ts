@@ -209,6 +209,8 @@ export interface CustomersModuleOptions {
   rfqService: RfqCustomerPort;
   /** `customer_accounts`' consent register, for the customer's record (issue #2986). */
   communicationConsentPort: Pick<CommunicationConsentPort, 'history'>;
+  /** What the customer's change history is read from (issue #3627). */
+  history: CustomersAdminDeps['history'];
   /**
    * The platform-owned audit redaction (issue #844): the retention sweep
    * erases the anonymised subject's audit history through it.
@@ -347,6 +349,8 @@ export function customersModule(options: CustomersModuleOptions): {
     {
       redaction: options.auditRedactionService,
       addressReads: options.addressReadPort,
+      // Issue #3585 — the personal organization of an account anonymized under older rules.
+      organizations: options.organizationDetailsPort,
     },
   );
   const presenceService = new CustomerPresenceService(
@@ -395,6 +399,7 @@ export function customersModule(options: CustomersModuleOptions): {
       cartQueryService: options.cartQueryPort,
       orderList: options.orderList,
       rfqService: options.rfqService,
+      history: options.history,
       communicationConsents: options.communicationConsentPort,
       vatValidator: options.vatValidator,
       impersonationService: options.impersonationPort,

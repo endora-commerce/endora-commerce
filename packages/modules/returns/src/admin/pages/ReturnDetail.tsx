@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
+import { AlertTriangle, ExternalLink, FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
 import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
@@ -8,10 +8,16 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
-import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
+import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
+import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
+import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
+import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
   DeductionKindField,
@@ -154,6 +160,8 @@ export function ReturnDetail(): ReactNode {
   const [orderNumber, setOrderNumber] = useState<string | null | undefined>(undefined);
   const [prefill, setPrefill] = useState<SettlementPrefill | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The returns whose unconfirmed refunds left no room for this one (issue #3419). */
+  const [heldBy, setHeldBy] = useState<string[]>([]);
   // The case could not be loaded and the API said nothing: the message is the screen's own,
   // translated at render so `refresh` does not depend on the bundle.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -168,6 +176,8 @@ export function ReturnDetail(): ReactNode {
   const [rejecting, setRejecting] = useState(false);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const focusOnceRendered = useFocusOnceRendered();
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -224,6 +234,7 @@ export function ReturnDetail(): ReactNode {
 
   const refresh = useCallback(async (): Promise<void> => {
     setError(null);
+    setHeldBy([]);
     setLoadFailed(false);
     try {
       const [detail, graph, ship] = await Promise.all([
@@ -551,9 +562,22 @@ export function ReturnDetail(): ReactNode {
       />
 
       {(error || loadFailed) && (
-        <Alert variant="destructive">
-          <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
-        </Alert>
+        <div ref={errorRef} tabIndex={-1} className="focus:outline-none">
+          <Alert variant="destructive">
+            <AlertDescription>{error ?? tr('detail.loadFailed')}</AlertDescription>
+          </Alert>
+        </div>
+      )}
+      <HeldByUnconfirmedRefunds caseIds={heldBy} />
+      {rc.reimbursement && (
+        <ReimbursementCard
+          caseId={id}
+          submittedAt={rc.submittedAt}
+          marked={rc.withdrawalMark !== undefined}
+          reimbursement={rc.reimbursement}
+          canWrite={canWrite}
+          onChanged={refresh}
+        />
       )}
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
       {(canWrite || hasGuestActions) && (
@@ -643,7 +667,7 @@ export function ReturnDetail(): ReactNode {
           <CardTitle>{tr('detail.caseCard')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
             <dd>{formatDateTime(rc.submittedAt, language)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
@@ -667,6 +691,9 @@ export function ReturnDetail(): ReactNode {
             )}
             {rc.kind === 'return' && rc.orderId && (
               <DeliveryRefusedField rc={rc} closed={statusIsTerminal} onChanged={deliveryRefusedChanged} onError={setError} />
+            )}
+            {rc.kind === 'return' && rc.orderId && (
+              <ConsumerWithdrawalMark rc={rc} closed={statusIsTerminal} onChanged={refresh} />
             )}
           </dl>
         </CardContent>
@@ -719,6 +746,22 @@ export function ReturnDetail(): ReactNode {
       <AttachmentsCard rc={rc} />
       {(rc.acceptedClauses ?? []).length > 0 && <AcceptedClausesCard rc={rc} />}
 
+      {rc.orderId && (
+        <ClosedCaseRefundCard
+          caseId={id}
+          revision={rc}
+          orderId={rc.orderId}
+          canWrite={canWrite}
+          settledAs={
+            rc.resolutionType === 'settled_outside'
+              ? tr('settlement.settledOutside')
+              : rc.resolutionType
+                ? t(`returns.detail.resolution.${rc.resolutionType}`)
+                : returnStatusName(statuses.find((s) => s.code === rc.statusCode) ?? { code: rc.statusCode, name: {} }, language)
+          }
+        />
+      )}
+
       {/* Settlement (when received); one that was started is only finished (issue #2903). */}
       {prefill?.decision && !settlingAnew && (
         <UnfinishedSettlementCard
@@ -742,13 +785,33 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
-          onFailed={async (message) => {
+          onTakenBack={async () => {
+            setError(null);
+            await refresh();
+            actionsStatus.show(tr('detail.takeBack.done'));
+            // The form that was sent is gone, so focus goes to what can be done now.
+            requestAnimationFrame(() => actionsCardRef.current?.focus());
+          }}
+          onReread={async (message) => {
+            const reread = await returnsClient.settlementPrefill(id).catch(() => null);
+            // The form stays, and says why it was refused.
+            if (!reread || (reread.decision && reread.refundUnconfirmed?.notMade === 'allowed')) {
+              if (reread) setPrefill(reread);
+              return;
+            }
+            // Finished or reported meanwhile: the form goes, so the page says why.
+            await refresh();
+            focusOnceRendered(() => errorRef.current);
+            setError(message);
+          }}
+          onFailed={async (message, err) => {
             // Taken back: the case is settled anew, and the refusal says why.
             const reread = await returnsClient.settlementPrefill(id).catch(() => null);
             if (reread?.decision) setPrefill(reread);
             if (!reread || reread.decision) return;
             await refresh();
             setError(message);
+            setHeldBy(heldByReturns(err));
           }}
         />
       )}
@@ -898,6 +961,30 @@ export function ReturnDetail(): ReactNode {
                     <TableCell>
                       {it.productName}
                       {notReturnableItemIds.has(it.returnCaseItemId) ? notReturnableBadge : null}
+                      {it.earlierComplaints && (
+                        <div
+                          id={`earlier-complaints-${it.returnCaseItemId}`}
+                          className="mt-1 flex gap-1.5 text-xs text-[var(--warn-soft-fg)]"
+                        >
+                          <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                          <div className="space-y-1">
+                            {it.earlierComplaints.map((c) => (
+                              <p key={c.returnCaseId} className="font-medium">
+                                {/* A new tab: this form keeps what was typed into it. */}
+                                <Link to={`/returns/${c.returnCaseId}`} target="_blank" rel="noopener" className="underline underline-offset-2">
+                                  {tr('detail.settlement.earlierComplaint', {
+                                    reference: c.reference,
+                                    amount: formatMoney(c.amount, rc.currency),
+                                  })}
+                                  <ExternalLink aria-hidden="true" className="ml-1 inline size-3 align-[-1px]" />
+                                  <span className="sr-only"> {tr('detail.settlement.opensInNewTab')}</span>
+                                </Link>
+                              </p>
+                            ))}
+                            <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                          </div>
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
                     <TableCell>
@@ -906,6 +993,7 @@ export function ReturnDetail(): ReactNode {
                         step="0.01"
                         min="0"
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
+                        aria-describedby={it.earlierComplaints ? `earlier-complaints-${it.returnCaseItemId}` : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onChange={(e) =>
@@ -1034,6 +1122,7 @@ export function ReturnDetail(): ReactNode {
                 <Alert variant="warning">
                   <AlertDescription>{tr('detail.refundUnconfirmed.warning')}</AlertDescription>
                 </Alert>
+                <OtherPaymentsReported payments={prefill.refundUnconfirmed.reportedOnOtherPayments} />
                 {!settlingAnew && resolution === 'refund' && (
                   <>
                     <label className="flex items-center gap-2 text-sm" htmlFor="refundMade">
@@ -1108,8 +1197,8 @@ export function ReturnDetail(): ReactNode {
                     const said = declaredOf(it);
                     const part = !said.kind ? 'kind' : !said.reason?.trim() ? 'reason' : null;
                     if (part) {
+                      focusOnceRendered(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current);
                       setDeductionMissing({ itemId: it.returnCaseItemId, part });
-                      requestAnimationFrame(() => (part === 'kind' ? deductionKindRef : deductionReasonRef).current?.focus());
                       return;
                     }
                   }
@@ -1164,6 +1253,7 @@ export function ReturnDetail(): ReactNode {
                     // Issue #2819 — the platform issued the order's VAT invoice
                     // after the form was opened: the option is re-read, and fixed on.
                     const correctionRefused = correctiveInvoiceRequiredRefusal(err, tr);
+                    setHeldBy(heldByReturns(err));
                     if (correctionRefused) void rereadCorrectionRule();
                     setError(
                       correctionRefused ??
@@ -1200,6 +1290,10 @@ export function ReturnDetail(): ReactNode {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {rc.refundPayout && (
+        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} canWrite={canWrite} onChanged={refresh} />
       )}
 
       {/*

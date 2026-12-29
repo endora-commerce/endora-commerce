@@ -16,8 +16,6 @@ import { VariantPicker } from '../../components/VariantPicker';
 const labels = {
   heading: 'Variants',
   sku: 'SKU',
-  stockLevel: 'In stock',
-  outOfStock: 'Out of stock',
   selectThisVariant: 'Currently selected',
 } as const;
 
@@ -64,21 +62,16 @@ describe('VariantPicker — SSR contract', () => {
     expect(aMatch?.[0] ?? '').toContain('href="/p/widget?variant=WID-A"');
   });
 
-  it('marks out-of-stock variants with aria-disabled and the localized label', () => {
-    const html = renderToString(
-      <VariantPicker
-        productSlug="widget"
-        variants={[
-          { id: 'a', sku: 'WID-OOS', variantAttributeValues: {}, stockLevel: 0 },
-          { id: 'b', sku: 'WID-OK', variantAttributeValues: {}, stockLevel: 5 },
-        ]}
-        labels={labels}
-      />,
-    );
-    expect(html).toContain('aria-disabled="true"');
-    expect(html.match(/aria-disabled="true"/g)?.length ?? 0).toBe(1);
-    expect(html).toContain('Out of stock');
-    expect(html).toContain('In stock: 5');
+  it('says nothing about stock, not even for a record that carries a level (#3558)', () => {
+    // The level on the product record is not the inventory: every variant without one read as
+    // sold out. The stock is said by the page, from the inventory.
+    const variants = [
+      { id: 'a', sku: 'WID-A', variantAttributeValues: {}, stockLevel: 0 },
+      { id: 'b', sku: 'WID-B', variantAttributeValues: {}, stockLevel: 5 },
+    ] as unknown as Parameters<typeof VariantPicker>[0]['variants'];
+    const html = renderToString(<VariantPicker productSlug="widget" variants={variants} labels={labels} />);
+    expect(html).not.toContain('aria-disabled');
+    expect(html).not.toMatch(/stock/i);
   });
 
   it('never shows a variant price_override, which is never charged (D-287 P0)', () => {

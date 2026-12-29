@@ -1,3 +1,4 @@
+import { plainTextToInlineRichText } from '@endora-commerce/contracts';
 import { supportedLanguageOf, type SupportedLanguage } from '@endora-commerce/contracts/platform-language';
 
 /**
@@ -27,10 +28,12 @@ export const PAGE_BUILDER_CONTENT_DEFAULTS = {
   en: {
     'readMore.summary': 'Read more',
     'latestPosts.readMoreLabel': 'Read more',
+    'heading.text': 'Section heading',
   },
   pl: {
     'readMore.summary': 'Czytaj więcej',
     'latestPosts.readMoreLabel': 'Czytaj więcej',
+    'heading.text': 'Nagłówek sekcji',
   },
 } as const satisfies Record<SupportedLanguage, Record<string, string>>;
 
@@ -95,7 +98,8 @@ export type ContentDefaultPropsMap = Readonly<Record<string, Readonly<Record<str
  * `defaultProps` outside React, so the host applies this to the config it
  * builds rather than through `PageBuilderContentLocaleProvider`. A
  * block the map names and the config does not offer is skipped; the input is
- * not changed. `contentDefault` is the host's lookup, the `core` bundle in
+ * not changed. A prop whose English default is inline rich text stays one.
+ * `contentDefault` is the host's lookup, the `core` bundle in
  * `locale` (issue #2557); without one, the table answers.
  */
 export function withContentDefaultProps<C extends { components: Record<string, unknown> }>(
@@ -110,7 +114,10 @@ export function withContentDefaultProps<C extends { components: Record<string, u
     const component = components[name] as { defaultProps?: Record<string, unknown> } | undefined;
     if (!component) continue;
     const defaults: Record<string, unknown> = { ...component.defaultProps };
-    for (const [prop, key] of Object.entries(props)) defaults[prop] = lookup(key);
+    for (const [prop, key] of Object.entries(props)) {
+      const rich = typeof defaults[prop] === 'object' && defaults[prop] !== null;
+      defaults[prop] = rich ? plainTextToInlineRichText(lookup(key)) : lookup(key);
+    }
     components[name] = { ...component, defaultProps: defaults };
   }
   return { ...config, components };

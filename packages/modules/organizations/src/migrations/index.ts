@@ -50,6 +50,8 @@ import { Migration20261224T141309OrganizationsPersonalVatStatus } from './202612
 import { Migration20261224T230137OrganizationsRegisteredSalesChannel } from './20261224T230137_organizations_registered_sales_channel.js';
 import { Migration20261225T191800OrganizationsVerificationTokenRecipient } from './20261225T191800_organizations_verification_token_recipient.js';
 import { Migration20261227T213000OrganizationsTaxIdRetry } from './20261227T213000_organizations_tax_id_retry.js';
+import { Migration20261228T055245OrganizationsValueChanges } from './20261228T055245_organizations_value_changes.js';
+import { Migration20261228T165759OrganizationsRoleNameCanonical } from './20261228T165759_organizations_role_name_canonical.js';
 
 export const migrations = [
   Migration20260424T205317OrganizationsInit,
@@ -80,6 +82,8 @@ export const migrations = [
   Migration20261224T230137OrganizationsRegisteredSalesChannel,
   Migration20261225T191800OrganizationsVerificationTokenRecipient,
   Migration20261227T213000OrganizationsTaxIdRetry,
+  Migration20261228T055245OrganizationsValueChanges,
+  Migration20261228T165759OrganizationsRoleNameCanonical,
 ];
 
 export {
@@ -111,4 +115,6 @@ export {
   Migration20261224T230137OrganizationsRegisteredSalesChannel,
   Migration20261225T191800OrganizationsVerificationTokenRecipient,
   Migration20261227T213000OrganizationsTaxIdRetry,
+  Migration20261228T055245OrganizationsValueChanges,
+  Migration20261228T165759OrganizationsRoleNameCanonical,
 };

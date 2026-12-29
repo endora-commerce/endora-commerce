@@ -50,7 +50,7 @@ describe('nextApprovalState', () => {
   it('buyer_mutation re-arms only an approved cart', () => {
     expect(nextApprovalState('approved', 'buyer_mutation')).toEqual({
       ok: true,
-      next: 'pending',
+      next: 'not_required',
     });
     for (const from of ['not_required', 'pending'] as const) {
       expect(nextApprovalState(from, 'buyer_mutation')).toEqual({

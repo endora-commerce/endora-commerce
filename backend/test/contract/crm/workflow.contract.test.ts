@@ -61,6 +61,7 @@ describe('crm workflow configuration (contract)', () => {
     it.each([
       ['POST', '/statuses', { code: 'gated', defaultName: 'Gated', kind: 'open' }],
       ['PATCH', '/statuses/qualified', { defaultName: 'Renamed' }],
+      ['PATCH', '/statuses/qualified', { stallThresholdDays: 7 }],
       ['DELETE', '/statuses/qualified', undefined],
       ['PUT', '/transitions', { add: [{ fromStatusCode: 'new', toStatusCode: 'proposal' }] }],
       ['PUT', '/order-status-mappings', { mappings: [] }],
@@ -80,6 +81,7 @@ describe('crm workflow configuration (contract)', () => {
       const current = await workflow();
       expect(current.statuses.map((status) => status.code)).not.toContain('gated');
       expect(current.statuses.find((status) => status.code === 'qualified')?.defaultName).toBe('Qualified');
+      expect(current.statuses.find((status) => status.code === 'qualified')?.stallThresholdDays).toBeNull();
       expect(current.transitions).not.toContainEqual({ fromStatusCode: 'new', toStatusCode: 'proposal' });
       expect(current.valueCountingStatuses).toEqual({ order: [], quoteRequest: [] });
       expect(current.statuses.map((status) => status.code).slice(0, 2)).toEqual(['new', 'qualified']);
@@ -200,6 +202,10 @@ describe('crm workflow configuration (contract)', () => {
         isInitial: false,
         weight: 50,
         color: '#0ea5e9',
+        // `specs/224-crm-stalled-opportunities/` §1 — none set.
+        stallThresholdDays: null,
+        stallThresholdSetAt: null,
+        winProbability: null,
         inUseCount: 0,
       });
     });
@@ -304,6 +310,148 @@ describe('crm workflow configuration (contract)', () => {
         details: { rule: 'closed_kind_not_offered' },
       });
       expect((await workflow()).statuses.find((status) => status.code === 'in_delivery')?.kind).toBe('open');
+    });
+  });
+
+  // `specs/224-crm-stalled-opportunities/` §1 — the idle threshold and the win probability.
+  describe('the idle threshold and the win probability of a status (feature 224)', () => {
+    afterAll(async () => {
+      await call('PATCH', '/statuses/proposal', { stallThresholdDays: null, winProbability: null });
+    });
+
+    it('sets a threshold alone as crm.status.set_stall_threshold, audited with the old and the new value', async () => {
+      const response = await call('PATCH', '/statuses/proposal', { stallThresholdDays: 7 });
+      expect(response.statusCode, response.body).toBe(200);
+      const status = OpportunityWorkflowResponseSchema.parse(response.json()).data.statuses.find(
+        (entry) => entry.code === 'proposal',
+      );
+      expect(status).toMatchObject({ stallThresholdDays: 7, winProbability: null });
+      expect(Date.parse(status!.stallThresholdSetAt ?? '')).not.toBeNaN();
+
+      const entries = await h.auditLogService.query({ action: 'crm.status.set_stall_threshold', objectId: 'proposal' });
+      expect(entries).toHaveLength(1);
+      expect(entries[0]!.objectType).toBe('crm_opportunity_status');
+      expect(entries[0]!.stateBefore).toMatchObject({ code: 'proposal', stallThresholdDays: null });
+      expect(entries[0]!.stateAfter).toMatchObject({ code: 'proposal', stallThresholdDays: 7 });
+      // The state holds the snapshot's keys and nothing else — the moment is not one of them.
+      expect(Object.keys(entries[0]!.stateAfter ?? {}).sort()).toEqual(
+        ['code', 'color', 'defaultName', 'isInitial', 'kind', 'name', 'stallThresholdDays', 'weight', 'winProbability'],
+      );
+    });
+
+    it('sets the probability with crm.status.update, and clears both with null', async () => {
+      const set = await call('PATCH', '/statuses/proposal', { winProbability: 40, stallThresholdDays: 10 });
+      expect(set.statusCode, set.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'proposal')).toMatchObject({
+        stallThresholdDays: 10,
+        winProbability: 40,
+      });
+      const cleared = await call('PATCH', '/statuses/proposal', { winProbability: null, stallThresholdDays: null });
+      expect(cleared.statusCode, cleared.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'proposal')).toMatchObject({
+        stallThresholdDays: null,
+        stallThresholdSetAt: null,
+        winProbability: null,
+      });
+    });
+
+    it('creates an open status with both', async () => {
+      const response = await call('POST', '/statuses', {
+        code: 'stall_demo',
+        defaultName: 'Stall demo',
+        kind: 'open',
+        stallThresholdDays: 365,
+        winProbability: 0,
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'stall_demo')).toMatchObject({
+        stallThresholdDays: 365,
+        winProbability: 0,
+      });
+      expect((await call('DELETE', '/statuses/stall_demo')).statusCode).toBe(204);
+    });
+
+    it.each([
+      ['POST', '/statuses', { code: 'done_too', defaultName: 'Done', kind: 'won', stallThresholdDays: 3 }],
+      ['PATCH', '/statuses/won', { stallThresholdDays: 3 }],
+      ['PATCH', '/statuses/lost', { winProbability: 0 }],
+    ] as const)('%s %s refuses a threshold or a probability on a status that is not open — 422', async (method, path, payload) => {
+      const response = await call(method, path, payload);
+      expect(response.statusCode, response.body).toBe(422);
+      expect(response.json().error).toMatchObject({
+        code: 'CRM_WORKFLOW_INVALID',
+        details: { rule: 'stall_threshold_not_open', code: 'stall_threshold_not_open' },
+      });
+      const current = await workflow();
+      expect(current.statuses.map((entry) => entry.code)).not.toContain('done_too');
+      expect(current.statuses.find((entry) => entry.code === 'won')?.stallThresholdDays).toBeNull();
+    });
+
+    it.each([0, 366, 1.5])('refuses a threshold of %s — the schema', async (days) => {
+      const response = await call('PATCH', '/statuses/proposal', { stallThresholdDays: days });
+      expect(response.statusCode, response.body).toBe(400);
+    });
+  });
+
+  // Issue #2583 (owner ruling of 2026-12-15) — a status is named in any translation language, and
+  // a reader of the platform in that language reads the status by that name (#2590's read side).
+  describe('the names of a status in every language (issue #2583)', () => {
+    let german: { cookies: { b2b_session: string }; adminUserId: string; undo: () => void };
+
+    const columnName = async (code: string): Promise<string | undefined> => {
+      const response = await call('GET', '/board', undefined, german.cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      const columns = (response.json() as { data: { columns: Array<{ status: { code: string; name: string } }> } })
+        .data.columns;
+      return columns.find((entry) => entry.status.code === code)?.status.name;
+    };
+
+    beforeAll(async () => {
+      german = await seedCrmAdmin(h.em(), 'german-reader', ['crm:read', 'crm:configure']);
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "admin_users" set "preferred_language" = 'de' where "id" = ?`, [german.adminUserId]);
+    });
+
+    afterAll(async () => {
+      await call('DELETE', '/statuses/in_lieferung');
+      german.undo();
+    });
+
+    it('stores a German name on create and names the status in German to a German reader', async () => {
+      const response = await call(
+        'POST',
+        '/statuses',
+        {
+          code: 'in_lieferung',
+          defaultName: 'In delivery',
+          name: { en: 'In delivery', de: 'In Lieferung' },
+          kind: 'open',
+        },
+        german.cookies,
+      );
+      expect(response.statusCode, response.body).toBe(201);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'in_lieferung')?.name).toEqual({
+        en: 'In delivery',
+        de: 'In Lieferung',
+      });
+      expect(await columnName('in_lieferung')).toBe('In Lieferung');
+    });
+
+    it('stores every language an update sends, a regional one and one not enabled included', async () => {
+      const name = { en: 'In delivery', de: 'Wird geliefert', 'pt-BR': 'Em entrega', fr: 'En livraison' };
+      const response = await call('PATCH', '/statuses/in_lieferung', { name }, german.cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'in_lieferung')?.name).toEqual(name);
+      expect(await columnName('in_lieferung')).toBe('Wird geliefert');
+    });
+
+    it('refuses an empty name in a language — the schema — and writes nothing', async () => {
+      const response = await call('PATCH', '/statuses/in_lieferung', { name: { de: '' } }, german.cookies);
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_FAILED');
+      expect(await columnName('in_lieferung')).toBe('Wird geliefert');
     });
   });
 

@@ -342,7 +342,8 @@ other change to a task, needs only the permission to change tasks.
 
 **History.** Every change of a task — its fields, assignees, status, priority,
 tags, parent, links, attachments, reminders, comments edited or deleted,
-publication and privacy — is recorded with who did it and when, and the task's
+publication and privacy — is recorded with who did it and when (*Customer*,
+without a name, for a change a customer made), and the task's
 history lists them, newest first. The history records the length of a
 description, never its text. A project the task has left, and you may not see,
 is not named in it.
@@ -367,8 +368,8 @@ the sidebar, which opens them as four tabs — **Workflow**, **Priorities**,
 directly. The workflow's earlier address, `/tasks/settings/workflow`, still
 opens its tab.
 
-**Statuses and workflow** (`/tasks/settings`). Add, rename — in English
-and in Polish — recolour, reorder and remove statuses; mark the start status;
+**Statuses and workflow** (`/tasks/settings`). Add, rename, recolour,
+reorder and remove statuses; mark the start status;
 add and remove moves on the workflow graph, the editor orders and opportunities
 use. A new status goes last; the arrows on each row move it up or down, and
 the board's columns follow that order. A workflow is refused unless exactly one status is the start status and is
@@ -380,14 +381,21 @@ order — at most six of: number, assignees, due date, priority, tags, start
 date, the record it belongs to, sub-tasks done, created, last changed, and any
 task custom field.
 
-**Priorities** (`/tasks/settings/priorities`). Add, rename — in English and in
-Polish — recolour and reorder priorities with the arrows on each row (a new
-one goes last); sorting by priority follows that order, the most urgent first,
-tasks without one last. On both screens a move is one change; if somebody else
-changed the list meanwhile, the move is refused, the list is reloaded and the
-screen says so. Removing a priority tasks
-have asks which priority — or none — they get instead, and records that in each
-task's history.
+**Priorities** (`/tasks/settings/priorities`). Add, rename, recolour and
+reorder priorities with the arrows on each row (a new one goes last); sorting
+by priority follows that order, the most urgent first, tasks without one last.
+On both screens a move is one change; if somebody else changed the list
+meanwhile, the move is refused, the list is reloaded and the screen says so.
+Removing a priority tasks have asks which priority — or none — they get
+instead, and records that in each task's history.
+
+**Names of statuses and priorities.** A status and a priority are named in
+every language enabled on the Languages screen: the editor has one field per
+language, English first. The English name is required — it is the default
+name, and a new code is made from it; the others are optional, and a reader
+whose language has no name sees the English one. A name stored in a language
+that is no longer enabled is still shown, and a save keeps it. Clearing a
+field removes that language's name.
 
 **Tags** (`/tasks/settings/tags`). Add, rename, recolour and delete tags. Names
 are unique whatever their letter case, up to 64 characters. Deleting a tag asks

@@ -12,6 +12,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, PRICE_RESOLVE_PATH, resolvedLines, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 145, User Story 3 (FR-030…FR-036, research R-11): on **Create quote
@@ -25,8 +26,9 @@ import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../
  * screen's test does), so a missing key fails here instead of passing as its name.
  *
  * **The server is a small fake**: the catalogue list filters, counts and paginates
- * what the picker asks for; the price explanation (`POST …/price-books/resolve`) answers per product, customer and
- * quantity, with a few products resolving to nothing.
+ * what the picker asks for; the price explanation (`POST …/price-books/resolve`) answers every line of a call
+ * per product, customer and quantity, under the line's key and in the reverse of the order asked (issue #3742),
+ * with a few products resolving to nothing.
  */
 
 const getSpy = vi.fn();
@@ -172,7 +174,7 @@ function priceFor(productId: string, customerId: string, quantity: number): stri
   return (quantity >= 5 ? base - 1 : base).toFixed(2);
 }
 
-/** Products whose resolution is held until the test releases it. */
+/** Products whose price call is held until the test releases it — the whole call, every line of it. */
 let held = new Map<string, () => void>();
 let holdNext: Set<string> = new Set();
 
@@ -183,21 +185,19 @@ interface ResolveCall {
   quantity: number;
 }
 
+/** The price calls made so far (issue #3742: one call asks about many lines). */
+function resolveRequests(): ResolveBody[] {
+  return postSpy.mock.calls.filter(([path]) => path === PRICE_RESOLVE_PATH).map(([, body]) => body as ResolveBody);
+}
+
+/** Every line the price calls asked about, in the order asked, with the buyer it was asked for. */
 function resolveCalls(): ResolveCall[] {
-  return postSpy.mock.calls
-    .filter(([path]) => path === '/api/v1/admin/price-books/resolve')
-    .map(([, body]) => {
-      const request = body as {
-        buyer: { organizationId?: string; customerAccountId?: string };
-        lines: Array<{ productId: string; quantity: number }>;
-      };
-      return {
-        productId: request.lines[0]?.productId ?? '',
-        organizationId: request.buyer.organizationId ?? null,
-        customerAccountId: request.buyer.customerAccountId ?? null,
-        quantity: request.lines[0]?.quantity ?? 0,
-      };
-    });
+  return resolvedLines(postSpy.mock.calls).map((line) => ({
+    productId: line.productId,
+    organizationId: line.buyer.organizationId ?? null,
+    customerAccountId: line.buyer.customerAccountId ?? null,
+    quantity: line.quantity,
+  }));
 }
 
 // ---------------------------------------------------------------- rig
@@ -241,14 +241,20 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string, request: { buyer: { customerAccountId?: string }; lines: Array<{ key: string; productId: string; quantity: number }> }) => {
-    if (path !== '/api/v1/admin/price-books/resolve') return Promise.resolve({ data: { id: 'new-rfq-1' } });
-    const line = request.lines[0]!;
-    const amount = priceFor(line.productId, request.buyer.customerAccountId ?? '', line.quantity);
-    const body = { data: [{ key: line.key, price: amount === null ? null : { amount, currency: 'PLN', source: 'buyer' } }] };
-    if (holdNext.has(line.productId)) {
-      holdNext.delete(line.productId);
-      return new Promise((resolveHeld) => held.set(line.productId, () => resolveHeld(body)));
+  postSpy.mockImplementation((path: string, request: ResolveBody) => {
+    if (path !== PRICE_RESOLVE_PATH) return Promise.resolve({ data: { id: 'new-rfq-1' } });
+    const answer = answerEveryLine(
+      request,
+      (line) => priceFor(line.productId, request.buyer.customerAccountId ?? '', line.quantity),
+      'PLN',
+      'buyer',
+    );
+    // Answered in the reverse of the order asked: a price lands on its line by key, never by position.
+    const body = { data: [...answer.data].reverse() };
+    const heldProduct = request.lines.find((line) => holdNext.has(line.productId))?.productId;
+    if (heldProduct !== undefined) {
+      holdNext.delete(heldProduct);
+      return new Promise((resolveHeld) => held.set(heldProduct, () => resolveHeld(body)));
     }
     return Promise.resolve(body);
   });
@@ -419,8 +425,12 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     for (const name of WIDGETS_1_TO_10) {
       expect(priceInput(name)).toHaveValue(name === 'Widget 03' || name === 'Widget 07' ? null : 10);
     }
+    // Issue #3742 — one confirm, one price call: the ten lines travel together, each under its own key.
+    expect(resolveRequests()).toHaveLength(1);
     const calls = resolveCalls();
     expect(calls).toHaveLength(10);
+    expect(calls.map((c) => c.productId)).toEqual(Array.from({ length: 10 }, (_, i) => `a${pad(i + 1)}`));
+    expect(new Set(resolveRequests()[0]!.lines.map((line) => line.key)).size).toBe(10);
     expect(calls[0]).toEqual({ productId: 'a01', organizationId: ORG_1, customerAccountId: '00000000-0000-4000-8000-0000000c0001', quantity: 1 });
     // Eight priced lines of 10.00 at quantity 1.
     expect(screen.getByText(totalText('80.00'))).toBeInTheDocument();
@@ -483,6 +493,7 @@ describe('RfqCreatePage — Browse products and the quick search (US3)', () => {
     await waitFor(() => expect(priceInput('Widget 02')).toHaveValue(10));
 
     expect(lineNames()).toEqual(['Widget 01', 'Widget 02']);
+    expect(resolveRequests()).toHaveLength(1);
     expect(resolveCalls().map((c) => c.productId)).toEqual(['a01', 'a02']);
   });
 

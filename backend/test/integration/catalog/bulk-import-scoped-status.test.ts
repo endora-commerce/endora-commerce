@@ -6,6 +6,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { createImportProfile } from '../../helpers/import-profile.js';
+import { csvLines } from '../../helpers/csv-lines.js';
 
 /**
  * Feature 163, Phase 19 (T121) — scoped status in the products CSV
@@ -64,7 +65,7 @@ describe('Products CSV — scoped status columns (spec 163, T121)', () => {
   async function exportCsv(): Promise<{ header: string[]; row: (skuValue: string) => Record<string, string> }> {
     const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/products.csv', ...admin });
     expect(res.statusCode, res.body).toBe(200);
-    const lines = res.body.split(/\r?\n/).filter((line) => line.length > 0);
+    const lines = csvLines(res.body);
     const header = lines[0]!.split(',');
     return {
       header,

@@ -7,7 +7,6 @@ import {
   compareDecimals,
   isUuidShape,
   moneyDifference,
-  returnCaseOrderLockKey,
   roundHalfUp,
 } from '@endora-commerce/contracts';
 import type {
@@ -49,17 +48,19 @@ import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
-import { caseCharges, caseDefaults, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
 import {
   consentRequiredFor,
   defaultResolution,
   refundMethodDiffers,
   resolutionNeedsConsent,
+  withdrawalStatedAt,
   type ConsentState,
 } from '../domain/consumer-withdrawal.js';
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
 import { lockReturnWorkflow, type ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { VatInvoiceIssuer } from './order-invoiced.js';
+import { withOrderSettlementLock } from './order-settlement-lock.js';
 import type { SettlementAttempts } from './settlement-attempts.js';
 import {
   correctedCharge,
@@ -83,10 +84,6 @@ import {
   type SettlementPlan,
 } from '../domain/settlement-decision.js';
 
-/** How long a settlement waits for another settlement of the same order. */
-const SETTLEMENT_LOCK_TIMEOUT = '15s';
-/** PostgreSQL's `lock_not_available`, raised when `lock_timeout` elapses. */
-const LOCK_NOT_AVAILABLE = '55P03';
 /** `payments`' refusal of a refund above what is left of the payment, before the gateway is asked. */
 const REFUND_EXCEEDS_REMAINING = 'PAYMENT_REFUND_EXCEEDS_REMAINING';
 
@@ -128,12 +125,11 @@ export interface ReturnSettlementServiceDeps {
    */
   orderContext: OrderReturnContextPort;
   /**
-   * Whether the order's Organization is personal (B2C), through
-   * `organizations`' port (issue #876): a consumer's withdrawal that completes
-   * the order refunds the delivery and the payment surcharge. Absent: no
-   * Organization is, and no case refunds a charge.
+   * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
+   * consumer's withdrawal that completes the order refunds the delivery and the
+   * payment surcharge. Absent: no order is, and no case refunds a charge.
    */
-  isPersonalOrganization?: (organizationId: string | null, placedAt?: Date) => Promise<boolean>;
+  isConsumersOrder?: (context: OrderReturnContext) => Promise<boolean>;
   /**
    * `returns.time_zone` for a sales channel (issue #905): the zone the
    * withdrawal window that decides the charges' default counts calendar days
@@ -283,6 +279,8 @@ export class ReturnSettlementService {
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
     const decision = readSettlementDecision(rc);
+    // Issue #921 — not on a decided settlement, whose amounts are fixed.
+    const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
@@ -320,6 +318,7 @@ export class ReturnSettlementService {
           };
         }
         const mapped = this.#approved(rc, it, d, it.approvedRefundAmount);
+        const earlierComplaints = it.orderItemId ? complaints?.get(it.orderItemId) : undefined;
         return {
           returnCaseItemId: it.id,
           productName: it.productName,
@@ -328,6 +327,7 @@ export class ReturnSettlementService {
           defaultRefundAmount: Number(d.effective),
           approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
           ...kinds,
+          ...(earlierComplaints ? { earlierComplaints } : {}),
         };
       }),
     };
@@ -530,11 +530,12 @@ export class ReturnSettlementService {
       excludeCaseId: rc.id,
       kind: rc.kind,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
-      isPersonal: (await this.deps.isPersonalOrganization?.(context.organizationId, context.placedAt)) ?? false,
+      isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
         freeReturnEligible: rc.freeReturnEligible,
-        submittedAt: rc.submittedAt,
+        submittedAt: withdrawalStatedAt(rc),
         completingAt: withdrawalPeriodAnchor(context),
+        consumerWithdrawal: rc.consumerWithdrawal ?? null,
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
@@ -593,12 +594,8 @@ export class ReturnSettlementService {
    * One settlement of an order at a time (issue #417, review of PR #423): a
    * correction reads the earlier corrections of the invoice — the cap and the
    * cumulative nets — so two cases of one order settled at once would both read
-   * the same ones. The lock is the one case creation takes, keyed by the order,
-   * held on a connection of its own for the whole settlement: the ports keep
-   * their own units of work, so the ordering law below is unchanged. A
-   * settlement that waits longer than {@link SETTLEMENT_LOCK_TIMEOUT} for it is
-   * refused as retryable, with nothing written, rather than holding a
-   * connection the one it waits for may need.
+   * the same ones (`withOrderSettlementLock`). The ports keep their own units of
+   * work, so the ordering law below is unchanged.
    */
   async settle(id: string, adminUserId: string, input: SettlementRequest): Promise<SettlementResult> {
     const em = this.deps.emFactory();
@@ -609,27 +606,7 @@ export class ReturnSettlementService {
     // reaches no money port; `settled_outside` is that case's alone.
     if (rc.orderId == null) return this.#settleOffPlatform(rc, adminUserId, input);
     if (input.resolutionType === 'settled_outside') throw unavailableOffPlatform('settled_outside');
-    const connection = em.getConnection();
-    return connection.transactional(async (lock) => {
-      await connection.execute(`select set_config('lock_timeout', ?, true)`, [SETTLEMENT_LOCK_TIMEOUT], 'all', lock);
-      try {
-        await connection.execute(
-          'select pg_advisory_xact_lock(hashtext(?))',
-          [returnCaseOrderLockKey(orderIdOf(rc))],
-          'all',
-          lock,
-        );
-      } catch (err) {
-        if ((err as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw err;
-        throw new HttpError(
-          409,
-          ERROR_CODES.RETURN_SETTLEMENT_IN_PROGRESS,
-          'Another return of this order is being settled. Try again in a moment.',
-          { orderId: rc.orderId },
-        );
-      }
-      return this.#settle(id, adminUserId, input);
-    });
+    return withOrderSettlementLock(em, orderIdOf(rc), () => this.#settle(id, adminUserId, input));
   }
 
   async #settle(id: string, adminUserId: string, input: SettlementRequest, refundStatedNotMade = false): Promise<SettlementResult> {
@@ -683,6 +660,12 @@ export class ReturnSettlementService {
         if (hasUnfinishedSettlement(rc)) await this.#takeBackDecision(rc, readSettlementDecision(rc), 'refund_stated_not_made');
         return this.#settle(id, adminUserId, input, true);
       }
+    }
+    // Issue #3342 — the provider's report goes before the statement that no refund was made, so paying
+    // out is not repeated until the operator states what it is.
+    if (input.resolutionType === 'refund' && !input.refundMade) {
+      const late = await this.deps.attempts.reportedAfterStatement(rc.id);
+      if (late) throw refundStatementRefused(rc, 'reported_after_statement', late);
     }
     const items = await em.find(ReturnCaseItem, { returnCaseId: id });
     // Issue #2903 — a settlement decided earlier is carried out again as it was
@@ -1300,17 +1283,60 @@ export class ReturnSettlementService {
     });
   }
 
+  /**
+   * Issue #3342 — takes a started settlement back because the operator states
+   * that its refund was not made, and leaves the case open. The statement, the
+   * debt given back and the decision that goes are one transaction: a failure in
+   * any of them leaves the settlement as it was. The caller holds the order's
+   * settlement lock and has read `rc` under it.
+   */
+  async takeBackUnfinishedRefund(rc: ReturnCase, statement: { reason: string }): Promise<void> {
+    const decision = readSettlementDecision(rc);
+    const unconfirmed = await this.#refundUnconfirmed(rc);
+    if (!unconfirmed) throw refundStatementRefused(rc, 'none_unconfirmed');
+    if (unconfirmed.notMade !== 'allowed') throw refundStatementRefused(rc, unconfirmed.notMade, unconfirmed);
+    // One already known not to have been made is stated too: its record is read again under its lock, and says who took this back.
+    const notMade = await this.deps.paymentRefund.stateNotMadeCommand(rc.id, statement);
+    let refused = false;
+    const debt = decision?.lowersDebt ? await this.#owedAgain(rc) : null;
+    const restored = debt ? this.deps.creditTopup.restoreDebtFromReturnCommand(debt) : null;
+    const takeBack = this.deps.commandBus.run<void>({
+      action: 'return.settlement_decision_dropped',
+      objectType: 'return_case',
+      objectId: rc.id,
+      run: async (ctx) => {
+        if (!ctx.run) throw new Error('[returns] a settlement is taken back with child Commands, and this context runs none');
+        const target = await ctx.em.findOne(ReturnCase, { id: rc.id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        if (!target || !hasUnfinishedSettlement(target)) throw refundStatementRefused(rc, 'none_unconfirmed');
+        // The provider's report can come at this moment, under no lock of the order: it goes first.
+        refused = !(notMade && (await ctx.run(notMade)));
+        if (refused) throw refundStatementRefused(rc, 'none_unconfirmed');
+        if (restored) await ctx.run(restored);
+        target.settlementDecision = null;
+        target.settlementDecidedAt = null;
+        await ctx.em.flush();
+        return { result: undefined, before: null, after: { cause: 'refund_stated_not_made' } };
+      },
+    });
+    await takeBack.catch(async (error: unknown) => {
+      const now = refused ? await this.#refundUnconfirmed(rc) : null;
+      throw now && now.notMade !== 'allowed' ? refundStatementRefused(rc, now.notMade, now) : error;
+    });
+  }
+
   /** Issue #3395 — the debt a refund lowered is owed again, as the refund is not made after all. */
   async #restoreDebt(rc: ReturnCase): Promise<void> {
+    const debt = await this.#owedAgain(rc);
+    if (debt) await this.deps.creditTopup.restoreDebtFromReturn(debt);
+  }
+
+  /** What `credit_limits` is asked to give back; `null` when the order has no Organization to give it to. */
+  async #owedAgain(rc: ReturnCase): Promise<Parameters<CreditTopupPort['restoreDebtFromReturn']>[0] | null> {
     // Read again: the order may have been paid for while a gateway was asked.
     const context = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
     const organizationId = context && creditTopupOrganizationId(rc.organizationId ?? null, context);
-    if (!context || !organizationId) return;
-    await this.deps.creditTopup.restoreDebtFromReturn({
-      organizationId,
-      returnCaseId: rc.id,
-      owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null,
-    });
+    if (!context || !organizationId) return null;
+    return { organizationId, returnCaseId: rc.id, owedOrderId: context.owedOnCreditLimit ? orderIdOf(rc) : null };
   }
 
   /** Steps 2 to 5 — a plan carried out, the first time or again. */
@@ -1355,7 +1381,7 @@ export class ReturnSettlementService {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
           // Nothing to pay out: all of it lowered the debt, or nothing is refunded at all.
-          if (paidPart === 0) return { state: 'issued' };
+          if (paidPart === 0) return { state: 'issued', moneySent: true };
           const refund = {
             orderId: orderIdOf(rc),
             amount: paidPart,
@@ -1370,7 +1396,7 @@ export class ReturnSettlementService {
           // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it, and `payments`
           // is told, so nobody pays it again.
           if (!(await this.deps.paymentRefund.statePaidByHand(refund))) throw correctionWaiverRefused(rc, 'money_not_moved');
-          return { state: 'issued', providerDetails: { statedByOperator: true } };
+          return { state: 'issued', moneySent: true, providerDetails: { statedByOperator: true } };
         });
         if (gatewayOutcome.state === 'failed') {
           // Anything less than a confirmed refusal may have paid: the decision
@@ -1456,6 +1482,9 @@ export class ReturnSettlementService {
             'not_requested' as Refund['correctiveInvoiceOutcome'],
           correctionReplacedByNumber: waiver?.document?.number ?? null,
           correctionReplacedByDate: waiver?.document?.date ?? null,
+          payoutDue: false,
+          paidOutAt: null as Date | null,
+          paidOutByAdminUserId: null as string | null,
         }
       : null;
 
@@ -1475,6 +1504,14 @@ export class ReturnSettlementService {
         refundFields.creditLimitTopupApplied = creditApplied ?? false;
         result.creditLimitTopupApplied = creditApplied ?? false;
         result.refund = { settlementState: refundFields.settlementState };
+      }
+
+      // Issue #905 — the money that a person sends, until an operator confirms that it went out.
+      refundFields.payoutDue =
+        paidPart > 0 && (waiver?.paidByHand === true || !(refundFields.settlementState === 'issued' && (creditApplied || gatewayOutcome?.moneySent)));
+      if (waiver?.paidByHand && refundFields.payoutDue) {
+        refundFields.paidOutAt = new Date();
+        refundFields.paidOutByAdminUserId = attempt.adminUserId;
       }
 
       if (waiver) {

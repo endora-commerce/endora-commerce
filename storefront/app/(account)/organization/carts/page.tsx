@@ -3,6 +3,9 @@ import {
   listOrganizationCarts,
   type OrgCartSummary,
 } from '../../../../lib/api/cart';
+import { getCartApprovalLimit } from '../../../../lib/api/cart-approval-limit';
+import { CartApprovalLimitForm } from '../../../../components/account/CartApprovalLimitForm';
+import { setCartApprovalLimitAction } from './actions';
 import { getSessionCookie, getAnonCartCookie } from '../../../../lib/session';
 import { getMe } from '../../../../lib/api/account';
 import type { Metadata } from 'next';
@@ -13,9 +16,12 @@ import { codeLabel } from '../../../../lib/account/labels';
 import { format } from '../../../../lib/i18n/format';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { organizationAreaAccess } from '../../../../lib/account/organization-area';
+import { can } from '../../../../lib/organization-permissions';
+import { formatMoney } from '../../../../lib/i18n/money';
 import { NetMoney, OrgCartOwner } from '../../../../components/account/OrgCartParts';
 import { orgCartOrderHref } from '../../../../lib/account/org-cart-order';
 import { TableScroll } from '../../../../components/TableScroll';
+import { formatDayAndTime } from '../../../../lib/i18n/moment';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -42,15 +48,16 @@ export default async function OrganizationCartsPage({
   searchParams,
 }: {
   /** Issue #650 — `?approval=pending` narrows the list to the carts awaiting an answer. */
-  searchParams: Promise<{ approval?: string }>;
+  searchParams: Promise<{ approval?: string; limit?: string }>;
 }): Promise<ReactNode> {
-  const onlyPending = (await searchParams).approval === 'pending';
+  const params = await searchParams;
+  const onlyPending = params.approval === 'pending';
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
   const me = await getMe(session);
   const access = organizationAreaAccess(me, 'carts');
   if (access === 'absent' || !me.organization) return await localeRedirect('/account');
-  const { locale } = await getServerContext();
+  const { locale, timeZone, config, defaultCurrency, ctx } = await getServerContext();
   const t = tForLocale(locale);
   if (access === 'refused') {
     return (
@@ -89,12 +96,48 @@ export default async function OrganizationCartsPage({
     );
   }
 
+  // `undefined`: the limit could not be read. The carts are shown without its form.
+  const limit = await getCartApprovalLimit(session, ctx).catch(() => undefined);
+
   return (
     <>
       <h1>{t('account.orgCarts.heading')}</h1>
       <p className="b2b-auth__hint">
         {format(t('account.orgCarts.intro'), { organization: me.organization.name })}
       </p>
+
+      {/* `specs/225-cart-approval-limit/` — up to what amount nobody has to approve. */}
+      <section aria-labelledby="cart-approval-limit" className="mb-6">
+        <h2 id="cart-approval-limit">{t('account.orgCarts.limit.heading')}</h2>
+        {params.limit === 'saved' ? (
+          <p className="b2b-auth__success" role="status">
+            {t('account.orgCarts.limit.saved')}
+          </p>
+        ) : null}
+        {limit === undefined ? (
+          <p className="b2b-auth__error" role="alert">
+            {t('account.orgCarts.limit.loadFailed')}
+          </p>
+        ) : !can(me.customerAccount, 'carts.order_without_approval') ? (
+          // FR-002 — nobody frees their own carts.
+          <>
+            <p className="m-0">
+              {limit
+                ? format(t('account.orgCarts.limit.current'), { amount: formatMoney(limit.amount, limit.currency, locale) })
+                : t('account.orgCarts.limit.none')}
+            </p>
+            <p className="b2b-auth__hint m-0">{t('account.orgCarts.limit.whoSets')}</p>
+          </>
+        ) : (
+          <CartApprovalLimitForm
+            action={setCartApprovalLimitAction}
+            limit={limit}
+            currencies={config.currencies.map((c) => c.code)}
+            defaultCurrency={defaultCurrency}
+            locale={locale}
+          />
+        )}
+      </section>
 
       <nav aria-label={t('account.orgCarts.filter.label')} className="my-3 flex gap-2 text-[13px]">
         <LocalizedLink
@@ -170,10 +213,10 @@ export default async function OrganizationCartsPage({
                         </td>
                       </>
                     )}
-                    <td>{new Date(cart.lastActivityAt).toLocaleString(locale)}</td>
+                    <td>{formatDayAndTime(cart.lastActivityAt, locale, timeZone)}</td>
                     <td>
                       {cart.submittedForApprovalAt
-                        ? new Date(cart.submittedForApprovalAt).toLocaleString(locale)
+                        ? formatDayAndTime(cart.submittedForApprovalAt, locale, timeZone)
                         : '—'}
                     </td>
                     <td>

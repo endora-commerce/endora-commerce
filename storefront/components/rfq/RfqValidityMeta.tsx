@@ -44,6 +44,8 @@ export interface RfqValidityMetaProps {
   now: Date;
   /** Active storefront locale; resolves the PL/EN copy and the date format. */
   locale: string;
+  /** The store's time zone (`ServerContext.timeZone`). */
+  timeZone: string;
   /**
    * `block` in a table cell, `inline` inside a running meta sentence.
    *
@@ -58,6 +60,7 @@ export function RfqValidityMeta({
   expiresAt,
   now,
   locale,
+  timeZone,
   display = 'inline',
 }: RfqValidityMetaProps): ReactNode {
   const validity: RfqValidity = rfqValidity(expiresAt, now);
@@ -83,7 +86,7 @@ export function RfqValidityMeta({
       {block ? null : ' · '}
       {t(labelKey)}
       <time dateTime={validity.expiresAt}>
-        {formatValidityInstant(validity.expiresAt, locale)}
+        {formatValidityInstant(validity.expiresAt, locale, timeZone)}
       </time>
     </span>
   );

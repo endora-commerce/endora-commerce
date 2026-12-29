@@ -6,6 +6,7 @@ import { defineUrlErrors } from '../../lib/url-errors';
 import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
 import { RejectPayerRequestButton } from './RejectPayerRequestButton';
 import { TableScroll } from '../TableScroll';
+import { formatDay } from '../../lib/i18n/moment';
 
 /**
  * `specs/182-related-payers/` US4 + US7 — the account's **Payers** page (FR-040, FR-047, FR-050):
@@ -74,24 +75,26 @@ export const PAYERS_ERRORS = defineUrlErrors({
   generic: 'FAILED',
 });
 
-function date(value: string | null, locale: string): string {
-  return value ? new Date(value).toLocaleDateString(locale) : '—';
+function date(value: string | null, locale: string, timeZone: string): string {
+  return value ? formatDay(value, locale, timeZone) : '—';
 }
 
-function windowOf(link: CustomerRelatedPayerLink, locale: string): string {
+function windowOf(link: CustomerRelatedPayerLink, locale: string, timeZone: string): string {
   if (!link.validFrom && !link.validTo) return '—';
-  return `${date(link.validFrom, locale)} – ${date(link.validTo, locale)}`;
+  return `${date(link.validFrom, locale, timeZone)} – ${date(link.validTo, locale, timeZone)}`;
 }
 
 /** X's payers (FR-047): name, tax ID, state, address scope, window, terms; revoke (FR-050). */
 export function PayerLinksTable({
   links,
   locale,
+  timeZone,
   canRevoke,
   revokeAction,
 }: {
   links: readonly CustomerRelatedPayerLink[];
   locale: string;
+  timeZone: string;
   canRevoke: boolean;
   revokeAction: FormAction;
 }): ReactNode {
@@ -118,7 +121,7 @@ export function PayerLinksTable({
               <td>{link.taxId ?? '—'}</td>
               <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
               <td>{codeLabel(t, 'account.payers.scope', link.addressScope)}</td>
-              <td>{windowOf(link, locale)}</td>
+              <td>{windowOf(link, locale, timeZone)}</td>
               <td>{codeLabel(t, 'account.payers.terms', link.commercialTerms)}</td>
               {canRevoke ? (
                 <td>
@@ -144,11 +147,13 @@ export function PayerLinksTable({
 export function SentRequestsTable({
   requests,
   locale,
+  timeZone,
   label,
   withdrawAction,
 }: {
   requests: readonly RelatedPayerSentRequest[];
   locale: string;
+  timeZone: string;
   /** What the table lists, for a screen reader: the heading over it. */
   label: string;
   withdrawAction: FormAction;
@@ -171,7 +176,7 @@ export function SentRequestsTable({
           {requests.map((request) => (
             <tr key={request.id}>
               <td>{request.taxId}</td>
-              <td>{date(request.createdAt, locale)}</td>
+              <td>{date(request.createdAt, locale, timeZone)}</td>
               <td>{codeLabel(t, 'account.payers.requestState', request.state)}</td>
               <td>{request.rejectionReason ?? '—'}</td>
               <td>
@@ -211,7 +216,8 @@ function CounterpartyForm({
   const t = tForLocale(locale);
   return (
     <form action={action} className="b2b-auth__form">
-      <p>{t(hint)}</p>
+      {/* Issue #3386 — muted as it was under the `.b2b-auth` card the page no longer has. */}
+      <p className="m-0 text-muted">{t(hint)}</p>
       <div className="b2b-auth__row">
         <div className="b2b-auth__field">
           <label htmlFor={`${idPrefix}-tax-id`}>{t('account.payers.request.taxId')}</label>
@@ -269,12 +275,14 @@ export function InviteBuyerForm({ locale, action }: { locale: string; action: Fo
 export function IncomingRequestsTable({
   requests,
   locale,
+  timeZone,
   acceptAction,
   rejectAction,
   kind = 'requests',
 }: {
   requests: readonly RelatedPayerIncomingRequest[];
   locale: string;
+  timeZone: string;
   acceptAction: FormAction;
   rejectAction: FormAction;
   /** US6 — invitations come from payers: the sender column says so. */
@@ -302,7 +310,7 @@ export function IncomingRequestsTable({
               <td>{request.senderName}</td>
               <td>{request.senderTaxId ?? '—'}</td>
               <td>{request.comment ?? '—'}</td>
-              <td>{date(request.createdAt, locale)}</td>
+              <td>{date(request.createdAt, locale, timeZone)}</td>
               <td>
                 <div className="flex flex-wrap items-center gap-2">
                   <form action={acceptAction}>
@@ -333,10 +341,12 @@ export function IncomingRequestsTable({
 export function PayeesTable({
   links,
   locale,
+  timeZone,
   revokeAction,
 }: {
   links: readonly CustomerRelatedPayerLink[];
   locale: string;
+  timeZone: string;
   revokeAction: FormAction;
 }): ReactNode {
   const t = tForLocale(locale);
@@ -360,7 +370,7 @@ export function PayeesTable({
               <td>{link.name}</td>
               <td>{link.taxId ?? '—'}</td>
               <td>{codeLabel(t, 'account.payers.linkState', link.state)}</td>
-              <td>{windowOf(link, locale)}</td>
+              <td>{windowOf(link, locale, timeZone)}</td>
               {/* Issue #3382 — said from the payer's side: "our" prices are the payer's. */}
               <td>{codeLabel(t, 'account.payers.payeeTerms', link.commercialTerms)}</td>
               <td>

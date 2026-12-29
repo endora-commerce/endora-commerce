@@ -52,6 +52,7 @@ function engine(): { renderer: DocumentRenderer; registry: DocumentTypeRegistry 
   const registry = new DocumentTypeRegistry(() => true, () => undefined);
   const manifests = [comparisonsManifest, documentTemplatesManifest].map((manifest) => ({ manifest: manifest as ModuleManifest }));
   const renderer = new DocumentRenderer({
+    timeZone: async () => 'Europe/Warsaw',
     registry,
     resolver: new TemplateResolver({ findDefaults: async () => [], findById: async () => null, findApplicable: async () => [] }),
     declarations: new BlockDeclarations(() => manifests),

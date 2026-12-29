@@ -22,7 +22,9 @@ export type DroppedLineReason =
   | 'no_price_in_customer_list'
   | 'removed_by_conversion'
   | 'below_minimum'
-  | 'composite_product';
+  | 'composite_product'
+  | 'variant_required'
+  | 'variant_unavailable';
 
 interface DroppedLine {
   productId: string;
@@ -30,6 +32,8 @@ interface DroppedLine {
   reason: DroppedLineReason;
   /** Feature 155 — the minimum a `below_minimum` line missed. */
   minimum?: number | undefined;
+  /** Issue #2143 — the backend's sentence, for a reason this storefront does not know. */
+  message?: string | undefined;
 }
 
 interface CartDroppedLinesBannerProps {
@@ -43,6 +47,9 @@ interface CartDroppedLinesBannerProps {
     reasonNoPriceInCustomerList: string;
     /** Issue #3376 — a bundle or a grouped set. */
     reasonCompositeProduct: string;
+    /** Issue #3558 — a configurable product without a variant, and one whose variant is gone. */
+    reasonVariantRequired: string;
+    reasonVariantUnavailable: string;
     reasonRemovedByConversion: string;
     /** Feature 155 — `droppedBelowMinimumReason(minimum, locale)` from `lib/batchReport`. */
     reasonBelowMinimum: (minimum: number | undefined) => string;
@@ -72,6 +79,7 @@ export function CartDroppedLinesBanner({
   );
 }
 
+/** The page's own words, else the backend's sentence for a reason this storefront does not know. */
 function labelFor(line: DroppedLine, strings: CartDroppedLinesBannerProps['strings']): string {
   switch (line.reason) {
     case 'not_purchasable':
@@ -82,9 +90,15 @@ function labelFor(line: DroppedLine, strings: CartDroppedLinesBannerProps['strin
       return strings.reasonNoPriceInCustomerList;
     case 'composite_product':
       return strings.reasonCompositeProduct;
+    case 'variant_required':
+      return strings.reasonVariantRequired;
+    case 'variant_unavailable':
+      return strings.reasonVariantUnavailable;
     case 'removed_by_conversion':
       return strings.reasonRemovedByConversion;
     case 'below_minimum':
       return strings.reasonBelowMinimum(line.minimum);
+    default:
+      return line.message ?? strings.reasonNotPurchasable;
   }
 }

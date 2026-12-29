@@ -5,8 +5,10 @@ import {
   consentDateRefusal,
   consentRequiredFor,
   defaultResolution,
+  markDateRefusal,
   refundMethodDiffers,
   resolutionNeedsConsent,
+  withdrawalStatedAt,
 } from './consumer-withdrawal.js';
 import { withdrawalPeriod } from './withdrawal-period.js';
 
@@ -127,5 +129,24 @@ describe('consentDateRefusal (design D1)', () => {
 
   it('refuses a moment before the case was submitted', () => {
     expect(consentDateRefusal(new Date('2026-11-05T11:59:59.000Z'), SUBMITTED, NOW)).toBe('consent_before_submission');
+  });
+});
+
+describe('a return marked as a consumer withdrawal (#3722)', () => {
+  it('was stated on the day the operator gave, and any other when it was filed', () => {
+    const submittedAt = IN_PERIOD;
+    const withdrawalReceivedAt = COMPLETED;
+    expect(withdrawalStatedAt({ submittedAt, withdrawalReceivedAt, withdrawalMarkedAt: IN_GRACE })).toBe(COMPLETED);
+    expect(withdrawalStatedAt({ submittedAt, withdrawalReceivedAt })).toBe(IN_PERIOD);
+    // The day was erased with the customer's data.
+    expect(withdrawalStatedAt({ submittedAt, withdrawalReceivedAt: null, withdrawalMarkedAt: IN_GRACE })).toBe(IN_PERIOD);
+  });
+
+  it('takes any day from the order to today, both included', () => {
+    const days = { orderedOn: '2026-11-02', today: '2026-11-20' };
+    expect(markDateRefusal('2026-11-02', days)).toBeNull();
+    expect(markDateRefusal('2026-11-20', days)).toBeNull();
+    expect(markDateRefusal('2026-11-01', days)).toBe('received_before_order');
+    expect(markDateRefusal('2026-11-21', days)).toBe('received_in_future');
   });
 });

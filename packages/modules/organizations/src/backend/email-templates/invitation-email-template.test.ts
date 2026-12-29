@@ -21,6 +21,7 @@ describe('buildInvitationEmail', () => {
     organizationRoleId: '00000000-0000-4000-8000-000000000170',
     expiresAt: new Date('2026-05-09T00:00:00.000Z'),
     acceptUrl: 'https://shop.example.com/invitations/tok-abc/accept',
+    timeZone: 'Europe/Warsaw',
   };
 
   it('renders subject, accept link, role label and expiry date', () => {
@@ -30,7 +31,14 @@ describe('buildInvitationEmail', () => {
     expect(out.text).toContain('Jane Doe invited you to join "Acme Polska"');
     expect(out.text).toContain('as Member.');
     expect(out.text).toContain('https://shop.example.com/invitations/tok-abc/accept');
-    expect(out.text).toContain('expires 2026-05-09');
+    expect(out.text).toContain('expires May 9, 2026');
+  });
+
+  it('names the last day in the zone of the store (issue #2991)', () => {
+    // Already 9 May in Warsaw, still 8 May in New York.
+    const expiresAt = new Date('2026-05-08T22:30:00.000Z');
+    expect(buildInvitationEmail({ ...base, expiresAt }).text).toContain('expires May 9, 2026');
+    expect(buildInvitationEmail({ ...base, expiresAt, timeZone: 'America/New_York' }).text).toContain('expires May 8, 2026');
   });
 
   it('shows the label it is given, a custom role’s name verbatim', () => {

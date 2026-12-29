@@ -447,10 +447,10 @@ export const AdminZoneNameSchema = z.enum([
    * Each contribution is a whole tab — a button with a label and an optional
    * count, plus one panel — declared with `recordTabComponent` and carrying
    * {@link RecordTabDeclarationSchema} data in `tab`. `organizations` draws the
-   * strip, splices the contributed run after its last tab (Sales, or Tax when
-   * Sales is not offered), and owns `?tab=`, where Overview is the bare
+   * strip, splices the contributed run after its last tab (History),
+   * and owns `?tab=`, where Overview is the bare
    * address; the contributions order themselves by weight, then module id. The
-   * screen's five own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
+   * screen's own tabs are reserved by the zone's {@link RECORD_TAB_HOSTS}
    * declaration. Not to be confused with `organization.detail.sales`, which
    * fills the body of the host's own Sales tab (OQ-5 = A).
    *
@@ -1171,7 +1171,7 @@ export const RECORD_TAB_HOSTS = {
   // (`packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`).
   'customer.detail.tabs': {
     hostModule: 'customers',
-    reservedIds: ['profile', 'activity'],
+    reservedIds: ['profile', 'activity', 'history'],
     defaultTab: 'profile',
     saveSession: true,
     slotForms: ['customer_account.edit'],
@@ -1208,7 +1208,7 @@ export const RECORD_TAB_HOSTS = {
   // `organizations`' `ORGANIZATION_TAB_IDS`; Overview is the bare address.
   'organization.detail.tabs': {
     hostModule: 'organizations',
-    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales'],
+    reservedIds: ['overview', 'members', 'commerce', 'tax', 'sales', 'history'],
     defaultTab: 'overview',
     saveSession: true,
     slotForms: ['organization.edit'],

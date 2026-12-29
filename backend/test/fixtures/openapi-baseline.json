@@ -658,6 +658,15 @@
         }
       }
     },
+    "/api/v1/admin/assets/{id}/access-counts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/assets/{id}/move": {
       "post": {
         "responses": {
@@ -685,6 +694,40 @@
     },
     "/api/v1/admin/assets/{id}/previous-version/restore": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code/image": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -1994,6 +2037,22 @@
         }
       }
     },
+    "/api/v1/admin/cms/footer-pages/{salesChannelId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/cms/hooks": {
       "get": {
         "responses": {
@@ -2278,6 +2337,24 @@
         }
       }
     },
+    "/api/v1/admin/communication-consent-proofs/lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/communication-consent-proofs/search-options": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/comparisons": {
       "get": {
         "responses": {
@@ -2381,6 +2458,33 @@
       }
     },
     "/api/v1/admin/crm/analytics/rep-effectiveness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stall-outcomes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stall-trend": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stalled-now": {
       "get": {
         "responses": {
           "200": {
@@ -3182,6 +3286,15 @@
     },
     "/api/v1/admin/customers/{id}/customer-group": {
       "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/customers/{id}/history": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -5651,6 +5764,22 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/refund-mark": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/reorder": {
       "post": {
         "responses": {
@@ -5943,6 +6072,22 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/change-tax-id": {
       "post": {
         "responses": {
@@ -5986,6 +6131,15 @@
         }
       },
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/organizations/{id}/history": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -7149,6 +7303,15 @@
     },
     "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}": {
       "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}/left-off": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8437,6 +8600,24 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variant": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/quote-requests/{id}/items/{itemId}/variants": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/{id}/line-catalog": {
       "get": {
         "responses": {
@@ -8827,6 +9008,22 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/consumer-withdrawal-mark": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/corrective-invoice": {
       "post": {
         "responses": {
@@ -8874,6 +9071,63 @@
     },
     "/api/v1/admin/returns/{id}/guest/tracking-link": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/refund-account": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/refund-payout": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/refund-statement": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/reimbursement-exclusion": {
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8933,6 +9187,15 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-received-at": {
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -10193,6 +10456,15 @@
         }
       }
     },
+    "/api/v1/admin/url-redirects/rules/bulk/validate": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/url-redirects/rules/check-url": {
       "post": {
         "responses": {
@@ -10708,6 +10980,15 @@
         }
       }
     },
+    "/api/v1/cart/items/batch": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/cart/items/{itemId}": {
       "delete": {
         "responses": {
@@ -10888,6 +11169,29 @@
     },
     "/api/v1/catalog/sitemap.xml": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/checkout/draft": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"
@@ -11613,6 +11917,38 @@
         }
       }
     },
+    "/api/v1/orders/{orderId}/withdrawal": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/organization/carts": {
       "get": {
         "responses": {
@@ -11916,6 +12252,15 @@
     },
     "/api/v1/product-reviews": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/product-reviews/listing": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -12488,6 +12833,15 @@
     },
     "/api/v1/shopping-lists/{id}/set-default": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/asset-codes/{code}": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

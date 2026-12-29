@@ -29,7 +29,11 @@ no per-node walk.
   both reversible).
 - **Read the subtree** — `GET /api/v1/admin/organizations/:id/subtree` returns
   the descendants (including the node itself) pre-order, each as
-  `{ id, name, parentId, depth, status }`.
+  `{ id, name, parentId, depth, status }`. A sales representative gets the
+  organizations they reach (see *Which Organizations a sales representative
+  reaches* in the Organizations documentation). A branch they reach below one
+  they do not is listed under its nearest listed ancestor: `parentId` names that
+  ancestor and `depth` is one more than its depth.
 - **Read the ancestor chain** — `GET /api/v1/admin/organizations/:id/ancestors`
   returns the parent → … → root chain, nearest-first.
 - **Deletion is blocked** — an organization with any child cannot be deleted

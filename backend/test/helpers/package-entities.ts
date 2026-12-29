@@ -54,6 +54,7 @@ import type { NewsletterSuppression as NewsletterSuppressionRow } from '../../..
 import type { NewsletterTag as NewsletterTagRow } from '../../../packages/modules/newsletter/src/backend/entities/newsletter-tag.entity.js';
 import type { PromptActionRequest as PromptActionRequestRow } from '../../../packages/modules/prompt_actions/src/backend/entities/prompt-action-request.entity.js';
 import type { Refund as RefundRow } from '../../../packages/modules/returns/src/backend/entities/refund.entity.js';
+import type { ReturnWithdrawalStatement as ReturnWithdrawalStatementRow } from '../../../packages/modules/returns/src/backend/entities/return-withdrawal-statement.entity.js';
 import type { ReturnCase as ReturnCaseRow } from '../../../packages/modules/returns/src/backend/entities/return-case.entity.js';
 import type { ReturnCaseAttachment as ReturnCaseAttachmentRow } from '../../../packages/modules/returns/src/backend/entities/return-case-attachment.entity.js';
 import type { ReturnCaseClause as ReturnCaseClauseRow } from '../../../packages/modules/returns/src/backend/entities/return-case-clause.entity.js';
@@ -91,6 +92,8 @@ import type { FormLayoutOverride as FormLayoutOverrideRow } from '../../../packa
 import type { FormLayoutOperation as FormLayoutOperationRow } from '../../../packages/modules/custom_fields/src/backend/entities/form-layout-operation.entity.js';
 import type { CustomerAccount as CustomerAccountRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account.entity.js';
 import type { CustomerCommunicationConsent as CustomerCommunicationConsentRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent.entity.js';
+import type { CustomerCommunicationConsentProof as CustomerCommunicationConsentProofRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-communication-consent-proof.entity.js';
+import type { CustomerAccountValueChange as CustomerAccountValueChangeRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-account-value-change.entity.js';
 import type { CustomerGroup as CustomerGroupRow } from '../../../packages/modules/customer_accounts/src/backend/entities/customer-group.entity.js';
 import type { PasswordResetToken as PasswordResetTokenRow } from '../../../packages/modules/customer_accounts/src/backend/entities/password-reset-token.entity.js';
 import type { AvailabilityNotification as AvailabilityNotificationRow } from '../../../packages/modules/inventory/src/backend/entities/availability-notification.entity.js';
@@ -151,6 +154,7 @@ import type { CrmMessageReadBaseline as CrmMessageReadBaselineRow } from '../../
 import type { CrmOpportunityMessageRead as CrmOpportunityMessageReadRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-message-read.entity.js';
 import type { CrmOpportunityLink as CrmOpportunityLinkRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-link.entity.js';
 import type { CrmOpportunityReference as CrmOpportunityReferenceRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-reference.entity.js';
+import type { CrmOpportunityStall as CrmOpportunityStallRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-stall.entity.js';
 import type { CrmOpportunityStatus as CrmOpportunityStatusRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status.entity.js';
 import type { CrmOpportunityStatusHistory as CrmOpportunityStatusHistoryRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-history.entity.js';
 import type { CrmOpportunityStatusTransition as CrmOpportunityStatusTransitionRow } from '../../../packages/modules/crm/src/backend/entities/crm-opportunity-status-transition.entity.js';
@@ -641,6 +645,11 @@ export const ReturnGuestVerification = classNamed<ReturnGuestVerificationRow>(
   'returns',
   'ReturnGuestVerification',
 );
+export const ReturnWithdrawalStatement = classNamed<ReturnWithdrawalStatementRow>(
+  installedModuleEntities,
+  'returns',
+  'ReturnWithdrawalStatement',
+);
 export const ReturnReason = classNamed<ReturnReasonRow>(
   installedModuleEntities,
   'returns',
@@ -836,6 +845,16 @@ export const CustomerCommunicationConsent = classNamed<CustomerCommunicationCons
   installedModuleEntities,
   'customer_accounts',
   'CustomerCommunicationConsent',
+);
+export const CustomerCommunicationConsentProof = classNamed<CustomerCommunicationConsentProofRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerCommunicationConsentProof',
+);
+export const CustomerAccountValueChange = classNamed<CustomerAccountValueChangeRow>(
+  installedModuleEntities,
+  'customer_accounts',
+  'CustomerAccountValueChange',
 );
 export const CustomerGroup = classNamed<CustomerGroupRow>(
   installedModuleEntities,
@@ -1156,6 +1175,7 @@ export const CrmMessageReadBaseline = classNamed<CrmMessageReadBaselineRow>(inst
 export const CrmOpportunityMessageRead = classNamed<CrmOpportunityMessageReadRow>(installedModuleEntities, 'crm', 'CrmOpportunityMessageRead');
 export const CrmOpportunityLink = classNamed<CrmOpportunityLinkRow>(installedModuleEntities, 'crm', 'CrmOpportunityLink');
 export const CrmOpportunityReference = classNamed<CrmOpportunityReferenceRow>(installedModuleEntities, 'crm', 'CrmOpportunityReference');
+export const CrmOpportunityStall = classNamed<CrmOpportunityStallRow>(installedModuleEntities, 'crm', 'CrmOpportunityStall');
 export const CrmOpportunityStatus = classNamed<CrmOpportunityStatusRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatus');
 export const CrmOpportunityStatusHistory = classNamed<CrmOpportunityStatusHistoryRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusHistory');
 export const CrmOpportunityStatusTransition = classNamed<CrmOpportunityStatusTransitionRow>(installedModuleEntities, 'crm', 'CrmOpportunityStatusTransition');

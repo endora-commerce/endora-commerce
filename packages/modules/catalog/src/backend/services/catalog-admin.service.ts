@@ -240,13 +240,15 @@ import {
   type AttributeOptionCommandTarget,
   type AttributeOptionResult,
 } from '../commands/attribute-commands.js';
-import { requireLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import { assetNotFound, requireLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import { downloadProblem, refuseFieldsWrittenElsewhere } from './product-request-fields.js';
 import {
   attributeSetExists,
   findSkuHolder,
   missingCategoryIds,
   missingRequiredAttributeKeys,
   PRODUCT_SKU_MAX,
+  productCategoryIds,
   reconcileProductCategories,
 } from './product-global-field-rules.js';
 import { assertNoContentAttributeValues } from './content-attribute-rules.js';
@@ -562,6 +564,7 @@ export class CatalogAdminService {
     _auditCtx?: AdminAuditContext,
     caller?: CallerOptions,
   ): Promise<Product> {
+    refuseFieldsWrittenElsewhere(req);
     refusePriceFields(req.attributeValues as Record<string, unknown> | undefined, 'attributeValues.');
     // Feature 172 (FR-014) — refused before the Command opens a transaction;
     // the set guard inside it refuses the same keys again for every other path.
@@ -642,6 +645,15 @@ export class CatalogAdminService {
           // Feature 155 (FR-001, FR-003) — the order rules, when the request names them.
           ...(req.minOrderQuantity !== undefined ? { minOrderQuantity: req.minOrderQuantity } : {}),
           ...(req.returnable !== undefined ? { returnable: req.returnable } : {}),
+          // Feature 010 — the stock flags, as the update writes them (issue #3600).
+          ...(req.manageStock !== undefined ? { manageStock: req.manageStock } : {}),
+          ...(req.backorderEnabled !== undefined ? { backorderEnabled: req.backorderEnabled } : {}),
+          ...(req.lowStockThreshold !== undefined ? { lowStockThreshold: req.lowStockThreshold } : {}),
+          ...(req.lowStockThresholdMode !== undefined ? { lowStockThresholdMode: req.lowStockThresholdMode } : {}),
+          ...(req.fulfilmentStrategy !== undefined ? { fulfilmentStrategy: req.fulfilmentStrategy } : {}),
+          ...(req.fulfilmentStrategyWarehouseOrder !== undefined
+            ? { fulfilmentStrategyWarehouseOrder: req.fulfilmentStrategyWarehouseOrder }
+            : {}),
         });
         // Feature 002 (T023): the keys in `attributeValues` MUST belong to
         // the Product's AttributeSet. The entity defaults `attributeSetId`
@@ -905,6 +917,7 @@ export class CatalogAdminService {
     /** The attribute codes whose value this write set, changed or removed (WP-P7b). */
     changedAttributeKeys: string[];
   }> {
+    refuseFieldsWrittenElsewhere(req);
     refusePriceFields(req.attributeValues as Record<string, unknown> | undefined, 'attributeValues.');
     if (!isUuidShape(id)) {
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
@@ -916,6 +929,15 @@ export class CatalogAdminService {
     // Spec 202 (FR-033) — the bulk edit's per-write visibility check, first: a hidden product
     // answers as a missing one, before any other refusal could tell them apart.
     if (gate?.beforeWrite) await gate.beforeWrite(em);
+    // Issue #3600 — the stored type may be sent again (the SKU upsert always sends it); no other.
+    if (req.type !== undefined && req.type !== product.type) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.FIELD_IMMUTABLE,
+        `The type of a product cannot be changed: it is "${product.type}".`,
+        { field: 'type' },
+      );
+    }
     // Feature 155 (FR-001, D5) — refused before anything on the row changes.
     assertOrderMinimumAllowed(product.type, req.minOrderQuantity);
     // Feature 174 (C2/C3 code review 1) — the existence rules the scoped save holds for the same
@@ -935,28 +957,19 @@ export class CatalogAdminService {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `unknown_category_ids: ${missing.join(', ')}`);
       }
     }
+    // Issue #3600 — the scoped save's check of the download, only when the request names it.
+    const download = await downloadProblem(this.assets, product, req);
+    if (download?.kind === 'file') throw assetNotFound(download.assetId);
+    if (download) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, download.message, {
+        field: req.downloadUrl === undefined ? 'downloadAssetId' : 'downloadUrl',
+      });
+    }
     // Feature 174 (R7, contract §6) — a product-row write is Save-overwritable: it moves the
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
     const version = await bumpScopeVersion(em, id, req.version);
     gate?.onVersion?.(version);
-    const stateBefore: Record<string, unknown> = {
-      sku: product.sku,
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      // Feature 155 (FR-005) — always present, so a row records the value
-      // whether or not this write touched it.
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      // Feature 163 (FR-023) — the global publication window.
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateBefore = await this.#updatableState(em, product, req);
     const changedFields: string[] = [];
     // Feature 012 / FR-016 — SKU is mutable. Refused with 400 sku_in_use
     // when the new SKU collides with another product. The internal UUID
@@ -997,8 +1010,9 @@ export class CatalogAdminService {
     // Issue #241 — a field is changed only when its value moves: a write that
     // restates what is stored records no audit entry and announces nothing.
     if (req.name && req.name !== product.name) { product.name = req.name; changedFields.push('name'); }
-    if (req.description && req.description !== product.description) {
-      product.description = req.description;
+    // Issue #3601 — `null` and an empty text both clear the description, stored as `null`.
+    if (req.description !== undefined && (req.description || null) !== (product.description || null)) {
+      product.description = req.description || null;
       changedFields.push('description');
     }
     if (req.stockMode !== undefined && req.stockMode !== (product.stockMode ?? null)) {
@@ -1146,6 +1160,15 @@ export class CatalogAdminService {
       product.returnable = req.returnable;
       changedFields.push('returnable');
     }
+    // Feature 002 (T047) — the download, checked above on the row this write leaves (issue #3600).
+    if (req.downloadAssetId !== undefined && req.downloadAssetId !== (product.downloadAssetId ?? null)) {
+      product.downloadAssetId = req.downloadAssetId;
+      changedFields.push('downloadAssetId');
+    }
+    if (req.downloadUrl !== undefined && req.downloadUrl !== (product.downloadUrl ?? null)) {
+      product.downloadUrl = req.downloadUrl;
+      changedFields.push('downloadUrl');
+    }
     // Feature 163 (FR-023) — the global publication window, written as a pair:
     // an omitted bound keeps its stored value, and the pair that results must
     // start before it ends. It never touches a channel's window (FR-013).
@@ -1179,24 +1202,46 @@ export class CatalogAdminService {
         changedFields.push('publicationWindow');
       }
     }
-    const stateAfter: Record<string, unknown> = {
-      name: product.name,
-      description: product.description,
-      stockMode: product.stockMode,
-      visibility: product.visibility,
-      status: product.status,
-      archivedAt: product.archivedAt ?? null,
-      attributeValues: { ...product.attributeValues },
-      allowedOrganizationIds: [...product.allowedOrganizationIds],
-      minOrderQuantity: product.minOrderQuantity ?? null,
-      returnable: product.returnable,
-      publishFrom: product.publishFrom?.toISOString() ?? null,
-      publishUntil: product.publishUntil?.toISOString() ?? null,
-    };
+    const stateAfter = await this.#updatableState(em, product, req);
     const changedAttributeKeys = changedFields.includes('attributeValues')
       ? changedAttributeKeysOf(stateBefore['attributeValues'] as Record<string, unknown>, product.attributeValues ?? {})
       : [];
     return { product, stateBefore, stateAfter, changedFields, changedAttributeKeys };
+  }
+
+  /**
+   * Every field `product.update` can write, for its entry's two states: one function, so a field
+   * cannot be recorded on one side only, or be written and left out. The categories are rows of
+   * their own, so they are read, and recorded, only for a write that names them.
+   */
+  async #updatableState(em: EntityManager, product: Product, req: UpdateProductRequest): Promise<Record<string, unknown>> {
+    return {
+      sku: product.sku,
+      name: product.name,
+      description: product.description,
+      stockMode: product.stockMode ?? null,
+      visibility: product.visibility,
+      status: product.status,
+      archivedAt: product.archivedAt ?? null,
+      attributeSetId: product.attributeSetId ?? null,
+      attributeValues: { ...product.attributeValues },
+      allowedOrganizationIds: [...product.allowedOrganizationIds],
+      manageStock: product.manageStock,
+      backorderEnabled: product.backorderEnabled,
+      lowStockThreshold: product.lowStockThreshold ?? null,
+      lowStockThresholdMode: product.lowStockThresholdMode,
+      fulfilmentStrategy: product.fulfilmentStrategy ?? null,
+      fulfilmentStrategyWarehouseOrder: product.fulfilmentStrategyWarehouseOrder ?? null,
+      // Feature 155 (FR-005) — always present, whether or not this write touched it.
+      minOrderQuantity: product.minOrderQuantity ?? null,
+      returnable: product.returnable,
+      downloadAssetId: product.downloadAssetId ?? null,
+      downloadUrl: product.downloadUrl ?? null,
+      // Feature 163 (FR-023) — the global publication window.
+      publishFrom: product.publishFrom?.toISOString() ?? null,
+      publishUntil: product.publishUntil?.toISOString() ?? null,
+      ...(req.categoryIds !== undefined ? { categoryIds: await productCategoryIds(em, product.id) } : {}),
+    };
   }
 
   /**
@@ -2932,6 +2977,7 @@ export class CatalogAdminService {
     req: UpdateVariantRequest,
     caller?: CallerOptions,
   ): Promise<ProductVariant> {
+    let changed = false;
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -2952,24 +2998,20 @@ export class CatalogAdminService {
             `Variant ${variantId} not found under Product ${parentProductId}.`,
           );
         }
-        const before = {
-          sku: v.sku,
-          variantAttributeValues: { ...v.variantAttributeValues },
-          stockLevel: v.stockLevel,
-        };
+        const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
+        const before = state();
         if (req.variantAttributeValues !== undefined) {
           v.variantAttributeValues = req.variantAttributeValues;
         }
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
         }
-        return {
-          result: v,
-          before,
-          after: { sku: v.sku, stockLevel: v.stockLevel },
-        };
+        const after = state();
+        changed = !sameValue(before, after);
+        // As on a product: a write that changed nothing records no entry and announces nothing.
+        return changed ? { result: v, before, after } : { result: v, skipAudit: true };
       },
-      event: () => variantsChanged(parentProductId),
+      event: () => (changed ? variantsChanged(parentProductId) : undefined),
     }, caller);
   }
 

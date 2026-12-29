@@ -3,6 +3,8 @@ import type { Redis } from 'ioredis';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
+  SALES_CHANNEL_TIME_ZONE_SETTING,
+  salesChannelTimeZoneFor,
   ORGANIZATION_POLICY_POINTS,
   ORGANIZATION_WEBHOOK_EVENT_TYPES,
   LANGUAGE_FALLBACK,
@@ -120,6 +122,7 @@ import { OrganizationMergeHost } from './merge/organization-merge-host.js';
 import { OrganizationMergeService } from './merge/organization-merge-service.js';
 import { createOrganizationMergeNotifier } from './merge/organization-merge-notifier.js';
 import { adminDisplayNames, organizationNames } from './merge/organization-merge-names.js';
+import { registerOrganizationHistoryRoutes } from './routes.history.js';
 import { registerOrganizationMergeRoutes } from './routes.merge.js';
 import { probeTaxIdScope } from './services/tax-id-scope-probe.js';
 import { OrganizationInheritanceService } from './services/organization-inheritance-service.js';
@@ -249,6 +252,7 @@ import { OrganizationTaxIdValidation } from './entities/organization-tax-id-vali
 import { OrganizationJoinRequest } from './entities/organization-join-request.entity.js';
 import { joinRequestRoutingReads, registerJoinRequests, type JoinRequestsComposition } from './join-requests.js';
 import { OrganizationModerationEvaluation } from './entities/organization-moderation-evaluation.entity.js';
+import { OrganizationValueChange } from './entities/organization-value-change.entity.js';
 import { OrganizationTaxIdPolicy } from './entities/organization-tax-id-policy.entity.js';
 import { OrganizationWarehouseLink } from './entities/organization-warehouse-link.entity.js';
 
@@ -1100,6 +1104,12 @@ export function registerModule(ctx: ModuleContext): void {
             // above is used.
             readChannelStorefrontUrl: (salesChannelId) =>
               cradle().settingsReadPort.get('sales_channels.storefront_url', salesChannelId, z.string()),
+            // Issue #2991 — the zone an invitation names its last day in.
+            channelTimeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor(
+                (id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()),
+                salesChannelId,
+              ),
             // Issue #1422 — resolved per call, so the registration the
             // container holds when a request arrives is the one used.
             passwordResetRequests: {
@@ -1330,6 +1340,18 @@ export function registerModule(ctx: ModuleContext): void {
         const registry = ctx.cradle<{ formRegistry?: FieldWritePermissionReader }>();
         return 'formRegistry' in registry ? registry.formRegistry : undefined;
       },
+    });
+  });
+  // Issue #1031 — the Organization's own change history: the platform's audit
+  // log for what happened, this module's value store for the values.
+  ctx.routes(async (app) => {
+    await registerOrganizationHistoryRoutes(app, {
+      emFactory: cradle().emFactory,
+      requireAdminAny: deferRequireAdminAny(() => cradle().requireAdminAny),
+      salesRepScope: lazyPort<SalesRepAssignmentPort>(ctx, 'organizationSalesRepScopePort'),
+      auditLog: cradle().auditLogService,
+      adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+      permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
     });
   });
   /**
@@ -2033,6 +2055,8 @@ export const entities = [
   OrganizationJoinRequest,
   // `specs/188-policy-points/` WP-B — one row per applied moderation evaluation.
   OrganizationModerationEvaluation,
+  // Issue #1031 — the values one write changed, for the Organization's own history.
+  OrganizationValueChange,
 ];
 
 /**

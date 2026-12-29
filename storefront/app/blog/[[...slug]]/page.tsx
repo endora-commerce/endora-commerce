@@ -18,6 +18,7 @@ import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMa
 import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
+import { startProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
 import { listingPageHeadFields, listingSearchParams, withListingQuery } from '../../../lib/catalog/listing-page';
@@ -213,7 +214,7 @@ export default async function BlogCatchAllPage({
   const slug = (await params).slug?.map(routeSegment);
   const pageParam = readPageParam(await searchParams);
   const page = pageOf(pageParam);
-  const { ctx, locale, modules } = await getServerContext();
+  const { ctx, locale, modules, timeZone } = await getServerContext();
   const language = ctx.locale ?? locale ?? 'en-US';
 
   // /blog → index
@@ -222,7 +223,7 @@ export default async function BlogCatchAllPage({
     if (!payload) return notFoundOrRedirect();
     await answerUnservedPage(pageParam, payload.url, undefined);
     if (pastLastPage(payload.posts?.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
-    return <BlogIndexPage payload={payload} locale={locale} />;
+    return <BlogIndexPage payload={payload} locale={locale} timeZone={timeZone} />;
   }
 
   // /blog/tag/<code> → tag view
@@ -231,7 +232,7 @@ export default async function BlogCatchAllPage({
     if (!payload) return notFoundOrRedirect();
     await answerUnservedPage(pageParam, payload.tag.url, slug);
     if (pastLastPage(payload.posts.pagination)) return notFoundOrRedirect({ onlyPageNumber: true });
-    return <BlogTagPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />;
+    return <BlogTagPage payload={payload} locale={locale} timeZone={timeZone} origin={(await pageOrigin()).toString()} />;
   }
 
   // /blog/<slug> → category | post (one slug only at v1)
@@ -246,13 +247,15 @@ export default async function BlogCatchAllPage({
       return (
         <>
           <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
-          <BlogCategoryPage payload={payload} locale={locale} origin={(await pageOrigin()).toString()} />
+          <BlogCategoryPage payload={payload} locale={locale} timeZone={timeZone} origin={(await pageOrigin()).toString()} />
         </>
       );
     }
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
     const relatedProducts = await getBlogRelatedProducts(payload.post.relatedProductIds, ctx, modules);
+    // Not awaited: the article is sent at once and the averages follow (issue #3053).
+    const ratings = startProductRatings(relatedProducts.map((product) => product.id), { ctx, modules });
     return (
       <>
         <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
@@ -260,9 +263,11 @@ export default async function BlogCatchAllPage({
           payload={payload}
           language={language}
           locale={locale}
+          timeZone={timeZone}
           relatedProducts={relatedProducts}
           salesChannelCode={ctx.salesChannelCode}
           presence={moduleActionPresence(modules)}
+          ratings={ratings}
           origin={(await pageOrigin()).toString()}
         />
       </>

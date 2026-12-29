@@ -242,7 +242,7 @@ export function assertSendable(campaign: NewsletterCampaign): void {
 }
 
 /** The channel filter asks for the campaign's own channel, so there has to be one. */
-function assertChannelNamed(campaign: NewsletterCampaign): void {
+export function assertChannelNamed(campaign: Pick<NewsletterCampaign, 'audienceByChannel' | 'salesChannelId'>): void {
   if (!campaign.audienceByChannel || campaign.salesChannelId) return;
   throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The channel filter needs a sales channel.', [
     { path: 'salesChannelId', issue: 'required' },

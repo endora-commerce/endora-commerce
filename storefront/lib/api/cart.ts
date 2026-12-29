@@ -53,6 +53,10 @@ export interface CartItem {
     | 'out_of_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
+    | 'variant_required'
+    | 'variant_unavailable'
+    | 'no_variants'
+    | 'awaiting_seller'
     | null;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
   productName?: string | null;
@@ -121,9 +125,14 @@ export interface CartSummary {
       | 'removed_by_conversion'
       /** Feature 155 — the line would leave its product below a minimum. */
       | 'below_minimum'
-      | 'composite_product';
+      | 'composite_product'
+      /** Issue #3558 — a configurable product without a variant, or with one that is gone. */
+      | 'variant_required'
+      | 'variant_unavailable';
     /** Feature 155 — the minimum a `below_minimum` line missed. */
     minimum?: number;
+    /** Issue #2143 — the reason worded by the backend. */
+    message?: string;
   }>;
   /** Feature 027 — set when GET silently dropped a previously-valid coupon. */
   couponDroppedThisRead?: { code: string; reason: string } | null;
@@ -136,6 +145,10 @@ export interface CartSummary {
    * again or ordered since.
    */
   previousRejection?: CartPreviousRejection | null;
+  /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
+  approvalReturn?: CartApprovalReturn | null;
+  /** The Organization's approval limit, for a buyer whose role needs approval and a cart in none. */
+  approvalLimit?: { amount: number; currency: string } | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
    * the buyer changes it.
@@ -154,6 +167,16 @@ export interface CartSummary {
    * never derives a gross for the cart itself; `null` when the read had none.
    */
   vat?: CartVat | null;
+}
+
+/** `cartApprovalReturnSchema` in the contracts. */
+export type CartApprovalReturn =
+  | { cause: 'coupon_dropped'; code: string; reason: string; returnedAt: string }
+  | { cause: 'prices_updated' | 'cart_changed'; returnedAt: string };
+
+/** Whether the buyer's change withdrew the cart's approval, so that they must send it again (issue #3633). */
+export function approvalWithdrawn(cart: Pick<CartSummary, 'primaryCta' | 'approvalReturn'>): boolean {
+  return cart.primaryCta === 'submit_for_approval' && cart.approvalReturn?.cause === 'cart_changed';
 }
 
 /** Issue #650 — `CartSummary.previousRejection`. */
@@ -307,6 +330,22 @@ export async function addCartItem(
   return { cart: result.data!, newAnonCookie: extractAnonCookieFromHeaders(result.setCookie) };
 }
 
+/** Adds the lines together: one the basket refuses refuses them all. */
+export async function addCartItems(
+  jar: CartCookieJar,
+  lines: ReadonlyArray<{ productId: string; variantId?: string; quantity: number }>,
+  ctx?: RequestContext,
+): Promise<CartResult> {
+  const result = await apiMutate<CartSummary>({
+    method: 'POST',
+    path: '/api/v1/cart/items/batch',
+    body: { lines },
+    rawCookieHeader: combineCookies(jar) || null,
+    ...(ctx ? { ctx } : {}),
+  });
+  return { cart: result.data!, newAnonCookie: extractAnonCookieFromHeaders(result.setCookie) };
+}
+
 export async function updateCartItem(
   jar: CartCookieJar,
   itemId: string,
@@ -355,7 +394,8 @@ export interface ApplyCouponRejected {
     | 'wrong_channel'
     | 'wrong_customer_group'
     | 'wrong_organization'
-    | 'coupon_format_invalid';
+    | 'coupon_format_invalid'
+    | 'usage_limit_reached';
   shortfall?: { amount: number; currency: string };
 }
 
@@ -612,6 +652,12 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   approvedAt: string | null;
   rejectedAt: string | null;
   rejectedReason: string | null;
+  /** As {@link CartSummary.approvalReturn}. */
+  approvalReturn?: CartApprovalReturn | null;
+  /** Issue #3634 — as on {@link CartSummary}, for the prices stored on the lines; an older backend answers none. */
+  discount?: { code: string | null; amount: number; currency: string } | null;
+  grandTotal?: { amount: number; currency: string } | null;
+  vat?: CartVat | null;
   items: OrgCartDetailLine[];
 }
 

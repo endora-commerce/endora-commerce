@@ -1,10 +1,12 @@
 // Server-only client of the product reviews' storefront API
 // (`specs/215-product-reviews/contracts/storefront-api.md`). The two public reads (§1) depend on the
-// audience, so a signed-in reader's are not cached; a visitor's carry the tags the backend drops.
+// audience, so a signed-in reader's are not cached; a visitor's carry the tags the backend drops. The
+// listing setting (#2973) is the channel's alone and is cached per channel for every reader.
 // Every other route (§2) is the signed-in customer's own.
 
 import {
   PRODUCT_REVIEWS_STOREFRONT_CACHE_TAGS as TAGS,
+  productReviewsListingSchema,
   productReviewsPageSchema,
   productReviewSummariesResponseSchema,
   type ProductReviewCreateInput,
@@ -18,7 +20,7 @@ import {
   type ProductReviewSummariesResponse,
   type ProductReviewUpdateInput,
 } from '@endora-commerce/contracts';
-import { apiGetForViewer, type RequestContext } from './client';
+import { apiGet, apiGetForViewer, type RequestContext } from './client';
 import { apiGetAuthed, apiMutate } from './mutations';
 
 const REVIEWS = '/api/v1/product-reviews';
@@ -49,6 +51,18 @@ export async function getProductReviewSummaries(
     { revalidate: 60, tags: [TAGS.summaries, TAGS.all] },
   );
   return productReviewSummariesResponseSchema.parse(data).summaries;
+}
+
+/**
+ * Whether lists of products on the request's channel show averages (#2973): the same for every reader of
+ * the channel, so cached per channel. The backend drops `TAGS.all` when either setting behind it changes.
+ */
+export async function getProductReviewsListing(ctx: RequestContext): Promise<boolean> {
+  const { data } = await apiGet<{ data: unknown }>(`${REVIEWS}/listing`, ctx, {
+    revalidate: 300,
+    tags: [TAGS.all, `channel:${ctx.salesChannelCode ?? 'default'}`],
+  });
+  return productReviewsListingSchema.parse(data).listingStars;
 }
 
 /** What the signed-in customer may do with a product's reviews. */
