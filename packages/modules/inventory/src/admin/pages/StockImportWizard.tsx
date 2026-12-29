@@ -23,14 +23,11 @@ import {
   TableRow,
   Textarea,
 } from '@endora-commerce/admin-kit/ui';
+import type { StockImportError } from '@endora-commerce/contracts';
 import { warehousesClient } from '../api/warehouses-client.js';
 import { importErrorReasonLabels } from '../lib/labels.js';
 
-interface ImportError {
-  row: number;
-  sku: string;
-  reason: 'product_not_found' | 'invalid_quantity' | 'malformed_row';
-}
+type ImportError = StockImportError;
 
 interface ImportResult {
   rowsRead: number;

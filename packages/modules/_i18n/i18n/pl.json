@@ -1172,6 +1172,7 @@
   "inventory.import.reason.invalid_quantity": "Ilość nie jest liczbą całkowitą równą 0 lub większą",
   "inventory.import.reason.malformed_row": "W wierszu brakuje wartości sku lub onHand",
   "inventory.import.reason.product_not_found": "Żaden produkt nie ma tego SKU",
+  "inventory.import.reason.stock_kept_per_variant": "Produkt liczy stan osobno dla każdego wariantu, więc ilość podana dla samego produktu nigdzie się nie liczy; ustaw stan każdego wariantu w edytorze produktu albo w pliku stanów magazynowych w module Import / eksport",
   "inventory.import.rowsRead": "Wierszy odczytanych",
   "inventory.import.skipped": "Pominiętych",
   "inventory.import.step1": "1 · Wybierz magazyn",
