@@ -10,6 +10,7 @@ import { partyCandidatesAnswer } from '../../helpers/party-candidates';
 import { answerConfirm } from '../../helpers/confirm-dialog';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/219-quote-base-document/` T038, T040 (FR-002, FR-004, FR-009, FR-010, FR-052, FR-053,
@@ -154,8 +155,8 @@ beforeEach(() => {
     if (parties) return parties;
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/price-books/resolve') return Promise.resolve({ data: [{ key: 'line', price: null }] });
+  postSpy.mockImplementation((path: string, body?: unknown) => {
+    if (path === '/api/v1/admin/price-books/resolve') return Promise.resolve(answerEveryLine(body as ResolveBody, () => null));
     if (path === CREATE) return Promise.resolve({ data: { id: NEW_ID, businessId: 'QR-000008', version: 1 } });
     if (path === SHARE) return shareAnswer instanceof Error ? Promise.reject(shareAnswer) : Promise.resolve(shareAnswer);
     return Promise.resolve({ data: {} });

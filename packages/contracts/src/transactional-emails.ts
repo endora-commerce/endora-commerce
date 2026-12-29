@@ -194,6 +194,27 @@ export const previewEmailResponseSchema = z.object({
 });
 export type PreviewEmailResponse = z.infer<typeof previewEmailResponseSchema>;
 
+/**
+ * Issue #3776 — the blocks and templates an editor's preview draws, each picked as a send on the
+ * channel in the language would pick it: the reader's language, English, `fallbackLanguage` (the
+ * e-mail's first language), then the embed's own first language with content. `language` is the
+ * one each is drawn in, so the screen can say when it is not the one chosen.
+ */
+export const emailEmbedPreviewQuerySchema = z.object({
+  salesChannelId: z.string().uuid().optional(),
+  language: z.string().min(2).max(12),
+  fallbackLanguage: z.string().min(2).max(12).optional(),
+});
+export type EmailEmbedPreviewQuery = z.infer<typeof emailEmbedPreviewQuerySchema>;
+
+const pickedEmailEmbedSchema = z.object({ content: puckDataTreeSchema, language: z.string() });
+
+export const emailEmbedPreviewSchema = z.object({
+  blocks: z.record(z.string(), pickedEmailEmbedSchema),
+  templates: z.record(z.string(), pickedEmailEmbedSchema),
+});
+export type EmailEmbedPreview = z.infer<typeof emailEmbedPreviewSchema>;
+
 // ---------------------------------------------------------------------------
 // Reusable blocks & templates
 // ---------------------------------------------------------------------------
@@ -214,6 +235,15 @@ export const emailBlockDetailSchema = emailBlockSummarySchema.extend({
   description: z.string().nullable(),
   content: z.record(z.string(), puckDataTreeSchema),
   salesChannelIds: z.array(z.string()),
+  /**
+   * Issue #3776 — the tags this block (or template) may be written in, by the
+   * e-mail rule of #2457: its own `languages`, then every content language of the
+   * sales channels it is linked to (of every channel when it is linked to none),
+   * each kept while its primary language is an enabled translation language. A
+   * content save under a tag that is neither here nor in `languages` is refused
+   * with `422 VALIDATION_FAILED`.
+   */
+  editableLanguages: z.array(z.string()),
 });
 export type EmailBlockDetail = z.infer<typeof emailBlockDetailSchema>;
 
@@ -223,7 +253,12 @@ export const createEmailBlockRequestSchema = z.object({
   description: z.string().max(2000).optional(),
   active: z.boolean().optional(),
   salesChannelIds: z.array(z.string().uuid()).optional(),
-  languages: z.array(z.string().min(2).max(12)).min(1),
+  /**
+   * Issue #3776 — optional. Left out, the block (or template) starts in the
+   * content languages of the sales channels it can be used in, and in the
+   * platform's default language when they offer none. Given, it is stored as is.
+   */
+  languages: z.array(z.string().min(2).max(12)).min(1).optional(),
 });
 export type CreateEmailBlockRequest = z.infer<typeof createEmailBlockRequestSchema>;
 

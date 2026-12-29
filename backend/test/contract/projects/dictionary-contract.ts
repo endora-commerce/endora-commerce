@@ -167,6 +167,18 @@ export function describeDictionaryContract(spec: DictionaryContractSpec): void {
         expect(await audit(row.id)).toEqual([`${spec.actionPrefix}.create`].sort());
       });
 
+      it('stores a name in every language the body carries, German included (issue #2583)', async () => {
+        const name = { en: 'Pipe fitter', pl: 'Monter rur', de: 'Rohrleger', fr: 'Tuyauteur' };
+        const row = await add('Pipe fitter', name);
+        expect(row.name).toEqual(name);
+        expect((await list()).find((r) => r.id === row.id)?.name).toEqual(name);
+        const renamed = await callProjects(h, 'PATCH', `${path}/${row.id}`, {
+          payload: { name: { ...name, de: 'Rohrinstallateur' } },
+        });
+        expect(renamed.statusCode, renamed.body).toBe(200);
+        expect(ProjectRoleResponseSchema.parse(renamed.json()).data.name).toEqual({ ...name, de: 'Rohrinstallateur' });
+      });
+
       it('a code another row holds gets a suffix; the code is never asked for', async () => {
         const first = await add('Fit out');
         const second = await add('Fit-out');

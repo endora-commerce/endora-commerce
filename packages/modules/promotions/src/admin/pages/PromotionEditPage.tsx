@@ -10,12 +10,11 @@ import {
   StickyFormActions,
   useConfirmDialog,
   useUnsavedChangesGuard,
-  type RuleAttributeField,
-  type RuleFieldOptions,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { PromotionAction, PromotionActionType, PromotionRule } from '@endora-commerce/contracts';
 import { promotionsClient, promotionRulesClient, type Coupon } from '../api/promotions-client.js';
+import { useRuleFields } from '../lib/use-rule-fields.js';
 import { CouponGeneratorForm } from '../components/CouponGeneratorForm.js';
 import type { PromotionRuleRecord } from '@endora-commerce/contracts';
 
@@ -117,40 +116,13 @@ export const PromotionEditPage = (): ReactNode => {
   // Legacy promotions that linked a saved rule by id: resolved into an
   // independent snapshot once `savedRules` has loaded.
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
-  const [attributeFields, setAttributeFields] = useState<RuleAttributeField[]>([]);
-  const [fieldOptions, setFieldOptions] = useState<RuleFieldOptions>({});
+  const ruleFields = useRuleFields(draft.rule);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
 
   useEffect(() => {
-    void promotionsClient
-      .ruleAttributes()
-      .then((items) =>
-        setAttributeFields(items.map((a) => ({ attributeKey: a.key, label: a.labelDefault || a.key }))),
-      )
-      .catch(() => setAttributeFields([]));
     void promotionRulesClient.list().then(setSavedRules).catch(() => setSavedRules([]));
-    void (async (): Promise<void> => {
-      try {
-        const [groups, orgs, cats, pays, ships] = await Promise.all([
-          promotionsClient.ruleTarget('customer-groups'),
-          promotionsClient.ruleTarget('organizations'),
-          promotionsClient.ruleTarget('categories'),
-          promotionsClient.ruleTarget('payment-methods'),
-          promotionsClient.ruleTarget('delivery-methods'),
-        ]);
-        setFieldOptions({
-          customerGroup: groups.map((g) => ({ value: g.id, label: g.name || g.code || g.id })),
-          organization: orgs.map((o) => ({ value: o.id, label: o.name || o.id })),
-          category: cats.map((c) => ({ value: c.id, label: c.name || c.slug || c.id })),
-          paymentMethod: pays.map((p) => ({ value: p.code ?? p.id, label: p.name || p.code || p.id })),
-          deliveryMethod: ships.map((s) => ({ value: s.code ?? s.id, label: s.name || s.code || s.id })),
-        });
-      } catch {
-        setFieldOptions({});
-      }
-    })();
   }, []);
 
   // Issue #1447 (DS-14, SALES-06) — the stored promotion is read once into the
@@ -373,8 +345,7 @@ export const PromotionEditPage = (): ReactNode => {
               <RuleBuilder
                 value={draft.rule}
                 onChange={(rule) => patch({ rule })}
-                attributeFields={attributeFields}
-                fieldOptions={fieldOptions}
+                {...ruleFields}
                 // This screen has option sets too (payment and delivery methods),
                 // so it gets the same value picker — and its copy translated
                 // rather than the component's English fallback.

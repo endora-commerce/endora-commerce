@@ -146,11 +146,21 @@ import {
 } from '../rules/port-catches.js';
 import { readPeerOwners } from './peer-owners.js';
 import {
+  PREFIX as QUERY_BUILDER_PREFIX,
+  checkQueryBuilderScope,
+  classificationsOf,
+  describeQueryBuilderFinding,
+  keyOf as queryBuilderKeyOf,
+} from '../rules/query-builder-scope.js';
+import {
+  ENTITY_DECORATOR_HINT,
   analyzeEmittedFiles,
+  analyzeSource as analyzeEntitySource,
   classifyFindings,
   declaredEntityClasses,
   PREFIX as TENANT_PREFIX,
   remedyFor as tenantRemedy,
+  walk as walkEntitySources,
   walkEmitted,
 } from '../rules/entity-tenant-classification.js';
 
@@ -1156,6 +1166,47 @@ const transactionContext: PackageRuleHost = (layout) => {
   );
 };
 
+/* ----------------------------------------------------- query-builder-scope */
+
+/**
+ * A query builder over a tenant-scoped entity applies the entity filters, or
+ * says why it does not. An entity of another package is not among the sources
+ * read here, so a builder over one is judged as over a scoped entity.
+ */
+const queryBuilderScope: PackageRuleHost = (layout) => {
+  const id = 'check:query-builder-scope';
+  const entry = entryOf(id);
+  const files = walkEntitySources(layout.sourceRoot);
+  const coverage = coverageOf(layout, files, opensTypeScript);
+  if (isRefusal(coverage)) return unreadable(id, coverage.refusal, null);
+  if (coverage === null) return notApplicable(id, absentDeclaration(entry));
+
+  const sources = new Map(files.map((file) => [layout.keyOf(file), readFileSync(file, 'utf8')]));
+  const classifications = classificationsOf(
+    [...sources].flatMap(([file, text]) => (ENTITY_DECORATOR_HINT.test(text) ? analyzeEntitySource(text, file) : [])),
+  );
+  const result = checkQueryBuilderScope({ sources, classifications });
+  const readSize: ReadSizeInput = {
+    prefix: QUERY_BUILDER_PREFIX,
+    files: sources.size,
+    sites: result.sites,
+    coverage: [coverage],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.findings.map((found) => ({
+      rule: id,
+      key: queryBuilderKeyOf(found),
+      location: `${found.file}:${found.line}`,
+      message: describeQueryBuilderFinding(found),
+    })),
+  );
+};
+
 /** `[<package-relative source root>] -> <module id>`, the attribution a package declares. */
 function hostResidentOf(layout: PackageLayout): ReadonlyMap<string, string> {
   return new Map([[layout.keyOf(layout.sourceRoot), layout.moduleId]]);
@@ -1992,5 +2043,6 @@ export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<
   ['check:port-shape', portShape],
   ['check:queue-names', queueNames],
   ['check:subscribe-seam', subscribeSeam],
+  ['check:query-builder-scope', queryBuilderScope],
   ['check:transaction-context', transactionContext],
 ]);

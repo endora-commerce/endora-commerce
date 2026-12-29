@@ -476,8 +476,8 @@ describe('checkout preview and placement use the same state (#2151)', () => {
     previewOrderTotal.mockResolvedValue(preview({ paymentSurcharge: 5, total: 35 }));
     await renderPage();
 
-    expect(host.textContent).toContain('+5.00 PLN');
-    expect(host.textContent).not.toContain('+5.00 EUR');
+    expect(host.textContent).toContain('+PLN\u00a05.00');
+    expect(host.textContent).not.toContain('+€5.00');
   });
 });
 

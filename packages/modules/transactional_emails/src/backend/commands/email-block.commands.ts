@@ -12,6 +12,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { EmailBlock } from '../entities/email-block.entity.js';
 import { EmailBlockSalesChannel } from '../entities/email-block-sales-channel.entity.js';
 import { assertEmailAssetsLinkable, type EmailAssetVisibility } from '../services/linkable-assets.js';
+import type { FragmentEditableLanguages } from '../services/content-language.js';
+import { languageNotEditable } from './email-content.commands.js';
 
 /**
  * The reusable e-mail block Commands (issue #2474, Constitution XIII). The
@@ -52,7 +54,10 @@ function stale(block: EmailBlock, expectedVersion: number | undefined): void {
  * @param id the new block's id, chosen before the Command runs so the entry is
  *   recorded against it.
  */
-export function makeCreateEmailBlockCommand(req: CreateEmailBlockRequest, id: string): Command<string> {
+export function makeCreateEmailBlockCommand(
+  req: CreateEmailBlockRequest & { languages: string[] },
+  id: string,
+): Command<string> {
   return {
     action: EMAIL_BLOCK_CREATE_ACTION,
     objectType: EMAIL_BLOCK_OBJECT_TYPE,
@@ -117,12 +122,17 @@ export function makePatchEmailBlockCommand(id: string, req: PatchEmailBlockReque
  * renders it, and the version bumped. Issue #1354: an asset id the block did
  * not already hold is asked about first; a hidden or missing one is refused
  * and the refusal rolls back.
+ *
+ * Issue #3776: a language the block does not hold yet is added only when it is
+ * one of its editable languages (`editableLanguagesOf`); any other is refused
+ * `422`, as an e-mail body's save is, and nothing is written.
  */
 export function makeSetEmailBlockContentCommand(
   id: string,
   language: string,
   req: PutEmailBlockContentRequest,
   assets: EmailAssetVisibility | undefined,
+  editableLanguagesOf: FragmentEditableLanguages,
 ): Command<string> {
   return {
     action: EMAIL_BLOCK_SET_CONTENT_ACTION,
@@ -130,6 +140,13 @@ export function makeSetEmailBlockContentCommand(
     objectId: id,
     run: async ({ em }) => {
       const block = await loadOrThrow(em, id);
+      // Issue #3776 — a language it holds stays writable; any other must be offered.
+      if (!block.languages.includes(language)) {
+        const linked = (await em.find(EmailBlockSalesChannel, { blockId: block.id })).map((row) => row.salesChannelId);
+        if (!(await editableLanguagesOf(block.languages, linked)).includes(language)) {
+          throw languageNotEditable(language);
+        }
+      }
       stale(block, req.expectedVersion);
       await assertEmailAssetsLinkable(assets, req.content, [block.content]);
       const env = (block.content as { schema_version?: number; languages?: Record<string, unknown> }) ?? {};

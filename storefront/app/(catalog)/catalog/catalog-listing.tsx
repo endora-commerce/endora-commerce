@@ -139,6 +139,7 @@ export async function catalogListing(
             baseQuery={query.baseQuery}
             locale={locale}
             priceOrdering={priceOrdering}
+            ratingOrdering={products.capabilities?.ratingOrdering === true}
             priceControlsActive={priceOrdering && priceControlsActive(priceQuery)}
             filtersSlot={
               <MobileFilterSheet

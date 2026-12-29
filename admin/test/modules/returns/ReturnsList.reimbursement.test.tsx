@@ -5,6 +5,7 @@ import { Link, MemoryRouter } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
+import { withViewportWidth } from '../../helpers/with-viewport-width';
 import en from '../../../../packages/modules/_i18n/i18n/en.json';
 import returnsEn from '../../../../packages/modules/returns/i18n/en.json';
 
@@ -108,6 +109,24 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     const row = (reference: string) => within(screen.getAllByRole('link', { name: reference })[0]!.closest('tr')!);
     expect(row('#BBBBBBBB').getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
     expect(row('#AAAAAAAA').queryByText(returnsEn['reimbursement.state.overdue'])).toBeNull();
+  });
+
+  it('shows it on the cards of a phone too', async () => {
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+  });
+
+  it('leaves it off the cards of a page without a withdrawal', async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
+      if (path.startsWith(LIST)) return { data: { rows: [ROW], total: 1, counts: {} } };
+      return { data: [] };
+    });
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByText(`${returnsEn['list.reimbursement']}:`)).toBeNull();
   });
 
   it('filters by the state, the earliest date first, and goes back to the newest case without it', async () => {

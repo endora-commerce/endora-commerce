@@ -1,6 +1,6 @@
 import {
   FORM_LAYOUT_TEXT_LIMITS,
-  SUPPORTED_LANGUAGES,
+  LANGUAGE_FALLBACK,
   applyFieldMoves,
   type EffectiveField,
   type EffectiveFormsResponse,
@@ -16,6 +16,7 @@ import {
   type FormLayoutSectionKeys,
   type OperatorKind,
 } from '@endora-commerce/contracts';
+import { trimmedLabel } from './definition-draft.js';
 
 /**
  * The operator form layout screen's pure half (`specs/193-admin-form-extensions/`
@@ -51,9 +52,9 @@ export interface OperatorPosition {
 }
 
 /**
- * One key's operator state as the screen edits it. Each text holds one input
- * per supported language, `''` where nothing is typed: a text with every input
- * empty is not set.
+ * One key's operator state as the screen edits it. Each text holds what is
+ * written per translation language, one switched off since included (issue
+ * #2599): a text with nothing in any language is not set.
  */
 export interface OperatorState {
   readonly labels: Readonly<Record<string, string>>;
@@ -66,14 +67,8 @@ export interface OperatorState {
 
 export type LayoutDraft = Readonly<Record<string, OperatorState>>;
 
-const emptyTexts = (): Record<string, string> => Object.fromEntries(SUPPORTED_LANGUAGES.map((language) => [language, '']));
-
 export function emptyState(): OperatorState {
-  return { labels: emptyTexts(), helps: emptyTexts(), placeholders: emptyTexts(), position: null, hidden: false, readOnly: false };
-}
-
-function textsOf(stored: Readonly<Record<string, string>> | null): Record<string, string> {
-  return { ...emptyTexts(), ...(stored ?? {}) };
+  return { labels: {}, helps: {}, placeholders: {}, position: null, hidden: false, readOnly: false };
 }
 
 /** A stored row as a draft state; no row is the empty state. */
@@ -88,9 +83,9 @@ export function stateOf(row: FormLayoutOverrideRowDto | null): OperatorState {
           ? { section: row.section }
           : null;
   return {
-    labels: textsOf(row.labels),
-    helps: textsOf(row.helps),
-    placeholders: textsOf(row.placeholders),
+    labels: { ...row.labels },
+    helps: { ...row.helps },
+    placeholders: { ...row.placeholders },
     position,
     hidden: row.hidden,
     readOnly: row.readOnly,
@@ -145,12 +140,10 @@ function rowOf(detail: FormLayoutDetail, key: string): FormLayoutOverrideRowDto 
   return detail.fields.find((entry) => entry.key === key)?.operator ?? detail.slots.find((slot) => slot.key === key)?.operator ?? null;
 }
 
-/** One entry of a `set`: the key's whole state, trimmed, and the version read (`0`: no row yet). */
+/** One entry of a `set`: the key's whole state, each text trimmed and an empty one left out, and the version read (`0`: no row yet). */
 export function toInput(detail: FormLayoutDetail, key: string, state: OperatorState): FormLayoutFieldInput {
-  const trimmed = (texts: Readonly<Record<string, string>>): Record<string, string> =>
-    Object.fromEntries(Object.entries(texts).map(([language, text]) => [language, text.trim()]));
   const input: Record<string, unknown> = { key, version: rowOf(detail, key)?.version ?? 0 };
-  for (const { property } of TEXT_KINDS) if (textSet(state[property])) input[property] = trimmed(state[property]);
+  for (const { property } of TEXT_KINDS) if (textSet(state[property])) input[property] = trimmedLabel(state[property]);
   if (state.position !== null) input['position'] = { ...state.position };
   if (state.hidden) input['hidden'] = true;
   if (state.readOnly) input['readOnly'] = true;
@@ -161,11 +154,11 @@ export function toInput(detail: FormLayoutDetail, key: string, state: OperatorSt
 export function resetKind(state: OperatorState, kind: OperatorKind): OperatorState {
   switch (kind) {
     case 'label':
-      return { ...state, labels: emptyTexts() };
+      return { ...state, labels: {} };
     case 'help':
-      return { ...state, helps: emptyTexts() };
+      return { ...state, helps: {} };
     case 'placeholder':
-      return { ...state, placeholders: emptyTexts() };
+      return { ...state, placeholders: {} };
     case 'position':
       return { ...state, position: null };
     case 'hidden':
@@ -204,9 +197,13 @@ export interface FieldIssue {
   readonly code: FormLayoutOverrideCode;
 }
 
+/** The languages a text is over its budget in. */
+export const longLanguages = (kind: TextKind, texts: Readonly<Record<string, string>>): string[] =>
+  Object.keys(texts).filter((language) => [...texts[language]!.trim()].length > FORM_LAYOUT_TEXT_LIMITS[kind]);
+
 /**
- * FR-092 on the screen: a text set in one language is set in every supported
- * language, and each within its budget — the same checks the Command runs, so
+ * FR-092 on the screen (issue #2599): a text set in one language is set in the
+ * fallback language, English, and is within its budget in each — the same checks the Command runs, so
  * a Save the server would refuse sends nothing.
  */
 export function draftIssues(draft: LayoutDraft, keys: readonly string[]): FieldIssue[] {
@@ -217,9 +214,9 @@ export function draftIssues(draft: LayoutDraft, keys: readonly string[]): FieldI
     for (const { kind, property } of TEXT_KINDS) {
       const texts = state[property];
       if (!textSet(texts)) continue;
-      if (SUPPORTED_LANGUAGES.some((language) => (texts[language] ?? '').trim() === '')) {
+      if ((texts[LANGUAGE_FALLBACK] ?? '').trim() === '') {
         issues.push({ key, kind, code: 'language-missing' });
-      } else if (SUPPORTED_LANGUAGES.some((language) => [...(texts[language] ?? '').trim()].length > FORM_LAYOUT_TEXT_LIMITS[kind])) {
+      } else if (longLanguages(kind, texts).length > 0) {
         issues.push({ key, kind, code: 'too-long' });
       }
     }
@@ -319,9 +316,7 @@ export function codeLayerOf(entry: Field | undefined, kind: 'label' | 'help' | '
 }
 
 const operatorText = (texts: Readonly<Record<string, string>> | undefined): EffectiveText | undefined =>
-  texts !== undefined && SUPPORTED_LANGUAGES.every((language) => (texts[language] ?? '').trim() !== '')
-    ? { source: 'operator', text: Object.fromEntries(SUPPORTED_LANGUAGES.map((language) => [language, texts[language]!.trim()])) }
-    : undefined;
+  texts !== undefined && (texts[LANGUAGE_FALLBACK] ?? '').trim() !== '' ? { source: 'operator', text: trimmedLabel(texts) } : undefined;
 
 /** Whether a key is a slot's wire key rather than one of the form's fields. */
 export const isSlotKey = (detail: FormLayoutDetail, key: string): boolean =>

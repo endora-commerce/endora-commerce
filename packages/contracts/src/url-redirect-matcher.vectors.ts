@@ -230,9 +230,9 @@ export function matcherVectors(): readonly MatcherVector[] {
     add('§3.1 step 2 match type: prefix last', [withQuery, plain, pattern, prefix], req('/m/x/y'), redirect(prefix.id, '/prefix'));
   }
   {
-    const two = vectorRule({ sourcePath: '/q', queryHandling: 'match', sourceQuery: [['a', '1'], ['b', '2']], createdAt: '2026-12-09T00:00:00.000Z', target: { kind: 'path', path: '/two' } });
-    const one = vectorRule({ sourcePath: '/q', queryHandling: 'match', sourceQuery: [['a', '1']], target: { kind: 'path', path: '/one' } });
-    add('§3.1 step 3 specificity: more required parameters first', [two, one], req('/q', '?b=2&a=1'), redirect(two.id, '/two'));
+    const two = vectorRule({ sourcePath: '/qs', queryHandling: 'match', sourceQuery: [['a', '1'], ['b', '2']], createdAt: '2026-12-09T00:00:00.000Z', target: { kind: 'path', path: '/two' } });
+    const one = vectorRule({ sourcePath: '/qs', queryHandling: 'match', sourceQuery: [['a', '1']], target: { kind: 'path', path: '/one' } });
+    add('§3.1 step 3 specificity: more required parameters first', [two, one], req('/qs', '?b=2&a=1'), redirect(two.id, '/two'));
   }
   {
     const literal = vectorRule({ matchType: 'pattern', sourcePath: '/a/b/*', createdAt: '2026-12-09T00:00:00.000Z', target: { kind: 'path', path: '/literal' } });

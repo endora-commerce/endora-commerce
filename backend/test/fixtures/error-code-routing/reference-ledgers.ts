@@ -2637,6 +2637,24 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'or never answered once the break came after the MIME sniff head. The noun is the uploaded ' +
       'file, the asset\'s, and both raise sites are in `assets_library`\'s admin routes.',
   },
+  ASSET_QR_CODE_NOT_FOUND: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for an asset that has no QR code yet. The noun is the ' +
+      'code of an asset, which `assets_library` stores and is the only module to raise it about.',
+  },
+  ASSET_QR_CODE_NOT_PUBLIC: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a QR code asked for on a private asset: nobody could ' +
+      'open the file behind the print. The noun is the asset and its visibility, `assets_library`\' own.',
+  },
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a code image asked for with a channel that has no ' +
+      'shop address to print. The noun is the printed code; the channel only supplies the address.',
+  },
   MEGAMENU_ASSET_URL_UNSUPPORTED: {
     to: 'megamenu',
     reason:

@@ -78,7 +78,6 @@ export function CartCouponInput({
             name="code"
             placeholder={strings.placeholder}
             required
-            pattern="[A-Z0-9_-]{1,64}"
             className="h-[36px] min-w-0 flex-1 rounded-sm border border-line bg-surface px-[10px] font-mono text-[12px] uppercase text-fg outline-0 focus:border-accent"
           />
           <button type="submit" className="btn btn--dark btn--sm">

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { FormLayoutDetail, FormLayoutFieldInput, FormLayoutUndoResponse, FormLayoutWriteResponse } from '@endora-commerce/contracts';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import { stubTranslationLanguages } from '../../helpers/translation-languages';
 import { recordTabComponent } from '@endora-commerce/admin-kit/contributions';
 import { BUNDLE, CORE_EN, detail, renderFormLayoutRoutes, row, slot, tr } from './form-layout-harness';
 
@@ -12,8 +13,8 @@ import { BUNDLE, CORE_EN, detail, renderFormLayoutRoutes, row, slot, tr } from '
  * `contracts/operator-form-layout.md` §2, §6).
  *
  * T067: the layers with their sources, the locks with their reasons, no *Hide*
- * on a required field, a text per language and a Save refused while one is
- * missing, a reset per layer, read-only without `custom_fields:forms`, and one
+ * on a required field, a text per enabled language and a Save refused without
+ * the English one (issue #2599), a reset per layer, read-only without `custom_fields:forms`, and one
  * Save session. T119 (D-300.43): *Undo* after a save or a reset, and the
  * conflict report of a partial undo. T095 (D-300.17): a slot row's
  * `orphaned`, which only the screen can see.
@@ -43,6 +44,7 @@ beforeEach(() => {
   current = detail();
   for (const fn of Object.values(client)) fn.mockReset();
   client.get.mockImplementation(async () => current);
+  stubTranslationLanguages();
   client.set.mockResolvedValue(written('00000000-0000-4000-8000-0000000000a1'));
   client.reset.mockResolvedValue(written('00000000-0000-4000-8000-0000000000b2'));
 });
@@ -120,20 +122,67 @@ describe('the operator form layout editor (T067)', () => {
     expect(within(adjust('parentId')).getByRole('switch', { name: tr('formLayout.input.hidden') })).toBeInTheDocument();
   });
 
-  it('asks for the text in every supported language, and refuses a Save with one missing before any request', async () => {
+  it('refuses a Save without the English text before any request, and needs no other language (issue #2599)', async () => {
     await open();
     const name = adjust('name');
-    expect(within(name).getByRole('textbox', { name: 'Label (English)' })).toBeInTheDocument();
-    fireEvent.change(within(name).getByRole('textbox', { name: 'Label (English)' }), { target: { value: 'Company name' } });
+    fireEvent.change(within(name).getByRole('textbox', { name: 'Label (Polish)' }), { target: { value: 'Nazwa firmy' } });
     fireEvent.click(saveButton(1));
     expect(await screen.findByText(CORE_EN['saveSession.summary.refused']!)).toBeInTheDocument();
-    expect(within(fieldRow('name')).getByText(tr('formLayout.error.language-missing'))).toBeInTheDocument();
+    const english = within(fieldRow('name')).getByRole('textbox', { name: 'Label (English)' });
+    expect(english).toHaveAttribute('aria-invalid', 'true');
+    expect(english).toHaveAccessibleDescription(tr('formLayout.error.language-missing'));
     expect(client.set).not.toHaveBeenCalled();
 
-    fireEvent.change(within(fieldRow('name')).getByRole('textbox', { name: 'Label (Polish)' }), { target: { value: 'Nazwa firmy' } });
+    fireEvent.change(english, { target: { value: 'Company name' } });
+    fireEvent.change(within(fieldRow('name')).getByRole('textbox', { name: 'Label (Polish)' }), { target: { value: '' } });
     fireEvent.click(saveButton(1));
     await waitFor(() => expect(client.set).toHaveBeenCalledTimes(1));
-    expect(client.set).toHaveBeenCalledWith('organization.edit', [{ key: 'name', version: 0, labels: { en: 'Company name', pl: 'Nazwa firmy' } }]);
+    expect(client.set).toHaveBeenCalledWith('organization.edit', [{ key: 'name', version: 0, labels: { en: 'Company name' } }]);
+  });
+
+  it('offers every enabled language, and keeps the text of one switched off since (issue #2599)', async () => {
+    stubTranslationLanguages(['en', 'pl', 'de']);
+    const read = detail();
+    current = {
+      ...read,
+      fields: read.fields.map((field) =>
+        field.key === 'taxId' ? { ...field, operator: row('taxId', { version: 7, labels: { en: 'VAT number', pl: 'NIP', fr: 'Numéro de TVA' } }) } : field,
+      ),
+    };
+    await open();
+    const taxId = adjust('taxId');
+    const label = within(taxId).getByRole('group', { name: 'Label' });
+    const languages = (): string[] => Array.from(label.querySelectorAll('input')).map((input) => input.lang);
+    // English is required and stays in view; the others fold (issue #3775).
+    expect(languages()).toEqual(['en']);
+    fireEvent.click(within(label).getByRole('button', { name: 'Translations: 3 of 4 filled in, Label of Tax ID' }));
+    expect(languages()).toEqual(['en', 'pl', 'de', 'fr']);
+    fireEvent.change(within(label).getByRole('textbox', { name: 'Label (German)' }), { target: { value: 'USt-IdNr.' } });
+    fireEvent.click(saveButton(1));
+    await waitFor(() => expect(client.set).toHaveBeenCalledTimes(1));
+    expect(client.set.mock.calls[0]![1][0].labels).toEqual({ en: 'VAT number', pl: 'NIP', fr: 'Numéro de TVA', de: 'USt-IdNr.' });
+  });
+
+  it('opens a folded text that is refused, says it at the language that is too long, and focuses it (issue #3775)', async () => {
+    stubTranslationLanguages(['en', 'pl', 'de']);
+    await open();
+    const label = within(adjust('name')).getByRole('group', { name: 'Label' });
+    const toggle = (): HTMLElement => within(label).getByRole('button', { name: /^Translations: / });
+    fireEvent.change(within(label).getByRole('textbox', { name: 'Label (English)' }), { target: { value: 'Company' } });
+    fireEvent.click(toggle());
+    fireEvent.change(within(label).getByRole('textbox', { name: 'Label (German)' }), { target: { value: 'x'.repeat(201) } });
+    fireEvent.click(toggle());
+    expect(within(label).queryByRole('textbox', { name: 'Label (German)' })).toBeNull();
+    fireEvent.click(saveButton(1));
+    const german = await within(label).findByRole('textbox', { name: 'Label (German)' });
+    expect(german).toHaveAccessibleDescription(tr('formLayout.error.too-long', { limit: 200 }));
+    expect(within(label).getByRole('textbox', { name: 'Label (English)' })).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^Show\s*Form layout$/ }));
+    await waitFor(() => expect(german).toHaveFocus());
+    // Correcting it clears the refusal and does not fold the field away.
+    fireEvent.change(german, { target: { value: 'Firma' } });
+    expect(german).toBeInTheDocument();
+    expect(client.set).not.toHaveBeenCalled();
   });
 
   it('resets a kind to the deployment’s value where a module sets one, and to core where none does', async () => {
@@ -162,7 +211,7 @@ describe('the operator form layout editor (T067)', () => {
     expect(screen.queryByRole('button', { name: CORE_EN['reorder.moveRowUp']!.replace('{name}', 'taxId') })).toBeNull();
     expect(screen.queryByRole('button', { name: tr('formLayout.remove.named', { field: 'legacyCode' }) })).toBeNull();
     const taxId = adjust('taxId');
-    expect(within(taxId).getByRole('textbox', { name: 'Label (English)' })).toHaveAttribute('readonly');
+    expect(within(taxId).getByRole('textbox', { name: 'Label (English)' })).toBeDisabled();
     expect(within(taxId).queryByRole('button', { name: new RegExp(tr('formLayout.reset.toDeployment'), 'u') })).toBeNull();
   });
 

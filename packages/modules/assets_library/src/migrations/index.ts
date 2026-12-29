@@ -24,13 +24,16 @@
 
 import { Migration20260505T102206AssetsLibraryInit } from './20260505T102206_assets_library_init.js';
 import { Migration20261018T141739AssetsLibraryAssetVersionsPermalinks } from './20261018T141739_assets_library_asset_versions_permalinks.js';
+import { Migration20261228T210000AssetsLibraryQrCodesAccessDays } from './20261228T210000_assets_library_qr_codes_access_days.js';
 
 export const migrations = [
   Migration20260505T102206AssetsLibraryInit,
   Migration20261018T141739AssetsLibraryAssetVersionsPermalinks,
+  Migration20261228T210000AssetsLibraryQrCodesAccessDays,
 ];
 
 export {
   Migration20260505T102206AssetsLibraryInit,
   Migration20261018T141739AssetsLibraryAssetVersionsPermalinks,
+  Migration20261228T210000AssetsLibraryQrCodesAccessDays,
 };
