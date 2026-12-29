@@ -233,7 +233,9 @@ directly on a customer contact) joins the hand-over as one more record type.
 - **FR-018**: On an organisation, adding B and removing A MUST be one indivisible change, so there is never a
   moment without a representative. An organisation with none would open to every holder of the
   `sales_representative` role. Moving a parent does not move its branches: each organisation moves only if A
-  is assigned to it.
+  is assigned to it. B MUST take A's place in the order of the organisation's representatives, so that new
+  records which went to A go to B, and an earlier colleague is not picked before B (provisional, Q-14). If B
+  was already a representative, B keeps the earlier of the two places.
 - **FR-019**: Each record MUST be independent: one that is skipped or fails never undoes or stops the others.
   Each is checked again when it is written: the actor's permission and view of it, that A still holds it (in a
   selection action on a single-owner record: that the person shown at confirmation still does), that it is
@@ -251,7 +253,7 @@ directly on a customer contact) joins the hand-over as one more record type.
   assigned; private or draft; personal organisation; temporarily locked; could not be changed, try again.
 - **FR-023**: The preview and the report MUST cover only records the reader can see. They MUST always carry
   one fixed sentence, the same whether or not anything is hidden: "This covers only records you have access
-  to." They MUST NOT say or imply that others exist, or how many.
+  to." They MUST NOT say or imply that others exist, or how many (provisional, Q-15).
 - **FR-024**: In a selection action, a record that is hidden, deleted or unknown MUST get one identical
   answer, "not available", with nothing but what the actor's own request carried.
 - **FR-025**: No reason may name a confidentiality rule. The original request asked for the reason
@@ -327,8 +329,9 @@ The actor is subject to the same rules and can lose sight of a record by moving 
 
 **New records after a hand-over** follow the existing rule. A new opportunity goes to its creator if the
 creator represents the organisation, otherwise to the active representative assigned longest, and without one
-to nobody. B counts from the day of the hand-over, so where an active colleague was assigned earlier, that
-colleague is picked before B, even if A used to be. A new stage's tasks go to the one active holder of the
+to nobody. B takes A's place in that order (provisional, Q-14), so an organisation whose new opportunities went
+to A sends them to B. Without that rule B would count from the day of the hand-over, and any active colleague
+already assigned would be picked first. A new stage's tasks go to the one active holder of the
 project role, now B, unless somebody else holds that role too.
 
 ## Key Entities
@@ -369,6 +372,9 @@ None is answered. Requirements that depend on one say so.
 | Q-11 | A holds an archived project role, which today is not handed out again. Does B get it? | Yes: B takes over a place that exists; no new one is created. Otherwise the project loses the role without anybody noticing. |
 | Q-12 | Today a project member only has to be active, so B could join a project B cannot open. Allow that here? | No: skip it with "the new person cannot access this record". Adding members by hand stays as it is. |
 | Q-13 | How long is a hand-over report kept? | No automatic deletion at first; it holds identifiers only. |
+| Q-14 | An organisation has several representatives. Does B take A's place in their order, or join at the end? | B takes A's place. At the end, new opportunities of a customer A looked after would go to a colleague, not to B. |
+| Q-15 | Records the actor cannot see are left out of a hand-over, and the report only carries the fixed sentence. Is that enough? | Yes; a count would disclose them. The consequence: an actor without full access leaves such records with A and is not told, so a leaver's hand-over should be run by somebody who sees everything. |
+| Q-16 | Spec 226 plans to record who offered a task to a group (the *delegator*). Does that role move from A to B as well? | Not in this feature: it says who made the offer, not who does the task. Look at it again once 226 is delivered. |
 
 ## Out of scope
 
@@ -377,7 +383,8 @@ None is answered. Requirements that depend on one say so.
   whatever visibility rule a record type has, so a later rule needs no change here.
 - Orders and notes: they have no responsible person (a note has an author).
 - Offers of a task to a group and group membership (`specs/226-department-tasks/`, in preparation): an open
-  offer, a declined one and a membership are not assignments and are not touched.
+  offer, a declined one, a membership and the person who made an offer are not assignments and are not moved
+  (Q-16).
 - Bulk actions other than changing the responsible person.
 - List columns and layouts (`specs/227-list-layouts/`, in preparation). The selection column is part of the
   list's structure and is not a column a layout can hide or move.
@@ -396,11 +403,14 @@ An order, not a schedule. Each slice can ship on its own and leaves nothing half
 
 1. Shared row selection and bulk-action bar in the admin design system.
 2. Bulk assignment of quotes and opportunities, backend, with the digest to B.
-3. The same for organisations, projects and tasks, backend.
-4. Hand-over run, stored report, permission and extension point, backend.
-5. Hand-over screen, report page and the entry to the actor.
-6. Selection on the quote and opportunity lists.
-7. Selection on the organisation, project and task lists.
+3. Organisations, backend: one indivisible replacement of a representative, single and bulk.
+4. Projects and tasks, backend: replacement of one member or assignee, bulk.
+5. Hand-over run for quotes and opportunities: permission, stored report, backend.
+6. Organisations, projects and tasks join the run, in the order of FR-017.
+7. Extension point for record types of other modules.
+8. Hand-over screen, report page and the entry to the actor.
+9. Selection on the quote and opportunity lists.
+10. Selection on the organisation, project and task lists.
 
-Slices 6 and 7 come after the parallel work on the same list screens: `specs/223-project-value-and-parties/`,
+Slices 9 and 10 come after the parallel work on the same list screens: `specs/223-project-value-and-parties/`,
 `specs/225-quote-decline-reasons/`, `specs/227-list-layouts/` and the fix to the quote list's status filter.
