@@ -24,7 +24,8 @@ import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
 import type { CartCouponCheck } from './cart-coupon-check.js';
-import type { AutomaticCartApproval, CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { AutomaticCartApproval } from './cart-approval-valuation.js';
 import type { CartApprovalService } from './cart-approval-service.js';
 import { stageCartHistory } from './cart-audit-service.js';
 

@@ -323,7 +323,7 @@ export async function registerPromotionRoutes(
   app.get('/api/v1/admin/promotions/rule-targets/customer-groups', { preHandler: readGate }, async () => ({
     data: { items: (await ruleTargets.customerGroups?.()) ?? [] },
   }));
-  app.get('/api/v1/admin/promotions/rule-targets/organizations', { preHandler: readGate }, async (request) => ({
+  app.get('/api/v1/admin/promotions/rule-targets/organizations', { preHandler: readGate, config: { request: { query: ruleTargetLookupQuerySchema } } }, async (request) => ({
     data: { items: (await ruleTargets.organizations?.(ruleTargetLookupQuerySchema.parse(request.query))) ?? [] },
   }));
   app.get('/api/v1/admin/promotions/rule-targets/categories', { preHandler: readGate }, async () => ({

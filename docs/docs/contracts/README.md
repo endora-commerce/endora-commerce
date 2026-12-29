@@ -10,9 +10,9 @@ API is described in two complementary places:
 
 1. **The live OpenAPI document** at `GET /api/v1/_openapi.json`
    (interactive reference at `GET /api/v1/_docs`). This is the **source of truth**
-   for the runtime — generated at startup from the Zod schemas in
-   `@endora-commerce/contracts` that Fastify itself validates against, so it cannot
-   drift from the running server.
+   for the runtime: it lists every route the running server has, with the
+   parameters and the request body taken from the Zod schemas the route checks
+   the request with.
 2. **Per-domain contract stubs**, listed under
    [Contract stubs](#contract-stubs) below
    — these document the *intent* of each surface in human terms (status
@@ -49,10 +49,39 @@ curl -H "Authorization: Bearer sk_live_…" http://localhost:3001/api/v1/_openap
 The reference page loads Swagger UI from jsDelivr at an exact
 `swagger-ui-dist` version, with a Subresource Integrity digest on both files.
 
-Every Fastify route is auto-registered into the document on boot via the
-`onRoute` hook in `packages/platform/src/http/openapi.ts`; modules may opt into a
-richer schema for any one route by calling
-`openApiRegistry.registerPath({...})` directly.
+### What the document says about a route
+
+| Part | In the document |
+| --- | --- |
+| Address and method | Every route of the running server |
+| Path parameters | Every route |
+| Query parameters and request body | Where the route checks them with a schema, with types, limits and which are required |
+| Default values and examples | Never, because a default may come from the environment of the server; a field that has one is optional |
+| Headers and responses | Not described, apart from the refusal of a closed sales channel; the [contract stubs](#contract-stubs) and the pages of the integrations say what is answered |
+
+A route marked `x-request-described: false` **may accept more than the document
+lists**: a parameter the server reads without a schema, for example. Do not read
+a missing parameter of such a route as one that does not exist. Every route of the
+[partner API](../integrations/api-access.md) is described and carries no mark.
+
+### Describing a route of your module
+
+A route appears by itself. What it accepts is taken from `schema`, which Fastify
+validates with. Where the handler parses the request by itself, name the same
+schema in the route's `config`; the document publishes it and nothing is
+validated with it:
+
+```ts
+app.get('/api/v1/admin/tickets', { config: { request: { query: ticketListQuerySchema } } }, async (request) => {
+  const query = ticketListQuerySchema.parse(request.query);
+  // …
+});
+```
+
+`config: { request: {} }` says that a route takes nothing but its path. In this
+repository `check:route-requests` holds the named schema to the one the handler
+parses. For a full description of your own, call
+`openApiRegistry.registerPath({...})`.
 
 ## Contract stubs
 
@@ -67,7 +96,7 @@ richer schema for any one route by calling
 The stubs encode the *why* — what an error means, what a state machine
 looks like, what counts as a breaking change. Use them when you need to
 understand the rules of a surface; use the live OpenAPI when you need
-the exact request/response shapes a running build serves today.
+the exact request shapes a running build accepts today.
 
 ## Error envelope
 
