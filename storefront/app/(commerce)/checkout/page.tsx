@@ -79,13 +79,16 @@ import { organizationCompanyTaxId } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { amountSide } from '../../../lib/orders/total-rows';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.checkout.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Issue #3642 — how long checkout waits on the kept draft, to read it, write it after a refusal

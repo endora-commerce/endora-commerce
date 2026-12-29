@@ -289,6 +289,14 @@ export interface PaymentPlacementApplyPort {
   ): Promise<PaymentOpened>;
 
   /**
+   * Keep where the gateway takes the payment, as its adapter answered it, on the open row: the
+   * buyer who leaves that page is sent back to it by `POST /orders/:orderId/payments/retry`.
+   * Whoever holds the address may be able to pay, so an implementation gives it to nobody but
+   * the buyer who may pay the order. `em` is the placement's own transaction.
+   */
+  keepGatewayUrl(em: EntityManager, input: { paymentId: string; url: string }): Promise<void>;
+
+  /**
    * Move the row to this module's `deferred` status — the order is to be
    * settled out of band, against a credit limit whose reservation the same
    * transaction has just taken.

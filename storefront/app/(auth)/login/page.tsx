@@ -13,6 +13,8 @@ import {
 import { Hook } from '../../../components/Hook';
 import { SocialLoginButtons } from '../../../components/SocialLoginButtons';
 import { getServerContext } from '../../../lib/server-context';
+import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
+import { getGuestAvailability } from '../../../lib/api/returns-guest';
 import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
 import type { Metadata } from 'next';
 import { tForLocale } from '../../../lib/i18n/messages';
@@ -20,13 +22,16 @@ import { signInErrorMessage, signInErrorParam } from '../../../lib/auth/sign-in-
 import { SIGN_IN_REQUIRED_REASON } from '../../../lib/channel/closed-store';
 import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.login.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Storefront login page (T151 / FR-040). Submits via a server action,
@@ -64,9 +69,12 @@ export default async function LoginPage({
   // Shown only while the store is closed, so a stale link cannot claim it is.
   const signInRequired = params.reason === SIGN_IN_REQUIRED_REASON && !anonymousAccess;
   const mfaPresent = modules.isPresent('mfa');
-  const federatedProviders = mfaPresent
-    ? await getFederatedSignInProviders(ctx)
-    : [];
+  const [federatedProviders, registration, guestComplaints] = await Promise.all([
+    mfaPresent ? getFederatedSignInProviders(ctx) : [],
+    // A store closed to visitors does not offer it at all.
+    anonymousAccess ? getCustomerRegistrationOptions(ctx) : null,
+    anonymousAccess && modules.isPresent('returns') ? getGuestAvailability({ ctx }) : false,
+  ]);
 
   return (
     <>
@@ -121,6 +129,18 @@ export default async function LoginPage({
           {t('auth.login.newPrompt')}{' '}
           <LocalizedLink href="/register">{t('auth.login.registerLink')}</LocalizedLink>.
         </p>
+        {registration?.allowRegistrationWithoutOrganization ? (
+          <p className="b2b-auth__hint">
+            {t('auth.registerCustomer.linkPrompt')}{' '}
+            <LocalizedLink href="/register-customer">{t('auth.registerCustomer.link')}</LocalizedLink>.
+          </p>
+        ) : null}
+        {guestComplaints ? (
+          <p className="b2b-auth__hint">
+            {t('auth.login.guestComplaintPrompt')}{' '}
+            <LocalizedLink href="/returns/guest">{t('auth.login.guestComplaintLink')}</LocalizedLink>.
+          </p>
+        ) : null}
       </div>
       <Hook code="login.bottom" />
     </>

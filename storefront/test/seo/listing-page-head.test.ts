@@ -204,7 +204,7 @@ describe('/catalog — page N\'s own head (S)', () => {
       languages: { 'pl-PL': '/pl/catalog', 'en-US': '/en/catalog', 'x-default': '/catalog' },
     });
     // Not the layout's, which is the home page's.
-    expect(head.title).toBe('Katalog');
+    expect(head.title).toBe('Katalog · Industria');
     expect(head).not.toHaveProperty('description');
   });
 
@@ -216,7 +216,7 @@ describe('/catalog — page N\'s own head (S)', () => {
   ])('%j: canonical %s, no alternates, suffixed title and description', async (search, canonical) => {
     const head = await catalogHead(search);
     expect(head.alternates).toEqual({ canonical });
-    expect(head.title).toBe(`Katalog – strona ${String(search.page)}`);
+    expect(head.title).toBe(`Katalog – strona ${String(search.page)} · Industria`);
     expect(String(head.description)).toMatch(new RegExp(` – strona ${String(search.page)}$`));
     expect(head.robots).toBeUndefined();
   });

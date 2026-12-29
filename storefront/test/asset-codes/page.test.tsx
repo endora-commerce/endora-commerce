@@ -29,7 +29,7 @@ describe('the "not available" page', () => {
   ])('is in the language of the shop: %s', async (language, heading) => {
     locale = language;
     expect(renderToString(await page.default())).toContain(heading);
-    expect(await page.generateMetadata()).toEqual({ title: heading, robots: { index: false, follow: false } });
+    expect(await page.generateMetadata()).toEqual({ title: `${heading} · Industria`, robots: { index: false, follow: false } });
   });
 
   it('is what the address itself renders', () => {

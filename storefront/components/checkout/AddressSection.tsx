@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { BillingTaxIdInput } from './BillingTaxIdInput';
+import { CheckoutTextField } from './CheckoutTextField';
 import type { AddressSummary } from '../../lib/api/organization';
 import { PayerBillingSection, useCheckoutPayer } from './CheckoutPayer';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
@@ -69,10 +70,7 @@ function label(a: AddressSummary): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}, ${a.country}`;
 }
 
-// Shared Tailwind styling for the checkout form controls, matching the rest of
-// the storefront (border-line / surface tokens, brand focus ring).
-const FIELD_CLASS =
-  'h-[40px] w-full rounded-sm border border-line bg-surface px-[12px] text-[14px] text-fg outline-none transition-[border-color,box-shadow] duration-150 hover:border-line-strong focus:border-[color:var(--brand-600)] focus:shadow-[0_0_0_3px_rgba(37,99,235,0.16)]';
+// The saved-address pickers. The text fields take their look from `CheckoutTextField`.
 const SELECT_CLASS = 'industria-select h-[40px] w-full pr-[32px] text-[14px] text-fg';
 
 function NewAddressFields({
@@ -81,60 +79,59 @@ function NewAddressFields({
   locale,
   countries,
 }: {
-  prefix: string;
+  prefix: 'delivery' | 'billing';
   required: boolean;
   locale: string;
   countries: CountryOption[];
 }): React.ReactNode {
   const t = useTranslator(locale);
+  const countryId = useId();
+  // Tells the browser which of the buyer's saved addresses to offer.
+  const group = prefix === 'delivery' ? 'shipping' : 'billing';
   return (
     <div className="b2b-auth__form" style={{ border: 0, padding: 0 }}>
-      <input
+      <CheckoutTextField
         name={`${prefix}_recipientName`}
-        placeholder={t('checkout.address.recipientName')}
+        label={t('checkout.address.recipientName')}
+        autoComplete={`${group} name`}
         required={required}
-        className={FIELD_CLASS}
       />
-      <input
+      <CheckoutTextField
         name={`${prefix}_street`}
-        placeholder={t('checkout.address.street')}
+        label={t('checkout.address.street')}
+        autoComplete={`${group} street-address`}
         required={required}
-        className={FIELD_CLASS}
       />
-      <input
+      <CheckoutTextField
         name={`${prefix}_postalCode`}
-        placeholder={t('checkout.address.postalCode')}
+        label={t('checkout.address.postalCode')}
+        autoComplete={`${group} postal-code`}
         required={required}
-        className={FIELD_CLASS}
       />
-      <input
+      <CheckoutTextField
         name={`${prefix}_city`}
-        placeholder={t('checkout.address.city')}
+        label={t('checkout.address.city')}
+        autoComplete={`${group} address-level2`}
         required={required}
-        className={FIELD_CLASS}
       />
-      <select
-        name={`${prefix}_country`}
-        required={required}
-        defaultValue=""
-        aria-label={t('account.addresses.add.country')}
-        className={SELECT_CLASS}
-      >
-        <option value="" disabled>
-          {t('checkout.address.country')}
-        </option>
-        {countries.map((c) => (
-          <option key={c.code} value={c.code}>
-            {c.label}
+      <div className="b2b-auth__field">
+        <label htmlFor={countryId}>{t('account.addresses.add.country')}</label>
+        <select id={countryId} name={`${prefix}_country`} required={required} defaultValue="" autoComplete={`${group} country`}>
+          <option value="" disabled>
+            {t('checkout.address.country')}
           </option>
-        ))}
-      </select>
-      <input
+          {countries.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <CheckoutTextField
         name={`${prefix}_phone`}
-        placeholder={t('checkout.address.phone')}
+        label={t('checkout.address.phone')}
         inputMode="tel"
-        autoComplete="tel"
-        className={FIELD_CLASS}
+        autoComplete={`${group} tel`}
       />
     </div>
   );
@@ -240,27 +237,23 @@ export function AddressSection({
               <p className="b2b-auth__hint" style={{ margin: 0 }}>
                 {t('checkout.address.companyInvoiceHint')}
               </p>
-              <input
+              <CheckoutTextField
                 name="billingCompanyName"
-                placeholder={t('checkout.address.companyName')}
-                aria-label={t('checkout.address.companyName')}
+                label={t('checkout.address.companyName')}
                 required
                 maxLength={255}
-                autoComplete="organization"
+                autoComplete="billing organization"
                 defaultValue={initialBillingCompanyName ?? ''}
-                className={FIELD_CLASS}
               />
               <BillingTaxIdInput
                 deliveryAddresses={deliveryAddresses}
                 billingAddresses={billingAddresses}
                 message={t('checkout.address.taxIdChecksum')}
-                placeholder={t('checkout.address.taxId')}
-                aria-label={t('checkout.address.taxId')}
+                label={t('checkout.address.taxId')}
                 required
                 minLength={8}
                 maxLength={32}
                 defaultValue={initialBillingTaxId ?? ''}
-                className={FIELD_CLASS}
               />
             </fieldset>
           ) : null}
@@ -276,22 +269,21 @@ export function AddressSection({
           <p className="b2b-auth__hint" style={{ margin: 0 }}>
             {t('checkout.address.billingCompanyHint')}
           </p>
-          <input
+          <CheckoutTextField
             name="billingCompanyName"
-            placeholder={t('checkout.address.companyName')}
+            label={t('checkout.address.companyName')}
             defaultValue={initialBillingCompanyName ?? organizationName ?? ''}
             maxLength={255}
-            className={FIELD_CLASS}
+            autoComplete="billing organization"
           />
           <BillingTaxIdInput
             organizationTaxId={organizationTaxId}
             deliveryAddresses={deliveryAddresses}
             billingAddresses={billingAddresses}
             message={t('checkout.address.taxIdChecksum')}
-            placeholder={t('checkout.address.taxId')}
+            label={t('checkout.address.taxId')}
             defaultValue={initialBillingTaxId ?? organizationTaxId ?? ''}
             maxLength={32}
-            className={FIELD_CLASS}
           />
         </fieldset>
       )}

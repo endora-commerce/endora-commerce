@@ -14,7 +14,7 @@ import type { ReactNode } from 'react';
 const POLISH = /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/;
 
 let locale = 'en-US';
-let shop = { supportEmail: '', contactEmail: '', phone: '' };
+let shop = { name: 'Acme', supportEmail: '', contactEmail: '', phone: '' };
 let absentModules: string[] = [];
 const CATEGORIES = [
   { urlKey: 'fasteners', name: 'Fasteners', productCount: 4218, children: [] },
@@ -54,7 +54,7 @@ async function render(page: () => Promise<ReactNode>): Promise<string> {
 
 beforeEach(() => {
   locale = 'en-US';
-  shop = { supportEmail: '', contactEmail: '', phone: '' };
+  shop = { name: 'Acme', supportEmail: '', contactEmail: '', phone: '' };
   absentModules = [];
   tree = CATEGORIES;
 });
@@ -122,7 +122,7 @@ describe('a shop without categories', () => {
 
   it('has no popular categories on the 404 page, which keeps the help lines', async () => {
     expect(await render(() => NotFound())).not.toContain('<aside');
-    shop = { supportEmail: 'help@example.test', contactEmail: '', phone: '' };
+    shop = { name: 'Acme', supportEmail: 'help@example.test', contactEmail: '', phone: '' };
     const html = await render(() => NotFound());
     expect(html).not.toContain('Most popular');
     expect(html).not.toContain('href="/c/');
@@ -133,7 +133,7 @@ describe('a shop without categories', () => {
 
 describe('the 404 page', () => {
   it('is in English for an English shop', async () => {
-    shop = { supportEmail: 'help@example.test', contactEmail: '', phone: '' };
+    shop = { name: 'Acme', supportEmail: 'help@example.test', contactEmail: '', phone: '' };
     const html = await render(() => NotFound());
     expect(html).toContain('Error 404 · page does not exist');
     expect(html).toContain('We could not find this page.');
@@ -144,7 +144,7 @@ describe('the 404 page', () => {
     expect(html).toContain('6,104 products');
     expect(html).toContain('Need help?');
     expect(html).not.toMatch(POLISH);
-    expect((await notFoundMetadata()).title).toBe('404 — page not found · B2B Platform');
+    expect((await notFoundMetadata()).title).toBe('404 — page not found · Acme');
   });
 
   it('is in Polish for a Polish shop', async () => {
@@ -158,7 +158,7 @@ describe('the 404 page', () => {
     // hand-written "produktów" got wrong.
     expect(html).toContain('6104 produkty');
     expect(html).toContain('4218 produktów');
-    expect((await notFoundMetadata()).title).toBe('404 — strona nie została znaleziona · B2B Platform');
+    expect((await notFoundMetadata()).title).toBe('404 — strona nie została znaleziona · Acme');
   });
 });
 
@@ -167,7 +167,7 @@ describe('the offline fallback', () => {
     const html = await render(() => OfflinePage());
     expect(html).toContain('You are offline</h1>');
     expect(html).toContain('This page cannot be shown without an internet connection');
-    expect((await offlineMetadata()).title).toBe('Offline');
+    expect((await offlineMetadata()).title).toBe('Offline · Acme');
   });
 
   it('is in Polish for a Polish shop', async () => {
@@ -175,7 +175,7 @@ describe('the offline fallback', () => {
     const html = await render(() => OfflinePage());
     expect(html).toContain('Jesteś offline</h1>');
     expect(html).toContain('Tej strony nie można wyświetlić bez połączenia z internetem');
-    expect((await offlineMetadata()).title).toBe('Brak połączenia');
+    expect((await offlineMetadata()).title).toBe('Brak połączenia · Acme');
   });
 
   it('keeps out of the index in both', async () => {

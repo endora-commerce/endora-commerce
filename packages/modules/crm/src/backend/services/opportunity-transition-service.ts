@@ -33,9 +33,9 @@ import type { WorkflowReadService } from './workflow-read-service.js';
 export interface OpportunityTransitionServiceDeps {
   /**
    * `specs/209-quote-led-crm/` research R-10 — a quote's progress sets its Opportunity's closing
-   * stages: any other move into or out of one is refused while the mode is on.
+   * stages, and its share the shared one: any other move there is refused while the mode is on.
    */
-  quoteLed?: Pick<QuoteLedGuard, 'refuseForQuote'>;
+  quoteLed?: Pick<QuoteLedGuard, 'refuseStageMove'>;
   emFactory: () => EntityManager;
   commandBus: CommandBus;
   /**
@@ -227,9 +227,9 @@ export class OpportunityTransitionService {
       }
 
       const operatorMove = !isQuoteLedSystem(system) || (cause !== 'quote_trigger' && cause !== 'order_status');
-      const closingMove = (graph.kindOf(from) ?? 'open') !== 'open' || toKind !== 'open';
-      if (operatorMove && closingMove) {
-        await this.deps.quoteLed?.refuseForQuote(this.deps.emFactory(), opportunity.id, 'closing_stage');
+      const closing = (graph.kindOf(from) ?? 'open') !== 'open' || toKind !== 'open';
+      if (operatorMove) {
+        await this.deps.quoteLed?.refuseStageMove(this.deps.emFactory(), opportunity.id, { to, closing });
       }
 
       const event = buildOpportunityStatusEvent({
@@ -283,7 +283,7 @@ export class OpportunityTransitionService {
             throw closedToOrderCausedMove(from, to);
           }
           // Asked again under the lock: a pairing or the mode that appeared meanwhile.
-          if (operatorMove && closingMove) await this.deps.quoteLed?.refuseForQuote(em, locked.id, 'closing_stage');
+          if (operatorMove) await this.deps.quoteLed?.refuseStageMove(em, locked.id, { to, closing });
           if (quoteTrigger) {
             if (locked.closedKind || locked.closedAt) throw closedToQuoteTriggerMove(from, to);
             // Settled with the move or not at all: a trigger handled meanwhile moves nothing.
