@@ -756,6 +756,23 @@ storefrontu, przy tworzeniu zamówienia przez administratora w imieniu klienta i
 zamówienia kluczem API — a zakup jednym kliknięciem nie jest oferowany, dopóki metoda domyślna jest
 wykluczona. Kody odmowy opisuje moduł `orders`, *Listy dozwolonych metod przy składaniu zamówienia*.
 
+Lista magazynów także obowiązuje przy składaniu zamówienia. Zamówienie organizacji bierze towar tylko
+z tych magazynów kanału sprzedaży zamówienia, które są na niepustej liście, niezależnie od tego, kto je
+składa: kasa storefrontu, zakup jednym kliknięciem, przyjęta oferta, administrator w imieniu klienta,
+przyjęcie zamówienia kluczem API. Administratorów też to obowiązuje, tak jak obie listy metod. Strona
+produktu liczy stan z tych samych magazynów.
+
+- Lista, na której nie ma żadnego magazynu kanału, sprawia, że nie da się tam zamówić niczego, co ma
+  stan magazynowy, także na zamówienie przy braku towaru. Lista *Przypisane Magazyny* na stronie
+  organizacji ostrzega o każdym takim kanale, zanim ją zapiszesz.
+- Produkt, którego stan nie jest zarządzany, sprzedaje się jak dotąd.
+- Sprzedaż mimo braku towaru zapisuje się na pierwszy z przypisanych magazynów, a strategia realizacji
+  *Zdefiniowana kolejność* pomija pozostałe.
+- Złożone już zamówienia zachowują rezerwacje. Oferta przyjęta przed ustawieniem listy podlega jej
+  w chwili składania zamówienia.
+
+Zob. moduł `inventory`, *Z których magazynów zamówienie bierze towar*.
+
 Endpointy administracyjne:
 
 | Metoda i ścieżka | Przeznaczenie |
