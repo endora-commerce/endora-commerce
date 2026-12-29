@@ -22,7 +22,7 @@ describe('PromotionRulesPage: typed values', () => {
 
   it('saves 500,50 as 500.5, and refuses text that is no number', async () => {
     renderWithI18n(<PromotionRulesPage />, shippedCoreBundle('en'));
-    await userEvent.type(screen.getByLabelText('Name'), 'From 500.50');
+    await userEvent.type(screen.getByLabelText(/name/i), 'From 500.50');
     await userEvent.click(screen.getByRole('button', { name: /add condition/i }));
     const value = screen.getByRole('textbox', { name: 'Value' });
     const save = screen.getByRole('button', { name: /save/i });

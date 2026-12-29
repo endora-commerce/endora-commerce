@@ -77,7 +77,8 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
 
   const save = async (): Promise<void> => {
     const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
-    if (ruleChanged && ruleInvalid.current) {
+    // The rest of a feed can be saved around a stored rule that needs a decision; switching the feed on cannot.
+    if (ruleInvalid.current && (ruleChanged || (enabled && !feed.enabled))) {
       setSavedMessage(null);
       setError(tCore('ruleBuilder.values.invalid'));
       refuse();
