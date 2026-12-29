@@ -9,6 +9,7 @@ import { EditorSection } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { markup } from '../../helpers/react-ids';
+import { LATE_SIDEBAR_MODULE, LATE_SIDEBAR_TAB, lateSidebar } from '../../helpers/late-sidebar';
 import { expectNoAxeViolations } from '../../helpers/axe';
 
 /**
@@ -100,12 +101,7 @@ const BUNDLE = {
   orders: ORDERS_EN,
 };
 
-async function renderDetail(options: {
-  readonly registry: typeof REGISTRY | [];
-  readonly permissions: readonly string[];
-  readonly present: readonly string[];
-}): Promise<HTMLElement> {
-  cleanup();
+function answerReads(): void {
   getSpy.mockImplementation((path: string) => {
     if (path === '/api/v1/admin/orders/o1') return Promise.resolve({ data: ORDER });
     if (path === '/api/v1/admin/orders/statuses') {
@@ -115,6 +111,15 @@ async function renderDetail(options: {
     }
     return Promise.resolve({ data: [] });
   });
+}
+
+async function renderDetail(options: {
+  readonly registry: typeof REGISTRY | [];
+  readonly permissions: readonly string[];
+  readonly present: readonly string[];
+}): Promise<HTMLElement> {
+  cleanup();
+  answerReads();
   const { container } = renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/orders/o1']}>
@@ -180,6 +185,26 @@ describe('OrderDetail — the order.detail.sidebar zone', () => {
     const refused = await renderDetail({ registry: REGISTRY, permissions: ['orders:read'], present: ['orders', 'blog'] });
     expect(markup(refused)).toBe(baseline);
     expect(refused.querySelector('aside')).toBeNull();
+  });
+
+  it('keeps the open tab mounted, with what was typed in it, when the sidebar is filled later (issue #3717)', async () => {
+    answerReads();
+    const { LateSidebar, expectTabKept } = lateSidebar('order.detail.sidebar', 'order.detail.tabs');
+    renderWithI18n(
+      withSession(
+        <MemoryRouter initialEntries={[`/orders/o1?tab=${LATE_SIDEBAR_TAB}`]}>
+          <Routes>
+            <Route path="/orders/:id" element={<LateSidebar><OrderDetail /></LateSidebar>} />
+          </Routes>
+        </MemoryRouter>,
+        {
+          session: adminSession({ permissions: ['orders:read'] }),
+          presence: modulePresence({ present: ['orders', LATE_SIDEBAR_MODULE] }),
+        },
+      ),
+      BUNDLE,
+    );
+    await expectTabKept();
   });
 
   it('is the control: the two renders do differ once the contributions are shown', async () => {

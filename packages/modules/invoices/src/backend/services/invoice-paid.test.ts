@@ -54,6 +54,53 @@ describe('invoicePaidPosition — refunds through payments (#417)', () => {
 });
 
 describe('invoicePaidPosition — refunds made outside payments (#428 point 1)', () => {
+  it('states paid what was left to pay, when a return lowered it before the transfer came (#3757)', () => {
+    expect(
+      invoicePaidPosition(input({ returnRefunds: [refund({ amount: '30.00', amountDueLowered: '30.00' })] })),
+    ).toEqual({ paid: '70.00', refunded: '0.00', refundedInFull: false });
+  });
+
+  describe('a return that lowered the amount to pay (#3757)', () => {
+    const lowered = (over: Partial<OrderReturnRefund> = {}) => refund({ amount: '30.00', amountDueLowered: '30.00', ...over });
+    const returned = { paid: '70.00', refunded: '0.00', refundedInFull: false };
+
+    it.each(['bank_transfer', 'gateway'])('is less received, never a refund, on an order of %s marked as paid', (paymentKind) => {
+      expect(invoicePaidPosition(input({ paymentKind, returnRefunds: [lowered()] }))).toEqual(returned);
+      // Before the correction that follows the VAT invoice.
+      const awaiting = [lowered({ awaitingCorrection: true })];
+      expect(invoicePaidPosition(input({ paymentKind, returnRefunds: awaiting, excludeAwaitingCorrection: true }))).toEqual(returned);
+    });
+
+    it.each(['bank_transfer', 'gateway'])('leaves nothing paid once an order of %s is marked refunded', (paymentKind) => {
+      const marked = { paymentKind, paymentStatus: 'refunded' };
+      expect(invoicePaidPosition(input({ ...marked, returnRefunds: [lowered()] }))).toEqual({ paid: '0.00', refunded: '70.00', refundedInFull: true });
+      // The invoice is issued at full value then, and its correction follows.
+      expect(
+        invoicePaidPosition(input({ ...marked, returnRefunds: [lowered({ awaitingCorrection: true })], excludeAwaitingCorrection: true })),
+      ).toEqual({ paid: '0.00', refunded: '70.00', refundedInFull: false });
+    });
+
+    it('leaves a captured payment as it was, so what was paid above the amount due shows', () => {
+      const captured = (amount: string, refunded = '0.00') => ({ paymentKind: 'gateway', payments: { captured: amount, refunded } });
+      expect(invoicePaidPosition(input({ ...captured('100.00'), returnRefunds: [lowered()] })).paid).toBe('100.00');
+      expect(invoicePaidPosition(input({ ...captured('70.00'), returnRefunds: [lowered()] })).paid).toBe('70.00');
+      // A later return's refund through the gateway, waiting for its correction, is still taken back whole.
+      expect(
+        invoicePaidPosition(
+          input({
+            ...captured('70.00', '20.00'),
+            returnRefunds: [lowered(), refund({ amount: '20.00', awaitingCorrection: true })],
+            excludeAwaitingCorrection: true,
+          }),
+        ),
+      ).toMatchObject({ paid: '70.00', refunded: '0.00' });
+    });
+
+    it('states nothing paid when it lowered everything', () => {
+      expect(invoicePaidPosition(input({ returnRefunds: [lowered({ amount: '100.00', amountDueLowered: '100.00' })] })).paid).toBe('0.00');
+    });
+  });
+
   it('deducts a manual bank-transfer refund of a settled return', () => {
     expect(
       invoicePaidPosition(input({ returnRefunds: [refund({ amount: '40.00' })] })),

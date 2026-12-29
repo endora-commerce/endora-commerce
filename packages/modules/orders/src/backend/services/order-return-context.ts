@@ -26,6 +26,11 @@ import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape
  * `shipments`, so that module's off-state changes nothing about the anchor.
  */
 
+/** Issue #3757 — `deferred` is a credit-limit order, which `owedOnCreditLimit` speaks for. */
+export function paymentIsRecorded(paymentStatus: Order['paymentStatus']): boolean {
+  return paymentStatus !== 'awaiting_payment' && paymentStatus !== 'failed';
+}
+
 export class OrderReturnContextProvider implements OrderReturnContextPort {
   constructor(private readonly emFactory: () => EntityManager) {}
 
@@ -120,6 +125,7 @@ export function returnContextFrom(
     paymentMethodId: order.paymentMethodId ?? null,
     // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.
     owedOnCreditLimit: mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid',
+    paymentRecorded: paymentIsRecorded(order.paymentStatus),
     // Every method since 0.108.0 is VAT per rate on the sum of the nets.
     vatMethod: order.vatMethod ? 'per_rate' : null,
     chargeLines: order.chargeLines ?? null,

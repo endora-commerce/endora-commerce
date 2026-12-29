@@ -6,6 +6,8 @@ import type {
   EmailBlockSummary,
   EmailBranding,
   EmailBrandingField,
+  EmailEmbedPreview,
+  EmailEmbedPreviewQuery,
   EmailPageBuilderDescriptor,
   EmailTemplateDetail,
   EmailTemplateSummary,
@@ -85,6 +87,14 @@ export const transactionalEmailsClient = {
     body: { salesChannelId?: string; language?: string; draftSubject?: string; draftContent?: unknown },
   ): Promise<PreviewEmailResponse> =>
     unwrap(apiClient.post<Wrap<PreviewEmailResponse>>(`${BASE}/${encodeURIComponent(code)}/preview`, body)),
+
+  /** Issue #3776 — every block and template as a send would draw it, for the editor's preview. */
+  previewEmbeds: (query: EmailEmbedPreviewQuery): Promise<EmailEmbedPreview> => {
+    const params = new URLSearchParams({ language: query.language });
+    if (query.salesChannelId) params.set('salesChannelId', query.salesChannelId);
+    if (query.fallbackLanguage) params.set('fallbackLanguage', query.fallbackLanguage);
+    return unwrap(apiClient.get<Wrap<EmailEmbedPreview>>(`${BASE}/embeds?${params.toString()}`));
+  },
 
   // Branding (read + write)
   branding: (salesChannelId: string | null): Promise<EmailBranding> =>

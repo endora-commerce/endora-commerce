@@ -44,6 +44,18 @@ export interface SaveEmailContentDeps {
   assets: EmailAssetVisibility | undefined;
 }
 
+/**
+ * The refusal of a save under a language that may not be written (issue #2457): an e-mail's
+ * body, and since issue #3776 a block's or template's content, in the same words.
+ */
+export function languageNotEditable(language: string): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.VALIDATION_FAILED,
+    `Language "${language}" is not a content language of any sales channel whose language is enabled.`,
+  );
+}
+
 async function loadEmailOrThrow(em: EntityManager, code: string): Promise<TransactionalEmail> {
   const email = await em.findOne(TransactionalEmail, { code });
   if (!email) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Transactional email "${code}" not found.`);
@@ -69,11 +81,7 @@ export function makeSaveEmailContentCommand(
     run: async ({ em }) => {
       const email = await loadEmailOrThrow(em, code);
       if (!(await deps.editableLanguagesOf(email)).includes(scope.language)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          `Language "${scope.language}" is not a content language of any sales channel whose language is enabled.`,
-        );
+        throw languageNotEditable(scope.language);
       }
       // What the e-mail already stores is every body it holds — each channel's
       // and language's, and the declared default — so a channel override started

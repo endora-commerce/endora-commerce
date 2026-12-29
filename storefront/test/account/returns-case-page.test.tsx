@@ -161,6 +161,13 @@ describe('the case page of a return that lowered a debt on a credit limit', () =
     if (rest === 0) expect(text).not.toContain('paid out to you');
   });
 
+  it('says of an order nobody paid that less is left to pay, and nothing is paid out (issue #3757)', async () => {
+    const { creditDebt: _, ...refunded } = settled('refund', 0);
+    detail = { ...refunded, amountDueLowered: 70 };
+    const text = visibleText(await render()).replace(/\u00a0/g, ' ');
+    expect(text).toContain('What you still have to pay for the order is lower by PLN 70.00. There is no payout');
+  });
+
   it('promises no credit to an organization without a limit', async () => {
     const credited = settled('credit', 30);
     detail = { ...credited, creditDebt: { ...credited.creditDebt!, restOutstanding: true } };

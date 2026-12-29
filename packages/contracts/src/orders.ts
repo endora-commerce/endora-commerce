@@ -32,6 +32,7 @@ import {
 import { twoDecimalAmountString, twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
+import { utf8ByteLength } from './utf8-length.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -297,6 +298,22 @@ export const orderPayerSchema = z.object({
 });
 export type OrderPayer = z.infer<typeof orderPayerSchema>;
 
+/**
+ * Issue #3757 — what the customer has to pay for an order whose settled returns paid nothing out,
+ * because no payment was recorded for it: `due` is `total` less `lowered`.
+ */
+export const orderAmountDueSchema = z.object({
+  lowered: z.number().finite().positive(),
+  due: z.number().finite().nonnegative(),
+  /**
+   * What the customer paid above `due`, from the payments' own amounts and less what was given back
+   * since. Admin replies only; absent when there is none, or when no payment of the order was
+   * captured (an operator marked it as paid).
+   */
+  overpaid: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+});
+export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
+
 export const orderSchema = z.object({
   id: uuidSchema,
   /**
@@ -400,6 +417,11 @@ export const orderSchema = z.object({
   chargeLines: z.array(orderChargeLineSchema).nullable().optional(),
   ...orderAmountRowFields,
   total: z.number().finite().nonnegative(),
+  /**
+   * Issue #3757 — present when settled returns lowered what is left to pay; on the reads of one
+   * order, for its buyer and for the admin. `total` stays what the order came to.
+   */
+  amountDue: orderAmountDueSchema.optional(),
   currency: z.string().length(3),
   placedAt: isoDateTimeSchema,
   customerNote: z.string().nullable(),
@@ -614,6 +636,49 @@ export const placeOrderRequestSchema = z.object({
   }
 });
 export type PlaceOrderRequest = z.infer<typeof placeOrderRequestSchema>;
+
+/**
+ * Issue #2681 — the most a checkout's `extensions` may weigh: 16 KiB, measured in bytes on its
+ * JSON text.
+ */
+export const CHECKOUT_EXTENSIONS_MAX_BYTES = 16 * 1024;
+
+/** A module id as an `extensions` key names it: the manifest id grammar without a leading underscore. */
+const checkoutExtensionModuleIdSchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+/** A section's local name for one value it hands its module. */
+const checkoutExtensionLocalNameSchema = z.string().max(64).regex(/^[a-z][a-zA-Z0-9_]*$/);
+
+/**
+ * Issue #2681 — what the storefront checkout's sections hand the `order.place` command hooks: per
+ * module id, an object of the section's local names to values, at most
+ * {@link CHECKOUT_EXTENSIONS_MAX_BYTES} as JSON.
+ *
+ * **The buyer writes it.** Each hook receives its own module's slice, unvalidated: it parses the
+ * slice with its own schema and trusts nothing in it — no price, no permission, no id of another
+ * Organization. A missing slice is never a refusal: one-click, reorder, the admin create and the
+ * API key send none. A key no present hook module on `order.place` claims is refused
+ * `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+ */
+export const checkoutExtensionsSchema = z
+  .record(checkoutExtensionModuleIdSchema, z.record(checkoutExtensionLocalNameSchema, z.unknown()))
+  .refine((extensions) => utf8ByteLength(JSON.stringify(extensions)) <= CHECKOUT_EXTENSIONS_MAX_BYTES, {
+    message: `At most ${CHECKOUT_EXTENSIONS_MAX_BYTES} bytes as JSON.`,
+  })
+  .describe(
+    'Values of the checkout sections other modules add: module id to an object of the section’s local names to values, at most 16 KiB as JSON. Each module parses its own.',
+  );
+export type CheckoutExtensions = z.infer<typeof checkoutExtensionsSchema>;
+
+/**
+ * Issue #2681 — the body of `POST /api/v1/orders`: {@link placeOrderRequestSchema} and an optional
+ * `extensions`, forwarded to the `order.place` Command's extension input. Additive: a body without
+ * it is placed exactly as before. {@link PlaceOrderRequest} does not change — `extensions` is never
+ * a field of the placement itself.
+ */
+export const placeOrderRouteRequestSchema = placeOrderRequestSchema.safeExtend({
+  extensions: checkoutExtensionsSchema.optional(),
+});
+export type PlaceOrderRouteRequest = z.infer<typeof placeOrderRouteRequestSchema>;
 
 /**
  * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
@@ -2576,6 +2641,18 @@ export interface OrderLineReader {
   channelId: string;
   languageCode: string;
   audience: ProductAudience;
+}
+
+/**
+ * Container name: `orderAmountDueReadPort`. Owner: `orders`. Consumers: `payments`, `returns`.
+ *
+ * Issue #3757 — what is left to pay for an order whose settled returns paid nothing out. `null` when
+ * none did, when `returns` is off, or when there is no such order.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError`.
+ */
+export interface OrderAmountDueReadPort {
+  findByOrderId(orderId: string): Promise<OrderAmountDue | null>;
 }
 
 /**

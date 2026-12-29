@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, waitFor } from '@testing-library/react';
 import type { EmailRenderEmbeds } from '@endora-commerce/email-components';
+import { renderWithI18n } from '../../helpers/render-with-i18n';
 
 /**
  * Issue #2602 — the transactional e-mail editor hands the shared pane the
@@ -62,13 +63,15 @@ function markerOf(tree: unknown): unknown {
 }
 
 async function embeddedIn(previewLanguage: string): Promise<{ footer: unknown; polishOnly: unknown }> {
-  render(
+  // Issue #3776 — the pane names an embed shown in another language, so it reads the bundle.
+  renderWithI18n(
     <EmailEditorPane
       data={{ root: { props: {} }, content: [] }}
       onChange={() => undefined}
       editorKey="te2602"
       previewLanguage={previewLanguage}
     />,
+    {},
   );
   await waitFor(() => expect(lastEmbedTrees?.blocks['footer']).toBeDefined());
   return {

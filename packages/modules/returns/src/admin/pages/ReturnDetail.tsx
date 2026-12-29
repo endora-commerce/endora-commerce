@@ -12,6 +12,7 @@ import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeW
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
 import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
+import { PaymentNotRecorded } from '../components/PaymentNotRecorded.js';
 import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
@@ -30,6 +31,7 @@ import { CONSUMER_WITHDRAWAL_PANEL_ID, ConsumerWithdrawalPanel } from './Consume
 
 import type {
   CorrectionReplacement,
+  PaymentNotRecordedChoice,
   ReturnCaseDetail,
   ReturnStatusDto,
   ReturnTransitionDto,
@@ -197,6 +199,10 @@ export function ReturnDetail(): ReactNode {
   // `undefined` while loading, `null` when the list cannot be read (module off,
   // no permission): the field then falls back to the method's id.
   const [paymentMethods, setPaymentMethods] = useState<RefundPaymentMethodOption[] | null | undefined>(undefined);
+  // Issue #3757 — what became of the money of an order with no recorded payment.
+  const [paymentChoice, setPaymentChoice] = useState<PaymentNotRecordedChoice | null>(null);
+  const [paymentChoiceMissing, setPaymentChoiceMissing] = useState(false);
+  const paymentChoiceRef = useRef<HTMLInputElement>(null);
   const [approved, setApproved] = useState<Record<string, number>>({});
   // Issue #876 — the delivery and surcharge a consumer's completing withdrawal
   // refunds. Only an amount the operator edited is sent (ruling Q2 on PR #965):
@@ -257,6 +263,8 @@ export function ReturnDetail(): ReactNode {
         setApproved(Object.fromEntries(pf.items.map((it) => [it.returnCaseItemId, it.approvedRefundAmount])));
         setApprovedCharges({});
         setDeclared({});
+        setPaymentChoice(null);
+        setPaymentChoiceMissing(false);
         setDeductionMissing(null);
         setNothingDoneEarlier(false);
         setRefundNotMade(false);
@@ -390,7 +398,26 @@ export function ReturnDetail(): ReactNode {
           prefill.creditDebt.owed,
         )
       : null;
-  const nothingToPayOut = resolution === 'refund' && debt !== null && debt.rest === 0;
+  // Issue #3757 — a refund starts from paying nothing out. A credit cannot lower what is left to pay, so the
+  // operator has to say for it that the money did arrive.
+  const paymentMissing = prefill?.paymentNotRecorded === true && movesMoney;
+  const paymentSaid: PaymentNotRecordedChoice | null = !paymentMissing
+    ? null
+    : paymentChoice === 'payment_received'
+      ? paymentChoice
+      : resolution === 'refund'
+        ? 'amount_due_lowered'
+        : null;
+  const settledTotal = splitReturnValue(
+    [
+      ...(prefill?.items ?? []).map((it) => approved[it.returnCaseItemId] ?? 0),
+      approvedCharges.delivery ?? prefill?.charges?.delivery?.approved ?? 0,
+      approvedCharges.surcharge ?? prefill?.charges?.surcharge?.approved ?? 0,
+    ],
+    0,
+  ).value;
+  const nothingToPayOut =
+    resolution === 'refund' && ((debt !== null && debt.rest === 0) || paymentSaid === 'amount_due_lowered');
   const reducedLines = movesMoney
     ? (prefill?.items ?? []).filter(
         (it) =>
@@ -683,6 +710,15 @@ export function ReturnDetail(): ReactNode {
                 </dd>
               </>
             )}
+            {rc.amountDueLowered !== undefined && (
+              <>
+                <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
+                <dd>
+                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency)}</span>
+                  <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
+                </dd>
+              </>
+            )}
             {rc.resolutionType === 'settled_outside' && (
               <>
                 <dt className="text-muted-foreground">{tr('detail.settledOutsideNote')}</dt>
@@ -785,6 +821,16 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
+          onSettleAnew={() => {
+            // From the decided amounts: a corrective invoice may have been issued at them.
+            const { items, deliveryRefundAmount, surchargeRefundAmount } = prefill.decision!;
+            setApproved(Object.fromEntries(items.map((it) => [it.returnCaseItemId, it.approvedRefundAmount])));
+            setApprovedCharges({
+              ...(prefill.charges?.delivery ? { delivery: deliveryRefundAmount } : {}),
+              ...(prefill.charges?.surcharge ? { surcharge: surchargeRefundAmount } : {}),
+            });
+            setSettlingAnew(true);
+          }}
           onTakenBack={async () => {
             setError(null);
             await refresh();
@@ -897,6 +943,21 @@ export function ReturnDetail(): ReactNode {
                 </AlertDescription>
               </Alert>
             )}
+            {paymentMissing && (
+              <PaymentNotRecorded
+                resolution={resolution as 'refund' | 'credit'}
+                value={paymentSaid}
+                onChange={(choice) => {
+                  setPaymentChoice(choice);
+                  setPaymentChoiceMissing(false);
+                }}
+                total={settledTotal}
+                currency={rc.currency}
+                orderHref={orderId ? `/orders/${orderId}` : null}
+                missing={paymentChoiceMissing}
+                focusRef={paymentChoiceRef}
+              />
+            )}
             {!rc.offPlatform && resolution === 'refund' && !nothingToPayOut && (
               <div className="space-y-1">
                 <Label htmlFor="pm">{t('returns.detail.settlement.paymentMethodId')}</Label>
@@ -950,7 +1011,7 @@ export function ReturnDetail(): ReactNode {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t('returns.detail.col.product')}</TableHead>
-                  <TableHead>{t('returns.detail.settlement.maxPaid')}</TableHead>
+                  <TableHead>{prefill.paymentNotRecorded ? tr('detail.paymentMissing.max') : t('returns.detail.settlement.maxPaid')}</TableHead>
                   <TableHead>{t('returns.detail.col.approved')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1155,16 +1216,16 @@ export function ReturnDetail(): ReactNode {
                 ) : (
                   <NotMadeRefused prefill={prefill} />
                 )}
-                {settlingAnew && (
-                  <Button size="sm" variant="outline" onClick={() => setSettlingAnew(false)}>
-                    {tr('detail.refundUnconfirmed.back')}
-                  </Button>
-                )}
               </div>
+            )}
+            {settlingAnew && (
+              <Button size="sm" variant="outline" className="mr-2" onClick={() => setSettlingAnew(false)}>
+                {tr('detail.refundUnconfirmed.back')}
+              </Button>
             )}
             <Button
               size="sm"
-              disabled={settlingAnew && !refundNotMade}
+              disabled={settlingAnew && !refundNotMade && !prefill.decision?.lowersAmountDue}
               onClick={() =>
                 void (async () => {
                   setError(null);
@@ -1203,6 +1264,11 @@ export function ReturnDetail(): ReactNode {
                     }
                   }
                   setDeductionMissing(null);
+                  if (paymentMissing && paymentSaid === null && settledTotal > 0) {
+                    setPaymentChoiceMissing(true);
+                    paymentChoiceRef.current?.focus();
+                    return;
+                  }
                   if (debt && debt.rest > 0 && resolution === 'refund' && !paymentMethodId.trim()) {
                     setError(tr('detail.creditDebt.chooseMethod'));
                     document.getElementById('pm')?.focus();
@@ -1227,6 +1293,7 @@ export function ReturnDetail(): ReactNode {
                         };
                       }),
                       ...(resolution === 'refund' && debt ? { payoutAmount: debt.rest } : {}),
+                      ...(paymentSaid ? { paymentNotRecorded: paymentSaid } : {}),
                       ...(resolution === 'refund' && !nothingToPayOut && paymentMethodId.trim()
                         ? { refundPaymentMethodId: paymentMethodId.trim() }
                         : {}),
@@ -1271,6 +1338,8 @@ export function ReturnDetail(): ReactNode {
                       reread?.earlierAttemptUnknownTo ||
                       reread?.refundUnconfirmed ||
                       prefill.refundUnconfirmed ||
+                      // The order was paid, or stopped being, since the form was opened (issue #3757).
+                      reread?.paymentNotRecorded !== prefill.paymentNotRecorded ||
                       // What is owed moved since the form was opened (issue #3395).
                       reread?.creditDebt?.owed !== prefill.creditDebt?.owed
                     ) {
@@ -1290,6 +1359,17 @@ export function ReturnDetail(): ReactNode {
             </Button>
           </CardContent>
         </Card>
+      )}
+
+      {rc.owedAfterPayment && (
+        <Alert variant="warning">
+          <AlertDescription>
+            {tr('detail.paymentMissing.owed', {
+              paid: formatMoney(rc.owedAfterPayment.paid, rc.currency),
+              owed: formatMoney(rc.owedAfterPayment.owed, rc.currency),
+            })}
+          </AlertDescription>
+        </Alert>
       )}
 
       {rc.refundPayout && (

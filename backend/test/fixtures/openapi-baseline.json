@@ -5956,6 +5956,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/registry-lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/sales-channel-options": {
       "get": {
         "responses": {
@@ -10261,6 +10270,15 @@
         }
       },
       "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/transactional-emails/embeds": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

@@ -46,7 +46,8 @@ export function EmailTemplatesPage(): React.ReactElement {
   useEffect(reload, [reload]);
 
   const create = async (value: { code: string; name: string }): Promise<void> => {
-    await transactionalEmailsClient.createTemplate({ ...value, languages: ['en-US', 'pl-PL'] });
+    // Issue #3776 — the server starts it in the languages of the channels it can be used in.
+    await transactionalEmailsClient.createTemplate(value);
     setCreating(false);
     reload();
   };

@@ -95,4 +95,4 @@ polecenia mają postać `pnpm --filter backend run cli -- product_feeds <command
 
 | Polecenie | Działanie |
 | --- | --- |
-| `pnpm run cli product_feeds reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każdy zapisany token feedu. |
+| `pnpm run cli product_feeds reencrypt-secrets` | Dawna nazwa polecenia `settings reencrypt-secrets`, które obejmuje też tokeny feedów. |

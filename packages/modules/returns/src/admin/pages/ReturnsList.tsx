@@ -449,7 +449,8 @@ export function ReturnsList(): ReactNode {
       // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
       id: 'reimbursement',
       header: tr('list.reimbursement'),
-      hideOnMobile: true,
+      // A phone shows it where a case on the page has a date: the list of refunds due is about it.
+      hideOnMobile: !rows.some((r) => r.reimbursement),
       render: (r) => {
         if (!r.reimbursement) return '—';
         const tone = reimbursementTone(r.reimbursement);
