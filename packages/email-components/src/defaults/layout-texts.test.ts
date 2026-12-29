@@ -11,8 +11,8 @@ import { defaultHeaderTree } from './default-header.js';
 import { LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from './layout-texts.js';
 
 /** Issue #3076 — the shared layout speaks the e-mail's language, and says nothing for a logo it cannot name. */
-const ENGLISH = 'You are receiving this email because of activity related to your account.';
-const POLISH = 'Otrzymujesz tę wiadomość w związku z aktywnością na Twoim koncie.';
+const ENGLISH = 'This is an automatic message from our store.';
+const POLISH = 'To automatyczna wiadomość z naszego sklepu.';
 
 const both = (tree: PuckDataTree, language?: string, layoutTexts?: EmailLayoutTexts): string[] => {
   const options = { ...(language ? { language } : {}), ...(layoutTexts ? { layoutTexts } : {}) };

@@ -122,10 +122,10 @@ describe('buildOrderConfirmationEmail', () => {
     const prose = await resolveOrderConfirmationProse(async (key) => pl[key] ?? `orders.${key}`, 'pl-PL');
     const mail = buildOrderConfirmationEmail({ ...input(), language: 'pl-PL' }, renderers, prose);
     expect(mail.subject).toContain('Potwierdzenie zamówienia');
-    expect(mail.text).toContain('Suma częściowa netto: 100.00 PLN');
-    expect(mail.text).toContain('Dostawa netto: 9.76 PLN');
-    expect(mail.text).toContain('VAT 23%: 24.31 PLN');
-    expect(mail.text).toContain('Razem brutto: 130.00 PLN');
+    expect(mail.text).toContain('Suma częściowa netto: 100,00\u00a0zł');
+    expect(mail.text).toContain('Dostawa netto: 9,76\u00a0zł');
+    expect(mail.text).toContain('VAT 23%: 24,31\u00a0zł');
+    expect(mail.text).toContain('Razem brutto: 130,00\u00a0zł');
     expect(mail.text).toContain('Podsumowanie:');
   });
 });
