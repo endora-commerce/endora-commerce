@@ -505,7 +505,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([member.id], { action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expectCaseEntriesClean(entries, [organizationId, member.id, member.email]);
-    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'alternativeConsentNote'] });
+    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote'] });
   });
 
   it('an Organization merge — the cases and files moved, by id', async () => {

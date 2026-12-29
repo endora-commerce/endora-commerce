@@ -289,7 +289,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
       paymentStatus: 'awaiting_payment',
     });
     const id = await withdrawFrom(orderId);
-    expect((await admin('POST', at(id, '/authorize'))).statusCode).toBe(200);
+    await received(id);
     const prefill = ((await admin('GET', at(id, '/settlement'))).json() as { data: SettlementPrefill }).data;
     expect(prefill.paymentNotRecorded).toBe(true);
     const refund = (extra: object) => admin('POST', at(id, '/settlement'), { resolutionType: 'refund', lines: [], ...extra });

@@ -280,6 +280,9 @@ describe('returns — consumer withdrawal: classification and recorded consent (
         kind,
         adapter: kind,
         status: 'active',
+        statusOnPending: 'new',
+        statusOnSuccess: 'processing',
+        statusOnFailure: 'cancelled',
       });
       await em.persist(method).flush();
       const order = await em.findOneOrFail(Order, { id: own.orderId }, { filters: false });
