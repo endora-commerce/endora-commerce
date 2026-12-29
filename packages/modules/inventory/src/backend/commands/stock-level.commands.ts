@@ -7,7 +7,7 @@ import { importedProducts, type ImportedProduct } from '../services/stock-import
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { lockStockLevels } from '../services/stock-level-locks.js';
-import { countedOnHand, lockProductsForReading, lockProductsForSwitch, productStockMode, perVariantProducts, switchToPerVariant, type LiveVariantIds, type ProductStockMode } from '../services/stock-scope.js';
+import { countedOnHand, lockProductsForReading, lockProductsForSwitch, productStockMode, perVariantProducts, switchToPerVariant, type ProductStockMode } from '../services/stock-scope.js';
 
 /**
  * The stock level Commands (issue #2474, Constitution XIII):
@@ -96,8 +96,6 @@ export interface StockLevelAdjustValues {
   onHand: number;
   /** How the caller saw the product count its stock; refused with 409 when that changed (issue #3558). */
   expectedStockMode?: ProductStockMode;
-  /** The variants the product has now, asked when the write makes it count per variant (issue #3793). */
-  liveVariantIds: LiveVariantIds;
 }
 
 /** `409 STOCK_MODE_CHANGED` (issue #3558). */
@@ -133,7 +131,7 @@ export function makeAdjustStockLevelCommand(values: StockLevelAdjustValues): Com
         const stockMode = await productStockMode(em, values.productId);
         if (stockMode !== values.expectedStockMode) throw stockModeChanged(stockMode);
       }
-      const [switched] = values.variantId ? await switchToPerVariant(em, [values.productId], values.liveVariantIds) : [];
+      const [switched] = values.variantId ? await switchToPerVariant(em, [values.productId]) : [];
       const before = await writeOnHand(em, values, values.onHand);
       const result: StockLevelChange = {
         productId: values.productId,
@@ -294,8 +292,7 @@ export function makeSplitProductStockCommand(values: {
       if (named.size !== variantIds.size || [...named].some((id) => !variantIds.has(id))) {
         throw new HttpError(409, ERROR_CODES.STOCK_VARIANTS_CHANGED, 'A variant of this product was created or deleted meanwhile. Nothing was changed.');
       }
-      // The variants just checked: the switch retires the rows of no variant given a quantity here.
-      const [switched] = await switchToPerVariant(em, [productId], async () => variantIds);
+      const [switched] = await switchToPerVariant(em, [productId]);
       if (!switched) throw stockModeChanged('per_variant');
       const levels = await lockStockLevels(em, { productId });
       const recorded = (): Array<Record<string, unknown>> =>

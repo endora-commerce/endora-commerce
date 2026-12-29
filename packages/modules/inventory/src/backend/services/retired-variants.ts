@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CatalogProductReadPort } from '@endora-commerce/contracts';
+import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { AvailabilityNotification } from '../entities/availability-notification.entity.js';
 
@@ -46,6 +47,32 @@ export function retireDeletedVariants(
   productIds: readonly string[],
 ): Promise<void> {
   return withSystemScope(RETIRED_VARIANTS_REASON, () => retireIn(emFactory(), products, productIds));
+}
+
+/**
+ * {@link retireDeletedVariants} for the products a write has just switched to stock per variant,
+ * called once that write has committed (issue #3793). The switch moves a deleted variant's
+ * reservation to a row of that variant; this retires the row, as the clean-up after the deletion
+ * would have done had the write come first.
+ *
+ * Never throws: the write is stored, and a failure here is logged. The catch-up at the next start
+ * retires what is left ({@link retireAllDeletedVariants}).
+ */
+export async function retireSwitchedProducts(
+  emFactory: () => EntityManager,
+  products: Pick<CatalogProductReadPort, 'listVariantsByProductIds'>,
+  productIds: readonly string[],
+  log?: Pick<PlatformLogger, 'error'>,
+): Promise<void> {
+  if (productIds.length === 0) return;
+  try {
+    await retireDeletedVariants(emFactory, products, productIds);
+  } catch (err) {
+    const message = 'inventory: the stock rows of deleted variants were not retired after a switch to stock per variant; the next start retires them';
+    const fields = { module: 'inventory', event: 'inventory.retired_variants.after_switch_failed', productIds };
+    if (log) log.error({ ...fields, err }, message);
+    else console.warn(JSON.stringify({ level: 'warn', msg: message, ...fields, error: String(err) }));
+  }
 }
 
 async function retireIn(

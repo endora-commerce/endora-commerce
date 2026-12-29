@@ -1028,7 +1028,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         { productSku: one.sku, variantId: one.blue, onHand: 1 },
       ]);
       const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
-      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em), h.em);
       const announced = vi.fn();
       h.eventBus.on('inventory.adjusted.v1', announced);
       const run = bus.run.bind(bus);
@@ -1069,7 +1069,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const { shirt } = await shelf(5);
       const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
       vi.spyOn(bus, 'run').mockRejectedValue(new Error('connection lost'));
-      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em), h.em);
       await expect(service.importStockLevels([{ productSku: shirt.sku, variantId: shirt.red, onHand: 2 }])).rejects.toThrow('connection lost');
     });
 

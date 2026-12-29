@@ -8,12 +8,14 @@ import type {
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { importedProducts, type ImportedProduct, type ImportedQuantity, type StockImportNotifier } from './stock-import-notices.js';
 import { lockStockLevels } from './stock-level-locks.js';
-import { lockProductsForReading, perVariantProducts, productLockBucket, switchToPerVariant, withStableStockMode, type LiveVariantIds } from './stock-scope.js';
+import { lockProductsForReading, perVariantProducts, productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
+import { retireSwitchedProducts } from './retired-variants.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
@@ -54,6 +56,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
      * knows the answer.
      */
     private readonly products: CatalogProductReadPort,
+    /** Issue #3793 — for retiring the rows of deleted variants once a part that switched products committed. */
+    private readonly emFactory: () => EntityManager,
     private readonly log?: Pick<PlatformLogger, 'error'>,
     /** Issue #3589 — one low-stock message for the call, and the customers who wait. */
     private readonly notifier?: Pick<StockImportNotifier, 'announce'>,
@@ -120,8 +124,6 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       parts.push(withVariants.slice(at, at + PRODUCTS_PER_SWITCH).flatMap((id) => rowsByProduct.get(id)!));
     }
 
-    // The variants the rows were checked against: a switch then retires no row the file writes to.
-    const liveVariantIds: LiveVariantIds = async () => productByVariant.keys();
     const skuById = new Map(products.map((product) => [product.id, product.sku]));
     const switched: string[] = [];
     const changed: ImportedProduct[] = [];
@@ -129,7 +131,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
     for (const [at, rows] of parts.entries()) {
       let part: Awaited<ReturnType<ReturnType<typeof makeStockLevelsImportCommand>['run']>>['result'];
       try {
-        part = await withStableStockMode(() => this.commandBus.run(makeStockLevelsImportCommand(rows, operationId, liveVariantIds)));
+        part = await withStableStockMode(() => this.commandBus.run(makeStockLevelsImportCommand(rows, operationId)));
       } catch (err) {
         if (imported === 0) throw err;
         this.log?.error(
@@ -143,6 +145,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       errors.push(...part.errors);
       switched.push(...part.switched);
       changed.push(...part.changed);
+      // Issue #3793 — committed: a deleted variant's reservation moved to a row of its own, which counts nowhere.
+      await retireSwitchedProducts(this.emFactory, this.products, part.switched, this.log);
     }
     // Also after a run that broke off: for what it stored.
     await this.notifier?.announce(changed, products, operationId);
@@ -180,7 +184,6 @@ type PlacedRow = ResolvedRow & { warehouseId: string; switchedOff: boolean };
 function makeStockLevelsImportCommand(
   rows: readonly ResolvedRow[],
   operationId: string,
-  liveVariantIds: LiveVariantIds,
 ): Command<{ imported: number; errors: BulkImportRowError[]; switched: string[]; changed: ImportedProduct[] }> {
   return {
     action: 'inventory.stock_levels.import',
@@ -235,7 +238,6 @@ function makeStockLevelsImportCommand(
       const switched = await switchToPerVariant(
         em,
         stored.filter((row) => row.variantId !== null && !row.switchedOff).map((row) => row.productId),
-        liveVariantIds,
       );
       // Locked in the shared order before the flush below updates them in whatever order it does.
       const levels = await lockStockLevels(em, {

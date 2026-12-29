@@ -399,6 +399,8 @@ export type StockSyncCompleteResult =
       changes: StockLevelChange[];
       /** What each product named by its variants' SKUs had in all warehouses, for the low-stock check. */
       variantTotals: Array<{ productId: string; before: number; after: number; ofVariants: true }>;
+      /** The products this run made count stock per variant, whose deleted variants' rows are retired after the commit (issue #3793). */
+      switched: string[];
     };
 
 /** What a run does with the products it named by the SKUs of their variants (issue #3558). */
@@ -421,8 +423,6 @@ interface VariantPlan {
   skuByProduct: Map<string, string>;
   /** One named variant of each product that switches. */
   anyVariant: Map<string, string>;
-  /** The variants each product that switches has, as `catalog` answered for this plan (issue #3793). */
-  variantsOf: Map<string, string[]>;
 }
 
 /**
@@ -449,7 +449,6 @@ async function planVariants(em: EntityManager, values: StockSyncCompleteValues, 
     variantsNotInRun: [],
     skuByProduct: new Map(),
     anyVariant: new Map(),
-    variantsOf: new Map(),
   };
   const rows = (await em.execute(
     `select "product_id", "variant_id" from "stock_sync_items" where "sync_id" = ? and "variant_id" is not null`,
@@ -500,7 +499,6 @@ async function planVariants(em: EntityManager, values: StockSyncCompleteValues, 
     else {
       plan.toSwitch.push(productId);
       plan.anyVariant.set(productId, inRun[0]!.id);
-      plan.variantsOf.set(productId, variants.map((variant) => variant.id));
     }
   }
   return plan;
@@ -573,7 +571,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       await lockWarehouse(em, { id: located[0].warehouse_id });
       const row = await lockSession(em, values.syncId);
       if (row.status === 'completed') {
-        return { result: { alreadyCompleted: true, changes: [], variantTotals: [] }, skipAudit: true };
+        return { result: { alreadyCompleted: true, changes: [], variantTotals: [], switched: [] }, skipAudit: true };
       }
       if (await expireIfDue(em, row, values.now)) {
         return { result: { refused: 'not_open', status: 'expired' }, skipAudit: true };
@@ -669,8 +667,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
           JSON.stringify(contained),
         ],
       );
-      // The variants the plan was made with: the switch retires the rows of no variant this run names.
-      const switched = await switchToPerVariant(em, plan.toSwitch, async (ids) => ids.flatMap((id) => plan.variantsOf.get(id) ?? []));
+      const switched = await switchToPerVariant(em, plan.toSwitch);
       const totalsBefore = await countedTotals(em, plan.productIds);
       for (const product of switched) totalsBefore.set(product.productId, product.countedBefore);
 
@@ -835,7 +832,12 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         after: totalsAfter.get(productId) ?? 0,
         ofVariants: true as const,
       }));
-      const result: StockSyncCompleteResult = { alreadyCompleted: false, changes, variantTotals };
+      const result: StockSyncCompleteResult = {
+        alreadyCompleted: false,
+        changes,
+        variantTotals,
+        switched: switched.map((product) => product.productId),
+      };
       if (changes.length === 0 && releasedAllocations === 0) return { result, skipAudit: true };
 
       const warehouse = await em.findOne(Warehouse, { id: warehouseId });

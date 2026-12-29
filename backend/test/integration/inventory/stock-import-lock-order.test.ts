@@ -42,6 +42,7 @@ describe('a stock import takes its rows in the shared order (#2899) [real DB]', 
     importService = new InventoryStockImportService(
       new CommandBus(h.orm, h.auditLogService, h.eventBus),
       new CatalogProductReadService(h.em),
+      h.em,
     );
   });
   afterAll(async () => {
