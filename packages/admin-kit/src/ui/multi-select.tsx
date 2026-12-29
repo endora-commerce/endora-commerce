@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { cn } from '../lib/utils.js';
 import { Checkbox } from './checkbox.js';
@@ -11,6 +11,9 @@ export interface MultiSelectOption {
   /** Optional secondary text shown muted after the label (e.g. a code beside a name). */
   description?: string;
 }
+
+/** Where a search beyond the listed options stands. */
+export type MultiSelectSearchState = 'idle' | 'searching' | 'failed';
 
 export interface MultiSelectProps {
   options: MultiSelectOption[];
@@ -45,6 +48,15 @@ export interface MultiSelectProps {
    * be taken off. Omitted, only the options are listed and the next pick drops it.
    */
   unlistedLabel?: string;
+  /** What the trigger reads while more than one value is chosen; by default the placeholder and the count. */
+  selectedSummary?: (count: number) => string;
+  /**
+   * What the reader types into the search box, for a list longer than `options`: the caller searches
+   * and adds what it finds to `options`. An empty string when the panel closes.
+   */
+  onSearchChange?: (query: string) => void;
+  /** Where that search stands; it is said in the panel. */
+  searchState?: MultiSelectSearchState;
 }
 
 /**
@@ -70,6 +82,9 @@ export function MultiSelect({
   searchable = false,
   searchPlaceholder,
   unlistedLabel,
+  selectedSummary,
+  onSearchChange,
+  searchState = 'idle',
 }: MultiSelectProps): ReactNode {
   const t = useTranslation('core');
   const reactId = useId();
@@ -79,6 +94,7 @@ export function MultiSelect({
   // off, can be put back until the panel closes.
   const [openedWith, setOpenedWith] = useState<readonly string[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -92,9 +108,16 @@ export function MultiSelect({
     return (): void => document.removeEventListener('pointerdown', handler);
   }, [open]);
 
+  const onSearchChangeRef = useRef(onSearchChange);
+  useEffect(() => {
+    onSearchChangeRef.current = onSearchChange;
+  }, [onSearchChange]);
+
   // Reset the search box each time the panel closes.
   useEffect(() => {
-    if (!open) setQuery('');
+    if (open) return;
+    setQuery('');
+    onSearchChangeRef.current?.('');
   }, [open]);
 
   const listed = new Set(options.map((o) => o.value));
@@ -120,7 +143,17 @@ export function MultiSelect({
       ? placeholder
       : selected.length === 1
         ? (offered.find((o) => o.value === selected[0])?.label ?? placeholder)
-        : `${placeholder} (${selected.length})`;
+        : (selectedSummary?.(selected.length) ?? `${placeholder} (${selected.length})`);
+
+  // Escape closes the panel and leaves the reader on the trigger. A dialog around it reads
+  // `defaultPrevented` and stays open.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Escape' || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
 
   const toggle = (value: string): void => {
     const next = new Set(selectedSet);
@@ -131,8 +164,9 @@ export function MultiSelect({
   };
 
   return (
-    <div ref={containerRef} className={cn('relative', className)}>
+    <div ref={containerRef} className={cn('relative', className)} onKeyDown={onKeyDown}>
       <button
+        ref={triggerRef}
         id={id}
         type="button"
         aria-label={ariaLabelledBy ? undefined : (ariaLabel ?? placeholder)}
@@ -161,24 +195,37 @@ export function MultiSelect({
         <div
           role="listbox"
           aria-multiselectable="true"
-          className="absolute z-20 mt-1 flex max-h-72 w-max min-w-full flex-col overflow-hidden rounded-md border bg-popover p-1 shadow-md"
+          className="absolute z-20 mt-1 flex max-h-72 w-max min-w-full max-w-[min(24rem,calc(100vw-5rem))] flex-col overflow-hidden rounded-md border bg-popover p-1 shadow-md"
         >
           {searchable ? (
             <input
               type="text"
               autoFocus
               value={query}
-              onChange={(e): void => setQuery(e.target.value)}
+              onChange={(e): void => {
+                setQuery(e.target.value);
+                onSearchChange?.(e.target.value);
+              }}
               placeholder={searchPlaceholder ?? t('common.multiSelect.search')}
               aria-label={searchPlaceholder ?? t('common.multiSelect.searchLabel')}
               className={cn(
-                'mb-1 h-8 w-full rounded-sm border border-input bg-transparent px-2 text-sm',
+                'mb-1 h-8 w-full shrink-0 rounded-sm border border-input bg-transparent px-2 text-sm',
                 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
               )}
             />
           ) : null}
+          {/* Mounted before it has text, so the search is announced (WCAG 4.1.3). */}
+          {onSearchChange ? (
+            <p role="status" className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden">
+              {searchState === 'searching'
+                ? t('common.multiSelect.searching')
+                : searchState === 'failed'
+                  ? t('common.multiSelect.searchFailed')
+                  : null}
+            </p>
+          ) : null}
           <div className="overflow-auto">
-          {visibleOptions.length === 0 ? (
+          {visibleOptions.length === 0 && searchState !== 'idle' ? null : visibleOptions.length === 0 ? (
             <p className="px-2 py-1.5 text-sm text-muted-foreground">
               {offered.length === 0 ? '—' : t('common.multiSelect.noMatches')}
             </p>
@@ -196,9 +243,9 @@ export function MultiSelect({
                     checked={checked}
                     onChange={(): void => toggle(opt.value)}
                   />
-                  <span className="flex-1 truncate">{opt.label}</span>
+                  <span className="min-w-0 flex-1 break-words">{opt.label}</span>
                   {opt.description ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">{opt.description}</span>
+                    <span className="min-w-0 max-w-[50%] break-words text-xs text-muted-foreground">{opt.description}</span>
                   ) : null}
                   {checked ? <Check className="size-3.5 opacity-70" /> : null}
                 </label>

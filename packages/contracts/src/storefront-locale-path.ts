@@ -25,7 +25,8 @@ import type { ChannelUrlLanguage, ChannelUrlLanguageAlias } from './storefront-l
  * - `service-unavailable` — the outage rewrite target, never linked;
  * - `gone` — the rewrite target of a URL redirect rule answering 410 (spec 213), never linked;
  * - the files served at the root (`robots.txt`, `llms.txt`, `sitemap.xml`, `manifest.webmanifest`);
- * - `seo-sitemaps` — the rewrite target of the sitemap's files (spec 217), never linked.
+ * - `seo-sitemaps` — the rewrite target of the sitemap's files (spec 217), never linked;
+ * - `q` — a printed QR code of a file (spec 225): one address, whatever the languages of the shop.
  *
  * Route handlers in the page namespace (`/newsletter/subscribe`, `/session-expired`)
  * are deliberately **not** here: they are reached from a page and keep its prefix.
@@ -34,6 +35,7 @@ export const STOREFRONT_LANGUAGE_NEUTRAL_SEGMENTS: readonly string[] = [
   'api',
   'gone',
   'pwa',
+  'q',
   'offline',
   'service-unavailable',
   'robots.txt',

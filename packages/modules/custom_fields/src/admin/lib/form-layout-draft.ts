@@ -197,6 +197,10 @@ export interface FieldIssue {
   readonly code: FormLayoutOverrideCode;
 }
 
+/** The languages a text is over its budget in. */
+export const longLanguages = (kind: TextKind, texts: Readonly<Record<string, string>>): string[] =>
+  Object.keys(texts).filter((language) => [...texts[language]!.trim()].length > FORM_LAYOUT_TEXT_LIMITS[kind]);
+
 /**
  * FR-092 on the screen (issue #2599): a text set in one language is set in the
  * fallback language, English, and is within its budget in each — the same checks the Command runs, so
@@ -212,7 +216,7 @@ export function draftIssues(draft: LayoutDraft, keys: readonly string[]): FieldI
       if (!textSet(texts)) continue;
       if ((texts[LANGUAGE_FALLBACK] ?? '').trim() === '') {
         issues.push({ key, kind, code: 'language-missing' });
-      } else if (Object.values(texts).some((text) => [...text.trim()].length > FORM_LAYOUT_TEXT_LIMITS[kind])) {
+      } else if (longLanguages(kind, texts).length > 0) {
         issues.push({ key, kind, code: 'too-long' });
       }
     }

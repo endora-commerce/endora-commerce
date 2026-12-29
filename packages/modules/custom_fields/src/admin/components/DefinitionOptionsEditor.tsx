@@ -13,6 +13,7 @@ import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { Button, Checkbox, Input, Label } from '@endora-commerce/admin-kit/ui';
 import {
   LocalizedTextFields,
+  foldsLocalizedTexts,
   ReorderAnnouncer,
   TouchReorderButtons,
   resolveCustomFieldLabel,
@@ -29,7 +30,7 @@ import {
 import { customFieldsClient } from '../api/custom-fields-client.js';
 import type { CarryCounterpart, DefinitionChange } from '../lib/carry-drift.js';
 import { maxDefaultOptions, optionValueIssue, singleDefaultConflict, trimmedLabel, type OptionIssues } from '../lib/definition-draft.js';
-import { offerFor, sameLabel, withoutStatus, withText } from './localized-label.js';
+import { offerFor, sameLabel, withMember, withoutStatus, withText } from './localized-label.js';
 
 /**
  * Asks before an option change that breaks an enabled carry (feature 162,
@@ -130,6 +131,11 @@ function LiveOptionsEditor({
   const [pendingFocus, setPendingFocus] = useState<{ optionId: string; direction: -1 | 1 } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const options = [...definition.options].sort((a, b) => a.sortOrder - b.sortOrder);
+  const folds = useTranslationFolds(
+    languageOffer,
+    [...options.map((option) => ({ key: option.id ?? option.value, languages: Object.keys(option.label) })), { key: ADD_ROW, languages: [] }],
+    t,
+  );
 
   const setRowError = useCallback(
     (optionId: string, message: string | null): void =>
@@ -197,6 +203,7 @@ function LiveOptionsEditor({
   return (
     <div ref={rootRef} className="space-y-3">
       <ReorderAnnouncer message={announcement} />
+      {folds.button}
       {options.map((option, index) => (
         <OptionRow
           key={option.id ?? option.value}
@@ -205,6 +212,7 @@ function LiveOptionsEditor({
           options={options}
           option={option}
           languageOffer={languageOffer}
+          fold={folds.of(option.id ?? option.value)}
           error={option.id === undefined ? undefined : rowErrors[option.id]}
           setError={(message): void => {
             if (option.id !== undefined) setRowError(option.id, message);
@@ -230,6 +238,7 @@ function LiveOptionsEditor({
         definitionId={definition.id}
         existingValues={options.map((option) => option.value)}
         languageOffer={languageOffer}
+        fold={folds.of(ADD_ROW)}
         nextSortOrder={options.reduce((max, option) => Math.max(max, option.sortOrder), -1) + 1}
         onChanged={onChanged}
         disabled={disabled}
@@ -240,8 +249,59 @@ function LiveOptionsEditor({
   );
 }
 
+/** The *Add option* row's key among the folds; an option's own is its id. */
+const ADD_ROW = '$add';
+
 /** The key of the default label among a row's drafts; the others are language codes, which it cannot be. */
 const DEFAULT_FIELD = '$default';
+
+/** One option's folded translations: whether they are shown, and the change (issue #3775). */
+interface TranslationsFold {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+interface TranslationFolds {
+  of: (row: string) => TranslationsFold;
+  /** *Show all translations*; `null` where no row folds. */
+  button: ReactNode;
+}
+
+/**
+ * Which option rows show their translations. The list holds it, by the row's
+ * own key, so a re-read or a reorder keeps an open row open and one button
+ * opens them all.
+ */
+function useTranslationFolds(
+  offer: ContentLanguageOffer,
+  rows: readonly { readonly key: string; readonly languages: readonly string[] }[],
+  t: Translate,
+): TranslationFolds {
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const folding = rows.filter((row) => foldsLocalizedTexts(offerFor(offer, row.languages))).map((row) => row.key);
+  const allOpen = folding.every((key) => open.has(key));
+  return {
+    of: (row) => ({ open: open.has(row), onOpenChange: (next): void => setOpen((current) => withMember(current, row, next)) }),
+    button:
+      folding.length === 0 || offer.degraded === 'loading' ? null : (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11 sm:min-h-9"
+            onClick={(event): void => {
+              // Takes the focus before the fields go, so a row saves what was typed in it.
+              event.currentTarget.focus();
+              setOpen(allOpen ? new Set() : new Set(folding));
+            }}
+          >
+            {t(allOpen ? 'customFields.editor.options.hideTranslations' : 'customFields.editor.options.showTranslations')}
+          </Button>
+        </div>
+      ),
+  };
+}
 
 /** The label inputs of one option, one per offered language, under the editor's one status line. */
 function OptionLabelFields({
@@ -250,6 +310,8 @@ function OptionLabelFields({
   stored,
   values,
   onChange,
+  fold,
+  name,
   disabled,
   t,
 }: {
@@ -259,6 +321,9 @@ function OptionLabelFields({
   stored: readonly string[];
   values: Readonly<Record<string, string>>;
   onChange: (language: string, text: string) => void;
+  fold: TranslationsFold;
+  /** The option's name, for the button that shows the translations. */
+  name: string;
   disabled: boolean;
   t: Translate;
 }): ReactNode {
@@ -272,6 +337,7 @@ function OptionLabelFields({
       values={values}
       onChange={onChange}
       fieldLabel={(language): string => t('customFields.editor.labelIn', { language })}
+      fold={{ ...fold, name }}
       disabled={disabled}
     />
   );
@@ -330,6 +396,7 @@ interface OptionRowProps {
   options: readonly CustomFieldOptionDto[];
   option: CustomFieldOptionDto;
   languageOffer: ContentLanguageOffer;
+  fold: TranslationsFold;
   error: string | undefined;
   setError: (message: string | null) => void;
   onChanged: () => Promise<void>;
@@ -345,6 +412,7 @@ function OptionRow({
   options,
   option,
   languageOffer,
+  fold,
   error,
   setError,
   onChanged,
@@ -474,6 +542,8 @@ function OptionRow({
           stored={Object.keys(labelDrafts)}
           values={labelDrafts}
           onChange={editLabel}
+          fold={fold}
+          name={shownLabel}
           disabled={disabled}
           t={t}
         />
@@ -583,6 +653,7 @@ interface AddOptionRowProps {
   /** The stored values already in use — a new option may not repeat one. */
   existingValues: readonly string[];
   languageOffer: ContentLanguageOffer;
+  fold: TranslationsFold;
   nextSortOrder: number;
   onChanged: () => Promise<void>;
   disabled: boolean;
@@ -594,6 +665,7 @@ function AddOptionRow({
   definitionId,
   existingValues,
   languageOffer,
+  fold,
   nextSortOrder,
   onChanged,
   disabled,
@@ -686,6 +758,8 @@ function AddOptionRow({
         stored={[]}
         values={texts}
         onChange={(language, text): void => setTexts((current) => withText(current, language, text))}
+        fold={fold}
+        name={labelDefault.trim() || t('customFields.editor.option.add')}
         disabled={disabled}
         t={t}
       />
@@ -762,6 +836,12 @@ function DraftOptionsEditor({
     setPendingFocus(null);
   }, [pendingFocus]);
 
+  const folds = useTranslationFolds(
+    languageOffer,
+    options.map((_option, index) => ({ key: keys.current[index] ?? '', languages: [] })),
+    t,
+  );
+
   const shownLabel = (option: CustomFieldOptionDto, index: number): string =>
     option.labelDefault.trim() || option.value.trim() || t('customFields.editor.option.untitled', { position: index + 1 });
 
@@ -836,6 +916,7 @@ function DraftOptionsEditor({
   return (
     <div ref={rootRef} className="space-y-3">
       <ReorderAnnouncer message={announcement} />
+      {folds.button}
       {options.map((option, index) => {
         const key = keys.current[index]!;
         const rowErrors = errors[index] ?? {};
@@ -847,6 +928,7 @@ function DraftOptionsEditor({
             index={index}
             option={option}
             languageOffer={languageOffer}
+            fold={folds.of(key)}
             name={shownLabel(option, index)}
             errors={{
               ...(rowErrors.value !== undefined ? { value: rowErrors.value } : {}),
@@ -893,6 +975,7 @@ interface DraftOptionRowProps {
   index: number;
   option: CustomFieldOptionDto;
   languageOffer: ContentLanguageOffer;
+  fold: TranslationsFold;
   /** The row's accessible name: its default label, else its value, else its position. */
   name: string;
   errors: OptionIssues;
@@ -909,6 +992,7 @@ function DraftOptionRow({
   index,
   option,
   languageOffer,
+  fold,
   name,
   errors,
   disabled,
@@ -972,6 +1056,8 @@ function DraftOptionRow({
         stored={[]}
         values={option.label}
         onChange={(language, text): void => onUpdate({ label: withText(option.label, language, text) })}
+        fold={fold}
+        name={name}
         disabled={disabled}
         t={t}
       />

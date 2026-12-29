@@ -137,6 +137,8 @@ export interface OrderSummary {
   paymentSurchargeNet?: number;
   vatRows?: OrderVatRow[] | null;
   total: number;
+  /** Issue #3757 — returns of an unpaid order lowered what is left to pay; `due` is `total` less `lowered`. */
+  amountDue?: { lowered: number; due: number };
   currency: string;
   customerNote: string | null;
   /** `specs/182-related-payers/` FR-073 — the Organization billed, when not the buyer; absent on an older backend. */

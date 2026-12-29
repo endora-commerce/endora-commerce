@@ -49,6 +49,7 @@ import { blogKeyHop } from './lib/redirects/blog-key-hop';
 import { categoryKeyHop } from './lib/redirects/category-key-hop';
 import type { KeyHopAnswer } from './lib/redirects/key-hop';
 import { productKeyHop } from './lib/redirects/product-key-hop';
+import { ASSET_CODE_HEADER, ASSET_CODE_SEGMENT, assetCodeOf, isAssetCodePath, resolveAssetCode } from './lib/asset-codes/resolve';
 import {
   GONE_REQUEST_HEADER,
   NOT_FOUND_LOG_REQUEST_HEADER,
@@ -129,6 +130,11 @@ import {
  * rendered without a session on a store open to anonymous visitors gets a response
  * header (`lib/pwa/anonymous-page.ts`), and the worker keeps no page without it. Another
  * one names the language prefix of the address, which the worker cannot know.
+ *
+ * ## It answers a printed QR code
+ *
+ * `/q/<code>` (`specs/225-asset-qr-codes/`) leads to a file of the assets library: see
+ * {@link assetCodeAnswer}.
  *
  * ## It answers the channel's URL redirect rules, and the trailing slash
  *
@@ -223,6 +229,10 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   forwardRobotsDefault(requestHeaders, directive);
   forwardListingPolicy(requestHeaders, policy);
   stampChannel(requestHeaders, channelCode, identity);
+
+  // Spec 225 — a printed QR code, answered here before the redirect rules, the closed-store check
+  // and the languages: the file is public, and the address is one for the whole shop.
+  if (isAssetCodePath(path)) return assetCodeAnswer(request, requestHeaders, path);
 
   // A page the render is about to answer: the service worker keeps it only when it is marked.
   const page = (response: NextResponse, languagePrefix = ''): NextResponse =>
@@ -352,6 +362,42 @@ export async function middleware(request: NextRequest, event?: NextFetchEvent): 
   const rewritten = request.nextUrl.clone();
   rewritten.pathname = parsed.logicalPath;
   return page(NextResponse.rewrite(rewritten, { request: { headers: requestHeaders } }), parsed.prefix);
+}
+
+/**
+ * The answer of `/q/<code>` (`specs/225-asset-qr-codes/`): a redirect to the file as it is now, the
+ * "not available" page (`404`) when the backend knows no open file behind the code, and the outage
+ * notice (`503`) when it did not say. Never cached, never indexed, and marked with
+ * {@link ASSET_CODE_HEADER} — by which the admin's check before a print knows this shop serves codes.
+ * A `HEAD`, which that check sends, is not counted as an opening.
+ */
+async function assetCodeAnswer(request: NextRequest, requestHeaders: Headers, path: string): Promise<NextResponse> {
+  const code = assetCodeOf(path);
+  const answer =
+    code === null
+      ? ({ kind: 'unavailable' } as const)
+      : await resolveAssetCode(code, {
+          count: request.method === 'GET',
+          forwardedFor: request.headers.get('x-forwarded-for'),
+        });
+  let response: NextResponse;
+  if (answer.kind === 'file') {
+    response = NextResponse.redirect(answer.url, 302);
+    // What the backend puts on its own redirect to a file.
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    response.headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  } else if (answer.kind === 'unavailable') {
+    response = NextResponse.rewrite(new URL(ASSET_CODE_SEGMENT, request.url), {
+      status: 404,
+      request: { headers: requestHeaders },
+    });
+  } else {
+    response = unavailable(request, requestHeaders);
+  }
+  response.headers.set('Cache-Control', 'no-store');
+  response.headers.set(ASSET_CODE_HEADER, answer.kind === 'file' ? code! : 'none');
+  response.headers.set(ROBOTS_RESPONSE_HEADER, 'noindex, nofollow');
+  return response;
 }
 
 /** Where the product, category or blog entry a language redirect names by another key is in that language, or `null`. */

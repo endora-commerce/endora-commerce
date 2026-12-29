@@ -405,8 +405,8 @@ w menu bocznym, która otwiera je jako cztery karty — **Statusy i przebieg**,
 otwiera każdy z nich bezpośrednio. Dotychczasowy adres przebiegu,
 `/tasks/settings/workflow`, nadal otwiera jego kartę.
 
-**Statusy i przebieg** (`/tasks/settings`). Dodawaj, zmieniaj nazwy —
-po angielsku i po polsku — kolory i kolejność statusów, usuwaj je; oznaczaj
+**Statusy i przebieg** (`/tasks/settings`). Dodawaj, zmieniaj nazwy,
+kolory i kolejność statusów, usuwaj je; oznaczaj
 status początkowy; dodawaj i usuwaj przejścia na grafie przebiegu, tym samym
 edytorze co w zamówieniach i szansach sprzedażowych. Nowy status trafia na
 koniec; strzałki w każdym wierszu przesuwają go w górę lub w dół, a kolumny
@@ -421,15 +421,22 @@ priorytetu, etykiet, daty rozpoczęcia, rekordu, do którego zadanie należy,
 zrobionych podzadań, chwili utworzenia, ostatniej zmiany i dowolnego pola
 niestandardowego zadań.
 
-**Priorytety** (`/tasks/settings/priorities`). Dodawaj, zmieniaj nazwy — po
-angielsku i po polsku — kolory i kolejność priorytetów strzałkami w każdym
-wierszu (nowy trafia na koniec); sortowanie po priorytecie stosuje tę
-kolejność, od najpilniejszego, a zadania bez priorytetu są na końcu. Na obu
-ekranach przesunięcie to jedna zmiana; jeśli ktoś inny zmienił w tym czasie
-listę, przesunięcie jest odrzucane, lista wczytuje się ponownie, a ekran o tym
-informuje. Usunięcie priorytetu, który mają zadania, wymaga wybrania, jaki
-priorytet — albo żaden — dostaną zamiast niego, i zapisuje to w historii
-każdego zadania.
+**Priorytety** (`/tasks/settings/priorities`). Dodawaj, zmieniaj nazwy,
+kolory i kolejność priorytetów strzałkami w każdym wierszu (nowy trafia na
+koniec); sortowanie po priorytecie stosuje tę kolejność, od najpilniejszego,
+a zadania bez priorytetu są na końcu. Na obu ekranach przesunięcie to jedna
+zmiana; jeśli ktoś inny zmienił w tym czasie listę, przesunięcie jest
+odrzucane, lista wczytuje się ponownie, a ekran o tym informuje. Usunięcie
+priorytetu, który mają zadania, wymaga wybrania, jaki priorytet — albo
+żaden — dostaną zamiast niego, i zapisuje to w historii każdego zadania.
+
+**Nazwy statusów i priorytetów.** Status i priorytet mają nazwę w każdym
+języku włączonym na ekranie Języki: edytor ma jedno pole na język, angielskie
+jako pierwsze. Nazwa angielska jest wymagana — to nazwa domyślna i z niej
+powstaje kod nowego rekordu; pozostałe są opcjonalne, a czytelnik, którego
+język nie ma nazwy, widzi angielską. Nazwa zapisana w języku, który nie jest
+już włączony, nadal jest widoczna, a zapis ją zachowuje. Wyczyszczenie pola
+usuwa nazwę w tym języku.
 
 **Etykiety** (`/tasks/settings/tags`). Dodawaj, zmieniaj nazwy i kolory
 etykiet, usuwaj je. Nazwy są unikalne bez względu na wielkość liter, do 64

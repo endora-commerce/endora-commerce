@@ -275,6 +275,7 @@ import * as hostKernelBoundary from '../../../scripts/check-kernel-boundary.js';
 import * as hostPlatformSurface from '../../../scripts/check-platform-surface.js';
 import * as hostPortShape from '../../../scripts/check-port-shape.js';
 import * as hostSingletonIdentity from '../../../scripts/check-singleton-identity.js';
+import * as hostQueryBuilderScope from '../../../scripts/check-query-builder-scope.js';
 import * as hostTransactionContext from '../../../scripts/check-transaction-context.js';
 import * as hostTrustedProxyEntries from '../../../scripts/check-trusted-proxy-entries.js';
 import * as ruleActionRoute from '@endora-commerce/cli/rules/action-route-permissions.js';
@@ -286,6 +287,7 @@ import * as ruleKernelBoundary from '@endora-commerce/cli/rules/kernel-boundary.
 import * as rulePlatformSurface from '@endora-commerce/cli/rules/platform-surface.js';
 import * as rulePortShape from '@endora-commerce/cli/rules/port-shape.js';
 import * as ruleSingletonIdentity from '@endora-commerce/cli/rules/singleton-identity.js';
+import * as ruleQueryBuilderScope from '@endora-commerce/cli/rules/query-builder-scope.js';
 import * as ruleTransactionContext from '@endora-commerce/cli/rules/transaction-context.js';
 import * as ruleTrustedProxyEntries from '@endora-commerce/cli/rules/trusted-proxy-entries.js';
 import * as hostEnvInputs from '../../../scripts/check-env-inputs.js';
@@ -375,6 +377,7 @@ import { checkSubscribeSeam, checkWorkerSeam } from '../../../scripts/check-subs
 import { checkQueueNames } from '../../../scripts/check-queue-names.js';
 import { checkExtensibleTables } from '../../../scripts/check-extensible-tables.js';
 import { checkMergeParticipation } from '../../../scripts/check-merge-participation.js';
+import { checkQueryBuilderScope } from '../../../scripts/check-query-builder-scope.js';
 import { checkTransactionContext } from '../../../scripts/check-transaction-context.js';
 import { analyzeEntrySource as trustedProxyEntryAnalyze } from '../../../scripts/check-trusted-proxy-entries.js';
 import {
@@ -4474,6 +4477,13 @@ function adminFormsVacuous(change: Partial<hostAdminForms.AdminFormsReadRecord>)
   });
   return reason === null ? 0 : 1;
 }
+
+/** `check-query-builder-scope` over one function's body, with one scoped entity known. */
+const queryBuilderFindings = (body: string): number =>
+  checkQueryBuilderScope({
+    sources: new Map([['reader.ts', `async function read(em) {\n${body}\n}`]]),
+    classifications: new Map([['Order', ['OrgScoped']]]),
+  }).findings.length;
 
 const CHECKS: readonly CheckEntry[] = [
   {
@@ -10239,6 +10249,28 @@ const CHECKS: readonly CheckEntry[] = [
     },
   },
   {
+    script: 'backend/scripts/check-query-builder-scope.ts',
+    npmScript: 'check:query-builder-scope',
+    job: 'quality',
+    companionTest: 'backend/test/unit/scripts/check-query-builder-scope.test.ts',
+    vacuousGuard: 'exit-2',
+    readSize: 'reported',
+    residueGuard: 'derived-population',
+    red: {
+      'no-filters-no-reason': top(() => queryBuilderFindings("return em.createQueryBuilder(Order, 'o').execute();")),
+      'an-entity-it-does-not-know': top(() =>
+        queryBuilderFindings("return em.createQueryBuilder(Elsewhere, 'e').execute();"),
+      ),
+      'filters-after-the-statement-ran': top(() =>
+        queryBuilderFindings("const qb = em.createQueryBuilder(Order, 'o'); await qb.execute(); await qb.applyFilters();"),
+      ),
+      'a-reason-without-words': top(() =>
+        queryBuilderFindings("// unfiltered-query-builder:\nreturn em.createQueryBuilder(Order, 'o').execute();"),
+      ),
+      'a-reason-nothing-needs': top(() => queryBuilderFindings('// unfiltered-query-builder: gone.\nreturn [];')),
+    },
+  },
+  {
     // Two shapes and two scopes, and each proof names only its own: a knex
     // instance and a short `getConnection().execute` are different spellings of
     // the same escape, and a `conn` local is the spelling thirty-nine of the
@@ -13387,6 +13419,8 @@ describe('every red proof enters at the top of the analysis', () => {
       // the owner resolver going blind, the independent author losing its
       // subject, the missing ledger directory, and the harness moving.
       'backend/scripts/check-test-ownership.ts': 13,
+      // Three builders without the filters, and the two faults of a reason.
+      'backend/scripts/check-query-builder-scope.ts': 5,
       'backend/scripts/check-transaction-context.ts': 5,
       // Four spellings of the option an entry may not set.
       'backend/scripts/check-trusted-proxy-entries.ts': 4,
@@ -14143,6 +14177,7 @@ describe('a relocated analysis has one implementation and two hosts', () => {
       ['check:platform-surface', hostPlatformSurface as unknown as Record<string, unknown>, rulePlatformSurface as unknown as Record<string, unknown>],
       ['check:port-shape', hostPortShape as unknown as Record<string, unknown>, rulePortShape as unknown as Record<string, unknown>],
       ['check:singleton-identity', hostSingletonIdentity as unknown as Record<string, unknown>, ruleSingletonIdentity as unknown as Record<string, unknown>],
+      ['check:query-builder-scope', hostQueryBuilderScope as unknown as Record<string, unknown>, ruleQueryBuilderScope as unknown as Record<string, unknown>],
       ['check:transaction-context', hostTransactionContext as unknown as Record<string, unknown>, ruleTransactionContext as unknown as Record<string, unknown>],
       // Hosted here and by `endora upgrade`; `endora check` has no subject for it.
       ['check:trusted-proxy-entries', hostTrustedProxyEntries as unknown as Record<string, unknown>, ruleTrustedProxyEntries as unknown as Record<string, unknown>],

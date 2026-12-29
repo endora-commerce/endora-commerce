@@ -25,6 +25,11 @@ const putSpy = vi.fn();
 const patchSpy = vi.fn();
 const deleteSpy = vi.fn();
 const chartHandlers = new Map<string, (event: unknown) => void>();
+/** The enabled translation languages (the Languages screen) the name fields follow (#2583). */
+const enabled = { languages: [{ code: 'en' }, { code: 'pl' }] };
+const LANGUAGES = '/api/v1/admin/i18n/languages';
+/** A name field's label: the language's name in the admin's language. */
+const nameIn = (language: string): string => core('localizedTextFields.nameIn', { language });
 
 vi.mock('echarts', () => {
   const chart = {
@@ -96,7 +101,9 @@ function cardConfig(chosen: readonly string[]): TaskBoardCardConfig {
 beforeEach(() => {
   chartHandlers.clear();
   for (const spy of [getSpy, postSpy, putSpy, patchSpy, deleteSpy]) spy.mockReset();
+  enabled.languages = [{ code: 'en' }, { code: 'pl' }];
   getSpy.mockImplementation((path: string) => {
+    if (path === LANGUAGES) return Promise.resolve({ data: enabled.languages });
     if (path === `${API}/workflow`) return Promise.resolve({ data: seeded() });
     if (path === `${API}/board/card-fields`) return Promise.resolve({ data: cardConfig(['builtin:number', 'builtin:due']) });
     return Promise.reject(new Error(`unexpected GET ${path}`));
@@ -239,8 +246,8 @@ describe('TaskWorkflowPage — the statuses', () => {
     await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(en('workflow.field.code')), 'in_review');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'In review');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Do przeglądu');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'In review');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Do przeglądu');
     await userEvent.selectOptions(within(dialog).getByLabelText(en('workflow.field.category')), 'open');
     expect(within(dialog).queryByRole('spinbutton')).toBeNull();
     await userEvent.click(within(dialog).getByRole('checkbox', { name: en('workflow.field.initial') }));
@@ -286,9 +293,9 @@ describe('TaskWorkflowPage — the code of a new status', () => {
     const dialog = await openCreate();
     const code = within(dialog).getByLabelText(en('workflow.field.code'));
     expect(code).toHaveAccessibleDescription(en('workflow.field.codeHint'));
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'Gotowe do wysyłki');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'Gotowe do wysyłki');
     expect(code).toHaveValue('gotowe_do_wysylki');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Gotowe do wysyłki');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Gotowe do wysyłki');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
     expect(postSpy.mock.calls[0]![1]).toMatchObject({ code: 'gotowe_do_wysylki' });
@@ -297,9 +304,9 @@ describe('TaskWorkflowPage — the code of a new status', () => {
   it('stops following once the operator edits the code', async () => {
     const dialog = await openCreate();
     const code = within(dialog).getByLabelText(en('workflow.field.code'));
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'Review');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'Review');
     await userEvent.type(code, '_qa');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), ' later');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), ' later');
     expect(code).toHaveValue('review_qa');
   });
 
@@ -314,8 +321,8 @@ describe('TaskWorkflowPage — the code of a new status', () => {
 
   it('refuses a code already in the workflow, without suffixing it, before it reaches the server', async () => {
     const dialog = await openCreate();
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'Done');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Zrobione');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'Done');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Zrobione');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     const code = within(dialog).getByLabelText(en('workflow.field.code'));
     expect(code).toHaveValue('done');
@@ -335,8 +342,8 @@ describe('TaskWorkflowPage — the code of a new status', () => {
       }),
     );
     const dialog = await openCreate();
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'In review');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Do przeglądu');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'In review');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Do przeglądu');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     const code = within(dialog).getByLabelText(en('workflow.field.code'));
     await waitFor(() => expect(code).toHaveAccessibleDescription(en('workflow.error.codeTaken')));
@@ -356,7 +363,7 @@ describe('TaskWorkflowPage — editing a status', () => {
     );
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).queryByLabelText(en('workflow.field.code'))).toBeNull();
-    const polish = within(dialog).getByLabelText(en('workflow.field.name.pl'));
+    const polish = await within(dialog).findByLabelText(nameIn('Polish'));
     await userEvent.clear(polish);
     await userEvent.type(polish, 'W realizacji');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
@@ -386,6 +393,94 @@ describe('TaskWorkflowPage — editing a status', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     expect(await within(dialog).findByText('The start status must be an open status.')).toBeInTheDocument();
     expect(patchSpy).toHaveBeenCalledWith(`${API}/statuses/done`, { isInitial: true });
+  });
+});
+
+/** Issue #2583 (owner ruling of 2026-12-15): one name field per enabled translation language. */
+describe('TaskWorkflowPage — a status named in every enabled language', () => {
+  async function openEdit(code: string, name: string): Promise<HTMLElement> {
+    await renderPage();
+    await userEvent.click(within(statusRow(code)).getByRole('button', { name: en('workflow.status.editLabel', { name }) }));
+    return screen.getByRole('dialog');
+  }
+
+  it('offers a field per enabled language, English first, and sends a German name with the others', async () => {
+    enabled.languages = [{ code: 'de' }, { code: 'en' }, { code: 'pl' }];
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+    const dialog = screen.getByRole('dialog');
+    const german = await within(dialog).findByLabelText(nameIn('German'));
+    // The name fields carry their language; the code field carries none.
+    const languages = within(dialog)
+      .getAllByRole('textbox')
+      .map((field) => field.getAttribute('lang'))
+      .filter(Boolean);
+    expect(languages).toEqual(['en', 'de', 'pl']);
+    await userEvent.type(within(dialog).getByLabelText(nameIn('English')), 'In review');
+    await userEvent.type(german, 'In Prüfung');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    expect(postSpy.mock.calls[0]![1]).toMatchObject({ code: 'in_review', name: { en: 'In review', de: 'In Prüfung' } });
+  });
+
+  it('needs the English name only: it is the default name and the code comes from it', async () => {
+    enabled.languages = [{ code: 'en' }, { code: 'pl' }, { code: 'de' }];
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('German')), 'In Prüfung');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    const english = within(dialog).getByLabelText(nameIn('English'));
+    expect(english).toHaveAttribute('aria-invalid', 'true');
+    expect(english).toHaveAccessibleDescription(expect.stringContaining(en('workflow.error.name')));
+    expect(within(dialog).getByLabelText(nameIn('Polish'))).not.toHaveAttribute('aria-invalid');
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('keeps a name stored in a language no longer enabled, and sends it back with the change', async () => {
+    getSpy.mockImplementation((path: string) => {
+      if (path === LANGUAGES) return Promise.resolve({ data: enabled.languages });
+      if (path === `${API}/workflow`) {
+        const flow = seeded();
+        return Promise.resolve({
+          data: {
+            ...flow,
+            statuses: flow.statuses.map((status) =>
+              status.code === 'in_progress' ? { ...status, name: { ...status.name, fr: 'En cours' } } : status,
+            ),
+          },
+        });
+      }
+      if (path === `${API}/board/card-fields`) return Promise.resolve({ data: cardConfig([]) });
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+    const dialog = await openEdit('in_progress', 'In progress');
+    const french = await within(dialog).findByLabelText(nameIn('French'));
+    expect(french).toHaveValue('En cours');
+    const polish = within(dialog).getByLabelText(nameIn('Polish'));
+    await userEvent.clear(polish);
+    await userEvent.type(polish, 'W realizacji');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(`${API}/statuses/in_progress`, {
+        name: { en: 'In progress', pl: 'W realizacji', fr: 'En cours' },
+      }),
+    );
+  });
+
+  it('sends nothing when no name changed', async () => {
+    const dialog = await openEdit('in_progress', 'In progress');
+    await within(dialog).findByLabelText(nameIn('Polish'));
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(patchSpy).not.toHaveBeenCalled();
+  });
+
+  it('drops a language whose field is cleared', async () => {
+    const dialog = await openEdit('in_progress', 'In progress');
+    await userEvent.clear(await within(dialog).findByLabelText(nameIn('Polish')));
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(`${API}/statuses/in_progress`, { name: { en: 'In progress' } }));
   });
 });
 

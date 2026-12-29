@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ProductSelectionRule } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
+import pl from '../../../../packages/modules/product_feeds/i18n/pl.json';
 import en from '../../../../packages/modules/product_feeds/i18n/en.json';
 
 /**
@@ -45,6 +46,25 @@ const RULE = {
   op: 'eq',
   values: ['active'],
 } as unknown as ProductSelectionRule;
+
+describe('FeedCriteriaPanel — the values of the status and product type fields', () => {
+  it.each([
+    ['en', 'status', ['Active', 'Inactive']],
+    ['pl', 'status', ['Aktywny', 'Nieaktywny']],
+    ['en', 'productType', ['Simple', 'Configurable', 'Grouped', 'Bundle', 'Virtual']],
+    ['pl', 'productType', ['Prosty', 'Konfigurowalny', 'Grupowy', 'Zestaw', 'Wirtualny']],
+  ] as const)('are named in %s: %s', async (language, key, names) => {
+    const rule = { kind: 'condition', field: { kind: 'builtin', key }, op: 'in', values: [] } as unknown as ProductSelectionRule;
+    const { container } = renderWithI18n(
+      <FeedCriteriaPanel salesChannelId="00000000-0000-4000-8000-000000000001" value={rule} onChange={vi.fn()} />,
+      { product_feeds: (language === 'pl' ? pl : en) as Record<string, string> },
+      { language },
+    );
+    fireEvent.click(container.querySelector('button[aria-haspopup="listbox"]')!);
+    const list = await screen.findByRole('listbox');
+    for (const name of names) expect(within(list).getByText(name)).toBeTruthy();
+  });
+});
 
 describe('FeedCriteriaPanel — no Page Builder content attribute (feature 172, FR-044)', () => {
   it('lists ordinary attributes and never a page_builder one', async () => {

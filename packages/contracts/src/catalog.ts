@@ -1898,6 +1898,10 @@ export type AdminAttributeUsage = z.infer<typeof adminAttributeUsageSchema>;
  * **viewer's own** resolved unit price at quantity 1 — the figure the card
  * renders — never a stored base price, a channel price or anything a search
  * index carries.
+ *
+ * `-rating` (issue #2678) is best rated first, products without a rating last and newest first. It is
+ * offered where a listing's `capabilities.ratingOrdering` is `true`; anywhere else the listing is
+ * answered in its default order. There is no ascending member.
  */
 export const productListSortSchema = z.enum([
   'relevance',
@@ -1906,8 +1910,39 @@ export const productListSortSchema = z.enum([
   '-name',
   'price',
   '-price',
+  '-rating',
 ]);
 export type ProductListSort = z.infer<typeof productListSortSchema>;
+
+/**
+ * Issue #2678 — the rated products of one channel, as a statement for a `from (…)`: one row per
+ * product with at least one counted rating, columns `product_id` (uuid) and `score` (bigint, not
+ * negative, higher is better). `?` in `sql` binds `params` in order.
+ */
+export interface ListingRatedProducts {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * Issue #2678 — where a listing's `-rating` order comes from. The contributor decides which ratings
+ * count and how a product with few of them is scored. It says nothing of who may see a product: the
+ * listing's own statement narrows the rows.
+ */
+export interface ListingRatingSource {
+  /** Asked at every read: a contributor that is off offers no rating order. */
+  readonly contributorModuleId: string;
+  /** Whether listings of this channel may be ordered by rating. */
+  offered(channelId: string): Promise<boolean>;
+  /** The rated products as this channel shows them in this language; `null` where the order is not offered. */
+  ratedProducts(input: { readonly channelId: string; readonly languageCode: string }): Promise<ListingRatedProducts | null>;
+}
+
+/** Container name: `catalogListingRatingSourceRegistry`. Owner: `catalog`. Contribution-only: push at boot. */
+export interface CatalogListingRatingSourceRegistryPort {
+  /** One source: a second one is refused with a logged error and without throwing. */
+  register(source: ListingRatingSource): void;
+}
 
 /** The two orderings feature 086 added, as a narrowing a consumer can reuse. */
 export function isPriceSort(sort: ProductListSort | undefined): sort is 'price' | '-price' {
@@ -2110,6 +2145,11 @@ export const productListCapabilitiesSchema = z.object({
    * can label its fields. Absent from an older backend, which compares net ones.
    */
   priceRangeBasis: z.enum(['net', 'gross']).optional(),
+  /**
+   * Issue #2678 — may this page be ordered by rating (`sort=-rating`)? Absent from an older backend,
+   * which cannot.
+   */
+  ratingOrdering: z.boolean().optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 

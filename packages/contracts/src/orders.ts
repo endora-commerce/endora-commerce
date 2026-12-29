@@ -308,6 +308,22 @@ export const orderPayerSchema = z.object({
 });
 export type OrderPayer = z.infer<typeof orderPayerSchema>;
 
+/**
+ * Issue #3757 — what the customer has to pay for an order whose settled returns paid nothing out,
+ * because no payment was recorded for it: `due` is `total` less `lowered`.
+ */
+export const orderAmountDueSchema = z.object({
+  lowered: z.number().finite().positive(),
+  due: z.number().finite().nonnegative(),
+  /**
+   * What the customer paid above `due`, from the payments' own amounts and less what was given back
+   * since. Admin replies only; absent when there is none, or when no payment of the order was
+   * captured (an operator marked it as paid).
+   */
+  overpaid: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+});
+export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
+
 export const orderSchema = z.object({
   id: uuidSchema,
   /**
@@ -411,6 +427,11 @@ export const orderSchema = z.object({
   chargeLines: z.array(orderChargeLineSchema).nullable().optional(),
   ...orderAmountRowFields,
   total: z.number().finite().nonnegative(),
+  /**
+   * Issue #3757 — present when settled returns lowered what is left to pay; on the reads of one
+   * order, for its buyer and for the admin. `total` stays what the order came to.
+   */
+  amountDue: orderAmountDueSchema.optional(),
   currency: z.string().length(3),
   placedAt: isoDateTimeSchema,
   customerNote: z.string().nullable(),
@@ -2592,6 +2613,18 @@ export interface OrderLineReader {
   channelId: string;
   languageCode: string;
   audience: ProductAudience;
+}
+
+/**
+ * Container name: `orderAmountDueReadPort`. Owner: `orders`. Consumers: `payments`, `returns`.
+ *
+ * Issue #3757 — what is left to pay for an order whose settled returns paid nothing out. `null` when
+ * none did, when `returns` is off, or when there is no such order.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError`.
+ */
+export interface OrderAmountDueReadPort {
+  findByOrderId(orderId: string): Promise<OrderAmountDue | null>;
 }
 
 /**

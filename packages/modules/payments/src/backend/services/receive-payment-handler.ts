@@ -11,6 +11,7 @@ import {
   type ReceivePaymentSettlementMismatch,
 } from '@endora-commerce/contracts';
 import type {
+  OrderAmountDueReadPort,
   OrderCommandPort,
   OrderTransitionOutcome,
   PaymentMethodReadPort,
@@ -135,22 +136,30 @@ export const SETTLEMENT_MISMATCH_KEY = 'settlementMismatch';
  * equal the stored `100.00`; trailing zeros are not significant. A currency
  * code is compared case-insensitively, since providers differ in case.
  *
+ * `due` is what is left to pay for an order whose returns lowered it (issue #3757): the report is
+ * then compared with it. A payment opened before the return still takes the first amount, so that
+ * one is a match too.
+ *
  * Answers `null` on a match.
  */
 function settlementDifference(
   payment: Payment,
   input: ReceivePayment,
+  due: string | null,
 ): Omit<ReceivePaymentSettlementMismatch, 'recordedAt'> | null {
   const notifiedAmount = input.amount === undefined ? null : decimalText(input.amount);
   const notifiedCurrency = input.currency === undefined ? null : input.currency;
-  const amountDiffers = notifiedAmount !== null && compareDecimals(notifiedAmount, payment.amount) !== 0;
+  const amountDiffers =
+    notifiedAmount !== null &&
+    compareDecimals(notifiedAmount, payment.amount) !== 0 &&
+    (due === null || compareDecimals(notifiedAmount, due) !== 0);
   const currencyDiffers =
     notifiedCurrency !== null && notifiedCurrency.toUpperCase() !== payment.currency.toUpperCase();
   if (!amountDiffers && !currencyDiffers) return null;
   return {
     amountDiffers,
     currencyDiffers,
-    expectedAmount: payment.amount,
+    expectedAmount: due ?? payment.amount,
     expectedCurrency: payment.currency,
     notifiedAmount,
     notifiedCurrency,
@@ -268,6 +277,8 @@ export class ReceivePaymentHandler {
     /** Where a refused transition is recorded; see {@link SettlementLogger}. */
     private readonly log: SettlementLogger,
     private readonly events?: PaymentEventBus,
+    /** Issue #3757 — what is left to pay once a return lowered it. Read before the settlement transaction. */
+    private readonly orderAmountDue?: OrderAmountDueReadPort,
   ) {}
 
   async receive(input: ReceivePayment): Promise<ReceivePaymentResult> {
@@ -282,6 +293,7 @@ export class ReceivePaymentHandler {
     // amount or currency differs from what was owed moves no status at all: it
     // only records the difference on the attempt's own `providerDetails`, as
     // `reflectRefund` records a refund it could not apply.
+    const due = await this.#amountDue(input);
     const em = this.emFactory();
     const result = await em.transactional(async (tx) => {
       const payment = await this.resolvePayment(tx, input);
@@ -336,7 +348,7 @@ export class ReceivePaymentHandler {
           );
         }
       }
-      const difference = input.outcome === 'success' ? settlementDifference(payment, input) : null;
+      const difference = input.outcome === 'success' ? settlementDifference(payment, input, due) : null;
       if (difference) {
         const recorded = payment.providerDetails?.[SETTLEMENT_MISMATCH_KEY];
         const repeat = sameDifference(recorded, difference);
@@ -371,6 +383,10 @@ export class ReceivePaymentHandler {
       if (input.outcome === 'success') {
         payment.status = 'paid';
         payment.paidAt = new Date();
+        // Issue #3757 — the attempt took what was due, so that is what was received and can be refunded.
+        if (due !== null && input.amount !== undefined && compareDecimals(decimalText(input.amount), due) === 0) {
+          payment.amount = due;
+        }
         if (input.externalReference !== undefined) {
           payment.externalReference = input.externalReference ?? null;
         }
@@ -779,6 +795,19 @@ export class ReceivePaymentHandler {
       );
     }
     return null;
+  }
+
+  /**
+   * Issue #3757 — what is left to pay for the order of a reported success, when its returns lowered it
+   * and the reported amount is not the attempt's own; `null` otherwise. Asked outside the settlement
+   * transaction, because the answer is read on other connections.
+   */
+  async #amountDue(input: ReceivePayment): Promise<string | null> {
+    if (input.outcome !== 'success' || input.amount === undefined) return null;
+    const payment = await this.resolvePayment(this.emFactory(), input);
+    if (!payment || payment.status === 'paid' || compareDecimals(decimalText(input.amount), payment.amount) === 0) return null;
+    const amountDue = await this.orderAmountDue?.findByOrderId(payment.orderId);
+    return amountDue && amountDue.due > 0 ? roundHalfUp(amountDue.due) : null;
   }
 
   private async resolvePayment(

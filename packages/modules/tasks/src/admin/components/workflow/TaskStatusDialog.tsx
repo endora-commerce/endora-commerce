@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import {
   TASK_STATUS_CATEGORIES,
+  TASK_STATUS_NAME_MAX,
   taskStatusCodeSchema,
   type CreateTaskStatusBody,
   type TaskStatusCategory,
@@ -10,11 +11,9 @@ import {
 import { ApiError, useDerivedKey, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Checkbox, ColorPicker, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, ModalDialog, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { errorMessage, workflowStatusName } from '../../lib/labels.js';
-
-/** The two Admin UI languages; a status is named in both (FR-012). */
-const NAME_LANGUAGES = ['en', 'pl'] as const;
+import { DEFAULT_NAME_LANGUAGE, englishFirst, namesToSave, sameNames } from '../../lib/names.js';
 
 const DEFAULT_COLOR = '#64748b';
 
@@ -51,8 +50,8 @@ export interface TaskStatusDialogProps {
  * `StatusDialog`, the model): its code (on create only — it is immutable;
  * derived from the English name until edited, normalised on blur, a taken one
  * refused rather than suffixed — issue #1560, the architect ruling on #512), its
- * name in both languages, its category, whether new Tasks start in it, and
- * its colour. A new status goes last; the order is changed on the list, one
+ * name in every enabled translation language, English required (issue #2583),
+ * its category, whether new Tasks start in it, and its colour. A new status goes last; the order is changed on the list, one
  * batch reorder per move (issue #1560).
  *
  * An edit sends **only what changed**: the server refuses a category change
@@ -66,10 +65,9 @@ export function TaskStatusDialog(props: TaskStatusDialogProps): ReactNode {
   const fieldId = useId();
 
   const [code, setCode] = useState(status?.code ?? '');
-  const [names, setNames] = useState<Record<string, string>>({
-    en: status?.name.en ?? '',
-    pl: status?.name.pl ?? '',
-  });
+  // The whole stored map, so a language no longer enabled is drawn and sent back (#2583).
+  const [names, setNames] = useState<Record<string, string>>(() => ({ ...(status?.name ?? {}) }));
+  const nameOffer = englishFirst(useTranslationLanguageOffer(Object.keys(status?.name ?? {})));
   const [category, setCategory] = useState<TaskStatusCategory>(status?.category ?? 'open');
   const [isInitial, setIsInitial] = useState(status?.isInitial ?? false);
   const [color, setColor] = useState(status?.color ?? DEFAULT_COLOR);
@@ -94,13 +92,16 @@ export function TaskStatusDialog(props: TaskStatusDialogProps): ReactNode {
     event.preventDefault();
     // Enter in the code field submits without a blur: normalise here too.
     const trimmedCode = codeField.commit().trim();
-    const name = { en: (names.en ?? '').trim(), pl: (names.pl ?? '').trim() };
+    const saved = namesToSave(names);
+    const english = saved[DEFAULT_NAME_LANGUAGE] ?? '';
+    const name = { ...saved, en: english };
     let nextCodeError: string | null = null;
     if (status === null) {
       if (!taskStatusCodeSchema.safeParse(trimmedCode).success) nextCodeError = t('workflow.error.code');
       else if (props.takenCodes.includes(trimmedCode)) nextCodeError = t('workflow.error.codeTaken');
     }
-    const nextNameError = name.en.length === 0 || name.pl.length === 0 ? t('workflow.error.name') : null;
+    // English is the default name, so it alone is required.
+    const nextNameError = english.length === 0 ? t('workflow.error.name') : null;
     setCodeError(nextCodeError);
     setNameError(nextNameError);
     if (nextCodeError || nextNameError) {
@@ -123,7 +124,7 @@ export function TaskStatusDialog(props: TaskStatusDialogProps): ReactNode {
       };
     } else {
       const body: UpdateTaskStatusBody = {};
-      if (name.en !== (status.name.en ?? '') || name.pl !== (status.name.pl ?? '')) body.name = name;
+      if (!sameNames(name, status.name)) body.name = name;
       if (category !== status.category) body.category = category;
       if (isInitial && !status.isInitial) body.isInitial = true;
       if (color.toLowerCase() !== status.color.toLowerCase()) body.color = color;
@@ -184,25 +185,19 @@ export function TaskStatusDialog(props: TaskStatusDialogProps): ReactNode {
           </div>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {NAME_LANGUAGES.map((language) => (
-            <div key={language} className="space-y-1">
-              <Label htmlFor={`${fieldId}-name-${language}`}>{t(`workflow.field.name.${language}`)}</Label>
-              <Input
-                id={`${fieldId}-name-${language}`}
-                value={names[language] ?? ''}
-                aria-invalid={nameError !== null && (names[language] ?? '').trim().length === 0}
-                aria-describedby={nameError ? `${fieldId}-name-error` : undefined}
-                onChange={(event): void => setNames((previous) => ({ ...previous, [language]: event.target.value }))}
-              />
-            </div>
-          ))}
-          {nameError ? (
-            <p id={`${fieldId}-name-error`} className="text-xs text-destructive sm:col-span-2">
-              {nameError}
-            </p>
-          ) : null}
-        </div>
+        <LocalizedTextFields
+          idBase={`${fieldId}-name`}
+          source="translationLanguages"
+          offer={nameOffer}
+          values={names}
+          maxLength={TASK_STATUS_NAME_MAX}
+          requireFirst
+          // The set needs its English name: the refusal is said at that field, the first.
+          error={nameError}
+          hint={t('workflow.field.nameHint')}
+          fieldLabel={(language): string => tCore('localizedTextFields.nameIn', { language })}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+        />
 
         <div className="space-y-1">
           <Label htmlFor={`${fieldId}-category`}>{t('workflow.field.category')}</Label>
