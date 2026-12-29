@@ -15,9 +15,11 @@ import {
   filterEmailPaletteByVariables,
   findEmailRowById,
   isAutomaticProductHref,
+  newsletterLayoutTexts,
   replaceEmailRowInData,
   renderDirectives,
   renderEmailHtml,
+  renderWithUnsubscribeLink,
   sampleOrderDiscountsText,
   sampleOrderSummaryText,
   useEmailBrandingPreview,
@@ -25,6 +27,7 @@ import {
   type EmailBlockRenderers,
   type EmailCatalogLinks,
   type EmailEmbeds,
+  type EmailLayoutTexts,
   type EmailRenderEmbeds,
   type EmailRowLayoutPresetId,
   type EmailRowProps,
@@ -158,6 +161,11 @@ export interface EmailEditorPaneProps {
   /** Active content language — localizes built-in order sample strings / headers. */
   previewLanguage?: string | null;
   salesChannelId?: string | null;
+  /**
+   * The document is a block other e-mails embed. Its preview gets no unsubscribe
+   * line, which a newsletter send adds to a whole e-mail without the link.
+   */
+  fragment?: boolean;
   /** Optional extra sample context (merged into preview variables). */
   previewExtras?: Record<string, unknown>;
   /** Save current canvas as an email template (TE templates store). */
@@ -237,6 +245,11 @@ function previewUnsubscribeUrl(builderContext: PageBuilderContext): Record<strin
   return builderContext === 'newsletter' ? { unsubscribeUrl: PREVIEW_UNSUBSCRIBE_URL } : {};
 }
 
+/** The default footer's reason, which a newsletter send words for itself (issue #3736). */
+function previewLayoutTexts(builderContext: PageBuilderContext, language: string): { layoutTexts?: EmailLayoutTexts } {
+  return builderContext === 'newsletter' ? { layoutTexts: newsletterLayoutTexts(language) } : {};
+}
+
 
 /** The stored trees of the e-mail blocks and templates: by code, then by content language. */
 export interface StoredEmailEmbeds {
@@ -284,6 +297,8 @@ function EmbedPreviewHtml({
   const tree = pickLocalizedEntry(content as Record<string, PuckDataTree>, language);
   const raw = renderEmailHtml(withCatalogLinks(tree, PREVIEW_LINKS), {
     document: false,
+    language,
+    ...previewLayoutTexts(builderContext, language),
     blockRenderers,
     ...(nested ? { embeds: withCatalogLinks(emailEmbedsIn(nested, language), PREVIEW_LINKS) } : {}),
   });
@@ -824,15 +839,10 @@ export function buildPreviewHtml(
   builderContext: PageBuilderContext = 'email',
   /** The order labels in the edited language (issue #2457); absent, the built-in ones. */
   orderLabels?: PreviewOrderLabels,
+  /** `EmailEditorPaneProps.fragment`. */
+  fragment = false,
 ): string {
   const language = previewLanguage || 'en-US';
-  const raw = renderEmailHtml(withCatalogLinks(data ?? emptyData, PREVIEW_LINKS) as never, {
-    document: true,
-    language,
-    blockRenderers,
-    ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
-    ...(embedTrees ? { embeds: withCatalogLinks(embedTrees, PREVIEW_LINKS) } : {}),
-  });
   const fromDescriptors = buildSampleVariableContext(
     variables.map((v) => ({ key: v.key, sampleValue: v.sampleValue ?? v.snippet })),
     {
@@ -859,7 +869,22 @@ export function buildPreviewHtml(
   ) {
     fromDescriptors['unsubscribeUrl'] = PREVIEW_UNSUBSCRIBE_URL;
   }
-  return renderDirectives(raw, fromDescriptors, { escape: true });
+  const render = (content: PuckDataTree): string =>
+    renderDirectives(
+      renderEmailHtml(content, {
+        document: true,
+        language,
+        blockRenderers,
+        ...previewLayoutTexts(builderContext, language),
+        ...(orderLabels ? { orderLabels: { summaryColumns: orderLabels.summaryColumns } } : {}),
+        ...(embedTrees ? { embeds: withCatalogLinks(embedTrees, PREVIEW_LINKS) } : {}),
+      }),
+      fromDescriptors,
+      { escape: true },
+    );
+  const content = withCatalogLinks((data ?? emptyData) as unknown as PuckDataTree, PREVIEW_LINKS);
+  if (builderContext !== 'newsletter' || fragment) return render(content);
+  return renderWithUnsubscribeLink(content, String(fromDescriptors['unsubscribeUrl']), render, { escape: true });
 }
 
 export function EmailEditorPane({
@@ -874,6 +899,7 @@ export function EmailEditorPane({
   embedTrees: embedTreesProp,
   previewLanguage = null,
   salesChannelId = null,
+  fragment = false,
   previewExtras = {},
   onSaveAsTemplate,
   onListTemplatesForApply,
@@ -1237,6 +1263,7 @@ export function EmailEditorPane({
         composed.blockRenderers,
         builderContext,
         previewOrderLabels,
+        fragment,
       ),
     [
       data,
@@ -1248,6 +1275,7 @@ export function EmailEditorPane({
       composed.blockRenderers,
       builderContext,
       previewOrderLabels,
+      fragment,
     ],
   );
 

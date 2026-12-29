@@ -178,6 +178,7 @@ export function BlocksPage(): React.ReactElement {
               <NewsletterEmailEditorPane
                 editorKey={`nl-block:${edit.id}:${language}`}
                 ownCode={edit.code}
+                fragment
                 data={edit.content}
                 onChange={(data) => setEdit((prev) => (prev ? { ...prev, content: data } : prev))}
                 previewLanguage={language}
@@ -273,6 +274,7 @@ export function BlocksPage(): React.ReactElement {
               </div>
               <NewsletterEmailEditorPane
                 editorKey={`nl-block:new:${code || 'draft'}:${language}`}
+                fragment
                 data={createContent}
                 onChange={setCreateContent}
                 previewLanguage={language}
