@@ -41,6 +41,19 @@ describe('keepsRefundAccountOnErasure', () => {
   });
 });
 
+/**
+ * Issue #905 — a case where nothing is owed (no payment was recorded for the order, so the refund only
+ * lowered what is to be paid) has no transfer to make: its number goes at once. If money arrives later,
+ * the shop asks the customer.
+ */
+describe('keepsRefundAccountOnErasure, when nothing is owed', () => {
+  it('keys on a transfer still owed: a settled refund with nothing to pay out keeps no number', () => {
+    const NOW = new Date('2026-12-29T12:00:00.000Z');
+    const settled = { consumerWithdrawal: true, resolutionType: 'refund' as const, closedAt: null };
+    expect(keepsRefundAccountOnErasure(settled, { payoutDue: false, paidOutAt: null }, NOW)).toBe(false);
+  });
+});
+
 describe('erasedRefundAccountKeptUntil', () => {
   it('is 30 days after the payout, and unknown until it is made', () => {
     expect(ERASED_REFUND_ACCOUNT_DAYS).toBe(30);

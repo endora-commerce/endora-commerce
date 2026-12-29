@@ -154,6 +154,17 @@ describe('905 — the refund account number of an erased account', () => {
     expect(JSON.stringify(entries)).not.toMatch(/PL61|1090 1014|Ewa/);
   });
 
+  it('clears at once the number of a case where nothing is owed: no payment was recorded, so nothing is paid out', async () => {
+    const placer = await customer('NothingOwed905');
+    const id = await withdraw(placer);
+    // What a settlement records when the order has no recorded payment (issue #3757): the refund lowers
+    // what is to be paid, and nobody sends money.
+    await settle(id, { payoutDue: false, closedDaysAgo: null });
+    await h.em().fork().nativeUpdate(Refund, { returnCaseId: id }, { amountDueLowered: '10.00' });
+    await erasure().eraseForAccount(placer.id);
+    expect(await numberOf(id)).toBeNull();
+  });
+
   it('takes no number on such a case, and the case page says until when it is kept', async () => {
     const placer = await customer('Shown905');
     const open = await withdraw(placer);
