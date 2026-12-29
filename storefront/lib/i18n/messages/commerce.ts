@@ -197,6 +197,8 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a pickup point again after checking the delivery method.',
     'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
+    // Issue #3803 — every button that places an order, for a private customer.
+    'commerce.order.withDutyToPay': 'Order with obligation to pay',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
     'commerce.checkout.coupon.expired': 'This coupon has expired.',
@@ -664,6 +666,7 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Sprawdź metodę dostawy i wybierz punkt odbioru ponownie.',
     'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
+    'commerce.order.withDutyToPay': 'Zamawiam z obowiązkiem zapłaty',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
     'commerce.checkout.coupon.expired': 'Ten kupon wygasł.',

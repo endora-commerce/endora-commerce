@@ -34,6 +34,7 @@ function presenceWithout(...absent: string[]): ModulePresenceSet {
 let modules: ModulePresenceSet = presenceWithout();
 let oneClick: { enabled: boolean; reason?: string | null } = { enabled: true };
 let oneClickCalls = 0;
+let personal = false;
 let currency: string | undefined;
 let product: Record<string, unknown> = {};
 
@@ -81,7 +82,7 @@ vi.mock('../../lib/api/account', () => ({
         'carts.order_without_approval',
       ],
     },
-    organization: { name: 'Acme', canTransact: true, status: 'active', moderationMessage: null, isPersonal: false },
+    organization: { name: 'Acme', canTransact: true, status: 'active', moderationMessage: null, isPersonal: personal },
     impersonation: null,
   }),
 }));
@@ -176,6 +177,7 @@ beforeEach(() => {
   modules = presenceWithout();
   oneClick = { enabled: true };
   oneClickCalls = 0;
+  personal = false;
   currency = undefined;
   product = simpleProduct();
 });
@@ -293,6 +295,19 @@ function card(presence = ALL_PRESENT, overrides: Partial<ProductSummary> = {}, r
     />,
   );
 }
+
+describe('product page — the one-click button by who buys (issue #3803)', () => {
+  it('names the duty to pay for a private customer and keeps its text for a company', async () => {
+    const dutyToPay = en('commerce.order.withDutyToPay');
+    const company = await pdp();
+    expect(company).toContain(`>${ONE_CLICK}<`);
+    expect(company).not.toContain(dutyToPay);
+    personal = true;
+    const out = await pdp();
+    expect(out).toContain(`>${dutyToPay}<`);
+    expect(out).not.toContain(ONE_CLICK);
+  });
+});
 
 // Issue #359 — one-click buying switched on for the channel, but the buyer has
 // not set (or no longer has) all four defaults: a short hint linking to the

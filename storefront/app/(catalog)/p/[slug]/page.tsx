@@ -45,6 +45,7 @@ import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
 import { getCategoryTree, getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { getResolvedPrice, PRICING_UNAVAILABLE } from '../../../../lib/api/pricing';
 import { getStorefrontProductStock } from '../../../../lib/api/inventory';
+import { placeOrderLabelKey } from '../../../../lib/account/organization-area';
 import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
@@ -567,7 +568,7 @@ export default async function ProductPage({
                     <OneClickBuyButton
                       productId={product.id}
                       {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
-                      label={t('commerce.pdp.oneClick')}
+                      label={t(placeOrderLabelKey(member?.organization, 'commerce.pdp.oneClick'))}
                       oneClickAction={oneClickAction}
                     />
                   ) : oneClickNeedsDefaults && price ? (

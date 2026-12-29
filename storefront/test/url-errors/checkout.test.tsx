@@ -96,7 +96,7 @@ vi.mock('../../lib/api/checkout-draft', () => ({
   clearCheckoutDraft: async () => undefined,
 }));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
-vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
+vi.mock('../../lib/api/account', () => ({ getMe: async () => ({ organization: { name: 'Acme', isPersonal: false } }) }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({ BeginCheckoutTracker: () => null }));
 
