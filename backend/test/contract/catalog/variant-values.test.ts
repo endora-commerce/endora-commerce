@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminProductVariantsResponseSchema, type AdminProductVariantProblems, type CatalogProductCommandPort, type CustomFieldDefinitionReadPort } from '@endora-commerce/contracts';
 import { createAttributeFixture } from '@endora-commerce/demo-composition';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -217,6 +218,25 @@ describe('the values of a variant (issue #3579)', () => {
       [COLOUR],
     );
     await created(id, { [COLOUR]: 'amber', [SIZE]: 's' });
+  });
+
+  it('takes the stored values sent back when another write changes them just before this one', async () => {
+    const id = await product();
+    const variant = await created(id, { [COLOUR]: 'red' });
+    const bus = (h.container.cradle as never as { commandBus: CommandBus }).commandBus;
+    const run = bus.run.bind(bus);
+    const between = vi.spyOn(bus, 'run').mockImplementationOnce(async (...args) => {
+      await h.em().execute(`update product_variants set variant_attribute_values = ?::jsonb where id = ?`, [JSON.stringify({ [COLOUR]: 'blue' }), variant]);
+      return run(...args);
+    });
+    try {
+      expect(await update(id, variant, { variantAttributeValues: { [COLOUR]: 'red' } })).toMatchObject({ status: 200 });
+      expect(between).toHaveBeenCalledTimes(1);
+      const [row] = await h.em().execute<Array<{ v: unknown }>>(`select variant_attribute_values as v from product_variants where id = ?`, [variant]);
+      expect(row!.v).toEqual({ [COLOUR]: 'red' });
+    } finally {
+      between.mockRestore();
+    }
   });
 
   it('drops nobody\'s definitions however often it refuses', async () => {

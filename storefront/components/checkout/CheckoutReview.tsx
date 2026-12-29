@@ -11,6 +11,7 @@ import { blockTitle, placeOrderBlock } from '../../lib/checkout/place-order-gate
 import { commerceApiErrorKey } from '../../lib/commerce-errors';
 import { format } from '../../lib/i18n/format';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
+import type { MessageKey } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 import { orderTotalRows, percentIn } from '../../lib/orders/total-rows';
@@ -102,7 +103,7 @@ const absDecimal = (value: string): string => value.replace(/^-/, '');
 
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
-  action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
+  action, initial, cart, locale, deliveryMethodCount, canTransact, placeOrderKey, moderationMessage,
   quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, side = 'net',
   initialPaymentNotice = null, refusedTotal = null,
 }: {
@@ -112,6 +113,8 @@ export function CheckoutReview({
   locale: string;
   deliveryMethodCount: number;
   canTransact: boolean;
+  /** The order button's message key, by who buys (`placeOrderLabelKey`). */
+  placeOrderKey: MessageKey;
   moderationMessage: string | null;
   quoteRequestsPresent: boolean;
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
@@ -374,7 +377,7 @@ export function CheckoutReview({
         <LocalizedLink href="/cart" className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-[16px] py-[10px] text-sm font-medium text-fg-soft transition-[background-color,border-color,color] duration-150 hover:border-line-strong hover:bg-surface-alt hover:text-[color:var(--ink-900)]">
           ← {t('commerce.checkout.backToCart')}
         </LocalizedLink>
-        <PlaceOrderButton blocked={blocked} label={t('commerce.checkout.placeOrder')} pendingLabel={t('commerce.checkout.placingOrder')}
+        <PlaceOrderButton blocked={blocked} label={t(placeOrderKey)} pendingLabel={t('commerce.checkout.placingOrder')}
           title={blocked === 'preview' ? notice ?? undefined : blockTitle(block, t, moderationMessage)} describedBy={blockedBy} />
       </div>
     </div>

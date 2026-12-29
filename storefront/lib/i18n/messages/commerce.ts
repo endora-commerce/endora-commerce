@@ -201,6 +201,8 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a pickup point again after checking the delivery method.',
     'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
+    // Issue #3803 — every button that places an order, for a private customer.
+    'commerce.order.withDutyToPay': 'Order with obligation to pay',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
     'commerce.checkout.coupon.expired': 'This coupon has expired.',
@@ -333,6 +335,8 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Product not found',
     'commerce.pdp.sku': 'SKU:',
     'commerce.pdp.oneClick': 'Buy in one click',
+    // Issue #3803 — under the button, for a private customer: no other page comes before the order.
+    'commerce.pdp.oneClickNote': 'Places the order at once, with your saved address, delivery and payment method. The delivery cost is added.',
     // Issue #359 — one-click is on for the channel, the buyer's defaults are not all set.
     'commerce.pdp.oneClickSetup': 'To buy in one click, choose your default addresses, delivery and payment method.',
     'commerce.pdp.oneClickSetupLink': 'Set ordering preferences',
@@ -674,6 +678,7 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Sprawdź metodę dostawy i wybierz punkt odbioru ponownie.',
     'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
+    'commerce.order.withDutyToPay': 'Zamawiam z obowiązkiem zapłaty',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
     'commerce.checkout.coupon.expired': 'Ten kupon wygasł.',
@@ -806,6 +811,7 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Nie znaleziono produktu',
     'commerce.pdp.sku': 'Kod:',
     'commerce.pdp.oneClick': 'Kup jednym kliknięciem',
+    'commerce.pdp.oneClickNote': 'Składa zamówienie od razu, z zapisanym adresem, dostawą i metodą płatności. Zostanie doliczony koszt dostawy.',
     'commerce.pdp.oneClickSetup': 'Aby kupować jednym kliknięciem, wybierz domyślne adresy, metodę dostawy i płatności.',
     'commerce.pdp.oneClickSetupLink': 'Ustaw preferencje zamówień',
     'commerce.pdp.datasheet': 'Karta katalogowa',

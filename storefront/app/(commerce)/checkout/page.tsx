@@ -46,7 +46,7 @@ import { KeptDeliveryChoice } from '../../../components/checkout/KeptDeliveryCho
 import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
-import { isPersonalOrganization } from '../../../lib/account/organization-area';
+import { isPersonalOrganization, placeOrderLabelKey } from '../../../lib/account/organization-area';
 import {
   payerSelectablePaymentMethods,
   selectablePaymentMethods,
@@ -508,6 +508,7 @@ export default async function CheckoutPage({ searchParams }: {
             refusedTotal={refusedTotal}
             deliveryMethodCount={deliveryMethods.length}
             canTransact={canTransact}
+            placeOrderKey={placeOrderLabelKey(me?.organization, 'commerce.checkout.placeOrder')}
             moderationMessage={me?.organization?.moderationMessage ?? null}
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}

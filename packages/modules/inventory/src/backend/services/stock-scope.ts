@@ -111,6 +111,43 @@ export async function countedOnHand(em: EntityManager, productId: string): Promi
   return Number(rows[0]?.on_hand ?? 0);
 }
 
+export interface OrderableStock {
+  total: number;
+  /** For a product that counts per variant; a variant without a row is absent and has none. */
+  ofVariant: Map<string, number>;
+}
+
+/**
+ * The pieces an order can still take: in each warehouse what `lockStockForPlacement` answers as
+ * `available`, on hand less everything reserved there, and never less than nothing, because a
+ * warehouse that owes pieces takes none from another. Over `warehouseIds`, or over all.
+ */
+export async function orderableStock(
+  em: EntityManager,
+  productId: string,
+  warehouseIds?: readonly string[],
+): Promise<OrderableStock> {
+  const rows = (await em.execute(
+    `select stock_variant_id, sum(greatest(available, 0)) as orderable
+       from (select case when pv.product_id is null then null else sl.variant_id end as stock_variant_id,
+                    case when bool_or(${countedRows('sl')})
+                         then sum(case when ${countedRows('sl')} then sl.on_hand else 0 end) - sum(sl.reserved)
+                         else 0 end as available
+               from stock_levels sl
+               left join inventory_per_variant_products pv on pv.product_id = sl.product_id
+              where sl.product_id = ?
+                and (pv.product_id is null or ${countedRows('sl')})
+                ${warehouseIds ? 'and sl.warehouse_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)' : ''}
+              group by 1, sl.warehouse_id) w
+      group by stock_variant_id`,
+    [productId, ...(warehouseIds ? [JSON.stringify(warehouseIds)] : [])],
+  )) as Array<{ stock_variant_id: string | null; orderable: string }>;
+  return {
+    total: rows.reduce((total, row) => total + Number(row.orderable), 0),
+    ofVariant: new Map(rows.flatMap((row) => (row.stock_variant_id ? [[row.stock_variant_id, Number(row.orderable)]] : []))),
+  };
+}
+
 /** A product went back to shared stock while a variant's quantity waited for its lock; nothing is written. */
 export class StockModeChangedError extends Error {
   constructor() {
