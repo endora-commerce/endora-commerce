@@ -51,30 +51,32 @@ export function FolderTree(props: FolderTreeProps): ReactNode {
 
   return (
     <div className="space-y-1">
-      <button
-        type="button"
-        className={`flex w-full items-center justify-between rounded px-2 py-1 text-left text-sm hover:bg-muted ${
+      <div
+        className={`flex items-center justify-between rounded px-2 py-1 text-sm hover:bg-muted ${
           props.selectedId === null ? 'bg-muted font-medium' : ''
         }`}
-        onClick={() => props.onSelect(null)}
       >
-        <span className="flex items-center gap-2">
+        <button
+          type="button"
+          className="flex flex-1 items-center gap-2 text-left"
+          onClick={() => props.onSelect(null)}
+        >
           <Folder className="size-4" />
           {t('folders.root')}
-        </span>
+        </button>
         <Button
           type="button"
           variant="ghost"
           size="sm"
-          onClick={(e): void => {
-            e.stopPropagation();
+          title={t('folders.newFolder')}
+          onClick={(): void => {
             setCreatingFor(null);
             setNewName('');
           }}
         >
           <FolderPlus className="size-4" />
         </Button>
-      </button>
+      </div>
 
       {creatingFor === null ? (
         <InlineCreator

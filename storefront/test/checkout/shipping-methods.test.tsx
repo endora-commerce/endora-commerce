@@ -40,8 +40,14 @@ describe('ShippingMethods section', () => {
     );
     expect(html).toContain('Courier');
     expect(html).toContain('Pickup');
-    expect(html).toContain('15.00 PLN');
+    expect(html).toContain('PLN\u00a015.00');
     expect(html).toContain('name="deliveryMethodId"');
+  });
+
+  it('writes the cost the way the page language does', () => {
+    const html = renderToString(<ShippingMethods methods={[method('d1', 'Kurier')]} locale="pl-PL" />);
+    expect(html).toContain('15,00\u00a0zł');
+    expect(html).not.toContain('PLN');
   });
 
   it('communicates the empty state instead of an actionable empty list', () => {
@@ -138,6 +144,6 @@ describe('a courier fragment nobody copied in', () => {
     expect(html).toContain('InPost Parcel Locker');
     expect(html).toContain('InPost Courier');
     expect(html).toContain('value="locker-1"');
-    expect(html).toContain('15.00 PLN');
+    expect(html).toContain('PLN\u00a015.00');
   });
 });

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { PaymentMethodSummary } from '../api/methods';
 import { PaymentMethodIcon } from './icons';
 import { useTranslator } from '../i18n/translation-overrides';
+import { formatMoney } from '../i18n/money';
 import { methodName } from '../checkout/method-name';
 
 /**
@@ -47,8 +48,8 @@ export const DefaultPaymentMethodRenderer: PaymentMethodRenderer = ({
       <PaymentMethodIcon method={method} />
       {methodName(method.name, locale)}
       {method.additionalPrice > 0 ? (
-        <span className="muted">
-          {` +${method.additionalPrice.toFixed(2)}${currency ? ` ${currency}` : ''}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}
+        <span className="muted" style={{ marginInlineStart: '0.5em' }}>
+          {`+${currency ? formatMoney(method.additionalPrice, currency, locale) : method.additionalPrice.toFixed(2)}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}
         </span>
       ) : null}
     </label>

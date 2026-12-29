@@ -84,6 +84,7 @@
   "folders.title": "Folders",
   "folders.root": "Unsorted (root)",
   "folders.namePlaceholder": "Folder name",
+  "folders.newFolder": "New folder",
   "folders.newSubfolder": "New sub-folder",
   "folders.deleteConfirm": "Delete this folder? Its contents move to the parent folder first.",
   "folders.permalinkNotice": "Files in this folder with a shareable link: {count}. Their links keep working: the files move to the parent folder.",

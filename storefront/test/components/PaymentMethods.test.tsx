@@ -40,7 +40,7 @@ describe('PaymentMethods section (SSR)', () => {
     );
     expect(html).toContain('name="paymentMethodId"');
     expect(html).toContain('Bank transfer');
-    expect(html).toContain('+5.00 PLN');
+    expect(html).toContain('+PLN\u00a05.00');
   });
 
   /**
@@ -134,7 +134,7 @@ describe('a gateway fragment nobody copied in', () => {
     );
     expect(html).toContain('BLIK');
     expect(html).toContain('value="pm-gw"');
-    expect(html).toContain('+2.00 PLN');
+    expect(html).toContain('+PLN\u00a02.00');
   });
 
   /**

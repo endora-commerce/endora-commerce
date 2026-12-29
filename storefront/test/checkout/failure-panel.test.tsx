@@ -27,6 +27,16 @@ describe('FailurePanel', () => {
     },
   );
 
+  it.each([
+    ['en-US', 'nothing was charged and no order was created', 'cart is unchanged'],
+    ['pl-PL', 'nic nie zostało obciążone, zamówienie nie zostało utworzone', 'koszyk pozostał bez zmian'],
+  ])('does not call the cart unchanged when its coupon was taken off (%s)', (locale, kept, unchanged) => {
+    const html = renderToString(<FailurePanel cartChanged reason="The coupon was removed." locale={locale} />);
+    expect(html.toLowerCase()).toContain(kept);
+    expect(html).not.toContain(unchanged);
+    expect(html).toContain('href="/checkout"');
+  });
+
   it('falls back to a generic message when no reason is given', () => {
     const html = renderToString(<FailurePanel reason={null} locale="en-US" />);
     expect(html).toContain('Something went wrong');

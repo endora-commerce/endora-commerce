@@ -31,7 +31,7 @@ describe('CouponField', () => {
   it('reflects the applied coupon and its discount', () => {
     const html = render({ code: 'CHECKOUT10', amount: 12.5, currency: 'PLN' });
     expect(html).toContain('CHECKOUT10');
-    expect(html).toContain('−12.50 PLN');
+    expect(html).toContain('−PLN\u00a012.50');
     expect(html).toContain('Remove');
   });
 

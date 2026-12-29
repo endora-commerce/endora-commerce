@@ -22,11 +22,13 @@ export interface FailurePanelProps {
    * so the buyer is sent to their orders instead of back to `/checkout`.
    */
   alreadyOrdered?: boolean;
+  /** The refused placement took the coupon off the cart, so the page must not call the cart unchanged. */
+  cartChanged?: boolean;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
 }
 
-export function FailurePanel({ reason, alreadyOrdered = false, locale }: FailurePanelProps): ReactNode {
+export function FailurePanel({ reason, alreadyOrdered = false, cartChanged = false, locale }: FailurePanelProps): ReactNode {
   const t = tForLocale(locale);
   if (alreadyOrdered) {
     return (
@@ -47,7 +49,7 @@ export function FailurePanel({ reason, alreadyOrdered = false, locale }: Failure
       <p className="b2b-auth__error">
         {reason && reason.trim().length > 0 ? reason : t('checkout.failure.generic')}
       </p>
-      <p>{t('checkout.failure.cartKept')}</p>
+      <p>{t(cartChanged ? 'checkout.failure.nothingCharged' : 'checkout.failure.cartKept')}</p>
       <div className="b2b-auth__actions">
         <LocalizedLink href="/checkout">
           <button type="button">{t('checkout.failure.tryAgain')}</button>
