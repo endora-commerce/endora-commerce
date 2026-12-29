@@ -26,6 +26,7 @@ import {
   type ListingPricePort,
   type ProductTaxRateResolver,
   type ProductType,
+  type CatalogGalleryPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductUrlKeyReadPort,
   type CatalogProductReadPort,
@@ -219,6 +220,8 @@ export interface CartsDeps {
   catalogAvailability: Pick<CatalogProductAvailabilityPort, 'filterAvailable' | 'effectiveTexts' | 'effectiveOrderRules'>;
   /** Feature 163 (T113a, R28) — the effective URL key per channel language, for the lines' links. */
   catalogUrlKeys: Pick<CatalogProductUrlKeyReadPort, 'effectiveKeys'>;
+  /** Issue #3799 — the picture of each line's product. */
+  catalogGallery: Pick<CatalogGalleryPort, 'primaryImageUrls'>;
   /**
    * Optional gate — when provided, signed-in customers whose Organization
    * is not `active` (pending_verification / blocked / rejected) cannot add
@@ -609,6 +612,13 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         deps.catalogUrlKeys,
         products.map((p) => p.id),
         actor.salesChannelId,
+        basketScopeLanguage(actor.salesChannelId, actor.languageTag),
+      ),
+      // Issue #3799 — one read for every line, of the products shown here only: the gallery
+      // applies no audience of its own.
+      await deps.catalogGallery.primaryImageUrls(
+        products.map((p) => p.id),
+        actor.salesChannelId ?? null,
         basketScopeLanguage(actor.salesChannelId, actor.languageTag),
       ),
     );
@@ -1302,6 +1312,7 @@ function serializeCart(
       productName: baseName,
       productSlug: meta?.slug ?? null,
       productSku: meta?.sku ?? null,
+      productThumbnailUrl: meta?.thumbnailUrl ?? null,
       variantSku: (it.variantId && variantNames.get(it.variantId)?.sku) || null,
       variantLabel: (it.variantId && variantNames.get(it.variantId)?.label) || null,
       packagingUnitName,
