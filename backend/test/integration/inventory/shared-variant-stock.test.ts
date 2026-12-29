@@ -563,7 +563,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       await setStock(shirt, warehouse.id, shirt.blue, 3);
       expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: true }]);
       expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
-      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0`]);
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0,${warehouse.code}`]);
       await release(shirt);
       expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
     });
@@ -578,7 +578,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: false }]);
       await setStock(shirt, warehouse.id, shirt.blue, 3);
       expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
-      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0`]);
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0,${warehouse.code}`]);
     });
 
     it('refuses a quantity for a variant deleted while the write waited, and keeps the stock shared (issue #3793)', async () => {
