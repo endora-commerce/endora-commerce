@@ -99,6 +99,7 @@ describe('InventoryPage', () => {
     productSku: 'SKU-1',
     productName: 'Oak chair',
     cumulativeOnHand: 4,
+    cumulativeReserved: 0, cumulativeReservedNotSent: 0, cumulativeReservedSent: 0, cumulativeAvailable: 4,
     displayBand: 'high',
     lowStockThreshold: 1,
     perWarehouse: [],

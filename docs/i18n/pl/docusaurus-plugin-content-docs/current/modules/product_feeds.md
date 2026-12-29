@@ -105,6 +105,11 @@ pola, a wartości listy rozdziela średnik; gdy opuścisz pole, wiersz pod nim m
 odczytana. Feed używa tylko pierwszej wartości operatorów *jest równe*, *jest różne od*, *zawiera*
 i *zaczyna się od*, więc każdy z nich przyjmuje jedną.
 
+*Więcej niż*, *mniej niż*, *od*, *do* i *pomiędzy* na atrybucie porównują liczby jak liczby, a daty
+(`RRRR-MM-DD`) jak daty; oba końce zakresu *pomiędzy* się liczą. Produkt, którego wartość nie jest ani
+liczbą, ani datą, albo który jej nie ma, nie pasuje, a warunek z pustą granicą albo ze słowem
+w miejscu granicy nie pasuje do niczego.
+
 Podczas edycji panel pokazuje **bieżącą liczbę dopasowań**. Jest ona liczona na podstawie tych
 samych cen i tego samego zawężenia do kanału, których użyje następne generowanie, więc to liczba
 pozycji, które generowanie weźmie pod uwagę — a nie szacunek.

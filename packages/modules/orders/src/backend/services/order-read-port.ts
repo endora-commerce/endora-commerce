@@ -8,18 +8,20 @@ import type {
   OrderProductPurchase,
   OrderReadPort,
   OrderRecord,
+  OrderSentLine,
   OrderStatusDefinitionRecord,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
 import { ORDER_STATUS_CANCELLED, escapeLikePattern } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
-import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, orgScopeSql } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderAccessService } from './order-access-service.js';
 import { loadArrangedLinesForOrders, loadArrangedOrderLines } from './order-line-order.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
+import { sentStatusCodes } from '../domain/sent-statuses.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -55,6 +57,7 @@ const PURCHASES_LIMIT_MAX = 20;
 const PURCHASE_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = ['paid', 'deferred'];
 /** The one more a caller may ask for: money given back says nothing about who kept the goods. */
 const REFUNDED: Order['paymentStatus'] = 'refunded';
+
 
 export class OrderReadService implements OrderReadPort {
   readonly #access: OrderAccessService;
@@ -185,6 +188,30 @@ export class OrderReadService implements OrderReadPort {
       const lines = linesByOrder.get(order.id);
       return lines ? [{ orderId: order.id, placedAt: order.placedAt, refunded: order.paymentStatus === REFUNDED, lines }] : [];
     });
+  }
+
+  /**
+   * Issue #3841 — one statement, driven by `order_items_product_id_order_id_index` and the orders'
+   * primary key, reading three columns and loading no entity: an upgraded shop without an ERP has
+   * a sent line for every order it ever shipped. It is raw SQL, so the tenant scope is spelled out
+   * on the order (`orgScopeSql`) rather than left to the filters; `OrderItem` is scoped through its
+   * order, so that is the line's scope too. No buyer read asks it, so a customer's context reaches
+   * no line rather than the own-orders rule being restated here.
+   */
+  async listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]> {
+    const ids = [...new Set(productIds.filter((id) => isUuidShape(id)).map((id) => id.toLowerCase()))];
+    if (ids.length === 0 || getTenantContext()?.actor.kind === 'customer') return [];
+    const scope = orgScopeSql('"o"."organization_id"');
+    const rows = (await this.emFactory().execute(
+      `select "oi"."id", "oi"."product_id", "oi"."variant_id"
+         from "order_items" as "oi"
+         join "orders" as "o" on "o"."id" = "oi"."order_id"
+        where "oi"."product_id" = any(?::uuid[])
+          and "o"."status" = any(?::text[])
+          and ${scope.sql}`,
+      [`{${ids.join(',')}}`, `{${[...sentStatusCodes()].join(',')}}`, ...scope.params],
+    )) as Array<{ id: string; product_id: string; variant_id: string | null }>;
+    return rows.map((row) => ({ orderItemId: row.id, productId: row.product_id, variantId: row.variant_id ?? null }));
   }
 
   async findByIds(

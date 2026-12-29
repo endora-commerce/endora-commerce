@@ -5,7 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { Category } from '../../helpers/package-entities.js';
+import { Category, Product } from '../../helpers/package-entities.js';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setChannelStorefrontUrl, seedFeedPrices } from '../../helpers/seed-product-feeds.js';
 import { ProductFeed } from '../../helpers/package-entities.js';
@@ -139,6 +139,34 @@ describe('product feed selection [integration]', () => {
           values: ['red'],
         }),
       ).toBe(1);
+    });
+
+    it('matches a range of an attribute (issue #3838)', async () => {
+      const em = h.em();
+      const products = await em.find(Product, {}, { orderBy: { sku: 'asc' }, limit: 2 });
+      expect(products).toHaveLength(2);
+      const before = products.map((product) => product.attributeValues);
+      const between = (low: number, high: number): ProductSelectionRule => ({
+        kind: 'condition',
+        field: { kind: 'attribute', attributeKey: 'color' },
+        op: 'between',
+        values: [low, high],
+      });
+      // One stored as a number, one as text: a value may be stored either way.
+      [9, '12'].forEach((color, index) => {
+        products[index]!.attributeValues = { ...before[index], color };
+      });
+      await em.flush();
+      try {
+        expect(await previewCount(between(5, 20))).toBe(2);
+        expect(await previewCount(between(10, 20))).toBe(1);
+        expect(await previewCount(between(13, 20))).toBe(0);
+      } finally {
+        products.forEach((product, index) => {
+          product.attributeValues = before[index]!;
+        });
+        await em.flush();
+      }
     });
 
     it('matches a set of attribute values', async () => {

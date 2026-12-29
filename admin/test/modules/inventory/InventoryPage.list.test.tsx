@@ -60,6 +60,10 @@ const roster = {
     productSku: `SKU-${band}`,
     productName: `Product ${band}`,
     cumulativeOnHand: 5,
+    cumulativeReserved: i,
+    cumulativeReservedNotSent: i === 0 ? 0 : 1,
+    cumulativeReservedSent: i === 0 ? 0 : i - 1,
+    cumulativeAvailable: 5 - i * 2,
     displayBand: band,
     lowStockThreshold: 1,
     perWarehouse: [],
@@ -116,6 +120,30 @@ describe('the inventory list', () => {
       const row = within(table).getByText(`Product ${band}`).closest('tr') as HTMLElement;
       expect(within(row).getByText(en[`inventory.band.${band}`] as string)).toBeInTheDocument();
       expect(within(row).queryByText(band)).not.toBeInTheDocument();
+    }
+  });
+
+  // Issue #3841 — an order's pieces stay reserved, and on hand, after it is sent.
+  it('shows reserved not sent yet, reserved sent or completed, and what can be ordered', async () => {
+    const en = await mount();
+    const table = screen.getByRole('table');
+    for (const key of ['inventory.column.reservedNotSent', 'inventory.column.reservedSent', 'inventory.column.available']) {
+      expect(within(table).getByRole('columnheader', { name: en[key] as string })).toBeInTheDocument();
+    }
+    const headers = within(table).getAllByRole('columnheader').map((cell) => cell.textContent);
+    const at = (key: string) => headers.indexOf(en[key] as string);
+    const cells = within(within(table).getByText('Product out_of_stock').closest('tr') as HTMLElement).getAllByRole('cell');
+    expect(cells[at('inventory.column.reservedNotSent')]).toHaveTextContent('1');
+    expect(cells[at('inventory.column.reservedSent')]).toHaveTextContent('2');
+    // A backorder: more reserved than on hand, in the danger tone.
+    expect(cells[at('inventory.column.available')]).toHaveTextContent('-1');
+    expect(cells[at('inventory.column.available')]!.innerHTML).toContain('text-destructive');
+  });
+
+  it.each(['en', 'pl'])('has the three column names in %s', (language) => {
+    const bundle = read(language);
+    for (const key of ['inventory.column.reservedNotSent', 'inventory.column.reservedSent', 'inventory.column.available']) {
+      expect(bundle[key], key).toBeTruthy();
     }
   });
 

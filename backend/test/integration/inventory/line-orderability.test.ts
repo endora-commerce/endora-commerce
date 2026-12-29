@@ -55,6 +55,8 @@ interface Case {
   lines: Array<{ variant?: VariantName; quantity: number }>;
   product?: Record<string, unknown>;
   organization?: Record<string, unknown>;
+  /** The warehouses assigned to the organization, by index; `elsewhere` serves another channel. Absent: none is assigned. */
+  assigned?: Array<number | 'elsewhere'>;
   allowNegativeStock?: boolean;
   /** Per line: orderable, or how it is short. */
   expected: Array<null | 'out_of_stock' | 'insufficient_stock'>;
@@ -177,11 +179,68 @@ const CASES: Case[] = [
     product: { backorder_enabled: true },
     expected: ['out_of_stock'],
   },
+  // Issue #3840 — the warehouses assigned to the organization bind its orders, so they bind its basket.
+  {
+    name: 'pieces only in a warehouse of the channel the organization is not assigned',
+    warehouses: 2,
+    rows: [
+      [null, 0, 9, 0],
+      [null, 1, 0, 0],
+    ],
+    lines: [{ quantity: 1 }],
+    assigned: [1],
+    expected: ['out_of_stock'],
+  },
+  {
+    name: 'fewer pieces in the assigned warehouse than in the channel',
+    warehouses: 2,
+    rows: [
+      [null, 0, 9, 0],
+      [null, 1, 2, 0],
+    ],
+    lines: [{ quantity: 3 }],
+    assigned: [1],
+    expected: ['insufficient_stock'],
+  },
+  {
+    name: 'enough pieces in the assigned warehouse',
+    warehouses: 2,
+    rows: [
+      [null, 0, 0, 0],
+      [null, 1, 2, 0],
+    ],
+    lines: [{ quantity: 2 }],
+    assigned: [1, 'elsewhere'],
+    expected: [OK],
+  },
+  {
+    name: 'a list that names none of the channel’s warehouses, an order beyond the stock included',
+    warehouses: 2,
+    rows: [
+      [null, 0, 9, 0],
+      [null, 1, 9, 0],
+    ],
+    lines: [{ quantity: 1 }],
+    product: { backorder_enabled: true },
+    allowNegativeStock: true,
+    assigned: ['elsewhere'],
+    expected: ['out_of_stock'],
+  },
+  {
+    name: 'stock that is not tracked, with a list that names none of the channel’s warehouses',
+    rows: [],
+    lines: [{ quantity: 9 }],
+    product: { manage_stock: false },
+    assigned: ['elsewhere'],
+    expected: [OK],
+  },
 ];
 
 describe('the basket and the placement agree on what is in stock [integration]', () => {
   let h: BackendServerHandle;
   const RUN = minimumFixtureRun();
+  /** A warehouse of no channel this basket is in. */
+  const elsewhere = randomUUID();
   let channelId = '';
   let channels: string[] = [];
   let seq = 0;
@@ -206,6 +265,16 @@ describe('the basket and the placement agree on what is in stock [integration]',
       );
     }
     return ids;
+  }
+
+  async function assign(warehouseIds: string[]): Promise<void> {
+    const [organization] = await sql<{ version: number }>(`select "version" from "organizations" where "id" = ?`, [TEST_ORGANIZATION_ID]);
+    await h.organizations.restrictionService.replaceAllowLists(TEST_ORGANIZATION_ID, {
+      expectedVersion: organization!.version,
+      paymentMethodIds: [],
+      deliveryMethodIds: [],
+      warehouseIds,
+    });
   }
 
   async function createProduct(inVariants: boolean): Promise<Product> {
@@ -274,6 +343,10 @@ describe('the basket and the placement agree on what is in stock [integration]',
     h = await setupBackendServer();
     channelId = await systemDefaultSalesChannelId(h.em());
     channels = await buyerChannelIds(h.em());
+    await sql(
+      `insert into "warehouses" ("id", "name", "code", "active", "created_at", "updated_at") values (?, 'Elsewhere', ?, true, now(), now())`,
+      [elsewhere, `lo-${RUN}-elsewhere`],
+    );
   });
   afterEach(async () => {
     await update('organizations', TEST_ORGANIZATION_ID, { fulfilment_strategy: null, fulfilment_strategy_warehouse_order: null });
@@ -282,7 +355,7 @@ describe('the basket and the placement agree on what is in stock [integration]',
     if (h) await teardownBackendServer(h);
   });
 
-  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, allowNegativeStock, expected }) => {
+  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, assigned, allowNegativeStock, expected }) => {
     const ids = await useWarehouses(warehouses);
     const product = await createProduct(variants);
     await stock(product, ids, rows);
@@ -291,6 +364,7 @@ describe('the basket and the placement agree on what is in stock [integration]',
     await update('products', product.id, { ...columns, ...order });
     await update('organizations', TEST_ORGANIZATION_ID, { ...organization, ...order });
     if (allowNegativeStock) await setSetting('inventory.allow_negative_stock', true);
+    if (assigned) await assign(assigned.map((index) => (index === 'elsewhere' ? elsewhere : ids[index]!)));
     try {
       await basket(product, lines);
       const items = await cartLines();
@@ -316,6 +390,7 @@ describe('the basket and the placement agree on what is in stock [integration]',
         });
       }
     } finally {
+      if (assigned) await assign([]);
       if (allowNegativeStock) await setSetting('inventory.allow_negative_stock', false);
     }
   });

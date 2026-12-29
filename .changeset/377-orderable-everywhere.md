@@ -14,6 +14,4 @@ A customer who waits for a product is told when an order can take it again: afte
 
 `InventoryReservationApplyPort` gains `announceRelease({ productIds })`, called after the transaction of `releaseForOrderItems` has committed. An overlay that replaces the port has to add it.
 
-The basket counts the warehouses assigned to the organization (#3840) as the placement does.
-
 Part of #377.

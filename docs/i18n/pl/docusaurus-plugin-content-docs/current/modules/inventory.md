@@ -159,7 +159,7 @@ Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno 
 
 **Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
 
-**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
+**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami podzielonymi na [jeszcze niewysłane i wysłane](#counting-the-shelf), liczbą sztuk, które można zamówić, i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
 
 ## Flagi produktu
 
@@ -276,6 +276,22 @@ Dopóki moduł `inventory` jest wyłączony, nic nie jest zwalniane: wiersze alo
 zostają dokładnie takie, jakie były, oczekiwanie nie liczy się jako nieudana próba, a zwolnienie
 wykonuje się w ciągu minuty od ponownego włączenia modułu.
 
+### Liczenie półki, gdy zamówienia wychodzą {#counting-the-shelf}
+
+Sztuki zamówienia są rezerwowane przy jego złożeniu i **dziś pozostają zarezerwowane, i liczone w polu *Na stanie*, także po wysłaniu lub zakończeniu zamówienia**. Nic nie zdejmuje ich ze stanu, gdy paczka wyjeżdża. Zwalniają je tylko dwie rzeczy: anulowanie oraz [synchronizacja stanów](#stock-synchronisation-from-an-erp), która podaje swój `sourceSystem` i ma to zamówienie w tym systemie. W sklepie bez takiej synchronizacji sztuki każdego wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*.
+
+*Na stanie* nie jest więc tym, co leży na półce. Ekrany stanów pokazują obok trzy liczby dla każdego magazynu:
+
+- **Zarezerwowane, jeszcze niewysłane** — sztuki zamówień, które nie opuściły magazynu. Leżą na półce.
+- **Zarezerwowane, wysłane lub zakończone** — sztuki zamówień w statusie *Przesyłka wysłana* lub *Zakończone*. Nie ma ich już na półce, ale *Na stanie* nadal je liczy.
+- **Można zamówić** — *Na stanie* minus wszystko, co zarezerwowane. Liczba ujemna oznacza sprzedaż na zamówienie (backorder).
+
+Obie liczby zarezerwowanych zawsze sumują się do wszystkich zarezerwowanych. Liczą zamówienia każdej organizacji, niezależnie od tego, które organizacje widzi administrator, bo stan magazynowy jest wspólny dla wszystkich.
+
+**Co wpisać po policzeniu półki.** Wpisz to, co jest na półce, **plus** sztuki już wysłane. Gdy w magazynie są takie sztuki, edytor produktu mówi o tym pod polem ilości: *Wpisz to, co jest na półce, plus N (już wysłane, nadal liczone na stanie).* Na przykład przy 8 sztukach na półce i 2 już wysłanych wpisz 10: *Można zamówić* pokaże wtedy to, co naprawdę jest wolne. Wpisanie samych 8 sztuk z półki odjęłoby 2 wysłane sztuki dwa razy, raz w polu *Na stanie* i raz w *Zarezerwowane*.
+
+Liczby zwracają `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` i `available` dla każdego magazynu oraz ich sumy `cumulative…`) i `GET /api/v1/admin/inventory/products/:productId/variant-levels` (to samo dla każdego poziomu oraz `sentByWarehouse` dla każdego wariantu). `inventory` pyta moduł `orders` o wysłane pozycje pokazanych produktów przez `orderReadPort.listSentLines` i sam sumuje otwarte rezerwacje tych pozycji; odpowiedzi zawierają wyłącznie sumy. Rezerwacja utworzona przed 0.118.0 nie zapisała wiersza stanu; jest liczona na wierszu produktu, wariantu i magazynu swojej pozycji, tak jak liczy ją zwolnienie rezerwacji. Gdy `orders` nie może odpowiedzieć, obie trasy odpowiadają `503`, zamiast pokazać 0 wysłanych sztuk.
+
 ## Synchronizacja stanów z ERP {#stock-synchronisation-from-an-erp}
 
 ERP, w którym są prawdziwe stany, wysyła je **w całości**, według własnego harmonogramu, a platforma
@@ -351,7 +367,7 @@ zamówienie pozostaje odjęte do następnej synchronizacji: gdy czas jest niepew
 stan, nigdy go nie zawyża. Anulowanie zamówienia zwolnionego w ten sposób niczego nie oddaje na
 platformie; ERP przywróci tę ilość w kolejnych stanach. Bez `sourceSystem` nic nie jest zwalniane.
 Referencje zapisuje integracja przekazująca zamówienia do ERP przez
-`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania.
+`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania, a sztuki wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*: zob. [Liczenie półki, gdy zamówienia wychodzą](#counting-the-shelf).
 
 Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość: rezerwacja pominiętego
 wariantu nadal się liczy.

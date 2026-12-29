@@ -24,10 +24,16 @@ import type {
  * returns a non-null `evaluate` that decides the rule exactly, in memory,
  * against the values those ports supplied.
  *
+ * A third is decided there too: an **ordered** comparison of an attribute
+ * (*between* and the four one-sided ones, issue #3838). The value bag holds a
+ * number as a number or as text, by how it was written, and the database would
+ * compare text letter by letter or refuse the whole query over one value that is
+ * no number. Its query stage is "the attribute is set".
+ *
  * The superset is therefore never the answer on its own, and the type says so:
- * `evaluate` is non-null exactly when `needsStock || needsPrice`. A caller that
- * ignores it narrows nothing, which is why `ProductSelectionService` asserts on
- * it rather than trusting itself.
+ * `evaluate` is non-null exactly when one of those leaves is in the rule. A
+ * caller that ignores it narrows nothing, which is why
+ * `ProductSelectionService` asserts on it rather than trusting itself.
  *
  * ## Why the output is a published filter rather than a query object
  *
@@ -137,9 +143,9 @@ export function compileSelectionRule(
   rule: ProductSelectionRule,
   context: SelectionCompileContext,
 ): CompiledSelection {
-  const needs = { stock: false, price: false };
+  const needs = { stock: false, price: false, order: false };
   const filter = toFilter(rule, context, needs);
-  const refined = needs.stock || needs.price;
+  const refined = needs.stock || needs.price || needs.order;
   return {
     filter,
     evaluate: refined ? (candidate): boolean => matches(rule, context, candidate) : null,
@@ -155,7 +161,7 @@ export function compileSelectionRule(
 function toFilter(
   rule: ProductSelectionRule,
   context: SelectionCompileContext,
-  needs: { stock: boolean; price: boolean },
+  needs: { stock: boolean; price: boolean; order: boolean },
 ): CatalogProductFilter {
   if (rule.kind === 'all') return UNCONSTRAINED;
 
@@ -176,7 +182,7 @@ function toFilter(
   if (field.kind !== 'builtin') {
     const key = field.kind === 'attribute' ? field.attributeKey : field.fieldKey;
     if (!context.knownFieldKeys.has(key)) throw new UnknownSelectionFieldError(key);
-    return attributeFilter(key, rule.op, rule.values);
+    return attributeFilter(key, rule.op, rule.values, needs);
   }
 
   switch (field.key) {
@@ -188,7 +194,7 @@ function toFilter(
     case 'updatedAt':
       return columnFilter(field.key, rule.op, rule.values, 'date');
     case 'brand':
-      return attributeFilter(BRAND_ATTRIBUTE_KEY, rule.op, rule.values);
+      return attributeFilter(BRAND_ATTRIBUTE_KEY, rule.op, rule.values, needs);
     case 'category':
       return categoryFilter(context, rule.op, rule.values);
     case 'stockState':
@@ -302,8 +308,15 @@ function attributeFilter(
   key: string,
   op: ProductSelectionOp,
   values: ReadonlyArray<ProductSelectionValue>,
+  needs: { order: boolean },
 ): CatalogProductFilter {
   if (op !== 'isSet' && op !== 'isNotSet' && values.length === 0) return UNSATISFIABLE;
+  if (isOrderedOp(op)) {
+    if (toOrdered(values.slice(0, op === 'between' ? 2 : 1)) === null) return UNSATISFIABLE;
+    if (op === 'between' && values.length < 2) return UNSATISFIABLE;
+    needs.order = true;
+    return condition({ kind: 'attribute', key }, 'isNotNull', []);
+  }
   const translated = STRING_OPS[op];
   if (translated === undefined) return UNSATISFIABLE;
   return condition({ kind: 'attribute', key }, translated, values);
@@ -318,8 +331,9 @@ const COMPARISON_OPS: Record<
 /**
  * The operators a string column or an attribute value accepts. An operator
  * missing from this table is one the published grammar cannot express against
- * a text value — an ordered comparison, or a range — and the caller gets
- * `none` rather than a filter that quietly means something else.
+ * a text value: a string column gets `none` for it rather than a filter that
+ * quietly means something else, and an attribute is compared in memory
+ * ({@link isOrderedOp}).
  */
 const STRING_OPS: Partial<Record<ProductSelectionOp, CatalogProductFilterOperator>> = {
   eq: 'eq',
@@ -331,6 +345,28 @@ const STRING_OPS: Partial<Record<ProductSelectionOp, CatalogProductFilterOperato
   isSet: 'isNotNull',
   isNotSet: 'isNull',
 };
+
+function isOrderedOp(op: ProductSelectionOp): boolean {
+  return op === 'gt' || op === 'gte' || op === 'lt' || op === 'lte' || op === 'between';
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
+
+/**
+ * Values that have an order, as numbers: all of them numbers, or all of them
+ * dates (`YYYY-MM-DD…`). `null` for anything else: a word has no place between
+ * two others that an operator could have meant, and a number has none between
+ * two dates.
+ */
+function toOrdered(values: ReadonlyArray<unknown>): number[] | null {
+  const texts = values.map((value) => (typeof value === 'number' || typeof value === 'string' ? String(value).trim() : ''));
+  if (texts.some((text) => text === '')) return null;
+  const numbers = texts.map(Number);
+  if (numbers.every(Number.isFinite)) return numbers;
+  if (!texts.every((text) => ISO_DAY.test(text))) return null;
+  const times = texts.map((text) => Date.parse(text));
+  return times.every(Number.isFinite) ? times : null;
+}
 
 function toDate(value: ProductSelectionValue): Date | null {
   const date = new Date(typeof value === 'number' ? value : String(value));
@@ -412,6 +448,10 @@ function compareScalar(
   if (op === 'isSet') return present;
   if (op === 'isNotSet') return !present;
   if (values.length === 0) return false;
+  if (isOrderedOp(op)) {
+    const ordered = toOrdered([actual, ...values.slice(0, op === 'between' ? 2 : 1)]);
+    return ordered !== null && compareNumber(ordered[0]!, op, ordered.slice(1));
+  }
   const text = String(actual ?? '');
   switch (op) {
     case 'eq':

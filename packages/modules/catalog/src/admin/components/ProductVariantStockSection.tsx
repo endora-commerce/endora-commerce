@@ -48,6 +48,20 @@ const inventoryIsOff = (error: unknown): boolean =>
   error instanceof ApiError && (error.status === 404 || error.envelope.error.code === 'MODULE_DISABLED');
 
 /**
+ * Issue #3841 — what to type after counting the shelf: an order's pieces stay reserved, and
+ * counted on hand, after the order is sent. Shown only where pieces are sent and a quantity can be
+ * typed; the input names it with `aria-describedby`.
+ */
+function SentHint({ id, count }: { id: string; count: number }): ReactNode {
+  const t = useTranslation('catalog');
+  return (
+    <p id={id} className="ml-auto mt-1 max-w-56 text-xs text-muted-foreground">
+      {t('inventoryTab.hint.shelfPlusSent', { count: count.toLocaleString() })}
+    </p>
+  );
+}
+
+/**
  * The stock of each variant of a product — issue #3558.
  *
  * At first all variants use the product's own stock. Giving each its own changes that for every
@@ -62,6 +76,7 @@ export function ProductVariantStockSection({
   productId,
   warehouses,
   productOnHand,
+  productSent,
   editable,
   drafts,
   setDrafts,
@@ -72,6 +87,8 @@ export function ProductVariantStockSection({
   warehouses: readonly Warehouse[];
   /** What the product has now, by warehouse. */
   productOnHand: ReadonlyMap<string, number>;
+  /** Issue #3841 — the product's reserved pieces of orders already sent, by warehouse. */
+  productSent: ReadonlyMap<string, number>;
   editable: boolean;
   /** What is typed and not applied; the editor holds it. */
   drafts: StockDrafts;
@@ -206,7 +223,9 @@ export function ProductVariantStockSection({
               <TableRow>
                 <TableHead>{t('inventoryTab.variants.column.variant')}</TableHead>
                 <TableHead className="text-right">{t('inventoryTab.column.onHand')}</TableHead>
-                <TableHead className="text-right">{t('inventoryTab.variants.column.reserved')}</TableHead>
+                <TableHead className="text-right">{t('inventoryTab.column.reservedNotSent')}</TableHead>
+                <TableHead className="text-right">{t('inventoryTab.column.reservedSent')}</TableHead>
+                <TableHead className="text-right">{t('inventoryTab.column.available')}</TableHead>
                 <TableHead className="text-right">{t('inventoryTab.column.newValue')}</TableHead>
                 <TableHead className="w-[1%]" />
               </TableRow>
@@ -219,6 +238,9 @@ export function ProductVariantStockSection({
                 const draft = drafts.get(key) ?? String(current);
                 const quantity = quantityOf(draft);
                 const names = { variant: variant.label, warehouse: warehouse.name };
+                const sent = level?.reservedSent ?? 0;
+                const available = level?.available ?? 0;
+                const hintId = sent > 0 ? `variant-stock-sent-${variant.variantId}-${warehouse.id}` : null;
                 return (
                   <TableRow key={variant.variantId}>
                     <TableCell>
@@ -228,7 +250,11 @@ export function ProductVariantStockSection({
                       )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{current.toLocaleString()}</TableCell>
-                    <TableCell className="text-right tabular-nums">{(level?.reserved ?? 0).toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{(level?.reservedNotSent ?? 0).toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{sent.toLocaleString()}</TableCell>
+                    <TableCell className={`text-right tabular-nums${available < 0 ? ' text-destructive' : ''}`}>
+                      {available.toLocaleString()}
+                    </TableCell>
                     <TableCell className="text-right">
                       <Input
                         className="ml-auto w-24 text-right"
@@ -236,8 +262,10 @@ export function ProductVariantStockSection({
                         min="0"
                         aria-label={t('inventoryTab.variants.newValueFor', names)}
                         value={draft}
+                        {...(hintId ? { 'aria-describedby': hintId } : {})}
                         onChange={(event): void => setDrafts((previous) => withStockDraft(previous, key, event.target.value, String(current)))}
                       />
+                      {hintId ? <SentHint id={hintId} count={sent} /> : null}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <RowApplyButton
@@ -285,6 +313,7 @@ export function ProductVariantStockSection({
         <ShareStockDialog
           productId={productId}
           warehouses={warehouses}
+          productSent={productSent}
           stock={stock}
           finalFocusRef={switchRef}
           onClose={(): void => setDialog(null)}
@@ -399,6 +428,8 @@ function SplitStockDialog({
                 </TableCell>
                 {warehouses.map((w) => {
                   const key = `${variant.variantId}:${w.id}`;
+                  const sent = variant.sentByWarehouse.find((entry) => entry.warehouseId === w.id)?.quantity ?? 0;
+                  const hintId = sent > 0 ? `${formId}-sent-${variant.variantId}-${w.id}` : null;
                   return (
                     <TableCell key={w.id} className="text-right">
                       <Input
@@ -407,8 +438,10 @@ function SplitStockDialog({
                         min="0"
                         aria-label={t('inventoryTab.variants.newValueFor', { variant: variant.label, warehouse: w.name })}
                         value={values.get(key) ?? ''}
+                        {...(hintId ? { 'aria-describedby': hintId } : {})}
                         onChange={(event): void => setValues((previous) => new Map(previous).set(key, event.target.value))}
                       />
+                      {hintId ? <SentHint id={hintId} count={sent} /> : null}
                     </TableCell>
                   );
                 })}
@@ -438,6 +471,7 @@ function SplitStockDialog({
 function ShareStockDialog({
   productId,
   warehouses,
+  productSent,
   stock,
   finalFocusRef,
   onClose,
@@ -445,6 +479,7 @@ function ShareStockDialog({
 }: {
   productId: string;
   warehouses: readonly Warehouse[];
+  productSent: ReadonlyMap<string, number>;
   stock: VariantStock;
   finalFocusRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
@@ -500,19 +535,27 @@ function ShareStockDialog({
       <form id={formId} className="space-y-3" onSubmit={(event): void => void submit(event)}>
         <p className="text-sm">{t('inventoryTab.variants.shareBody')}</p>
         {error ? <Alert variant="destructive">{error}</Alert> : null}
-        {warehouses.map((w) => (
-          <div key={w.id} className="flex items-center justify-between gap-4">
-            <Label htmlFor={`${formId}-${w.id}`}>{w.name}</Label>
-            <Input
-              id={`${formId}-${w.id}`}
-              className="w-28 text-right"
-              type="number"
-              min="0"
-              value={values.get(w.id) ?? ''}
-              onChange={(event): void => setValues((previous) => new Map(previous).set(w.id, event.target.value))}
-            />
-          </div>
-        ))}
+        {warehouses.map((w) => {
+          const sent = productSent.get(w.id) ?? 0;
+          const hintId = sent > 0 ? `${formId}-sent-${w.id}` : null;
+          return (
+            <div key={w.id} className="space-y-1">
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor={`${formId}-${w.id}`}>{w.name}</Label>
+                <Input
+                  id={`${formId}-${w.id}`}
+                  className="w-28 text-right"
+                  type="number"
+                  min="0"
+                  value={values.get(w.id) ?? ''}
+                  {...(hintId ? { 'aria-describedby': hintId } : {})}
+                  onChange={(event): void => setValues((previous) => new Map(previous).set(w.id, event.target.value))}
+                />
+              </div>
+              {hintId ? <SentHint id={hintId} count={sent} /> : null}
+            </div>
+          );
+        })}
       </form>
     </ModalDialog>
   );

@@ -1518,8 +1518,9 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const after = productVariantLevelsResponseSchema.parse((await read(shirt)).json()).data;
       expect(after).toMatchObject({ stockMode: 'per_variant', movableReserved: 0 });
       expect(after.variants.map((variant) => variant.levels)).toEqual([
-        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0 }],
-        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2 }],
+        // Issue #3841 — and how many of the reserved pieces are of orders already sent: none here.
+        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 4 }],
+        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2, reservedNotSent: 2, reservedSent: 0, available: -2 }],
       ]);
     });
 

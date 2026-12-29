@@ -111,8 +111,8 @@ export { useFocusFirstInvalid } from './use-focus-first-invalid.js';
 // Issue #1447 (UX audit DS-14) — a detail screen's record, first load kept apart from a refresh.
 export { useDetailResource } from './use-detail-resource.js';
 export type { DetailResource } from './use-detail-resource.js';
-export { useEditorRead } from './use-editor-read.js';
-export type { EditorRead } from './use-editor-read.js';
+export { useEditorRead, useScopeRead } from './use-editor-read.js';
+export type { EditorRead, ScopeRead } from './use-editor-read.js';
 // Issue #1446 (DS-13) — the `dirty` an unsaved-changes guard is armed with.
 export { isDraftEqual } from './draft-equality.js';
 // Feature 180 — the save session (`specs/180-one-save-zone-editors/contracts/save-participation.md`).
