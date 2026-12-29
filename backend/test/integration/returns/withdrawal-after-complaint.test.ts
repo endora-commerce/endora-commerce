@@ -140,7 +140,8 @@ describe('905 — withdrawing after a complaint', () => {
     expect((await prefillOf(id)).items[0]).toMatchObject({ defaultRefundAmount: 90, approvedRefundAmount: 90, maxRefundAmount: 100 });
     // Issue #3800 — what both lists call the expected refund is the proposed amount, less the reduction.
     const mine = dataOf<ReturnCaseSummary[]>(await asMember(h, consumer, 'GET', '/api/v1/returns'));
-    const all = dataOf<{ rows: ReturnCaseSummary[] }>(await admin('GET', '', '?pageSize=200')).rows;
+    const listed = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns?pageSize=200', cookies: ADMIN_COOKIE });
+    const all = dataOf<{ rows: ReturnCaseSummary[] }>(listed).rows;
     for (const rows of [mine, all]) expect(rows.find((r) => r.id === id)?.expectedRefundAmount).toBe(90);
     expect(await refunded(id)).toBe(90);
     const rest = await withdrawn();
