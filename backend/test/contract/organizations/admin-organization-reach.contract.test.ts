@@ -272,6 +272,23 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
       expect(await inTree(REP)).toEqual([tree.head, tree.office, tree.shop]);
       expect(await inTree(PLATFORM)).toEqual([tree.branch, tree.head, tree.office, tree.shop]);
     });
+
+    it.each(['promotions', 'pwa'])('the %s picker finds and names only the Organizations the administrator reaches', async (module) => {
+      const asked = async (session: string, query: string): Promise<string[]> => {
+        const res = await get(`/api/v1/admin/${module}/rule-targets/organizations?${query}`, session);
+        expect(res.statusCode, res.body).toBe(200);
+        const { items } = (res.json() as { data: { items: Array<{ id: string }> } }).data;
+        return items.map((item) => item.id).sort();
+      };
+      const everyId = `ids=${Object.values(tree).join(',')},${randomUUID()},typed-by-hand`;
+      const search = `search=${encodeURIComponent(mark)}`;
+      const reached = [tree.head, tree.office, tree.shop].sort();
+      for (const query of [everyId, search]) {
+        expect(await asked(REP, query)).toEqual(reached);
+        expect(await asked(PLATFORM, query)).toEqual(Object.values(tree).sort());
+      }
+      expect((await get(`/api/v1/admin/${module}/rule-targets/organizations?${everyId}&${search}`, PLATFORM)).statusCode).toBe(400);
+    });
   });
 
   const reads = [
