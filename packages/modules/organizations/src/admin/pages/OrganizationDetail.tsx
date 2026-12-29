@@ -60,6 +60,7 @@ import {
   useBreadcrumbTrail,
   useDeclaredForm,
   type FulfilmentStrategyValue,
+  OrganizationStatusBadge,
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import {
@@ -69,9 +70,12 @@ import {
   Button,
   DetailSkeleton,
   EditorSection,
+  EditorSectionCollapseProvider,
+  EditorSectionWork,
   FormField,
   InlineStatus,
   PageHeader,
+  revealEditorSections,
   RecordTabs,
   Textarea,
   useInlineStatus,
@@ -198,8 +202,8 @@ function hostChangeCount(
  * channels, roles and sales representatives stay immediate, each labelled so. The session is one
  * per organization.
  *
- * Issue #1468 (SALES-01, DEC-07) — one editor per concept. The organization status is shown and
- * changed only by the moderation panel, its one writer; the VAT status is read-only in the header
+ * Issue #1468 (SALES-01, DEC-07) — one editor per concept. The organization status is changed only
+ * by the moderation panel, its one writer, and shown read-only in the header; so is the VAT status,
  * and changed by the immediate "Change VAT status…" dialog (owner ruling OQ-1 = B). Neither is
  * staged, counted or sent by the Save.
  *
@@ -418,6 +422,10 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   // The stored allow-lists, as the restrictions panel last read them.
   const [restrictionsStored, setRestrictionsStored] = useState<RestrictionsSelection | null>(null);
   const [restrictionsReloadKey, setRestrictionsReloadKey] = useState(0);
+  // The last Save's restrictions `PUT` was refused (not a version conflict): the folded section
+  // opens and says it holds refused work, until the lists are edited or saved. Kept per
+  // organization id, so moving to another organization does not carry it over.
+  const [restrictionsRefusedFor, setRestrictionsRefusedFor] = useState<string | null>(null);
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const busy = saving || session.saving;
@@ -500,6 +508,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {...(p.labelOverride === undefined ? {} : { title: p.labelOverride })}
             {...(p.helpOverride === undefined ? {} : { help: p.helpOverride })}
             error={p.error}
+            unsaved={org !== null && edits.fulfilment !== undefined && !sameFulfilment(edits.fulfilment, storedFulfilment(org))}
           />
         ),
       },
@@ -556,6 +565,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           : null;
       let version = current.version ?? 0;
       let patched = false;
+      let atRestrictions = false;
       try {
         if (Object.keys(body).length > 0) {
           const res = await apiClient.patch<{ data: AdminOrganization }>(`/api/v1/admin/organizations/${id}`, {
@@ -566,6 +576,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           version = res.data.version ?? version;
         }
         if (restrictions !== null) {
+          atRestrictions = true;
           await apiClient.put(`/api/v1/admin/organizations/${id}/restrictions`, {
             expectedVersion: version,
             paymentMethodIds: [...restrictions.paymentMethodIds],
@@ -573,11 +584,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             warehouseIds: [...restrictions.warehouseIds],
           });
           setRestrictionsStored(restrictions);
+          setRestrictionsRefusedFor(null);
         }
       } catch (err) {
         if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
           conflictRef.current = true;
         } else {
+          if (atRestrictions) setRestrictionsRefusedFor(id);
           setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
           // A field rule or a slot's refusal, said at the field it names (FR-044). A slot on a
           // contributed tab says it there: its tab opens (spec 197 FR-052).
@@ -667,13 +680,18 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     // A participant's controls are in the stack it rendered in: Overview's or Commerce's.
     const stack = session.zoneOf(partId) === 'organization.detail.overview' ? overviewZoneRef.current : zoneRef.current;
     const root: ParentNode | null = partId === 'host' ? document : stack;
+    // Without a marked field, a participant's first control — preferring one in an open section
+    // (a refused part's section opens by itself), so "Show" does not unfold an unrelated one.
+    const controls = [...(stack?.querySelectorAll<HTMLElement>('select, input, textarea') ?? [])];
     const target =
       root?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
       (partId === 'host'
         ? document.getElementById('orderConfEmails')
-        : stack?.querySelector<HTMLElement>('select, input, textarea'));
+        : (controls.find((control) => control.closest('[hidden]') === null) ?? controls[0]));
     const owner = target?.closest<HTMLElement>('[data-org-tab]')?.dataset['orgTab'];
     if (owner !== undefined) selectTab(organizationTabOf(owner, salesTabShown));
+    // A control in a folded section of Commerce cannot take focus until the section opens.
+    revealEditorSections(target);
     setTimeout(() => target?.focus(), 0);
   };
 
@@ -698,6 +716,15 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
 
   const archived = org?.mergedIntoOrganizationId != null;
   const merges = useOrganizationMerges(id, canMerge && org !== null && !archived, resource.data?.version ?? 0);
+
+  // Where the moderation section sits on Overview is decided by the status the organization was
+  // opened with, not the live one: an Approve must not move the section from under the operator's
+  // cursor (and unmount it, losing its "Organization approved" status) — the next visit places it.
+  const [moderationPlacement, setModerationPlacement] = useState<{ readonly id: string; readonly first: boolean } | null>(null);
+  if (org && moderationPlacement?.id !== org.id) {
+    setModerationPlacement({ id: org.id, first: org.status !== 'active' });
+  }
+  const moderationFirst = org && moderationPlacement?.id === org.id ? moderationPlacement.first : org?.status !== 'active';
 
   if (resource.initialLoading) return <DetailSkeleton label={t('organizations.loading')} />;
   if (!org)
@@ -776,6 +803,23 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
     })),
   ];
 
+  // Issue #1541 (SALES-15) — the status and only the transitions it allows.
+  const moderation = (
+    <ModerationActionsPanel
+      organizationId={org.id}
+      status={org.status}
+      version={org.version ?? 0}
+      blockedReason={org.blockedReason ?? null}
+      rejectedReason={org.rejectedReason ?? null}
+      approvedAt={org.approvedAt ?? null}
+      registryDivergenceCount={registryDivergenceCount}
+      vatValidationAnchorId={VAT_VALIDATION_HEADING_ID}
+      {...(org.isPersonal ? {} : { onShowVatValidation: showVatValidation })}
+      canModerate={canManage}
+      onChanged={refresh}
+    />
+  );
+
   return (
     <>
       <PageHeader
@@ -794,6 +838,12 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             {/* Issue #1468 — read-only here, a labelled text badge rather than colour alone; it is
                 changed by "Change VAT status…" on the Tax tab. A personal Organization has one too. */}
             {org.isPersonal || org.taxId ? ' · ' : null}
+            {/* Read-only, like the VAT status beside it: the moderation section stays its one writer
+                (#1468), and sits at the foot of Overview once the organization is past moderation. */}
+            <span>
+              {t('organizations.detail.statusLabel')}: <OrganizationStatusBadge status={org.status} />
+            </span>
+            {' · '}
             <span>
               {t('organizations.detail.vatStatus')}:{' '}
               <Badge variant="outline">{own(vatStatusLabelKey(org.vatStatus, org.isPersonal))}</Badge>
@@ -860,23 +910,14 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           panelProps={resource.busyProps}
         >
           <div hidden={tab !== 'overview'} data-org-tab="overview" className="space-y-(--section-gap)">
-            {/* Issue #1541 (SALES-15) — the status and only the transitions it allows. */}
-            <ModerationActionsPanel
-              organizationId={org.id}
-              status={org.status}
-              version={org.version ?? 0}
-              blockedReason={org.blockedReason ?? null}
-              rejectedReason={org.rejectedReason ?? null}
-              approvedAt={org.approvedAt ?? null}
-              registryDivergenceCount={registryDivergenceCount}
-              vatValidationAnchorId={VAT_VALIDATION_HEADING_ID}
-              {...(org.isPersonal ? {} : { onShowVatValidation: showVatValidation })}
-              canModerate={canManage}
-              onChanged={refresh}
-            />
+            {/* An active organization opens on what the people selling to it need, and moderation
+                (still the status's one writer, #1468) closes the tab. One awaiting verification
+                opens on its moderation, the decision to make; a blocked or rejected one too, so its
+                reason and Unblock are not buried. */}
+            {moderationFirst ? moderation : null}
 
-            {/* Issue #2550 — what other modules say about the organization's standing, right under
-                its moderation. Sections of this tab's card, not cards. The status is the page's, so
+            {/* Issue #2550 — what other modules say about the organization, right under its
+                moderation unless it is active, and first on the tab when it is. Sections of this tab's card, not cards. The status is the page's, so
                 a panel shown only while the organization is `pending_verification` goes once the
                 moderation decision has been re-read. The wrapper draws no rule and is hidden while
                 the zone renders nothing, so without a contribution the tab is what it was. A panel
@@ -927,6 +968,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               fieldErrors={customFieldErrors}
               readOnly={!canManage}
             />
+
+            {moderationFirst ? null : moderation}
           </div>
 
           <div hidden={tab !== 'members'} data-org-tab="members" className="space-y-(--section-gap)">
@@ -960,55 +1003,74 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           </div>
 
           <div hidden={tab !== 'commerce'} data-org-tab="commerce" className="space-y-(--section-gap)">
-            {/* Feature 154 — the stores this Organization's members may use, first because it
-                decides whether they can sign in at all. */}
-            <SalesChannelsPanel organizationId={org.id} />
+            {/* UX review — Commerce is a long run of independent settings (channels, ordering rules,
+                price lists, and what other modules add), so its sections fold: each shows its heading
+                and opens on it. A folded section stays mounted, says when it holds unsaved work and
+                opens on a refused field; contributed sections fold with the host's own. */}
+            {/* Another organization starts its sections afresh: the page shows its skeleton while
+                it loads (useDetailResource), so this subtree mounts anew. */}
+            <EditorSectionCollapseProvider>
+              {/* Feature 154 — the stores this Organization's members may use, first because it
+                  decides whether they can sign in at all. */}
+              <SalesChannelsPanel organizationId={org.id} />
 
-            {/* `specs/193-admin-form-extensions/` WP-E1 — the declared form's two sections. A section
-                an override empties renders nothing, its frame included. */}
-            <DeclaredFormSection
-              section="notifications"
-              frame={(content) => <EditorSection title={t('organizations.detail.notificationsCard')}>{content}</EditorSection>}
-            />
-
-            {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. */}
-            <RestrictionsPanel
-              organizationId={org.id}
-              value={edits.restrictions ?? restrictionsStored}
-              onChange={(next): void => changeEdits({ restrictions: next })}
-              onLoaded={setRestrictionsStored}
-              reloadKey={restrictionsReloadKey}
-              disabled={busy || !canManage}
-            />
-
-            {/* Org-level warehouse-picking (fulfilment) strategy override. */}
-            <DeclaredFormSection section="fulfilment" />
-
-            {/* Feature 026 US5 — read-only "what price lists apply to this org". */}
-            <ApplicablePriceListsPanel organizationId={org.id} />
-
-            {/* Feature 091 / P7b — the place where a module that has something to say about an
-                organization says it. **One mount, and that is a rule rather than a layout
-                choice**: this member carries no prop that could tell two mounts apart, so a
-                second one would render every contribution twice. Contributions arrive ordered by
-                their declared weight (`price_lists` 200, `quick_order` 300, `credit_limits` 450, `related_payers` and
-                `quote_requests` 500).
-
-                Issue #1515 — inside the Commerce tab's card, so its sections are sections, not
-                cards (no `chrome="card"`). A panel about who sells to the organization names
-                `organization.detail.sales` instead (DS-20, #1452). The wrapper draws the one rule
-                above the first of them and nothing at all when the zone renders nothing.
-
-                Feature 180, WP-7 — the panels here take part in this screen's one Save. Re-keyed
-                when a version conflict discarded every change, so each panel reads its stored
-                value again. */}
-            <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
-              <AdminZone
-                key={reloadKey}
-                name="organization.detail.after"
-                props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+              {/* `specs/193-admin-form-extensions/` WP-E1 — the declared form's two sections. A section
+                  an override empties renders nothing, its frame included. */}
+              <DeclaredFormSection
+                section="notifications"
+                frame={(content) => (
+                  <EditorSection title={t('organizations.detail.notificationsCard')}>
+                    <EditorSectionWork
+                    invalid={declared.errors['orderConfirmationEmails'] !== undefined}
+                    dirty={org !== null && edits.emailsText !== undefined && 'orderConfirmationEmails' in patchBodyOf({ emailsText: edits.emailsText }, org)} />
+                    {content}
+                  </EditorSection>
+                )}
               />
-            </div>
+
+              {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. */}
+              <RestrictionsPanel
+                organizationId={org.id}
+                value={edits.restrictions ?? restrictionsStored}
+                onChange={(next): void => {
+                  setRestrictionsRefusedFor(null);
+                  changeEdits({ restrictions: next });
+                }}
+                onLoaded={setRestrictionsStored}
+                reloadKey={restrictionsReloadKey}
+                refused={restrictionsRefusedFor === org.id}
+                disabled={busy || !canManage}
+              />
+
+              {/* Org-level warehouse-picking (fulfilment) strategy override. */}
+              <DeclaredFormSection section="fulfilment" />
+
+              {/* Feature 026 US5 — read-only "what price lists apply to this org". */}
+              <ApplicablePriceListsPanel organizationId={org.id} />
+
+              {/* Feature 091 / P7b — the place where a module that has something to say about an
+                  organization says it. **One mount, and that is a rule rather than a layout
+                  choice**: this member carries no prop that could tell two mounts apart, so a
+                  second one would render every contribution twice. Contributions arrive ordered by
+                  their declared weight (`price_lists` 200, `quick_order` 300, `credit_limits` 450, `related_payers` and
+                  `quote_requests` 500).
+
+                  Issue #1515 — inside the Commerce tab's card, so its sections are sections, not
+                  cards (no `chrome="card"`). A panel about who sells to the organization names
+                  `organization.detail.sales` instead (DS-20, #1452). The wrapper draws the one rule
+                  above the first of them and nothing at all when the zone renders nothing.
+
+                  Feature 180, WP-7 — the panels here take part in this screen's one Save. Re-keyed
+                  when a version conflict discarded every change, so each panel reads its stored
+                  value again. */}
+              <div ref={zoneRef} className="space-y-(--section-gap) border-t pt-(--section-gap) empty:hidden">
+                <AdminZone
+                  key={reloadKey}
+                  name="organization.detail.after"
+                  props={{ organizationId: org.id, saveSession: session.handle, addressesRevision: addressWrites }}
+                />
+              </div>
+            </EditorSectionCollapseProvider>
           </div>
 
           <div hidden={tab !== 'tax'} data-org-tab="tax" className="space-y-(--section-gap)">

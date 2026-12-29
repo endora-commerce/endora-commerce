@@ -448,7 +448,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     return {
       name: await this.declaredText(email, 'name', email.name, reader),
       description:
-        email.description === null ? null : await this.declaredText(email, 'description', email.description, reader),
+        email.description == null ? null : await this.declaredText(email, 'description', email.description, reader),
       deactivatable: protection.deactivatable,
       nonDeactivatableReason:
         protection.nonDeactivatableReason === null
