@@ -6,7 +6,7 @@ import {
 } from '../src/returns.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — what the operator sees of a withdrawal's acknowledgement
+ * Issue #905 — what the operator sees of a withdrawal's acknowledgement
  * and gets back from *Send the confirmation again*. Additive: a statement without the operator's
  * fields still parses.
  */

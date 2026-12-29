@@ -608,7 +608,7 @@ export const withdrawalAcknowledgementFailureSchema = z.enum([
 export type WithdrawalAcknowledgementFailure = z.infer<typeof withdrawalAcknowledgementFailureSchema>;
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — how the acknowledgement of a statement went, as far as
+ * Issue #905 — how the acknowledgement of a statement went, as far as
  * the platform knows: how many passes of the retry failed, when it was last tried, by the retry or
  * an operator, and why it did not go out then. `hasAddress` is whether there is an address to send
  * it to; `addressErased`, that the customer's personal data took it away. The operator's view only.
@@ -654,8 +654,8 @@ export const withdrawalStatementSchema = z.object({
 export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
 
 /**
- * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue #905, owner ruling of
- * 2026-12-29) — the operator's *Send the confirmation again*: whether it went out now, and why not.
+ * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue
+ * #905) — the operator's *Send the confirmation again*: whether it went out now, and why not.
  * One already sent answers `sent: true` and is not sent again.
  */
 export const withdrawalAcknowledgementSendResultSchema = z.object({

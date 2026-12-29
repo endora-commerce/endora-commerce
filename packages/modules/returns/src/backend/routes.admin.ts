@@ -401,7 +401,7 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
-  // --- The acknowledgement of a withdrawal (issue #905, owner ruling of 2026-12-29) ----
+  // --- The acknowledgement of a withdrawal (issue #905) ----
   // Sending it again is a case action, so `returns:write`; the body is `{}`. Its text is what the case
   // detail already shows to `returns:read`, put as the e-mail puts it.
   app.post<{ Params: { id: string } }>(

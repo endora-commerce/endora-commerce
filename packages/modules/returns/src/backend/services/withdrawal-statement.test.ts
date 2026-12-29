@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import { withdrawalStatementOf } from './withdrawal-statement.js';
 
-/** Issue #905 (owner ruling of 2026-12-29) — the operator sees how the acknowledgement went; nobody else does. */
+/** Issue #905 — the operator sees how the acknowledgement went; nobody else does. */
 const row = (over: Partial<ReturnWithdrawalStatement> = {}): ReturnWithdrawalStatement =>
   ({
     id: '00000000-0000-4000-8000-000000000001',

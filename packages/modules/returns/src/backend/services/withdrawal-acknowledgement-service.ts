@@ -16,17 +16,16 @@ export const RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON = 'returns: send again the ack
  * "without undue delay" has to survive a mail server's outage and a job lost between the commit
  * and the queue. One pass of the hourly `returns-housekeeping` clock.
  *
- * **It does not give up** (owner ruling of 2026-12-29). A statement is due once it is older than the
+ * **It does not give up** (issue #905). A statement is due once it is older than the
  * notification job's own attempts, while it has an address — an erased one has none — and:
  * - during the first day after the statement, at every hourly pass;
  * - after that, once a day, counted from the last try;
  * until it is sent. After the {@link ACKNOWLEDGEMENT_BELL_ATTEMPTS}th failed pass the administrators
- * are told, once; the retry goes on. A statement that gave up under the five-pass rule of 0.117 has
- * no time of a last try, and is due again at once. {@link acknowledgementDue} is the rule, as the
- * query below states it.
+ * are told, once; the retry goes on. A statement with five failed attempts and no time of a last
+ * try is due at once. {@link acknowledgementDue} is the rule, as the query below states it.
  *
  * A pass takes at most {@link ACKNOWLEDGEMENT_BATCH_SIZE} statements, the oldest by the time they
- * were received first, so the many that an upgrade picks up at once go out in the order they came.
+ * were received first, so when many are due at once they go out in the order they came.
  */
 
 /** How long the `case_submitted` job has the statement to itself. */

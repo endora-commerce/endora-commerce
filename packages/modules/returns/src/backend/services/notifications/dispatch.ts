@@ -348,7 +348,7 @@ export class ReturnsNotificationDispatch {
 
   /**
    * The acknowledgement as plain text, for the operator to send or print when the e-mail cannot go
-   * out (issue #905, owner ruling of 2026-12-29): the same content, language and time of receipt as
+   * out (issue #905): the same content, language and time of receipt as
    * the e-mail. `null` when the case or its statement is gone. Sends nothing.
    */
   async acknowledgementText(returnCaseId: string): Promise<WithdrawalAcknowledgementText | null> {

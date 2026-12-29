@@ -485,7 +485,7 @@ export class ReturnCaseService {
   }
 
   /**
-   * Issue #905 (owner ruling of 2026-12-29) — whether `input` repeats a statement this account
+   * Issue #905 — whether `input` repeats a statement this account
    * already filed for this order, with the same content: what the replay below answers with that
    * statement. A cancelled one is not, nor one whose digest was cleared with the customer's data.
    * Asked by the confirmation's rate limit, so it answers and never refuses.

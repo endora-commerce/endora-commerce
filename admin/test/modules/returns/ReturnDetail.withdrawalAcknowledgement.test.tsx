@@ -8,7 +8,7 @@ import returnsPl from '../../../../packages/modules/returns/i18n/pl.json';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — the case page says whether the acknowledgement of the
+ * Issue #905 — the case page says whether the acknowledgement of the
  * withdrawal went out and, when it did not, why as far as known. With `returns:write` the operator
  * sends it again; when it cannot go out, the screen offers its text to copy or print.
  */

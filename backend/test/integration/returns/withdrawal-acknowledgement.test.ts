@@ -31,7 +31,7 @@ import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFix
 import { captureReturnsNotificationJobs, type CapturedReturnsJob } from './notification-jobs.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — the acknowledgement of a withdrawal does not give up:
+ * Issue #905 — the acknowledgement of a withdrawal does not give up:
  * hourly for the first day after the statement, then once a day, until it is sent or the address is
  * erased. The administrators are told once, after the fifth failure.
  */
@@ -111,15 +111,14 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
   const bells = (id: string) => h.em().fork().count(AdminNotification, { kind: UNSENT_ACKNOWLEDGEMENT_BELL_KIND, subjectId: id }, { filters: false });
   const pass = (at: Date) => runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps, at);
 
-  it('sends again one that gave up under the five-pass rule, without a data migration', async () => {
+  it('sends one with five failed attempts and no time of the last one at once', async () => {
     const { id } = await filed();
-    // What 0.117 left behind: five failures, no time of the last one, not sent.
     await setStatement(id, { acknowledgementAttempts: 5 });
     await pass(new Date(Date.now() + 10 * MIN));
     expect(mails(id)).toHaveLength(1);
     const row = await statementOf(id);
     expect(row.acknowledgementSentAt).toBeInstanceOf(Date);
-    expect(await bells(id), 'the administrators were told under the old rule already').toBe(0);
+    expect(await bells(id), 'the administrators are told at the fifth failure, not after it').toBe(0);
   });
 
   it('keeps trying while the mail server is down, tells the administrators once, and sends when it is back', async () => {

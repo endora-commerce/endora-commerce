@@ -3,7 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { withdrawalReplayOutsideLimit } from './routes.customer.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — a repeated confirmation of one's own statement is answered
+ * Issue #905 — a repeated confirmation of one's own statement is answered
  * with that statement beyond the limit of ten an hour: it mails nobody again. Only the authenticated
  * account's own submission, for the same order and with the same content, is let through; anything
  * else is counted as before, so the limit cannot be used to try other people's ids.

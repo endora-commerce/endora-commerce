@@ -169,8 +169,8 @@ export const RETURN_SUBMITTED_DEFAULT = {
  */
 /**
  * The wording of the acknowledgement in each language it comes in: the e-mail's default, and the
- * plain text the operator is offered when the e-mail cannot go out (issue #905, owner ruling of
- * 2026-12-29). It states when the statement was received and nothing about when it is sent, so it
+ * plain text the operator is offered when the e-mail cannot go out (issue
+ * #905). It states when the statement was received and nothing about when it is sent, so it
  * reads right also when it goes out days later.
  */
 export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING: Readonly<

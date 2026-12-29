@@ -115,7 +115,7 @@ describe('the retry of an acknowledgement', () => {
 });
 
 /**
- * The schedule (owner ruling on #905, 2026-12-29): every hourly pass during the first day after the
+ * The schedule (issue #905): every hourly pass during the first day after the
  * statement, then once a day, until it is sent or the address is erased. `acknowledgementDue` is the
  * rule the database query states; the clock is the pass's own.
  */
@@ -158,8 +158,7 @@ describe('the schedule of the retries', () => {
     }
   });
 
-  it('picks a statement that gave up before the upgrade again at once, then once a day', () => {
-    // Attempts ≥ 5 and no time recorded: what the five-pass rule left behind.
+  it('takes a statement with five failed attempts and no time of a last one at once, then once a day', () => {
     const from = new Date(RECEIVED.getTime() + 20 * DAY);
     const tried = attemptsOver(3, null, from);
     expect(tried[0]!.getTime() - from.getTime()).toBeLessThan(HOUR + MIN);

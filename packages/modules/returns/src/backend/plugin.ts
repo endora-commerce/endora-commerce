@@ -164,7 +164,7 @@ export interface ReturnsModuleOptions {
    */
   enqueueNotification?: (job: ReturnsNotificationJob) => Promise<void>;
   /**
-   * Issue #905 (owner ruling of 2026-12-29) — `ReturnsNotificationDispatch`'s side of the operator's
+   * Issue #905 — `ReturnsNotificationDispatch`'s side of the operator's
    * *Send the confirmation again* and of the text offered when it cannot go out. Absent: neither
    * route finds anything to send.
    */

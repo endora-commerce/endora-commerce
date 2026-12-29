@@ -1,7 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — when the hourly pass cannot clear a refund account number
+ * Issue #905 — when the hourly pass cannot clear a refund account number
  * 30 days after the case closed, the administrators are told through the bell, once per case.
  * `refund_account_clear_failure_notified_at` is when they were told, so a pass that fails again does
  * not tell them again.

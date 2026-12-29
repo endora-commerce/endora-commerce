@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { acknowledgementPlainText } from './acknowledgement-text.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — when the acknowledgement cannot go out, the operator is
+ * Issue #905 — when the acknowledgement cannot go out, the operator is
  * offered its text to send or print: the wording of the e-mail as it comes with the platform, in the
  * statement's language, with the statement's content and the time it was received.
  */
