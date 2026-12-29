@@ -166,7 +166,7 @@ The quantity stored on the product counted nowhere in the meantime and may be lo
 
 **Alerts.** Both changes compare the total of the product before and after with its low-stock threshold.
 
-**In the product editor.** The *Inventory* tab of a product with variants has a section **Stock by variant**: one row per variant with its stock, its reservations and a field for a new quantity, for the warehouse chosen above it. While the stock is shared, the section offers **Give each variant its own stock** instead. Its dialog takes the quantities of all variants in every warehouse, beside what the product has there now, and writes them in one go, so no variant is sold out in between. It says that the product's own quantity stops counting, how many reserved pieces move to their variants, and what an ERP has to send from then on. An empty field is 0, and every variant needs one quantity at least. A quantity typed and not applied is asked about before the product is left. Once each variant has its own stock, *Stock by warehouse* shows the totals of the variants and takes no quantity, and **Return to shared stock** asks how many pieces the product has in each warehouse, starting from what its variants have together.
+**In the product editor.** The *Inventory* tab of a product with variants has a section **Stock by variant**: one row per variant with its stock, its reservations split into [not sent yet and sent](#counting-the-shelf), what can be ordered, and a field for a new quantity, for the warehouse chosen above it. While the stock is shared, the section offers **Give each variant its own stock** instead. Its dialog takes the quantities of all variants in every warehouse, beside what the product has there now, and writes them in one go, so no variant is sold out in between. It says that the product's own quantity stops counting, how many reserved pieces move to their variants, and what an ERP has to send from then on. An empty field is 0, and every variant needs one quantity at least. A quantity typed and not applied is asked about before the product is left. Once each variant has its own stock, *Stock by warehouse* shows the totals of the variants and takes no quantity, and **Return to shared stock** asks how many pieces the product has in each warehouse, starting from what its variants have together.
 
 ## Per-product flags
 
@@ -211,6 +211,22 @@ A cancellation owes the release as a **follow-up**. The `orders` module records 
 The write itself is this module's: `InventoryReservationApplyPort.releaseForOrderItems` (`@endora-commerce/mod-inventory/ports`) updates `stock_allocations` and `stock_levels` on the transaction the caller opens, so the counter decrement and the `released_at` stamp are one operation. It is idempotent — already-released rows are filtered out by `released_at IS NULL`, so a retry releases nothing a second time — and it never drives `reserved` below zero.
 
 While `inventory` is switched off nothing is released: the allocation rows and the counters stay exactly as they were, the wait is not counted as a failed attempt, and the release runs within a minute of the module being switched back on.
+
+### Counting the shelf while orders go out {#counting-the-shelf}
+
+An order's pieces are reserved when it is placed, and **today they stay reserved, and counted in *On hand*, after the order is sent or completed**. Nothing takes them off the stock when the parcel leaves. Only two things release them: a cancellation, and a [stock synchronisation](#stock-synchronisation-from-an-erp) that names its `sourceSystem` and has the order from that system. In a shop without such a synchronisation, the pieces of every sent order stay in *On hand* and in *Reserved*.
+
+So *On hand* is not what is on the shelf. The stock screens show three figures beside it, per warehouse:
+
+- **Reserved, not sent yet** — pieces of orders that have not left the warehouse. They are on the shelf.
+- **Reserved, sent or completed** — pieces of orders in the status *Shipment Sent* or *Completed*. They are no longer on the shelf, but *On hand* still counts them.
+- **Can be ordered** — *On hand* less everything reserved. A negative figure is a backorder.
+
+The two reserved figures always add up to *Reserved*. They count the orders of every organization, whichever organizations the administrator sees, because stock is shared by all of them.
+
+**What to type after counting the shelf.** Type what is on the shelf **plus** the pieces already sent. Where a warehouse has any, the product editor says so under the quantity: *Type what is on the shelf plus N (already sent, still counted as on hand).* For example, with 8 pieces on the shelf and 2 already sent, type 10: *Can be ordered* then shows what is really free. Typing only the 8 on the shelf would take the 2 sent pieces off twice, once in *On hand* and once in *Reserved*.
+
+The figures are on `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` and `available` per warehouse, and their `cumulative…` sums) and on `GET /api/v1/admin/inventory/products/:productId/variant-levels` (the same per level, and `sentByWarehouse` per variant). `inventory` asks `orders` for them through `orderReadPort.sumSentQuantities`, which answers sums only. When `orders` cannot answer, both routes answer `503` rather than show 0 sent pieces.
 
 ## Stock synchronisation from an ERP {#stock-synchronisation-from-an-erp}
 
@@ -297,7 +313,7 @@ this way gives nothing back on the platform; the ERP returns it with its next
 stock. Without `sourceSystem` nothing is released. The references are what an
 integration handing orders to the ERP records through
 `orderCommandPort.setExternalReference`; until one does, allocations stay until
-cancellation.
+cancellation, and a sent order's pieces stay in *On hand* and *Reserved*: see [Counting the shelf while orders go out](#counting-the-shelf).
 
 A reservation is released only where the run set the quantity: one of a variant
 that was left out goes on counting.
