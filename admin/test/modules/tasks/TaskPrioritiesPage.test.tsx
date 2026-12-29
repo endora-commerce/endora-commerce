@@ -19,6 +19,11 @@ const postSpy = vi.fn();
 const putSpy = vi.fn();
 const patchSpy = vi.fn();
 const deleteSpy = vi.fn();
+/** The enabled translation languages (the Languages screen) the name fields follow (#2583). */
+const enabled = { languages: [{ code: 'en' }, { code: 'pl' }] };
+const LANGUAGES = '/api/v1/admin/i18n/languages';
+/** A name field's label: the language's name in the admin's language. */
+const nameIn = (language: string): string => core('localizedTextFields.nameIn', { language });
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -66,9 +71,11 @@ function seeded(): TaskPriorityConfig[] {
 
 beforeEach(() => {
   for (const spy of [getSpy, postSpy, putSpy, patchSpy, deleteSpy]) spy.mockReset();
-  getSpy.mockImplementation((path: string) =>
-    path === `${API}/priorities` ? Promise.resolve({ data: seeded() }) : Promise.reject(new Error(`unexpected GET ${path}`)),
-  );
+  enabled.languages = [{ code: 'en' }, { code: 'pl' }];
+  getSpy.mockImplementation((path: string) => {
+    if (path === LANGUAGES) return Promise.resolve({ data: enabled.languages });
+    return path === `${API}/priorities` ? Promise.resolve({ data: seeded() }) : Promise.reject(new Error(`unexpected GET ${path}`));
+  });
   postSpy.mockResolvedValue({ data: seeded() });
   patchSpy.mockResolvedValue({ data: seeded() });
   deleteSpy.mockResolvedValue({ data: seeded() });
@@ -201,8 +208,8 @@ describe('TaskPrioritiesPage — the dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: en('priorities.add') }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(en('workflow.field.code')), 'blocker');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'Blocker');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Blokujący');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'Blocker');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Blokujący');
     expect(within(dialog).queryByRole('spinbutton')).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     await waitFor(() =>
@@ -241,7 +248,7 @@ describe('TaskPrioritiesPage — the dialog', () => {
     const dialog = screen.getByRole('dialog');
     const codeField = within(dialog).getByLabelText(en('workflow.field.code'));
     expect(codeField).toHaveAccessibleDescription(en('priorities.field.codeHint'));
-    const english = within(dialog).getByLabelText(en('workflow.field.name.en'));
+    const english = await within(dialog).findByLabelText(nameIn('English'));
     await userEvent.type(english, 'Pilne — dziś');
     expect(codeField).toHaveValue('pilne_dzis');
     await userEvent.type(codeField, 'x');
@@ -254,8 +261,8 @@ describe('TaskPrioritiesPage — the dialog', () => {
     await userEvent.click(screen.getByRole('button', { name: en('priorities.add') }));
     const dialog = screen.getByRole('dialog');
     const codeField = within(dialog).getByLabelText(en('workflow.field.code'));
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.en')), 'High');
-    await userEvent.type(within(dialog).getByLabelText(en('workflow.field.name.pl')), 'Wysoki');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('English')), 'High');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('Polish')), 'Wysoki');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     expect(codeField).toHaveValue('high');
     expect(codeField).toHaveAccessibleDescription(en('priorities.error.codeTaken'));
@@ -283,12 +290,58 @@ describe('TaskPrioritiesPage — the dialog', () => {
     await renderPage();
     await userEvent.click(within(priorityRow('high')).getByRole('button', { name: en('priorities.editLabel', { name: 'High' }) }));
     const dialog = screen.getByRole('dialog');
-    const polish = within(dialog).getByLabelText(en('workflow.field.name.pl'));
+    const polish = await within(dialog).findByLabelText(nameIn('Polish'));
     await userEvent.clear(polish);
     await userEvent.type(polish, 'Wysoki');
     await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
     await waitFor(() =>
       expect(patchSpy).toHaveBeenCalledWith(`${API}/priorities/high`, { name: { en: 'High', pl: 'Wysoki' } }),
+    );
+  });});
+
+/** Issue #2583 (owner ruling of 2026-12-15): one name field per enabled translation language. */
+describe('TaskPrioritiesPage — a priority named in every enabled language', () => {
+  it('offers a German field and sends the German name; English alone is required', async () => {
+    enabled.languages = [{ code: 'en' }, { code: 'de' }, { code: 'pl' }];
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: en('priorities.add') }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.type(await within(dialog).findByLabelText(nameIn('German')), 'Blockierend');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    expect(within(dialog).getByLabelText(nameIn('English'))).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByText(en('workflow.error.name'))).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+
+    await userEvent.type(within(dialog).getByLabelText(nameIn('English')), 'Blocker');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(`${API}/priorities`, {
+        code: 'blocker',
+        name: { en: 'Blocker', de: 'Blockierend' },
+        color: '#64748b',
+        weight: 50,
+      }),
+    );
+  });
+
+  it('keeps a name stored in a language no longer enabled when another one is renamed', async () => {
+    getSpy.mockImplementation((path: string) => {
+      if (path === LANGUAGES) return Promise.resolve({ data: enabled.languages });
+      if (path !== `${API}/priorities`) return Promise.reject(new Error(`unexpected GET ${path}`));
+      return Promise.resolve({
+        data: seeded().map((row) => (row.code === 'high' ? { ...row, name: { ...row.name, fr: 'Haute' } } : row)),
+      });
+    });
+    await renderPage();
+    await userEvent.click(within(priorityRow('high')).getByRole('button', { name: en('priorities.editLabel', { name: 'High' }) }));
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByLabelText(nameIn('French'))).toHaveValue('Haute');
+    const polish = within(dialog).getByLabelText(nameIn('Polish'));
+    await userEvent.clear(polish);
+    await userEvent.type(polish, 'Wysoki');
+    await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(`${API}/priorities/high`, { name: { en: 'High', pl: 'Wysoki', fr: 'Haute' } }),
     );
   });
 });

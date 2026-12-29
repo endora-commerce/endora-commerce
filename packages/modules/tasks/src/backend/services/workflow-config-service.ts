@@ -182,6 +182,8 @@ export class TaskWorkflowConfigService {
       const status = await this.#locked(em, code);
       const before = snapshot(status);
       if (patch.name !== undefined) {
+        // Replaces the stored names, as the returns editors do: the editor sends every
+        // language it holds, a disabled one included (#2583). English is the default name.
         status.name = { ...patch.name };
         status.defaultName = patch.name.en;
       }

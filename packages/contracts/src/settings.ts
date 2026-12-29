@@ -1064,6 +1064,19 @@ export interface SecretReencryptionRegistryPort {
 }
 
 /**
+ * Container name: `secretReencryptionCommand`. Owner: `settings`. The body of `settings
+ * reencrypt-secrets`, for a module whose own command of that name stands in for it (issue #3721).
+ */
+export interface SecretReencryptionCommandPort {
+  /** Takes the command's arguments, prints its report and answers its exit code. */
+  run(context: {
+    readonly argv: readonly string[];
+    readonly out: (line: string) => void;
+    readonly err: (line: string) => void;
+  }): Promise<number>;
+}
+
+/**
  * Container name: `settingWriteValidatorRegistry`. Owner: `settings`.
  *
  * An ordinary registration rather than a gated port, because it is a

@@ -98,6 +98,7 @@ function bellEntry(rc: ReturnCase, alert: ReimbursementAlert, date: string, admi
     kind: REIMBURSEMENT_BELL_KIND,
     subjectType: 'return_case',
     subjectId: rc.id,
+    sourceModuleId: 'returns',
     title: alert === 'overdue' ? `Refund overdue: return ${reference}` : `Refund due soon: return ${reference}`,
     body: alert === 'overdue' ? `The consumer had to be refunded by ${date}.` : `The consumer has to be refunded by ${date}.`,
     linkPath: `/returns/${rc.id}`,

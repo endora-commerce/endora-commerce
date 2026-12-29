@@ -1,11 +1,13 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, TriangleAlert } from 'lucide-react';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { ReorderControls } from '@endora-commerce/admin-kit/components';
-import { Badge, Button, FormField, Input, Select, Switch, Textarea } from '@endora-commerce/admin-kit/ui';
+import { LocalizedTextFields, ReorderControls, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
+import { Badge, Button, FormField, Select, Switch } from '@endora-commerce/admin-kit/ui';
 import {
   FORM_LAYOUT_TEXT_LIMITS,
+  LANGUAGE_FALLBACK,
   OPERATOR_KINDS,
+  pickOperatorText,
   type EffectiveText,
   type FormLayoutDetail,
   type FormLayoutLockReason,
@@ -13,7 +15,9 @@ import {
   type OperatorKind,
 } from '@endora-commerce/contracts';
 import {
+  TEXT_KINDS,
   codeLayerOf,
+  longLanguages,
   positionOf,
   resetKind,
   sameState,
@@ -30,7 +34,7 @@ import {
   rowStatusExplanations,
   rowStatusLabels,
 } from '../lib/form-layout-labels.js';
-import { LABEL_LANGUAGES, useLanguageName } from './localized-label.js';
+import { offerFor, withMember, withoutStatus, withText } from './localized-label.js';
 
 type Field = FormLayoutDetail['fields'][number];
 
@@ -65,6 +69,8 @@ export interface FormLayoutFieldRowProps {
   /** What was read: the operator's stored row as a state. */
   readonly stored: OperatorState;
   readonly issues: readonly FieldIssue[];
+  /** The languages a text is written in, as the page read them (issue #2599). */
+  readonly languageOffer: ContentLanguageOffer;
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly onChange: (next: OperatorState) => void;
@@ -109,11 +115,12 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
   const editable = model.editable;
   const t = useTranslation('custom_fields');
   const { t: translate, language: readerLanguage } = useTranslationContext();
-  const languageName = useLanguageName();
   const baseId = useId();
   const nameId = `${baseId}-name`;
   const panelId = `${baseId}-panel`;
   const { key, entry } = model;
+  /** The texts whose folded languages are open (issue #3775); kept while the row is folded itself. */
+  const [openTexts, setOpenTexts] = useState<ReadonlySet<TextKind>>(() => new Set());
 
   const lockOf = (kind: OperatorKind): FormLayoutLockReason | null => model.locks.find((lock) => lock.kind === kind)?.reason ?? null;
   const accepts = (kind: OperatorKind): boolean => model.accepts.includes(kind);
@@ -125,10 +132,18 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
     }
     return overrideCodeLabels.label(t, issue.code);
   };
+  /** A text's refusal at the languages it is about: a missing one is English's, a long one each that is too long. */
+  const textErrors = (kind: TextKind): Record<string, string> => {
+    const issue = issueOf(kind);
+    const text = issueText(issue);
+    if (issue === undefined || text === undefined) return {};
+    const long = issue.code === 'too-long' ? longLanguages(kind, state[TEXT_PROPERTY[kind]]) : [];
+    return Object.fromEntries((long.length > 0 ? long : [LANGUAGE_FALLBACK]).map((language) => [language, text]));
+  };
   const codeModule = (predicate: (values: Field['code'][number]['values']) => boolean): string | null =>
     entry?.code.find((layer) => predicate(layer.values))?.module ?? null;
   // A code layer's text is a key of its own module's bundle (FR-021).
-  const textOf = (text: EffectiveText): string => (text.source === 'code' ? translate(text.module, text.key) : (text.text[readerLanguage] ?? ''));
+  const textOf = (text: EffectiveText): string => (text.source === 'code' ? translate(text.module, text.key) : pickOperatorText(text.text, readerLanguage, null));
 
   const change = (next: OperatorState): void => props.onChange(next);
   const resetButton = (kind: OperatorKind): ReactNode => {
@@ -186,42 +201,36 @@ export function FormLayoutFieldRow(props: FormLayoutFieldRowProps): ReactNode {
   const textGroup = (kind: TextKind): ReactNode => {
     if (!accepts(kind)) return null;
     const property = TEXT_PROPERTY[kind];
-    const issue = issueOf(kind);
-    const errorId = `${baseId}-${kind}-error`;
+    // The languages' status line is said once, at the row's first text.
+    const all = offerFor(props.languageOffer, Object.keys(stored[property]));
+    const offer = TEXT_KINDS.find((text) => accepts(text.kind))?.kind === kind ? all : withoutStatus(all);
     const code = codeLayerOf(entry ?? undefined, kind);
-    const Control = kind === 'help' ? Textarea : Input;
     return (
       <fieldset key={kind} className="space-y-2">
         <legend className="text-sm font-medium">{t(`formLayout.input.texts.${kind}`)}</legend>
         {code !== null ? (
           <p className="text-xs text-muted-foreground">{t('formLayout.input.codeValue', { module: code.module, text: textOf(code.text) })}</p>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
-          {LABEL_LANGUAGES.map((language) => (
-            <FormField key={language} label={t(`formLayout.input.${kind}`, { language: languageName(language) })}>
-              {(control): ReactNode => (
-                <Control
-                  {...control}
-                  {...(kind === 'help' ? { rows: 2 } : {})}
-                  lang={language}
-                  value={state[property][language] ?? ''}
-                  readOnly={!editable}
-                  {...(issue === undefined
-                    ? {}
-                    : { 'aria-invalid': true as const, 'aria-describedby': [control['aria-describedby'], errorId].filter(Boolean).join(' ') })}
-                  onChange={(event: { target: { value: string } }): void =>
-                    change({ ...state, [property]: { ...state[property], [language]: event.target.value } })
-                  }
-                />
-              )}
-            </FormField>
-          ))}
-        </div>
-        {issue !== undefined ? (
-          <p id={errorId} className="text-sm text-destructive">
-            {issueText(issue)}
-          </p>
-        ) : null}
+        {offer === null ? null : (
+          <LocalizedTextFields
+            idBase={`${baseId}-${kind}`}
+            offer={offer}
+            source="translationLanguages"
+            values={state[property]}
+            onChange={(language, text): void => change({ ...state, [property]: withText(state[property], language, text) })}
+            fieldLabel={(language): string => t(`formLayout.input.${kind}`, { language })}
+            multiline={kind === 'help'}
+            disabled={!editable}
+            errors={textErrors(kind)}
+            // English is required, so it stays in view.
+            fold={{
+              name: t('formLayout.input.textOf', { kind: t(`formLayout.input.texts.${kind}`), field: model.label ?? model.slot?.label ?? key }),
+              open: openTexts.has(kind),
+              onOpenChange: (open): void => setOpenTexts((current) => withMember(current, kind, open)),
+              always: [LANGUAGE_FALLBACK],
+            }}
+          />
+        )}
         {resetButton(kind)}
       </fieldset>
     );

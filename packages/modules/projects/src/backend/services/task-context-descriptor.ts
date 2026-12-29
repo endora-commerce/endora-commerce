@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  pickLocalized,
+  pickOperatorText,
   type TranslationLanguage,
   type TaskContextDescription,
   type TaskContextDescriptor,
@@ -129,7 +129,7 @@ export function createProjectTaskContext(deps: {
         [roleId],
       )) as Array<{ name: Record<string, string>; default_name: string }>;
       // A Role deleted since is named by a dash, never by its id.
-      const name = role ? pickLocalized(role.name, language) || role.default_name : '—';
+      const name = role ? pickOperatorText(role.name, language, role.default_name) || role.default_name : '—';
       return translate('stageTasks.contextNote.responsibleRole', language, { role: name });
     },
   };

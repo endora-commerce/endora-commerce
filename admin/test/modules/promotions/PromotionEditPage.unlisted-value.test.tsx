@@ -60,7 +60,7 @@ async function renderEditor(): Promise<void> {
   getSpy.mockImplementation((path: string) => {
     if (path === `/api/v1/admin/promotions/${ID}`) return Promise.resolve({ data: PROMOTION });
     if (path.includes('/rule-targets/')) {
-      const items = path.endsWith('/organizations') ? [{ id: 'org-1', name: 'Acme', taxId: null }] : [];
+      const items = path.includes('/organizations') && !path.includes('ids=') ? [{ id: 'org-1', name: 'Acme', taxId: null }] : [];
       return Promise.resolve({ data: { items } });
     }
     return Promise.resolve({ data: [] });
@@ -101,7 +101,8 @@ beforeEach(() => {
 describe('PromotionEditPage — an organization the picker does not list', () => {
   it('is named as such, and a save keeps the condition', async () => {
     await renderEditor();
-    expect((await values()).textContent).toBe(CORE_EN['ruleBuilder.values.unlisted']);
+    const trigger = await values();
+    await waitFor(() => expect(trigger.textContent).toBe(CORE_EN['ruleBuilder.values.unlisted']));
     expect(await savedRule()).toEqual(PROMOTION.rule);
   });
 

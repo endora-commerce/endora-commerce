@@ -82,6 +82,7 @@ async function composeProductFeeds(): Promise<Composed> {
       register: (validator: { codes: readonly string[] }) =>
         validatedSettings.push(...validator.codes),
     },
+    secretReencryptionRegistry: { register: () => undefined },
   });
   const composed = composeModules(
     [{ id: 'product_feeds', version: '1.0.0', registerModule }],

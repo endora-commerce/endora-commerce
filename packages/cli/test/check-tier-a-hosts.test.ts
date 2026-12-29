@@ -92,6 +92,54 @@ describe('check:transaction-context over a package', () => {
   });
 });
 
+/* ----------------------------------------------------- query-builder-scope */
+
+describe('check:query-builder-scope over a package', () => {
+  const ENTITY = {
+    path: 'src/backend/entities/widget.entity.ts',
+    content: "@Entity({ tableName: 'widgets' })\n@OrgScoped()\nexport class Widget {}\n",
+  };
+  const reader = (body: string) => ({
+    path: 'src/backend/index.ts',
+    content: `export async function read(em: any) {\n${body}\n}\n`,
+  });
+
+  it('reports a builder over a scoped entity that takes no filters', () => {
+    const dir = fixture({
+      files: [MANIFEST, ENTITY, reader("  return em.createQueryBuilder(Widget, 'w').execute();")],
+    });
+
+    const result = only(dir, 'check:query-builder-scope');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings.map((finding) => finding.location)).toEqual(['src/backend/index.ts:2']);
+    expect(result.findings[0]?.message).toContain('applyFilters()');
+  });
+
+  it('says nothing of one that applies them, or that says what it is for', () => {
+    const dir = fixture({
+      files: [
+        MANIFEST,
+        ENTITY,
+        reader(
+          [
+            "  const qb = em.createQueryBuilder(Widget, 'w');",
+            '  await qb.applyFilters();',
+            '  // unfiltered-query-builder: the page a worker goes through.',
+            "  const all = await em.createQueryBuilder(Widget, 'w').execute();",
+            '  return [await qb.execute(), all];',
+          ].join('\n'),
+        ),
+      ],
+    });
+
+    const result = only(dir, 'check:query-builder-scope');
+
+    expect(result.verdict).toBe('ran');
+    expect(result.findings).toEqual([]);
+  });
+});
+
 /* ------------------------------------------------------- entity-decorators */
 
 describe('check:entity-decorators over a package (#1866)', () => {
