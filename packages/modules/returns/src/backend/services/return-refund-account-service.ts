@@ -70,15 +70,15 @@ export class ReturnRefundAccountService {
   async record(id: string, input: RecordRefundAccountRequest): Promise<void> {
     assertCaseId(id);
     const accountNumber = normalizeBankAccountNumber(input.accountNumber);
-    if (accountNumber === null) {
-      throw invalid('This is not a valid bank account number.', 'invalid_account_number');
-    }
     await this.deps.commandBus.run<void>({
       action: 'return_case.refund_account.record',
       objectType: 'return_case',
       objectId: id,
       run: async ({ em, actor }) => {
         const rc = await loadLocked(em, id);
+        if (accountNumber === null) {
+          throw invalid('This is not a valid bank account number.', 'invalid_account_number');
+        }
         if (rc.consumerWithdrawal !== true) {
           throw invalid('An account number is recorded only on a consumer withdrawal.', 'not_consumer_withdrawal');
         }
