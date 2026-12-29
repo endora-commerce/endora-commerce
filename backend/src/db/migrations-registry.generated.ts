@@ -307,6 +307,7 @@ import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus
 import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261227T170500InventorySharedVariantStock } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261227T234423InventoryStockSyncVariants } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261229T214526InventoryStockConsumption } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -906,6 +907,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20261222T140949InventoryStockSyncs),
   migration('inventory', Migration20261227T170500InventorySharedVariantStock),
   migration('inventory', Migration20261227T234423InventoryStockSyncVariants),
+  migration('inventory', Migration20261229T214526InventoryStockConsumption),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),

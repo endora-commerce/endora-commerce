@@ -15,6 +15,7 @@ import { DEFAULT_WAREHOUSE_ID, Warehouse } from '../entities/warehouse.entity.js
 import { StockSync } from '../entities/stock-sync.entity.js';
 import { countedRows, lockProductsForRun, perVariantProducts, switchToPerVariant, type PerVariantSwitch } from '../services/stock-scope.js';
 import type { StockLevelChange } from './stock-level.commands.js';
+import { recordStockSyncSource } from '../services/stock-run-ownership.js';
 
 /**
  * The full stock synchronisation's Commands (`specs/219-erp-stock-sync/`,
@@ -552,7 +553,9 @@ const PER_VARIANT = (alias: string): string =>
  *    gets its own; the variants of a product that was left out get 0 as well. Only `on_hand` is written.
  * 6. The allocations of 3. are released and their `reserved` taken off,
  *    relative to the locked row (FR-015, FR-016).
- * 7. The session is closed with its counts; the staged items go.
+ * 7. The session is closed with its counts; the staged items go. A run that names its source
+ *    system records it in `stock_sync_sources` for the warehouse (issue #3841). An allocation a
+ *    sent order already consumed is released by nobody: it is not `released_at is null` in 3.
  *
  * Audited when it changed a level or released an allocation (FR-021).
  */
@@ -813,6 +816,9 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         releasedAllocations,
         variantStock,
       });
+      // Issue #3841 — the source system now synchronises this warehouse: an allocation here of an
+      // order it confirmed is left to its runs, and not taken off the stock when the order is sent.
+      if (row.source_system !== null) await recordStockSyncSource(em, row.source_system, warehouseId, values.now);
 
       const change = (c: ChangedRow): StockLevelChange => ({
         productId: c.product_id,

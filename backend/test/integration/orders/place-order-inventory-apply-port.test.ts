@@ -153,6 +153,8 @@ describe('placeOrder — the stock reservation apply port, against a live transa
           reserveForPlacement: (em, input) => real.reservationApply.reserveForPlacement(em, input),
           releaseForOrderItems: (em, input) =>
             real.reservationApply.releaseForOrderItems(em, input),
+          consumeForOrderItems: (em, input) => real.reservationApply.consumeForOrderItems(em, input),
+          announceConsumed: (input) => real.reservationApply.announceConsumed(input),
           recordAllocationsForOrderItems: async (em, input) => {
             // Let the real write land first: the point is that a *committed*
             // statement would survive, so the failure has to land after one.

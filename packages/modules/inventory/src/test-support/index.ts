@@ -12,5 +12,8 @@
  * `stock_sync_items` is named beside it although it cascades from
  * `stock_syncs`: a cascade is a property of today's foreign keys, not a
  * guarantee, and the reset should not depend on it.
+ *
+ * `stock_sync_sources` (issue #3841) hangs off `warehouses` too: a source one file registered
+ * would leave the allocations of a later file's synced orders to a run that file never starts.
  */
-export const volatileTables: readonly string[] = ['stock_sync_items', 'stock_syncs'];
+export const volatileTables: readonly string[] = ['stock_sync_items', 'stock_syncs', 'stock_sync_sources'];
