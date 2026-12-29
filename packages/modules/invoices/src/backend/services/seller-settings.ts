@@ -81,29 +81,43 @@ export class SellerSettingsResolver {
       raw = {};
     }
 
-    const { seller } = readSeller(raw as Record<string, unknown>, taxId);
+    const { seller, fields } = readSeller(raw as Record<string, unknown>, taxId);
     if (!seller) {
       throw new HttpError(
         422,
         ERROR_CODES.INVOICE_SELLER_DATA_MISSING,
         'Seller VAT/NIP and company data must be configured before issuing invoices.',
-        { setting: 'invoices.seller.company_data' },
+        // One missing field is named (`errors.INVOICE_SELLER_DATA_MISSING.<field>`); more than
+        // one is the form left to fill in, and the general sentence says so (issue #3838).
+        {
+          setting: 'invoices.seller.company_data',
+          fields: [...fields],
+          ...(fields.length === 1 ? { code: snakeCase(fields[0]!) } : {}),
+        },
       );
     }
     return seller;
   }
 }
 
+/** `legalName` as the token `legal_name`. */
+const snakeCase = (field: string): string => field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
 /** The one rule for whether the seller may issue a document: the data, or what stands in the way. */
 function readSeller(
   raw: Record<string, unknown>,
   taxIdSetting: string,
-): { seller: SellerCompanyData | null; missing: ReadonlyArray<'tax_id' | 'company_data'> } {
+): { seller: SellerCompanyData | null; missing: ReadonlyArray<'tax_id' | 'company_data'>; fields: readonly string[] } {
   const taxId = taxIdSetting || raw['taxId'];
   const parsed = sellerCompanyDataSchema.safeParse({ ...raw, taxId });
   const refused = parsed.success ? [] : parsed.error.issues.map((issue) => issue.path[0]);
   const missing: Array<'tax_id' | 'company_data'> = [];
   if (!taxId || refused.includes('taxId')) missing.push('tax_id');
   if (!raw['legalName'] || refused.some((field) => field !== 'taxId')) missing.push('company_data');
-  return { seller: parsed.success && missing.length === 0 ? parsed.data : null, missing };
+  const fields = [
+    ...(missing.includes('tax_id') ? ['taxId'] : []),
+    ...(raw['legalName'] ? [] : ['legalName']),
+    ...refused.map(String).filter((field) => field !== 'taxId' && field !== 'legalName'),
+  ];
+  return { seller: parsed.success && missing.length === 0 ? parsed.data : null, missing, fields };
 }

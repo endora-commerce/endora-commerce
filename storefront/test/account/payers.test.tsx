@@ -81,6 +81,11 @@ const present = { isPresent: (id: string) => id === 'related_payers' };
 const absent = { isPresent: () => false };
 
 describe('Payers page (T076)', () => {
+  it('is not offered to a private person (#3822)', () => {
+    const personal = { ...me([], 'administrator'), organization: { id: 'org', isPersonal: true } };
+    expect(showsPayers(personal as never, present)).toBe(false);
+  });
+
   it('is offered while the module is present to an Administrator or a holder of a payer permission', () => {
     expect(showsPayers(me([], 'administrator') as never, present)).toBe(true);
     for (const code of ['related_payers.manage', 'related_payers.approve', 'related_payers.order_with_payer']) {

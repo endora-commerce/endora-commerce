@@ -4,6 +4,7 @@ import {
   isUuidShape,
   mfaResetBulkRequestSchema,
   mfaOrgPolicyRequestSchema,
+  type OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { orgInScope } from '@endora-commerce/platform/tenancy';
@@ -122,6 +123,8 @@ export async function registerMfaAdminRoutes(
 
 export interface MfaAdminOrgPolicyDeps {
   orgPolicyService: MfaOrgPolicyService;
+  /** `organizations`' published read: whether the organization the path names exists. */
+  organizations: Pick<OrganizationDetailsPort, 'countByIds'>;
   requireAdmin: RequireAdminFactory;
   resolveAdminActor: (req: FastifyRequest) => { adminUserId: string };
 }
@@ -158,7 +161,12 @@ export async function registerMfaAdminOrgPolicyRoutes(
       // a write that changes the *actor's* own authority, and this one changes
       // an organization's login policy while leaving `allowedOrganizationIds`
       // untouched. A scoped admin keeps the capability for its own assignments.
-      if (!(await orgInScope(organizationId))) {
+      // An organization that does not exist answers the same.
+      if (
+        !isUuidShape(organizationId) ||
+        !(await orgInScope(organizationId)) ||
+        (await deps.organizations.countByIds([organizationId])) === 0
+      ) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
       }
       const actor = resolveAdminActor(request).adminUserId;

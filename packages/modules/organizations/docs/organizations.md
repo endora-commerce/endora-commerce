@@ -770,6 +770,24 @@ storefront checkout, admin create on a customer's behalf, the API-key intake —
 and one-click buy is not offered while a default method is excluded. The
 refusal codes are in the `orders` module, *Method allow-lists at placement*.
 
+The warehouse list binds the order too. An order for the Organization takes its
+stock only from the warehouses of the order's sales channel that are on a
+non-empty list, whoever places it: the storefront checkout, one-click buy, an
+accepted quote, an administrator on the customer's behalf, the API-key intake.
+There is no exemption for administrators, as with the two method lists. The
+product page counts the same warehouses.
+
+- A list that names none of the channel's warehouses leaves nothing that tracks
+  stock to order there, a backorder included. The *Assigned warehouses* list on
+  the Organization's page warns about each such channel, before you save.
+- A product whose stock is not managed is sold as before.
+- A backorder is recorded against the first choice among the assigned
+  warehouses, and the fulfilment strategy *Defined order* passes over the others.
+- Orders already placed keep their reservations. A quote accepted before the
+  list was set follows it when it is ordered.
+
+See the `inventory` module, *Which warehouses an order takes stock from*.
+
 Admin endpoints:
 
 | Verb + Path | Purpose |

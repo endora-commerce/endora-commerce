@@ -238,6 +238,12 @@ export const returnCaseItemSchema = z.object({
    * parcel: the buyer's page says one fixed sentence for it.
    */
   deduction: returnCaseItemDeductionSchema.optional(),
+  /**
+   * Issue #905 — on a return line whose refund an earlier complaint lowered: by how much, and the
+   * complaints of the order line settled with money before (`ReturnCaseSummary.reference`). The
+   * buyer's view only.
+   */
+  earlierComplaints: z.object({ amount: z.number().finite().positive(), references: z.array(z.string()).min(1) }).optional(),
 });
 export type ReturnCaseItemDto = z.infer<typeof returnCaseItemSchema>;
 
@@ -274,6 +280,23 @@ export const returnCaseSummarySchema = z.object({
    * are expected to refund. Absent when that is nothing. The settlement decides the amount.
    */
   expectedRefundAmount: z.number().finite().positive().optional(),
+  /**
+   * Issue #905 — on an open withdrawal of a consumer that is not settled: the shop has received nothing for
+   * the order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
+   */
+  nothingOwed: z.literal(true).optional(),
+  /**
+   * Issue #905 — on a settled case, when part or all of `totalRefundAmount` was not given back but
+   * lowered what the customer has to pay for the order (`amount_due`) or their debt on a credit
+   * limit (`debt`). `givenBack` is the rest: paid out, or a credit; `0` when nothing was.
+   */
+  refundLowered: z
+    .object({
+      amount: z.number().finite().positive(),
+      what: z.enum(['amount_due', 'debt']),
+      givenBack: z.number().finite().nonnegative(),
+    })
+    .optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema,
   /**
@@ -547,6 +570,11 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   goodsStatement: z
     .object({ at: isoDateTimeSchema, notExpected: z.boolean(), reason: z.string(), by: z.string().nullable() })
     .nullable(),
+  /**
+   * The shop has received no money for the order, so `state` is `null` and no deadline runs. Money
+   * that arrives later brings it back, with the same `dueAt`.
+   */
+  nothingOwed: z.literal(true).optional(),
   /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
   // `reason` is empty once the customer's personal data was erased.
   excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
@@ -689,6 +717,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   consumerWithdrawal: z.boolean().nullable(),
   /** Issue #3722 — set when an operator marked the return as a consumer's withdrawal. The operator's view only. */
   withdrawalMark: consumerWithdrawalMarkSchema.optional(),
+  /** Issue #905 — the IANA zone the shop counts this case's periods in, to show its dates in. Admin view only. */
+  timeZone: z.string().optional(),
   /**
    * Issue #2787 — the operator marked the case *Parcel refused — never
    * delivered*: a return whose goods never reached the buyer. Settable until
@@ -842,6 +872,8 @@ export const withdrawalAvailabilitySchema = z.object({
   periodStartsAt: isoDateTimeSchema.nullable(),
   /** The end of the statutory 14 days; `null` while they have not started. */
   periodEndsAt: isoDateTimeSchema.nullable(),
+  /** The end of the shop's own longer return period; `null` while it has not started, or when it is no longer than the statutory one. */
+  shopPeriodEndsAt: isoDateTimeSchema.nullable(),
   /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
   availableUntil: isoDateTimeSchema.nullable(),
   /** The IANA zone the period is counted in: the dates above, and the receipt, are shown in it. */
@@ -850,7 +882,14 @@ export const withdrawalAvailabilitySchema = z.object({
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
-  lines: z.array(returnableLineSchema),
+  lines: z.array(
+    returnableLineSchema.extend({
+      /** Units in a complaint that is not settled yet: the shop has to be asked about them. */
+      underComplaintQty: z.number().int().positive().optional(),
+      /** Units whose whole price a complaint already gave back. */
+      refundedQty: z.number().int().positive().optional(),
+    }),
+  ),
   /** What the account already withdrew from, the newest first; a cancelled one too. */
   sent: z.array(sentWithdrawalSchema).optional(),
 });
@@ -1352,6 +1391,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   correctionToIssue: z.literal(true).optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
   reimbursement: returnReimbursementSchema.optional(),
+  /** The IANA zone `reimbursement.dueAt` is counted and shown in; present exactly when `reimbursement` is. */
+  timeZone: z.string().optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1586,6 +1627,11 @@ export const settlementPrefillSchema = z.object({
    * (`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED`).
    */
   resolutionOptions: z.array(resolutionTypeSchema),
+  /**
+   * Issue #905 — on an open complaint about the last products of an order the consumer has otherwise
+   * withdrawn from: what they paid for delivery and the surcharge. A complaint gives back neither.
+   */
+  chargesNotReturned: z.object({ delivery: z.number().finite(), surcharge: z.number().finite() }).optional(),
   /** The resolution the form starts on (issue #905): `refund`. */
   defaultResolution: resolutionTypeSchema,
   /**
@@ -1613,6 +1659,11 @@ export const settlementPrefillSchema = z.object({
       productName: z.string(),
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
+      /**
+       * Issue #905 — the most that may be approved, where it is more than the default: a consumer
+       * withdraws from units whose price was reduced, and the default leaves the reduction out.
+       */
+      maxRefundAmount: z.number().finite().optional(),
       approvedRefundAmount: z.number().finite(),
       /**
        * Issue #921 — on an open return: the complaints of the same order line that

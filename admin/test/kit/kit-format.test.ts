@@ -32,6 +32,11 @@ describe('kit — formatDate / formatDateTime', () => {
     }
   });
 
+  it('shows a moment in the zone asked for, and names it', () => {
+    expect(formatDateTime('2026-11-15T22:59:59.999Z', 'en', 'Europe/Warsaw')).toMatch(/^Nov 15, 2026, 11:59.PM \(Europe\/Warsaw\)$/);
+    expect(formatDateTime('2026-11-15T23:00:00.000Z', 'en', 'Europe/Warsaw')).toMatch(/^Nov 16, 2026, 12:00.AM \(Europe\/Warsaw\)$/);
+  });
+
   it('writes the dash for nothing and gives back what is not a date', () => {
     expect(formatDate(null, 'en')).toBe('—');
     expect(formatDate(undefined, 'en')).toBe('—');

@@ -129,6 +129,7 @@ describe('905 — the withdrawal function', () => {
       const done = dataOf<WithdrawalAvailability>(await read((await order()).orderId));
       expect(done.available).toBe(true);
       expect(done.periodEndsAt).not.toBeNull();
+      expect(done.shopPeriodEndsAt).toBeNull();
       expect(done.lines.map((l) => l.remainingReturnableQty)).toEqual(expect.arrayContaining([3, 1]));
     });
 

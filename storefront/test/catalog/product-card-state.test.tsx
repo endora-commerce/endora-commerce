@@ -17,7 +17,7 @@ let closed = true;
 let failures = 0;
 let sessionReadFails = false;
 let calls: Array<{ path: string; cookie: string | null }> = [];
-/** The buyer's default list: item ids by product. */
+/** The buyer's default list: item ids by product and variant. */
 let onList = new Map<string, string>();
 
 vi.mock('../../lib/session', () => ({
@@ -36,7 +36,8 @@ vi.mock('../../lib/server-context', () => ({
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../lib/shoppingListMembership', () => ({
   invalidateShoppingListMembership: () => undefined,
-  loadShoppingListMembership: async () => ({ listId: null, byProduct: onList }),
+  loadShoppingListMembership: async () => ({ listId: null, byLine: onList }),
+  membershipKey: (productId: string, variantId?: string) => `${productId}|${variantId ?? ''}`,
 }));
 vi.mock('../../lib/actions/shoppingList', () => ({}));
 
@@ -158,10 +159,16 @@ describe('the card', () => {
     expect(link?.getAttribute('aria-label')).toBe('Choose a variant: Drill');
   });
 
-  it('still takes a product sold in variants off the list (#3558)', async () => {
-    onList = new Map([['p-1', 'item-1']]);
+  it('marks a product that is on the list', async () => {
+    onList = new Map([['p-1|', 'item-1']]);
+    await card();
+    expect(host.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers nothing to save or remove for a product sold in variants, whatever is on the list (#3842)', async () => {
+    onList = new Map([['p-1|', 'item-1'], ['p-1|v-red', 'item-2']]);
     await card(true);
-    expect([...host.querySelectorAll('button')].map((button) => button.getAttribute('aria-pressed'))).toEqual(['true']);
+    expect(buttons()).toBe(0);
   });
 
   it('asks again after a failed read, and then shows the right buttons on the same page', async () => {

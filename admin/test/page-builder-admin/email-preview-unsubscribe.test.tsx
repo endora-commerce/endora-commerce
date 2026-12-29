@@ -46,7 +46,7 @@ function canvasEmbedOf(builderContext?: 'email' | 'newsletter'): string {
 describe('the e-mail editor preview and the Unsubscribe link (issue #862)', () => {
   it('shows no Unsubscribe link in a transactional template preview', () => {
     const html = previewOf('email');
-    expect(html).toContain('You are receiving this email because of activity related to your account.');
+    expect(html).toContain('This is an automatic message from our store.');
     expect(html).not.toContain('Unsubscribe');
     expect(html).not.toContain(SAMPLE_URL);
   });
@@ -59,7 +59,7 @@ describe('the e-mail editor preview and the Unsubscribe link (issue #862)', () =
 
   it('shows no Unsubscribe link in a transactional canvas embed, which is the default', () => {
     for (const html of [canvasEmbedOf(), canvasEmbedOf('email')]) {
-      expect(html).toContain('You are receiving this email because of activity related to your account.');
+      expect(html).toContain('This is an automatic message from our store.');
       expect(html).not.toContain('Unsubscribe');
     }
   });

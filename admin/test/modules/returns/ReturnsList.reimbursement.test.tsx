@@ -61,6 +61,7 @@ const OVERDUE = {
   id: 'bbbbbbbb-0000-4000-8000-000000000002',
   reference: '#BBBBBBBB',
   reimbursement: { state: 'overdue', dueAt: '2026-11-15T22:59:59.999Z', pastDue: true },
+  timeZone: 'Europe/Warsaw',
 };
 
 let noneReturnable = false;
@@ -115,6 +116,7 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     await renderList();
     const row = (reference: string) => within(screen.getAllByRole('link', { name: reference })[0]!.closest('tr')!);
     expect(row('#BBBBBBBB').getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+    expect(row('#BBBBBBBB').getByText(/^Nov 15, 2026, 11:59.PM \(Europe\/Warsaw\)$/)).toBeInTheDocument();
     expect(row('#AAAAAAAA').queryByText(returnsEn['reimbursement.state.overdue'])).toBeNull();
   });
 

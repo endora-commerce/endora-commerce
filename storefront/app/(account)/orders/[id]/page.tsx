@@ -26,7 +26,7 @@ import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
 import { tForLocale } from '../../../../lib/i18n/messages';
-import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
+import { paymentJustReceived, resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { OrderDeliveryAndPayment } from '../../../../components/orders/OrderDeliveryAndPayment';
@@ -264,6 +264,11 @@ export default async function OrderConfirmationPage({
       />
 
       {paymentNotice ? <p className="b2b-auth__hint">{t(paymentNotice)}</p> : null}
+      {!isTerminal && paymentJustReceived(paymentReturn, order.paymentStatus) ? (
+        <p className="b2b-auth__success" role="status">
+          {t('orders.paymentReturn.paid')}
+        </p>
+      ) : null}
 
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />

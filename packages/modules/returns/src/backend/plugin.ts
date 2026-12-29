@@ -327,6 +327,7 @@ export function returnsModule(
     graphService,
     transitions,
     adminUsers: options.adminUsers,
+    resolveTimeZone,
     parties: { customers: options.customers, organizations: options.organizationDetails },
   });
   const listViewService = new ReturnListViewService(emFactory, options.log);

@@ -20,6 +20,8 @@ export interface ShippingEmailContext {
   /** Flat surcharge (`price`) applied for this method, in the order currency. */
   cost: number;
   currency: string;
+  /** The e-mail's language, for the amount (issue #3822); absent, `12.00 PLN`. */
+  language?: string;
 }
 
 /**

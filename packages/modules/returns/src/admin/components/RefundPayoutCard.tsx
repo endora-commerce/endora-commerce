@@ -14,12 +14,14 @@ export function RefundPayoutCard({
   caseId,
   payout,
   currency,
+  timeZone,
   canWrite,
   onChanged,
 }: {
   caseId: string;
   payout: ReturnRefundPayout;
   currency: string;
+  timeZone?: string | undefined;
   canWrite: boolean;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
@@ -58,7 +60,7 @@ export function RefundPayoutCard({
             ? tr('detail.refundPayout.due', { amount })
             : tr(by ? 'detail.refundPayout.paidOutBy' : 'detail.refundPayout.paidOut', {
                 amount,
-                at: formatDateTime(paidOutAt, language),
+                at: formatDateTime(paidOutAt, language, timeZone),
                 by: by ?? '',
               })}
         </p>

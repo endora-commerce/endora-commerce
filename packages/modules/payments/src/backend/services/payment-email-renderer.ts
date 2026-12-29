@@ -8,7 +8,7 @@
  * E-mail bodies are plain text (see Mailer.MailerSendInput.text), so a renderer
  * is a `(ctx) => string` builder rather than a React component.
  */
-import type { PaymentEmailContext } from '@endora-commerce/contracts';
+import { formatEmailMoney, type PaymentEmailContext } from '@endora-commerce/contracts';
 
 /**
  * `PaymentEmailContext` moved to `@endora-commerce/contracts` in feature 075's Phase P —
@@ -21,7 +21,7 @@ export type PaymentEmailRenderer = (ctx: PaymentEmailContext) => string;
 
 export const defaultPaymentEmailRenderer: PaymentEmailRenderer = (ctx) => {
   const surcharge =
-    ctx.additionalPrice > 0 ? ` (+${ctx.additionalPrice.toFixed(2)} ${ctx.currency})` : '';
+    ctx.additionalPrice > 0 ? ` (+${formatEmailMoney(ctx.additionalPrice, ctx.currency, ctx.language)})` : '';
   return `${ctx.name}${surcharge}`;
 };
 

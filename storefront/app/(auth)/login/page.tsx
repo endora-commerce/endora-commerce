@@ -8,7 +8,9 @@ import {
   setCartMergeFlash,
   setMfaChallengeCookie,
   setMfaSetupTicketCookie,
+  readSignInEmailFlash,
   setSessionCookie,
+  setSignInEmailFlash,
 } from '../../../lib/session';
 import { Hook } from '../../../components/Hook';
 import { SocialLoginButtons } from '../../../components/SocialLoginButtons';
@@ -65,6 +67,8 @@ export default async function LoginPage({
   // code (the federated callback's own sentences excepted, which are looked up,
   // never printed) and is shown translated; anything else as the failure.
   const error = signInErrorMessage(params.error, locale);
+  // Issue #3822 — a refused sign-in keeps the address, never the password.
+  const typedEmail = error ? await readSignInEmailFlash() : '';
   // The middleware sends an anonymous visitor of a store closed to them here.
   // Shown only while the store is closed, so a stale link cannot claim it is.
   const signInRequired = params.reason === SIGN_IN_REQUIRED_REASON && !anonymousAccess;
@@ -96,7 +100,7 @@ export default async function LoginPage({
           <input type="hidden" name="next" value={nextPath} />
           <div className="b2b-auth__field">
             <label htmlFor="login-email">{t('auth.field.email')}</label>
-            <input id="login-email" name="email" type="email" required autoComplete="email" placeholder=" " />
+            <input id="login-email" name="email" type="email" required autoComplete="email" placeholder=" " defaultValue={typedEmail} />
           </div>
           <div className="b2b-auth__field">
             <label htmlFor="login-password">{t('auth.field.password')}</label>
@@ -163,6 +167,7 @@ async function loginAction(formData: FormData): Promise<void> {
   try {
     result = await loginCustomer({ email, password }, ctx);
   } catch (err) {
+    await setSignInEmailFlash(email);
     // Issue #745 — a code travels, never the backend's sentence.
     return await localeRedirect(`/login?error=${signInErrorParam(err, 'LOGIN_FAILED')}&next=${encodeURIComponent(next)}`);
   }
@@ -199,6 +204,7 @@ async function loginAction(formData: FormData): Promise<void> {
     );
   }
   await setSessionCookie(result.sessionCookieValue);
+  await setSignInEmailFlash(null);
   // Feature 037 — when the login carried an anonymous cart and the
   // backend's merge had an observable effect, write a short-lived flash
   // cookie so the next page render can show the confirmation toast.

@@ -67,7 +67,11 @@ export const commerce = defineMessages({
     'commerce.cart.line.update': 'Update',
     'commerce.cart.line.saving': 'Saving…',
     'commerce.cart.line.saved': 'Saved',
-    'commerce.cart.line.unavailable.outOfStock': 'Out of stock.',
+    'commerce.cart.line.unavailable.outOfStock': 'Out of stock. Remove this line to place the order.',
+    'commerce.cart.line.unavailable.insufficientStock':
+      'Not available in this quantity. Reduce the quantity to place the order.',
+    'commerce.cart.line.unavailable.insufficientStockCount':
+      'You can order at most {count} pcs now. Reduce the quantity to place the order.',
     'commerce.cart.line.unavailable.notPurchasable': 'No longer available.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Pricing unavailable for your account.',
     'commerce.cart.line.unavailable.variantRequired':
@@ -429,6 +433,8 @@ export const commerce = defineMessages({
       'The order now costs {total}, more than the checkout showed, so it was not placed. Check the summary and place it again if the new price is right for you.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.errorFigures.STOCK_UNAVAILABLE':
+      'Product {sku} is not available in the quantity ordered. Reduce the quantity or remove the product from the order.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'The chosen variant of product {sku} is no longer available. Open the product page and choose another one.',
     'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
@@ -545,7 +551,11 @@ export const commerce = defineMessages({
     'commerce.cart.line.update': 'Zaktualizuj',
     'commerce.cart.line.saving': 'Zapisywanie…',
     'commerce.cart.line.saved': 'Zapisano',
-    'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie.',
+    'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie. Usuń tę pozycję, aby złożyć zamówienie.',
+    'commerce.cart.line.unavailable.insufficientStock':
+      'Produkt nie jest dostępny w tej ilości. Zmniejsz ilość, aby złożyć zamówienie.',
+    'commerce.cart.line.unavailable.insufficientStockCount':
+      'Teraz możesz zamówić najwyżej {count} szt. Zmniejsz ilość, aby złożyć zamówienie.',
     'commerce.cart.line.unavailable.notPurchasable': 'Produkt nie jest już dostępny.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Brak ceny dla Twojego konta.',
     'commerce.cart.line.unavailable.variantRequired':
@@ -893,6 +903,8 @@ export const commerce = defineMessages({
       'Zamówienie kosztuje teraz {total}, czyli więcej, niż pokazywała kasa, więc nie zostało złożone. Sprawdź podsumowanie i złóż je ponownie, jeśli nowa cena ci odpowiada.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.errorFigures.STOCK_UNAVAILABLE':
+      'Produkt {sku} nie jest dostępny w zamówionej ilości. Zmniejsz ilość albo usuń produkt z zamówienia.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
     'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
@@ -904,7 +916,7 @@ export const commerce = defineMessages({
     'commerce.error.CREDIT_LIMIT_NOT_GRANTED':
       'Twoja organizacja nie ma limitu kredytowego. Wybierz inną metodę płatności.',
     'commerce.error.CURRENCY_MISMATCH':
-      'Limit kupiecki jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.',
+      'Limit kredytowy jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kredytowy w tej walucie.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'Ten adres nie należy do Twojej organizacji. Wybierz jeden z zapisanych adresów organizacji albo dodaj nowy.',
     'commerce.error.ORDER_BILLING_TAX_ID_INVALID':
