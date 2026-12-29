@@ -68,6 +68,9 @@ so; the page of the organization's carts lists them all.
 `carts` owns the table `cart_approval_limits` (`@OrgScoped`, one row per organization).
 `CartApprovalLimitService.approvalWithin` values a cart through the chain placement prices by
 (`currentCartLinePrices`), the promotions of the cart read and the one VAT method.
+A change the system makes to an approved cart is valued before its transaction opens
+(`valuationOf`); a cart whose contents differ once it is locked is valued again. A cart that
+cannot be valued keeps its approval state.
 `CartPlacementApplyPort.judgeApproval` replaces `awaitsApproval`, which stays and is deprecated: it
 also answers the automatic approval, which `closeForOrder` writes to the cart's history.
 

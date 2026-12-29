@@ -16,6 +16,7 @@ import type {
   CartQueryPort,
   CartReadPort,
   CartWritePort,
+  CatalogGalleryPort,
   CatalogProductAvailabilityPort,
   CatalogProductUrlKeyReadPort,
   CatalogProductReadPort,
@@ -520,6 +521,8 @@ export function registerModule(ctx: ModuleContext): void {
       catalogAvailability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
       // Feature 163 (T113a, R28) — basket and up-sell links use the effective key.
       catalogUrlKeys: lazyPort<CatalogProductUrlKeyReadPort>(ctx, 'catalogProductUrlKeyReadPort'),
+      // Issue #3799 — the picture of each line.
+      catalogGallery: lazyPort<CatalogGalleryPort>(ctx, 'galleryService'),
       cartUpsellService: new CartUpsellService(
         emFactory,
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),

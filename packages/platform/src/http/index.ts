@@ -51,6 +51,8 @@ import './log-masked-parameters-option.js';
 import './response-language.js';
 // And for `request.responseMessage()` (issue #2143).
 import './response-messages.js';
+// The `config.request` route option (issue #3432).
+import './request-shapes.js';
 
 export { HttpError } from './error-envelope.js';
 // Also carries the `adminGuard` route option, the way the imports above carry theirs.

@@ -145,7 +145,7 @@ export async function registerCmsAdminRoutes(
     return { data: await deps.footerPagesService.read(salesChannelId) };
   });
 
-  app.put('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireWrite }, async (request) => {
+  app.put('/api/v1/admin/cms/footer-pages/:salesChannelId', { preHandler: requireWrite, config: { request: { body: putCmsFooterPagesRequestSchema } } }, async (request) => {
     const { salesChannelId } = request.params as { salesChannelId: string };
     const body = putCmsFooterPagesRequestSchema.parse(request.body);
     return { data: await deps.footerPagesService.update(salesChannelId, body) };

@@ -67,6 +67,8 @@ export interface CartItem {
   productSlug?: string | null;
   /** Feature 027 — surfaced above the name for buyer reference. */
   productSku?: string | null;
+  /** Issue #3799 — the product's picture; `null` when it has none, absent on an older backend. */
+  productThumbnailUrl?: string | null;
   /** Issue #3558 — the variant's own SKU and label; `null` without a variant. */
   variantSku?: string | null;
   variantLabel?: string | null;

@@ -113,7 +113,7 @@ async function addLineAndSubmit(): Promise<void> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue('10.00'),
   );
   const submit = screen.getByText('rfqCreate.submit');
   await waitFor(() => expect(submit).not.toBeDisabled());

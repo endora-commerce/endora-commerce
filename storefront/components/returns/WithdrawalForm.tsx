@@ -45,8 +45,8 @@ export function WithdrawalUnavailable({
       </p>
       {reason === 'not_consumer' && (contact?.email || contact?.phone) ? (
         <p className="flex flex-wrap gap-x-4 gap-y-1">
-          {contact.email ? <a href={`mailto:${contact.email}`}>{contact.email}</a> : null}
-          {contact.phone ? <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`}>{contact.phone}</a> : null}
+          {contact.email ? <a href={`mailto:${contact.email}`} className="b2b-account__link">{contact.email}</a> : null}
+          {contact.phone ? <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`} className="b2b-account__link">{contact.phone}</a> : null}
         </p>
       ) : null}
       <p className="flex flex-wrap gap-2">

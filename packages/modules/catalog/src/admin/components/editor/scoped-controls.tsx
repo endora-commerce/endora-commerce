@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Input, Select, Textarea } from '@endora-commerce/admin-kit/ui';
+import { Input, Select, Textarea, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import type { ScopedFieldControlProps } from '@endora-commerce/admin-kit/components';
 
 /**
@@ -111,12 +111,26 @@ export function NumberControl({
   min,
   integer = true,
 }: ScopedFieldControlProps<number> & { min?: number; integer?: boolean }): ReactNode {
+  if (!integer) {
+    return (
+      <DecimalInput
+        {...inputProps}
+        {...(min === undefined ? {} : { min })}
+        readOnly={readOnly}
+        value={value}
+        onValueChange={(text, readable): void => {
+          // The editor's save goes to a field that holds something else.
+          if (readable) onChange(text === '' ? null : Number(text));
+        }}
+      />
+    );
+  }
   return (
     <Input
       {...inputProps}
       type="number"
-      inputMode={integer ? 'numeric' : 'decimal'}
-      step={integer ? 1 : 'any'}
+      inputMode="numeric"
+      step={1}
       min={min}
       readOnly={readOnly}
       value={value === null ? '' : String(value)}

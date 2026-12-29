@@ -6,7 +6,11 @@ import { manifest } from '../manifest.js';
 describe('the product_reviews manifest', () => {
   it('is switchable and off on a fresh install (FR-001, FR-002)', () => {
     expect(manifest.id).toBe('product_reviews');
-    expect(manifest.activation).toEqual({ settingCode: PRODUCT_REVIEWS_SETTING_CODES.ENABLED, default: false });
+    expect(manifest.activation).toEqual({
+      settingCode: PRODUCT_REVIEWS_SETTING_CODES.ENABLED,
+      default: false,
+      keepsPersonalDataWhileOff: true,
+    });
   });
 
   it('binds only owners no operator can switch off (research R-2)', () => {

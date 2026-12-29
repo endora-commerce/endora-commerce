@@ -14,9 +14,15 @@ import {
  * canonical entry point is represented.
  */
 
+interface Operation {
+  parameters?: { name: string; in: string }[];
+  requestBody?: { required: boolean; content: { 'application/json': { schema: Record<string, unknown> } } };
+  'x-request-described'?: false;
+}
+
 interface OpenApi {
   openapi: string;
-  paths: Record<string, unknown>;
+  paths: Record<string, Record<string, Operation>>;
 }
 
 const REQUIRED_PATHS = [
@@ -64,5 +70,46 @@ describe('GET /api/v1/_openapi.json — module coverage', () => {
       );
       expect(matched, `expected ${required} (or a prefix) in OpenAPI paths`).toBe(true);
     }
+  });
+
+  // Issue #3432 — an ERP is connected from this document.
+  it('says what every route of the external API accepts', () => {
+    const external = Object.entries(doc.paths).filter(([path]) => path.startsWith('/api/v1/external/'));
+    const operations = external.flatMap(([path, item]) =>
+      Object.entries(item).map(([method, operation]) => ({ route: `${method.toUpperCase()} ${path}`, operation })),
+    );
+    expect(operations.length).toBeGreaterThan(8);
+    expect(operations.filter(({ operation }) => operation['x-request-described'] === false).map(({ route }) => route)).toEqual([]);
+    expect(
+      operations.filter(({ route, operation }) => /^(POST|PUT|PATCH)/.test(route) && !operation.requestBody).map(({ route }) => route),
+    ).toEqual([]);
+  });
+
+  it('publishes the order an ERP places and the parameters of the product list', () => {
+    expect(doc.paths['/api/v1/external/orders']!['post']!.requestBody).toMatchObject({
+      required: true,
+      content: { 'application/json': { schema: { type: 'object', properties: { lines: { type: 'array' } } } } },
+    });
+    expect(doc.paths['/api/v1/external/catalog/products']!['get']!.parameters!.map(({ name }) => name)).toEqual([
+      'limit',
+      'cursor',
+      'changedSince',
+      'categorySlug',
+      'q',
+    ]);
+  });
+
+  it('writes no default and no example of a schema out', () => {
+    const found: string[] = [];
+    const visit = (node: unknown, at: string): void => {
+      if (typeof node !== 'object' || node === null) return;
+      // A property may be called `default`; the keyword stands beside a type and is no schema itself.
+      for (const [key, value] of Object.entries(node)) {
+        if ((key === 'default' || key === 'examples') && !at.endsWith('.properties')) found.push(`${at}.${key}`);
+        visit(value, `${at}.${key}`);
+      }
+    };
+    visit(doc.paths, '');
+    expect(found).toEqual([]);
   });
 });
