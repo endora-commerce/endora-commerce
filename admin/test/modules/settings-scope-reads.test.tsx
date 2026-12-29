@@ -221,6 +221,7 @@ describe('Feed category mapping', () => {
 describe('PWA settings', () => {
   const config = (appName: string): unknown => ({
     salesChannelId: null,
+    channelsWithOwnValues: [],
     appName,
     shortName: 'S',
     themeColor: '#1d4ed8',
@@ -244,6 +245,21 @@ describe('PWA settings', () => {
   };
   const appName = (): HTMLElement | null => screen.queryByRole('textbox', { name: bundles.pwa['settings.field.appName']! });
   const save = (): HTMLElement | null => screen.queryByRole('button', { name: bundles.pwa['settings.save']! });
+
+  // Issue #3849 — *Global* names the channels a global save leaves alone; a channel says which it is.
+  it('says which channels have settings of their own', async () => {
+    mount(<PwaPage />, 'pwa');
+    await (await ask('/pwa/config')).answer({ ...(config('All shops') as object), channelsWithOwnValues: [B] });
+    expect(await screen.findByText(bundles.pwa['settings.scope.channelsOwn']!.replace('{channels}', 'Shop B'))).toBeTruthy();
+
+    await scope(B);
+    await (await ask('/pwa/config')).answer({ ...(config('Shop of B') as object), channelsWithOwnValues: [B] });
+    expect(screen.getByText(bundles.pwa['settings.scope.channelOwn']!)).toBeTruthy();
+
+    await scope(A);
+    await (await ask('/pwa/config')).answer({ ...(config('All shops') as object), channelsWithOwnValues: [B] });
+    expect(screen.getByText(bundles.pwa['settings.scope.channelInherits']!)).toBeTruthy();
+  });
 
   it('offers no form, and no Save, before the chosen channel’s settings are there', async () => {
     mount(<PwaPage />, 'pwa');
