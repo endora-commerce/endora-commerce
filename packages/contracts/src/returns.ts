@@ -708,6 +708,13 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * case is not authorized — and on the buyer's view, which names no operator.
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /**
+   * Issue #3791 — who filed the case and for which organization, within the reader's reach. `null`
+   * for a guest, an erased account and one the reader may not see. The operator's view only.
+   */
+  customer: z.object({ id: uuidSchema, name: z.string() }).nullable().optional(),
+  /** `hasPage`: whether the admin still has a page for it; a deleted organization has none. */
+  organization: z.object({ id: uuidSchema, name: z.string(), hasPage: z.boolean() }).nullable().optional(),
   // --- 180 phase B (contracts/admin-api.md §B2) ---
   /** The purchase as the customer stated it; `null` on order cases. */
   purchase: z.object({ proofNumber: z.string().nullable(), date: calendarDateSchema }).nullable(),
