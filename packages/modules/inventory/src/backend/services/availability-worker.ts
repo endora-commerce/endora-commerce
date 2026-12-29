@@ -12,6 +12,7 @@ import { sendBackInStockEmail } from './back-in-stock-email.js';
 import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { countedRows, productStockMode } from './stock-scope.js';
+import { cancelRequestsOfDeletedVariants } from './retired-variants.js';
 
 export interface AdjustedPayload {
   productId: string;
@@ -38,11 +39,18 @@ export interface AdjustedPayload {
  *      template in the subscription's channel and language (issue #1256),
  *      through `transactional_emails`' `templateEmailPort`.
  *   3. Marks the notification consumed (`status = 'notified'`, `notifiedAt = now`)
- *      inside one flush so a worker crash mid-batch doesn't double-send (the
+ *      right after its message, so a worker crash mid-batch doesn't double-send (the
  *      next run re-loads only un-notified rows). A subscriber with no address
  *      left is closed as `cancelled` instead — what
  *      `AvailabilityNotificationService.processRestockedFanOut` writes too
  *      (issue #1291).
+ *
+ * A request for a variant the product no longer has is cancelled, without a message (issue
+ * #3793). Each request is read again right before its message and sent only while it is still
+ * queued, so a request the clean-up of a deleted variant cancelled before that is never sent. No
+ * transaction is open while the mail server answers; a request cancelled during the send is then
+ * recorded notified, because its message did go out. Two workers telling the same product at once
+ * may still both send, as before.
  *
  * Production composition can swap synchronous dispatch for a BullMQ job
  * by binding a queue producer to the same method signature.
@@ -122,9 +130,23 @@ export class AvailabilityWorker {
       return { notified: 0 };
     }
 
+    // Issue #3793 — whoever waits for a variant the product no longer has is not told; the request
+    // is closed. `catalog` lists a variant deleted with its product too, but that product is
+    // answered above.
+    let waiting = subscriptions;
+    if (subscriptions.some((sub) => sub.variantId)) {
+      const live = new Set((await this.catalogProducts.listVariantsByProductIds([input.productId])).map((variant) => variant.id));
+      const gone = [...new Set(subscriptions.flatMap((sub) => (sub.variantId && !live.has(sub.variantId) ? [sub.variantId] : [])))];
+      if (gone.length > 0) {
+        await cancelRequestsOfDeletedVariants(em, [input.productId], gone);
+        waiting = subscriptions.filter((sub) => !sub.variantId || live.has(sub.variantId));
+      }
+    }
+    if (waiting.length === 0) return { notified: 0 };
+
     const customerIds = Array.from(
       new Set(
-        subscriptions
+        waiting
           .map((s) => s.customerAccountId)
           .filter((id): id is string => typeof id === 'string'),
       ),
@@ -135,22 +157,29 @@ export class AvailabilityWorker {
 
     // Issue #696 — each subscriber is told the product's effective name at the scope they
     // subscribed in; a subscription with none (written before #696) keeps the Global name.
-    const productNames = await backInStockNames(subscriptions, product, this.catalogTexts);
+    const productNames = await backInStockNames(waiting, product, this.catalogTexts);
 
     const failures: unknown[] = [];
     let notified = 0;
-    for (const sub of subscriptions) {
+    for (const sub of waiting) {
       const productName = productNames.get(sub.id) ?? (product.name || product.sku);
       // Feature 010: subscriptions can carry an `email` directly
       // (anonymous path). Prefer that; otherwise fall back to the
       // customer-account email.
       const to = sub.email ?? (sub.customerAccountId ? emailById.get(sub.customerAccountId) : null);
+      // Issue #3793 — read again right before the send: a request cancelled meanwhile is passed over.
+      const stillQueued = await em.count(AvailabilityNotification, { id: sub.id, status: 'queued', notifiedAt: null });
+      if (stillQueued === 0) continue;
       if (!to) {
         // Customer was deleted; close it so we stop retrying, as the fan-out does (#1291).
-        sub.status = 'cancelled';
-        sub.notifiedAt = now;
+        await em.nativeUpdate(
+          AvailabilityNotification,
+          { id: sub.id, status: 'queued', notifiedAt: null },
+          { status: 'cancelled', notifiedAt: now },
+        );
         continue;
       }
+      // Sent with no transaction open: nothing waits for the mail server.
       try {
         await sendBackInStockEmail(
           { templateEmail: this.templateEmail, mailer: this.mailer },
@@ -173,14 +202,12 @@ export class AvailabilityWorker {
       }
       // Issue #1291 — consumed is `notified`, whether a mail left or the operator switched the
       // e-mail off (`sendBackInStockEmail` returns either way); `notifiedAt` alone left the row
-      // reading `queued` in the admin list and its status filter.
-      sub.status = 'notified';
-      sub.notifiedAt = now;
+      // reading `queued` in the admin list and its status filter. Issue #3589 — stored at once, in
+      // one statement: whoever comes later may fail, and another try tells only them. Issue #3793 —
+      // also over a cancellation made during the send, because the message did go out.
+      await em.nativeUpdate(AvailabilityNotification, { id: sub.id }, { status: 'notified', notifiedAt: now });
       notified += 1;
-      // Issue #3589 — stored at once: whoever comes later may fail, and another try tells only them.
-      await em.flush();
     }
-    await em.flush();
     if (failures.length > 0) throw failures[0];
     return { notified };
     });
