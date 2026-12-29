@@ -51,6 +51,13 @@ describe('a withdrawal sent after the 14 days', () => {
     expect(screen.queryByText(AFTER)).toBeNull();
   });
 
+  it('names the zone the shop counts in, and what a public holiday changes', () => {
+    show({ timeZone: 'Europe/Warsaw' });
+    const sentence = screen.getByText(/after the 14 days/);
+    expect(sentence).toHaveTextContent('Dec 10, 2026, 11:59 PM (Europe/Warsaw)');
+    expect(sentence).toHaveTextContent('public holiday');
+  });
+
   it('says nothing of one sent within them', () => {
     show({ late: false });
     expectNothingSaid();

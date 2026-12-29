@@ -68,6 +68,12 @@ const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => 
 /** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
 function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
   const t = useTranslation('returns');
+  // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
+  if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  const lowered = row.refundLowered;
+  if (lowered && lowered.givenBack === 0) {
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;
+  }
   if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
     return (
       <span>
@@ -79,7 +85,7 @@ function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
   return (
     <span className="tabular-nums">
       {row.expectedRefundAmount === undefined
-        ? formatMoney(row.totalRefundAmount, row.currency)
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency)
         : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
     </span>
   );
@@ -470,7 +476,7 @@ export function ReturnsList(): ReactNode {
         return (
           <span className="flex flex-col items-start gap-1">
             <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
-            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language, r.timeZone)}</span>
           </span>
         );
       },

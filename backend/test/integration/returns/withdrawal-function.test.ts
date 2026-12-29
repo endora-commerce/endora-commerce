@@ -9,6 +9,7 @@ import {
   Order,
   Organization,
   ReturnCase,
+  ReturnCaseComment,
   ReturnWithdrawalStatement,
 } from '../../helpers/package-entities.js';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
@@ -129,6 +130,7 @@ describe('905 — the withdrawal function', () => {
       const done = dataOf<WithdrawalAvailability>(await read((await order()).orderId));
       expect(done.available).toBe(true);
       expect(done.periodEndsAt).not.toBeNull();
+      expect(done.shopPeriodEndsAt).toBeNull();
       expect(done.lines.map((l) => l.remainingReturnableQty)).toEqual(expect.arrayContaining([3, 1]));
     });
 
@@ -577,6 +579,34 @@ describe('905 — the withdrawal function', () => {
     expect(statement!.submittedAt).toBeInstanceOf(Date);
     expect(statement!.lines).toHaveLength(2);
     expect(statement!.submissionDigest ?? null).toBeNull();
+  });
+
+  it('erasure deletes the comment sent with the withdrawal, and leaves a later reply and an ordinary return’s comment', async () => {
+    const org = await personalOrganization('905 Comment');
+    const placer = await makeMember(h.em().fork(), org, 'member', { label: 'Comment' });
+    const { orderId } = await order({ placer });
+    const filed = await withdraw(orderId, body({ comment: 'S905-WITHDRAWAL-COMMENT' }), placer);
+    expect(filed.statusCode, filed.body).toBe(201);
+    const id = dataOf<SubmitWithdrawalResult>(filed).returnCase.id;
+    const reply = await asMember(h, placer, 'POST', `/api/v1/returns/${id}/comments`, { body: 'S905-LATER-REPLY' });
+    expect(reply.statusCode, reply.body).toBeLessThan(300);
+    const other = await order({ placer });
+    const plain = await asMember(h, placer, 'POST', '/api/v1/returns', {
+      orderId: other.orderId,
+      kind: 'complaint',
+      lines: [{ orderItemId: other.itemIds[0], quantity: 1, reasonId: await anyReasonId(h.em()), description: 'Broken' }],
+      comment: 'S905-COMPLAINT-COMMENT',
+    });
+    expect(plain.statusCode, plain.body).toBe(201);
+    const bodies = async () =>
+      (await h.em().fork().find(ReturnCaseComment, { authorCustomerAccountId: placer.id }, { filters: false })).map((c) => c.body).sort();
+    expect(await bodies()).toEqual(['S905-COMPLAINT-COMMENT', 'S905-LATER-REPLY', 'S905-WITHDRAWAL-COMMENT']);
+
+    await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
+    expect(await bodies()).toEqual(['S905-COMPLAINT-COMMENT', 'S905-LATER-REPLY']);
+    const entry = await h.em().fork().findOne(AuditLogEntry, { action: 'return_case.erase_personal_data', objectId: placer.id });
+    expect((entry!.stateAfter as { fields: string[] }).fields).toContain('withdrawalComment');
+    expect(JSON.stringify(entry!.stateAfter)).not.toContain('S905');
   });
 
   it('erasure forgets the stated address in the e-mail log too, unless it is another account’s', async () => {

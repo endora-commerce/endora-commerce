@@ -19,6 +19,7 @@ import type {
   OrderReturnContext,
   PaymentRefundPort,
   RefundDetailsAsked,
+  WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -72,6 +73,8 @@ import { registerReturnsGuestRoutes } from './routes.guest.js';
 import { GuestCaseAccess } from './services/guest/guest-case-access.js';
 import type { GuestAvailability } from './services/guest/guest-availability.js';
 import { reissueTrackingLink, type GuestLinks } from './services/guest/guest-tracking-link.js';
+import { acknowledgementTextForOperator, sendAcknowledgementByOperator } from './services/withdrawal-acknowledgement-send.js';
+import type { AcknowledgementOutcome } from './services/notifications/dispatch.js';
 import type { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import { createGuestRetentionReader, type GuestDataErasure } from './services/guest/guest-erasure.js';
 
@@ -160,6 +163,15 @@ export interface ReturnsModuleOptions {
    * enqueued.
    */
   enqueueNotification?: (job: ReturnsNotificationJob) => Promise<void>;
+  /**
+   * Issue #905 — `ReturnsNotificationDispatch`'s side of the operator's
+   * *Send the confirmation again* and of the text offered when it cannot go out. Absent: neither
+   * route finds anything to send.
+   */
+  acknowledgements?: {
+    readonly sendNow: (returnCaseId: string) => Promise<AcknowledgementOutcome>;
+    readonly text: (returnCaseId: string) => Promise<WithdrawalAcknowledgementText | null>;
+  };
   /**
    * `admin_users`' reader: who authorized a case, named at read
    * (`specs/180-off-platform-complaints/` FR-A41).
@@ -327,6 +339,7 @@ export function returnsModule(
     graphService,
     transitions,
     adminUsers: options.adminUsers,
+    resolveTimeZone,
     parties: { customers: options.customers, organizations: options.organizationDetails },
   });
   const listViewService = new ReturnListViewService(emFactory, options.log);
@@ -510,6 +523,19 @@ export function returnsModule(
         },
         caseId,
       ),
+    // Issue #905 — the operator's side of a withdrawal's acknowledgement.
+    sendAcknowledgementAgain: (caseId) =>
+      sendAcknowledgementByOperator(
+        {
+          emFactory,
+          commandBus: options.commandBus,
+          acknowledge: options.acknowledgements?.sendNow ?? (async () => ({ sent: false, reason: 'gone' })),
+          log: { warn: (context, message) => options.log?.warn(context, message) },
+        },
+        caseId,
+      ),
+    acknowledgementTextOf: (caseId) =>
+      acknowledgementTextForOperator({ emFactory, text: options.acknowledgements?.text ?? (async () => null) }, caseId),
     // 181 A5 — without the guest wiring no guest case can exist, so there is nothing to find.
     eraseGuestData: (caseId) =>
       options.guest

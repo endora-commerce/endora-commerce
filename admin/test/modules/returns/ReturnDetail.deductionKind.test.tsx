@@ -157,6 +157,9 @@ const BUNDLE = {
     'settlement.approvedFor',
     'detail.settlement.earlierComplaint',
     'detail.settlement.earlierComplaintLower',
+    'detail.settlement.earlierComplaintTaken',
+    'detail.settlement.maxRefund',
+    'detail.settlement.chargesNotReturned',
     'detail.settlement.opensInNewTab',
   ]),
 };
@@ -216,6 +219,23 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
     // The form keeps what was typed into it.
     expect(link).toHaveAttribute('target', '_blank');
     await expectNoAxeViolations(document.body);
+  });
+
+  it('says on a consumer withdrawal that the reduction is left out, and what may be approved at most (#905)', async () => {
+    const items = [
+      { ...PREFILL.items[0], maxRefundAmount: 130, earlierComplaints: [{ returnCaseId: 'c9', reference: 'RMA-9', amount: 6.15 }] },
+    ];
+    stub({ ...RECEIVED, consumerWithdrawal: true }, { ...PREFILL, items });
+    render();
+    const amount = await screen.findByLabelText('settlement.approvedFor');
+    expect(amount).toHaveAccessibleDescription(/earlierComplaintTaken.*maxRefund/);
+    expect(amount).not.toHaveAccessibleDescription(/earlierComplaintLower/);
+  });
+
+  it('says on a complaint that its full refund leaves out delivery and the surcharge (#905)', async () => {
+    stub(RECEIVED, { ...PREFILL, chargesNotReturned: { delivery: 15, surcharge: 2.5 } });
+    render();
+    expect(await screen.findByText('detail.settlement.chargesNotReturned')).toBeInTheDocument();
   });
 
   it('says nothing when there is none', async () => {

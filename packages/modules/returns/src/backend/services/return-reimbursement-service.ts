@@ -137,7 +137,7 @@ export const isPayoutPending = (refund: Pick<Refund, 'payoutDue' | 'paidOutAt'> 
   refund?.payoutDue === true && refund.paidOutAt == null;
 
 /** The deadline as a row of the list shows it, or `null` when there is nothing left to do about it. */
-export function reimbursementOf(rc: ReturnCase, at: { payoutPending: boolean; closed: boolean; now: Date }): ReturnReimbursement | null {
+export function reimbursementOf(rc: ReturnCase, at: { payoutPending: boolean; closed: boolean; now: Date; nothingOwed?: boolean }): ReturnReimbursement | null {
   const state = reimbursementState({ ...caseFacts(rc), ...at }, at.now);
   if (state === null || state === 'reimbursed') return null;
   return { state, dueAt: rc.reimbursementDueAt!.toISOString(), pastDue: rc.reimbursementDueAt!.getTime() < at.now.getTime() };
@@ -146,7 +146,7 @@ export function reimbursementOf(rc: ReturnCase, at: { payoutPending: boolean; cl
 /** The deadline as the case shows it to the operator; `null` on a case that has none. */
 export async function reimbursementDetailOf(
   rc: ReturnCase,
-  at: { payoutPending: boolean; closed: boolean; now: Date },
+  at: { payoutPending: boolean; closed: boolean; now: Date; nothingOwed?: boolean },
   adminUsers: Pick<AdminUserReadPort, 'findByIds'> | undefined,
 ): Promise<ReturnReimbursementDetail | null> {
   if (rc.consumerWithdrawal !== true || !rc.reimbursementDueAt) return null;
@@ -155,6 +155,7 @@ export async function reimbursementDetailOf(
     state: open?.state ?? reimbursementState({ ...caseFacts(rc), ...at }, at.now),
     dueAt: rc.reimbursementDueAt.toISOString(),
     pastDue: open?.pastDue ?? false,
+    ...(at.nothingOwed && !rc.resolutionType && !rc.settlementDecidedAt && !at.closed ? { nothingOwed: true as const } : {}),
     // Lost on a marked case whose customer's data was erased before issue #3778.
     receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
     receivedNote: rc.withdrawalReceivedNote ?? null,
@@ -184,6 +185,7 @@ const caseFacts = (rc: ReturnCase) => ({
   goodsReceivedAt: rc.goodsReceivedAt ?? null,
   returnProofAt: rc.returnProofAt ?? null,
   goodsNotExpected: rc.goodsNotExpected,
+  nothingOwed: rc.nothingOwed,
   resolutionType: rc.resolutionType ?? null,
   settlementDecidedAt: rc.settlementDecidedAt ?? null,
 });
@@ -207,7 +209,7 @@ export async function reimbursementWhere(
   states: readonly ReimbursementFilter[],
   at: { terminalCodes: string[]; now: Date },
 ): Promise<FilterQuery<ReturnCase>> {
-  const unsettled = { resolutionType: null, settlementDecidedAt: null, statusCode: { $nin: at.terminalCodes } };
+  const unsettled = { resolutionType: null, settlementDecidedAt: null, nothingOwed: false, statusCode: { $nin: at.terminalCodes } };
   const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }, { goodsNotExpected: true }] };
   const soon = dueSoonUntil(at.now);
   const conditions: Record<ReimbursementFilter, () => FilterQuery<ReturnCase> | Promise<FilterQuery<ReturnCase>>> = {

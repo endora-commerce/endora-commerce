@@ -274,6 +274,23 @@ export const returnCaseSummarySchema = z.object({
    * are expected to refund. Absent when that is nothing. The settlement decides the amount.
    */
   expectedRefundAmount: z.number().finite().positive().optional(),
+  /**
+   * Issue #905 — on an open withdrawal of a consumer that is not settled: the shop has received nothing for
+   * the order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
+   */
+  nothingOwed: z.literal(true).optional(),
+  /**
+   * Issue #905 — on a settled case, when part or all of `totalRefundAmount` was not given back but
+   * lowered what the customer has to pay for the order (`amount_due`) or their debt on a credit
+   * limit (`debt`). `givenBack` is the rest: paid out, or a credit; `0` when nothing was.
+   */
+  refundLowered: z
+    .object({
+      amount: z.number().finite().positive(),
+      what: z.enum(['amount_due', 'debt']),
+      givenBack: z.number().finite().nonnegative(),
+    })
+    .optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema,
   /**
@@ -547,6 +564,11 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   goodsStatement: z
     .object({ at: isoDateTimeSchema, notExpected: z.boolean(), reason: z.string(), by: z.string().nullable() })
     .nullable(),
+  /**
+   * The shop has received no money for the order, so `state` is `null` and no deadline runs. Money
+   * that arrives later brings it back, with the same `dueAt`.
+   */
+  nothingOwed: z.literal(true).optional(),
   /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
   // `reason` is empty once the customer's personal data was erased.
   excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
@@ -602,6 +624,37 @@ export const withdrawalChannelSchema = z.enum(['withdrawal_function', 'withdrawa
 export type WithdrawalChannel = z.infer<typeof withdrawalChannelSchema>;
 
 /**
+ * Why one try of a withdrawal's acknowledgement did not send it (issue #905): the sender's answer,
+ * `no_recipient` when there was no address, `gone` when the case or its statement could not be read.
+ */
+export const withdrawalAcknowledgementFailureSchema = z.enum([
+  'failed',
+  'no_transport',
+  'deactivated',
+  'logged',
+  'no_definition',
+  'invalid_recipient',
+  'no_recipient',
+  'gone',
+]);
+export type WithdrawalAcknowledgementFailure = z.infer<typeof withdrawalAcknowledgementFailureSchema>;
+
+/**
+ * Issue #905 — how the acknowledgement of a statement went, as far as
+ * the platform knows: how many passes of the retry failed, when it was last tried, by the retry or
+ * an operator, and why it did not go out then. `hasAddress` is whether there is an address to send
+ * it to; `addressErased`, that the customer's personal data took it away. The operator's view only.
+ */
+export const withdrawalAcknowledgementDeliverySchema = z.object({
+  attempts: z.number().int().nonnegative(),
+  lastAttemptAt: isoDateTimeSchema.nullable(),
+  lastFailure: withdrawalAcknowledgementFailureSchema.nullable(),
+  hasAddress: z.boolean(),
+  addressErased: z.boolean(),
+});
+export type WithdrawalAcknowledgementDelivery = z.infer<typeof withdrawalAcknowledgementDeliverySchema>;
+
+/**
  * A consumer's withdrawal statement as received (issue #905, design §4.1): the shop's evidence,
  * unchanged by anything that happens to the case. `consumerName` and `confirmationEmail` are
  * `null` once the customer's personal data is erased; the e-mail address is also `null` for a
@@ -627,8 +680,34 @@ export const withdrawalStatementSchema = z.object({
   periodEndsAt: isoDateTimeSchema.nullable(),
   /** When the acknowledgement e-mail was sent; `null` = not sent yet. */
   acknowledgementSentAt: isoDateTimeSchema.nullable(),
+  /** Issue #905 — how the acknowledgement went. The operator's view only. */
+  acknowledgementDelivery: withdrawalAcknowledgementDeliverySchema.optional(),
 });
 export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
+
+/**
+ * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue
+ * #905) — the operator's *Send the confirmation again*: whether it went out now, and why not.
+ * One already sent answers `sent: true` and is not sent again.
+ */
+export const withdrawalAcknowledgementSendResultSchema = z.object({
+  sent: z.boolean(),
+  reason: withdrawalAcknowledgementFailureSchema.nullable(),
+});
+export type WithdrawalAcknowledgementSendResult = z.infer<typeof withdrawalAcknowledgementSendResultSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/:id/withdrawal-acknowledgement/text` (issue #905) — the acknowledgement
+ * as plain text, for the shop to send or print itself when the e-mail cannot go out: the wording the
+ * e-mail comes with, in the statement's language (`en-US` for any language it has no wording in),
+ * with the statement's content and the date and time it was received.
+ */
+export const withdrawalAcknowledgementTextSchema = z.object({
+  language: z.string(),
+  subject: z.string(),
+  text: z.string(),
+});
+export type WithdrawalAcknowledgementText = z.infer<typeof withdrawalAcknowledgementTextSchema>;
 
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
@@ -655,6 +734,12 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   reimbursement: returnReimbursementDetailSchema.optional(),
   /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
   nothingToSendBack: z.literal(true).optional(),
+  /**
+   * The settled case left its order open with nothing on it to deliver: every unit is given back,
+   * no goods are known to have been sent, and only cancelling the order releases what it reserves.
+   * The operator's view only.
+   */
+  orderToCancel: z.literal(true).optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -689,6 +774,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   consumerWithdrawal: z.boolean().nullable(),
   /** Issue #3722 — set when an operator marked the return as a consumer's withdrawal. The operator's view only. */
   withdrawalMark: consumerWithdrawalMarkSchema.optional(),
+  /** Issue #905 — the IANA zone the shop counts this case's periods in, to show its dates in. Admin view only. */
+  timeZone: z.string().optional(),
   /**
    * Issue #2787 — the operator marked the case *Parcel refused — never
    * delivered*: a return whose goods never reached the buyer. Settable until
@@ -842,6 +929,8 @@ export const withdrawalAvailabilitySchema = z.object({
   periodStartsAt: isoDateTimeSchema.nullable(),
   /** The end of the statutory 14 days; `null` while they have not started. */
   periodEndsAt: isoDateTimeSchema.nullable(),
+  /** The end of the shop's own longer return period; `null` while it has not started, or when it is no longer than the statutory one. */
+  shopPeriodEndsAt: isoDateTimeSchema.nullable(),
   /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
   availableUntil: isoDateTimeSchema.nullable(),
   /** The IANA zone the period is counted in: the dates above, and the receipt, are shown in it. */
@@ -850,7 +939,14 @@ export const withdrawalAvailabilitySchema = z.object({
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
-  lines: z.array(returnableLineSchema),
+  lines: z.array(
+    returnableLineSchema.extend({
+      /** Units in a complaint that is not settled yet: the shop has to be asked about them. */
+      underComplaintQty: z.number().int().positive().optional(),
+      /** Units whose whole price a complaint already gave back. */
+      refundedQty: z.number().int().positive().optional(),
+    }),
+  ),
   /** What the account already withdrew from, the newest first; a cancelled one too. */
   sent: z.array(sentWithdrawalSchema).optional(),
 });
@@ -1352,6 +1448,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   correctionToIssue: z.literal(true).optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
   reimbursement: returnReimbursementSchema.optional(),
+  /** The IANA zone `reimbursement.dueAt` is counted and shown in; present exactly when `reimbursement` is. */
+  timeZone: z.string().optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1586,6 +1684,11 @@ export const settlementPrefillSchema = z.object({
    * (`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED`).
    */
   resolutionOptions: z.array(resolutionTypeSchema),
+  /**
+   * Issue #905 — on an open complaint about the last products of an order the consumer has otherwise
+   * withdrawn from: what they paid for delivery and the surcharge. A complaint gives back neither.
+   */
+  chargesNotReturned: z.object({ delivery: z.number().finite(), surcharge: z.number().finite() }).optional(),
   /** The resolution the form starts on (issue #905): `refund`. */
   defaultResolution: resolutionTypeSchema,
   /**
@@ -1613,6 +1716,11 @@ export const settlementPrefillSchema = z.object({
       productName: z.string(),
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
+      /**
+       * Issue #905 — the most that may be approved, where it is more than the default: a consumer
+       * withdraws from units whose price was reduced, and the default leaves the reduction out.
+       */
+      maxRefundAmount: z.number().finite().optional(),
       approvedRefundAmount: z.number().finite(),
       /**
        * Issue #921 — on an open return: the complaints of the same order line that

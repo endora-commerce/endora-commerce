@@ -135,6 +135,11 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'paidOut',
   'replacedByNumber',
   'replacedByDate',
+  // Issue #905, `return_case.withdrawal_acknowledgement.send`: whether the acknowledgement was out before
+  // and after, how many passes of the retry had failed, and the sender's answer by code — never the address.
+  'acknowledged',
+  'acknowledgementAttempts',
+  'acknowledgementOutcome',
 ]);
 
 /**

@@ -32,7 +32,7 @@
  * **This entry exports data and nothing else** (R2); every component is a
  * dynamic-import factory (R6).
  */
-import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
+import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
 /** The module's landing route: the returns/RMA case list. */
 const LIST_ROUTE = '/returns';
@@ -108,5 +108,9 @@ export const contributions: AdminContributions = {
       weight: 400,
       requiredPermission: RETURNS_READ,
     },
+  ],
+  zones: [
+    // An order's cases on the order's own screen, first in its sidebar: they change what is left of the order.
+    zoneComponent('order.detail.sidebar', () => import('./zones/OrderReturns.js'), { weight: 500, requiredPermission: RETURNS_READ }),
   ],
 };

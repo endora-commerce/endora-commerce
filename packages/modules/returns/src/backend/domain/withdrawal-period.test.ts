@@ -8,6 +8,7 @@ import {
   startOfDay,
   withdrawalPeriod,
   withdrawalPeriodAnchor,
+  longerShopPeriodEnd,
 } from './withdrawal-period.js';
 
 /**
@@ -119,6 +120,17 @@ describe('withdrawalPeriod', () => {
     const inGrace = at('2026-11-05T09:00:00Z');
     expect(isWithdrawalAvailableAt(period, inGrace)).toBe(true);
     expect(isWithinStatutoryPeriod(period, inGrace)).toBe(false);
+  });
+});
+
+describe('longerShopPeriodEnd', () => {
+  const anchor = at('2026-10-20T10:00:00Z');
+  const endWith = (freeReturnDays: number, from: Date | null = anchor) => longerShopPeriodEnd(withdrawalPeriod(from, { timeZone: WARSAW, freeReturnDays }));
+
+  it('is the end of the free-return window only when the shop gives more than the law', () => {
+    expect(endWith(30)).toEqual(withdrawalPeriod(anchor, { timeZone: WARSAW, freeReturnDays: 30 }).freeWindowEndsAt);
+    for (const days of [0, 7, 14]) expect(endWith(days)).toBeNull();
+    expect(endWith(30, null)).toBeNull();
   });
 });
 
