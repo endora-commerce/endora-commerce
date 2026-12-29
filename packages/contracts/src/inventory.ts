@@ -886,6 +886,8 @@ export interface InventoryOrderabilityPort {
   /** The lines that would be refused, by `key`; a line that can be ordered has no entry. */
   shortagesFor(input: {
     salesChannelId: string;
+    /** The basket's organization; `null` for a guest. */
+    organizationId: string | null;
     /** The organization's own fulfilment strategy, as the placement reads it; absent for none. */
     organization?: FulfilmentLayer;
     /** In the order of the basket. */

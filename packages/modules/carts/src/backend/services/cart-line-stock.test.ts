@@ -21,6 +21,7 @@ describe('CartLineStock', () => {
     expect(answer.get('line-1')).toEqual({ soldOut: true, orderableQuantity: null });
     expect(shortagesFor).toHaveBeenCalledWith({
       salesChannelId: 'channel-1',
+      organizationId: 'org-1',
       organization: { strategy: 'any', warehouseOrder: ['w-1'] },
       lines: [LINE],
     });
@@ -37,6 +38,6 @@ describe('CartLineStock', () => {
     const { stock, shortagesFor, findById } = rig(true);
     await stock.shortagesFor({ salesChannelId: 'channel-1', organizationId: null }, [LINE]);
     expect(findById).not.toHaveBeenCalled();
-    expect(shortagesFor).toHaveBeenCalledWith(expect.objectContaining({ organization: { strategy: null, warehouseOrder: null } }));
+    expect(shortagesFor).toHaveBeenCalledWith(expect.objectContaining({ organizationId: null, organization: { strategy: null, warehouseOrder: null } }));
   });
 });

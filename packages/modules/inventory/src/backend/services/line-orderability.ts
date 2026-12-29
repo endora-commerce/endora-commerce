@@ -5,6 +5,7 @@ import {
   resolveEffectiveFulfilmentStrategy,
   type CandidateWarehouse,
   type CatalogProductReadPort,
+  type ChannelWarehouse,
   type EffectiveFulfilment,
   type InventoryOrderabilityPort,
   type InventoryStockReadPort,
@@ -46,7 +47,7 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
     if (lines.length === 0) return shortages;
 
     const channelId = input.salesChannelId;
-    const warehouses = await this.stock.listChannelWarehouses(channelId);
+    const warehouses = await this.#orderWarehouses(input);
     const channelDefault: EffectiveFulfilment = {
       strategy: await this.#setting(INVENTORY_SETTING_CODES.FULFILMENT_STRATEGY, channelId, fulfilmentStrategySchema, 'default_first'),
       warehouseOrder: await this.#setting(
@@ -99,6 +100,14 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
       });
     }
     return shortages;
+  }
+
+  /**
+   * The warehouses an order of this basket can draw from, in the placement's order: the one place that
+   * asks. None means that nothing which tracks stock can be ordered, never "all of them".
+   */
+  #orderWarehouses(basket: { salesChannelId: string; organizationId: string | null }): Promise<ChannelWarehouse[]> {
+    return this.stock.listChannelWarehouses(basket.salesChannelId);
   }
 
   /** The channel's value, or the manifest's default when it cannot be read, as the placement does. */

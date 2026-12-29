@@ -31,6 +31,11 @@ export class CartLineStock {
       strategy: organization?.fulfilmentStrategy ?? null,
       warehouseOrder: organization?.fulfilmentStrategyWarehouseOrder ?? null,
     };
-    return this.deps.orderability.shortagesFor({ salesChannelId: basket.salesChannelId, organization: layer, lines });
+    return this.deps.orderability.shortagesFor({
+      salesChannelId: basket.salesChannelId,
+      organizationId: basket.organizationId ?? null,
+      organization: layer,
+      lines,
+    });
   }
 }
