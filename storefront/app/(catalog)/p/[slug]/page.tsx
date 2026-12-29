@@ -9,7 +9,6 @@ import {
 } from '../../../../lib/cartAddState';
 import { type OneClickResult } from '../../../../lib/oneClickState';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
-import { OneClickBuyButton } from '../../../../components/OneClickBuyButton';
 import { ProductGallery } from '../../../../components/ProductGallery';
 import { GallerySwitcher } from '../../../../components/GallerySwitcher';
 import { AttachmentsList } from '../../../../components/AttachmentsList';
@@ -47,6 +46,7 @@ import { getStorefrontQuoteRequestSettings } from '../../../../lib/api/rfq';
 import { getCategoryTree, getProductBySlug, resolveProductKey } from '../../../../lib/api/catalog';
 import { getResolvedPrice, PRICING_UNAVAILABLE } from '../../../../lib/api/pricing';
 import { getStorefrontProductStock } from '../../../../lib/api/inventory';
+import { isKnownCompany, placeOrderLabelKey } from '../../../../lib/account/organization-area';
 import { getMe, type MeResult } from '../../../../lib/api/account';
 import { commerceAbilities, memberSession } from '../../../../lib/commerce-permissions';
 import { moduleActionPresence, withModulePresence } from '../../../../lib/module-action-presence';
@@ -313,6 +313,8 @@ export default async function ProductPage({
   const variantToChoose = product.type === 'configurable' && !notForSale && selectedVariantId === null;
   const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart && !notForSale && !variantToChoose;
   const buyShowQuote = rfqSettings.showAddToQuoteOnPdp && abilities.requestQuote;
+  // Sold out by the stock that hides add-to-cart: placement would only refuse it.
+  const oneClickOffered = oneClickEnabled && !!price && !stock?.showNotifyButton;
   const buyRowOffered = (!!price && abilities.editCart) || buyShowQuote;
   const buyActionsRendered =
     (product.type === 'simple' || product.type === 'configurable') &&
@@ -560,7 +562,7 @@ export default async function ProductPage({
                       }}
                     />
                   ) : null}
-                  {buyRowOffered ? (
+                  {buyRowOffered || oneClickOffered ? (
                     <ProductBuyActions
                       productId={product.id}
                       productSlug={product.slug}
@@ -577,6 +579,15 @@ export default async function ProductPage({
                       locale={locale}
                       addToCartAction={addToCartAction}
                       addToCartLabel={t('product.addToCart')}
+                      // FR-051 — only when eligibility answers enabled: the backend judges the
+                      // member's `quick_order.one_click` and `carts.order_without_approval` first.
+                      {...(oneClickOffered
+                        ? {
+                            oneClickAction,
+                            oneClickLabel: t(placeOrderLabelKey(member?.organization, 'commerce.pdp.oneClick')),
+                            oneClickNote: isKnownCompany(member?.organization) ? undefined : t('commerce.pdp.oneClickNote'),
+                          }
+                        : {})}
                       // Secondary actions row, next to compare + quote.
                       leadingAction={
                         abilities.editShoppingLists ? (
@@ -616,16 +627,7 @@ export default async function ProductPage({
                       removeLabel={t('card.list.remove')}
                     />
                   ) : null}
-                  {/* FR-051 — only when eligibility answers enabled: the backend judges the
-                      member's `quick_order.one_click` and `carts.order_without_approval` first. */}
-                  {oneClickEnabled && price ? (
-                    <OneClickBuyButton
-                      productId={product.id}
-                      {...(selectedVariantId ? { variantId: selectedVariantId } : {})}
-                      label={t('commerce.pdp.oneClick')}
-                      oneClickAction={oneClickAction}
-                    />
-                  ) : oneClickNeedsDefaults && price ? (
+                  {oneClickNeedsDefaults && price && !stock?.showNotifyButton ? (
                     <p className="muted">
                       {t('commerce.pdp.oneClickSetup')}{' '}
                       <LocalizedLink href="/preferences">{t('commerce.pdp.oneClickSetupLink')}</LocalizedLink>
@@ -795,6 +797,17 @@ async function oneClickAction(
     };
   }
 
+  // Issue #3810 — the quantity the page showed. Without one nothing is ordered: an order binds, so
+  // no quantity is made up here.
+  const quantity = Number(formData.get('quantity') ?? '');
+  const packagingUnitId = ((formData.get('packagingUnitId') as string) ?? '').trim();
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    return {
+      status: 'error',
+      message: cartActionFailure(null, await failureLocale(), 'product.oneClickFailed'),
+    };
+  }
+
   let result;
   try {
     const { ctx } = await getServerContext();
@@ -803,6 +816,8 @@ async function oneClickAction(
       {
         productId,
         ...(variantId ? { variantId } : {}),
+        ...(packagingUnitId ? { packagingUnitId } : {}),
+        quantity,
       },
       ctx,
     );

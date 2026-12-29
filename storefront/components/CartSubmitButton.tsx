@@ -25,6 +25,7 @@ export function CartSubmitButton({
   icon,
   describedBy,
   accessibleLabel,
+  disabled = false,
   trackNativeSubmit = false,
 }: {
   className?: string;
@@ -38,6 +39,8 @@ export function CartSubmitButton({
   describedBy?: string;
   /** The idle name for assistive technology, holding `label`, where several buttons share one. */
   accessibleLabel?: string;
+  /** Cannot be pressed for a reason of the caller's, besides a submission in flight. */
+  disabled?: boolean;
   /** Pending from the form's native `submit` event, for a form posting to a route handler. */
   trackNativeSubmit?: boolean;
 }): ReactNode {
@@ -68,7 +71,7 @@ export function CartSubmitButton({
       type="submit"
       className={className}
       style={style}
-      disabled={pending}
+      disabled={pending || disabled}
       aria-busy={pending || undefined}
       aria-live="polite"
       aria-describedby={describedBy}

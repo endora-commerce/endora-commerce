@@ -65,6 +65,7 @@ async function render(
             cart={{ items: [], subtotal: { amount: 30, currency: 'PLN' } }}
             deliveryMethodCount={1}
             canTransact
+            placeOrderKey="commerce.checkout.placeOrder"
             moderationMessage={null}
             quoteRequestsPresent
             creditLimit={null}

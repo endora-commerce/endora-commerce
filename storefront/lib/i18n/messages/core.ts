@@ -71,6 +71,7 @@ export const core = defineMessages({
     // Feature 155, U4 — the buy controls, the quick-order page and the shopping-list quantity.
     'common.quantity': 'Quantity',
     'product.buy.unit': 'Packaging unit',
+    'product.buy.quantityCorrected': 'The quantity you entered cannot be ordered, so it was changed to {count}. Check it and order again.',
     'product.quote.add': 'Add to quote',
     'product.quote.added': 'Added ✓',
     'product.cartPopup.added': 'Product added to the cart.',
@@ -736,6 +737,7 @@ export const core = defineMessages({
     'product.minimum.addToCart': 'Dodaj {count} szt. do koszyka',
     'common.quantity': 'Ilość',
     'product.buy.unit': 'Jednostka',
+    'product.buy.quantityCorrected': 'Podanej ilości nie można zamówić, więc zmieniono ją na {count}. Sprawdź ją i zamów ponownie.',
     'product.quote.add': 'Dodaj do zapytania',
     'product.quote.added': 'Dodano ✓',
     'product.cartPopup.added': 'Produkt został dodany do koszyka.',
