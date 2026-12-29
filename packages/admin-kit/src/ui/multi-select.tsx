@@ -38,6 +38,13 @@ export interface MultiSelectProps {
   searchable?: boolean;
   /** Placeholder for the search box when `searchable`. */
   searchPlaceholder?: string;
+  /**
+   * What a chosen value without an option is called, such as a record the
+   * reader has no access to. Given, the value is listed below the options with
+   * its own value beside this label: picking another option keeps it, and it can
+   * be taken off. Omitted, only the options are listed and the next pick drops it.
+   */
+  unlistedLabel?: string;
 }
 
 /**
@@ -62,11 +69,15 @@ export function MultiSelect({
   icon,
   searchable = false,
   searchPlaceholder,
+  unlistedLabel,
 }: MultiSelectProps): ReactNode {
   const t = useTranslation('core');
   const reactId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  // The selection the panel opened with: a value without an option, once taken
+  // off, can be put back until the panel closes.
+  const [openedWith, setOpenedWith] = useState<readonly string[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -86,18 +97,29 @@ export function MultiSelect({
     if (!open) setQuery('');
   }, [open]);
 
+  const listed = new Set(options.map((o) => o.value));
+  const offered: MultiSelectOption[] =
+    unlistedLabel === undefined
+      ? options
+      : [
+          ...options,
+          ...[...new Set([...(open ? openedWith : []), ...selected])]
+            .filter((value) => !listed.has(value))
+            .map((value) => ({ value, label: unlistedLabel, description: value })),
+        ];
+
   const needle = normalize(query);
   const visibleOptions =
     searchable && needle !== ''
-      ? options.filter((o) => normalize(o.label).includes(needle))
-      : options;
+      ? offered.filter((o) => normalize(o.label).includes(needle))
+      : offered;
 
   const selectedSet = new Set(selected);
   const summary =
     selected.length === 0
       ? placeholder
       : selected.length === 1
-        ? (options.find((o) => o.value === selected[0])?.label ?? placeholder)
+        ? (offered.find((o) => o.value === selected[0])?.label ?? placeholder)
         : `${placeholder} (${selected.length})`;
 
   const toggle = (value: string): void => {
@@ -105,7 +127,7 @@ export function MultiSelect({
     if (next.has(value)) next.delete(value);
     else next.add(value);
     // Preserve the option order rather than selection order.
-    onChange(options.filter((o) => next.has(o.value)).map((o) => o.value));
+    onChange(offered.filter((o) => next.has(o.value)).map((o) => o.value));
   };
 
   return (
@@ -119,7 +141,10 @@ export function MultiSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        onClick={(): void => setOpen((v) => !v)}
+        onClick={(): void => {
+          setOpenedWith(selected);
+          setOpen((v) => !v);
+        }}
         className={cn(
           'flex h-9 w-full items-center justify-between gap-2 rounded-md border bg-background px-3 text-sm',
           'disabled:cursor-not-allowed disabled:opacity-50',
@@ -155,7 +180,7 @@ export function MultiSelect({
           <div className="overflow-auto">
           {visibleOptions.length === 0 ? (
             <p className="px-2 py-1.5 text-sm text-muted-foreground">
-              {options.length === 0 ? '—' : t('common.multiSelect.noMatches')}
+              {offered.length === 0 ? '—' : t('common.multiSelect.noMatches')}
             </p>
           ) : (
             visibleOptions.map((opt) => {

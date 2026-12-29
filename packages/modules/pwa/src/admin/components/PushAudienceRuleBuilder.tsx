@@ -32,6 +32,8 @@ interface PickerOption {
 
 interface PickerCache {
   loading: boolean;
+  /** `true` once the list has arrived. */
+  loaded?: boolean;
   options: PickerOption[];
   error: string | null;
 }
@@ -46,6 +48,8 @@ interface LoadedOption {
 
 interface LoadedCache {
   loading: boolean;
+  /** `true` once the list has arrived. */
+  loaded?: boolean;
   options: LoadedOption[];
   error: string | null;
 }
@@ -103,7 +107,7 @@ export function PushAudienceRuleBuilder(props: {
     setPickers((prev) => ({ ...prev, [type]: { ...prev[type], loading: true } }));
     try {
       const options = await loadPicker(type);
-      setPickers((prev) => ({ ...prev, [type]: { loading: false, options, error: null } }));
+      setPickers((prev) => ({ ...prev, [type]: { loading: false, loaded: true, options, error: null } }));
     } catch (err) {
       const message = err instanceof ApiError ? err.envelope.error.message : tRef.current('audience.loadError');
       setPickers((prev) => ({ ...prev, [type]: { ...prev[type], loading: false, error: message } }));
@@ -373,6 +377,9 @@ function CriterionView(props: {
     for (const opt of cache.options) m.set(opt.value, opt.label);
     return m;
   }, [cache.options]);
+  /** A stored value the loaded list does not hold is named as such; before the list is here, its value stands. */
+  const labelOf = (value: string): string =>
+    labelMap.get(value) ?? (cache.loaded ? t('audience.unlisted') : value);
 
   return (
     <div className="rounded-md border bg-card p-2">
@@ -409,7 +416,7 @@ function CriterionView(props: {
             <span className="truncate">
               {node.values
                 .slice(0, 3)
-                .map((v) => labelMap.get(v) ?? v)
+                .map(labelOf)
                 .join(', ')}
               {node.values.length > 3 ? <> {t('audience.more', { count: node.values.length - 3 })}</> : null}
             </span>
@@ -462,11 +469,23 @@ function ValuePicker(props: {
     });
   };
 
-  const filtered = cache.options.filter((opt) => {
+  // The values this panel opened with that the list does not hold: they stay in
+  // the criterion, and can be taken off like any other.
+  const listed = new Set(cache.options.map((opt) => opt.value));
+  const unlisted = cache.loaded
+    ? values
+        .filter((value) => !listed.has(value))
+        .map((value): PickerOption => ({ value, label: t('audience.unlisted'), hint: value }))
+    : [];
+
+  const matching = cache.options.filter((opt) => {
     const q = normalize(search);
     if (q === '') return true;
     return normalize(opt.label).includes(q) || normalize(opt.value).includes(q);
   });
+
+  // They come first and outside the 200 drawn, so a long list cannot hide them.
+  const filtered = [...(normalize(search) === '' ? unlisted : []), ...matching.slice(0, 200)];
 
   const apply = (): void => {
     onChange(Array.from(draft));
@@ -506,7 +525,7 @@ function ValuePicker(props: {
         // Each option is a labelled kit checkbox: reachable by Tab, toggled by Space, and the
         // whole row is its target (WCAG 2.1.1; Fitts's Law). They were `<li onClick>`s.
         <ul className="m-0 max-h-56 list-none overflow-auto p-0">
-          {filtered.slice(0, 200).map((opt) => (
+          {filtered.map((opt) => (
             <li key={opt.value}>
               <label className="flex cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-1 text-xs hover:bg-accent">
                 <Checkbox checked={draft.has(opt.value)} onChange={(): void => toggle(opt.value)} />
