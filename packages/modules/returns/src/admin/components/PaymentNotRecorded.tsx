@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
-import { formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { paymentNotRecordedChoiceSchema, type PaymentNotRecordedChoice, type UnmatchedPayment } from '@endora-commerce/contracts';
