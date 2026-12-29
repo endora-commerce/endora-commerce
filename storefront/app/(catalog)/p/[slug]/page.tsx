@@ -289,7 +289,8 @@ export default async function ProductPage({
   const variantToChoose = product.type === 'configurable' && !notForSale && selectedVariantId === null;
   const buyShowCart = !!price && !stock?.showNotifyButton && abilities.editCart && !notForSale && !variantToChoose;
   const buyShowQuote = rfqSettings.showAddToQuoteOnPdp && abilities.requestQuote;
-  const oneClickOffered = oneClickEnabled && !!price;
+  // Sold out by the stock that hides add-to-cart: placement would only refuse it.
+  const oneClickOffered = oneClickEnabled && !!price && !stock?.showNotifyButton;
   const buyRowOffered = (!!price && abilities.editCart) || buyShowQuote;
   const buyActionsRendered =
     (product.type === 'simple' || product.type === 'configurable') &&
@@ -571,7 +572,7 @@ export default async function ProductPage({
                       removeLabel={t('card.list.remove')}
                     />
                   ) : null}
-                  {oneClickNeedsDefaults && price ? (
+                  {oneClickNeedsDefaults && price && !stock?.showNotifyButton ? (
                     <p className="muted">
                       {t('commerce.pdp.oneClickSetup')}{' '}
                       <LocalizedLink href="/preferences">{t('commerce.pdp.oneClickSetupLink')}</LocalizedLink>

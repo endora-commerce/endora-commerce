@@ -35,6 +35,7 @@ let modules: ModulePresenceSet = presenceWithout();
 let oneClick: { enabled: boolean; reason?: string | null } = { enabled: true };
 let oneClickCalls = 0;
 let personal = false;
+let stock: { isOutOfStock: boolean; showNotifyButton: boolean } | null = null;
 let currency: string | undefined;
 let product: Record<string, unknown> = {};
 
@@ -94,7 +95,7 @@ vi.mock('../../app/(catalog)/p/[slug]/resolution', () => ({
 vi.mock('../../lib/api/rfq', () => ({
   getStorefrontQuoteRequestSettings: async () => ({ showAddToQuoteOnPdp: true }),
 }));
-vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => null }));
+vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => stock }));
 vi.mock('../../lib/api/pricing', () => ({
   PRICING_UNAVAILABLE: 'pricing-unavailable',
   getResolvedPrice: async () => 'pricing-unavailable',
@@ -178,6 +179,7 @@ beforeEach(() => {
   oneClick = { enabled: true };
   oneClickCalls = 0;
   personal = false;
+  stock = null;
   currency = undefined;
   product = simpleProduct();
 });
@@ -310,6 +312,20 @@ describe('product page — the one-click button by who buys (issue #3803)', () =
     // It orders without another page in between, and the button says so.
     expect(out).toMatch(new RegExp(`<button[^>]*aria-describedby="one-click-note"[^>]*>${dutyToPay}<`));
     expect(out).toMatch(new RegExp(`<p id="one-click-note"[^>]*>${en('commerce.pdp.oneClickNote')}</p>`));
+  });
+});
+
+describe('product page — one-click buying of a sold-out product (issue #3810)', () => {
+  it('is not offered, as adding to the cart is not', async () => {
+    stock = { isOutOfStock: true, showNotifyButton: true };
+    const out = await pdp();
+    expect(out).not.toContain(ONE_CLICK);
+    expect(out).not.toContain(ADD_TO_CART);
+  });
+
+  it('stays where the product can be backordered', async () => {
+    stock = { isOutOfStock: true, showNotifyButton: false };
+    expect(await pdp()).toContain(ONE_CLICK);
   });
 });
 
