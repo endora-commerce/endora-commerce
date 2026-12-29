@@ -29,8 +29,8 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
 - **Wpisywane wartości** — kwota przyjmuje przecinek albo kropkę jako znak dziesiętny: `500,50`
   i `500.50` znaczą to samo. *Pomiędzy* ma dwa pola. *Jest jednym z* i *nie jest żadnym z* przyjmują
   listę: jej wartości rozdziel średnikiem, nowym wierszem albo przecinkiem i spacją. Gdy opuścisz
-  pole, wiersz pod nim mówi, jak wartość została odczytana; tekst, który nie jest liczbą, zostaje tam
-  odrzucony. Zapisany warunek, który ma więcej wartości, niż używa jego operator, jest pokazany razem
+  pole, wiersz pod nim mówi, jak wartość została odczytana; tekst, który nie jest liczbą,
+  i pusta kwota zostają tam odrzucone. Zapisany warunek, który ma więcej wartości, niż używa jego operator, jest pokazany razem
   z tym, co się liczy i o co prawdopodobnie chodziło, a regułę zapiszesz dopiero po wyborze. Do tego
   czasu promocja działa jak dotąd.
 - **Akcja** — jeden skonfigurowany skutek z rejestru. Wbudowane: `free_delivery`,

@@ -14,6 +14,7 @@ import { Input } from '../../ui/input.js';
 import { Select } from '../../ui/select.js';
 import { useTranslationContext } from '../../i18n/TranslationProvider.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { useAfterPress } from '../../lib/use-after-press.js';
 import { isStoredNumber, numberFieldText, probablyMeant, readList, readNumber, writeNumber, type ValueShape } from './rule-values.js';
 
 type Value = string | number | boolean;
@@ -57,6 +58,9 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
   const { language } = useTranslationContext();
   const id = useId();
   const report = useContext(RuleValidityContext);
+  const { watch, afterPress } = useAfterPress();
+  // What was said when the field was left by a press: it stays until the release, so that nothing moves.
+  const [held, setHeld] = useState<{ message: ReactNode } | null>(null);
 
   const shown = (value: Value): string => {
     const option = options?.find((entry) => entry.value === String(value));
@@ -111,6 +115,8 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
       return t('ruleBuilder.values.error.pair');
     }
     if (!numeric) return null;
+    // An amount to compare with nothing never matches; it is a field somebody emptied.
+    if (shape === 'one' && values.length === 0) return t('ruleBuilder.values.error.empty', { example });
     for (const value of values) {
       if (isStoredNumber(value)) continue;
       const text = String(value);
@@ -186,7 +192,12 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
       aria-describedby={messageId}
       placeholder={hint}
       onChange={(event) => setText(index, event.target.value)}
-      onBlur={commit}
+      onFocus={watch}
+      onBlur={() => {
+        setHeld({ message });
+        afterPress(() => setHeld(null));
+        commit();
+      }}
       onKeyDown={onKeyDown}
       onPaste={onPaste}
     />
@@ -263,5 +274,5 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
       {errorText ?? readText}
     </p>
   );
-  return { inputs, message };
+  return { inputs, message: held ? held.message : message };
 }
