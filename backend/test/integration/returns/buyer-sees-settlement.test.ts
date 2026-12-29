@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Order, Refund, ReturnCase } from '../../helpers/package-entities.js';
@@ -8,6 +7,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const CHANNEL = 'ret-buyer-settled';
 const ACTOR = { actorAdminUserId: '00000000-0000-0000-0000-000000000000' };
@@ -74,7 +74,7 @@ describe('returns — the buyer sees how the case was settled', () => {
     }
     const settled = await admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       lines: [
         {
           returnCaseItemId: items[0]!.id,

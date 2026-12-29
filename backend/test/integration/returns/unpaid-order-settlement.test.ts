@@ -9,6 +9,7 @@ import { Order, Payment, Refund } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #3757 — a return of an order nobody has paid was settled as a refund and
@@ -59,7 +60,7 @@ describe('returns — an order with no recorded payment (#3757)', () => {
   }
   const settle = (caseId: string, body: object) => admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, { lines: [], ...body });
   const lowered = { resolutionType: 'refund', paymentNotRecorded: 'amount_due_lowered' };
-  const arrived = { resolutionType: 'refund', refundPaymentMethodId: randomUUID(), paymentNotRecorded: 'payment_received' };
+  const arrived = { resolutionType: 'refund', refundPaymentMethodId: SEED_PAYMENT_METHOD_ID, paymentNotRecorded: 'payment_received' };
   const prefillOf = async (id: string) =>
     ((await admin('GET', `/api/v1/admin/returns/${id}/settlement`)).json() as { data: SettlementPrefill }).data;
   const detailOf = async (id: string) => ((await admin('GET', `/api/v1/admin/returns/${id}`)).json() as { data: ReturnCaseDetail }).data;
@@ -82,7 +83,7 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     const refund = payouts();
     for (const [body, code] of [
       [{ resolutionType: 'refund' }, 'refund'],
-      [{ resolutionType: 'refund', refundPaymentMethodId: randomUUID() }, 'refund'],
+      [{ resolutionType: 'refund', refundPaymentMethodId: SEED_PAYMENT_METHOD_ID }, 'refund'],
       [{ resolutionType: 'credit' }, 'credit'],
       [{ resolutionType: 'credit', paymentNotRecorded: 'amount_due_lowered' }, 'credit'],
     ] as const) {

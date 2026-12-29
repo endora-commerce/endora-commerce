@@ -10,6 +10,7 @@ import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { RETURNS_SETTING_CODES } from '../../../../packages/modules/returns/src/manifest.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #876 — a consumer's withdrawal from the whole sale refunds the delivery
@@ -225,7 +226,7 @@ describe('returns — a consumer withdrawal refunds the delivery and the surchar
       cookies: ADMIN_COOKIE,
       payload: {
         resolutionType,
-        ...(money ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(money ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
         lines: p.items.map((it) => ({
           returnCaseItemId: it.returnCaseItemId,
           approvedRefundAmount: money ? it.approvedRefundAmount : 0,

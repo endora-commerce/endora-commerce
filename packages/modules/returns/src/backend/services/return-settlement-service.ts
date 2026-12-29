@@ -63,6 +63,7 @@ import type { PreparedReturnTransition, ReturnTransitionService } from './return
 import { lockReturnWorkflow, type ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { VatInvoiceIssuer } from './order-invoiced.js';
 import { withOrderSettlementLock } from './order-settlement-lock.js';
+import type { RefundMethodConsent } from './refund-method-consent.js';
 import type { SettlementAttempts } from './settlement-attempts.js';
 import {
   correctedCharge,
@@ -110,6 +111,8 @@ export interface ReturnSettlementServiceDeps {
   transitions: ReturnTransitionService;
   graphService: ReturnStatusGraphService;
   paymentRefund: PaymentRefundPort;
+  /** Issue #905 — by which payment method a consumer withdrawal may be refunded. */
+  refundMethods: Pick<RefundMethodConsent, 'methodsWithoutConsent' | 'assertAllowed'>;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /**
@@ -293,6 +296,7 @@ export class ReturnSettlementService {
     // Issue #921 — not on a decided settlement, whose amounts are fixed.
     const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
+    const refundMethods = context && !decision ? await this.deps.refundMethods.methodsWithoutConsent(rc, context) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
       ...(context?.owedOnCreditLimit ? { creditDebt: { owed: await this.#owedNumber(rc) } } : {}),
@@ -310,6 +314,7 @@ export class ReturnSettlementService {
       defaultResolution: defaultResolution(),
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
+      ...(refundMethods ? { refundMethodsWithoutConsent: refundMethods } : {}),
       // Issue #2754 — on an open case: whether the form may switch the
       // correction off, and why (issue #2819). Not after a VAT invoice the
       // platform issued, nor before the order's first VAT invoice, which its
@@ -989,7 +994,12 @@ export class ReturnSettlementService {
       if (input.payoutAmount !== undefined && compareDecimals(input.payoutAmount, split.rest) !== 0) {
         throw payoutMismatch(rc.currency, input.payoutAmount, split);
       }
-      if (compareDecimals(split.rest, 0) > 0 && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      const paysOut = compareDecimals(split.rest, 0) > 0;
+      if (paysOut && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      // Money an earlier attempt already moved is not judged again: the settlement has to be finished.
+      if (input.refundPaymentMethodId && !attempt?.moved) {
+        await this.deps.refundMethods.assertAllowed(rc, context, input.refundPaymentMethodId, paysOut);
+      }
       if (lowersDebt) payout = split.rest;
     }
     const rule = movesMoney ? await this.#correctionRule(rc) : null;
@@ -1967,8 +1977,8 @@ export class ReturnSettlementService {
   /**
    * What the audit row says about a consumer withdrawal (issue #905, design
    * D1): that it was one, and — for a refund — whether the money went to
-   * another payment method than the order's own. Not refused: a
-   * cash-on-delivery order cannot be refunded by the same means.
+   * another payment method than the order's own, which the customer's consent
+   * allows (`RefundMethodConsent`), or a second bank transfer method.
    */
   async #withdrawalAudit(
     rc: ReturnCase,

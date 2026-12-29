@@ -9,6 +9,8 @@ export const withdraw = defineMessages({
   'en-US': {
     'account.withdraw.heading': 'Withdraw from the contract',
     'account.withdraw.here': 'Withdraw from contract here',
+    'account.withdraw.sent': 'You withdrew from the contract on {date}. Status: {status}.',
+    'account.withdraw.sentLink': 'See the case {reference}',
     'account.withdraw.orderHint': 'You bought as a consumer, so you may withdraw from the contract without giving a reason.',
     'account.withdraw.orderHintUntil': 'You may withdraw from the contract without giving a reason until {date}.',
     'account.withdraw.intro': 'Order {number}. You do not have to give a reason.',
@@ -80,6 +82,8 @@ export const withdraw = defineMessages({
   'pl-PL': {
     'account.withdraw.heading': 'Odstąpienie od umowy',
     'account.withdraw.here': 'Odstąp od umowy tutaj',
+    'account.withdraw.sent': 'Odstąpiono od umowy {date}. Status: {status}.',
+    'account.withdraw.sentLink': 'Zobacz sprawę {reference}',
     'account.withdraw.orderHint': 'To zakup konsumencki, więc możesz odstąpić od umowy bez podawania przyczyny.',
     'account.withdraw.orderHintUntil': 'Możesz odstąpić od umowy bez podawania przyczyny do {date}.',
     'account.withdraw.intro': 'Zamówienie {number}. Nie musisz podawać przyczyny.',

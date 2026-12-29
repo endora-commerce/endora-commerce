@@ -10,6 +10,7 @@ import { setSellerSettings } from '../invoices/helpers.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { Invoice, Refund } from '../../helpers/package-entities.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * The corrective-invoice outcome survives a reload (D-92, issue #156).
@@ -72,7 +73,7 @@ describe('returns — the corrective-invoice outcome is persisted (D-92)', () =>
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice,
       },
     });

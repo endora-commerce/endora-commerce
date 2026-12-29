@@ -62,6 +62,7 @@ function harness(
     // Issues #2787, #2819 — every correction is mandatory once the platform issued the order's VAT invoice.
     vatInvoiceIssuer: vi.fn(async () => over.vatInvoiceIssuer ?? null),
     // Issue #2903 — no earlier attempt left anything behind.
+    refundMethods: { methodsWithoutConsent: vi.fn(async () => null), assertAllowed: vi.fn(async () => {}) },
     attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), refundUnconfirmed: vi.fn(async () => null), reportedAfterStatement: vi.fn(async () => null), canAsk: vi.fn(() => true), noMoneyAsked: vi.fn(async () => true) },
     commandBus: { run: vi.fn() },
   };
@@ -304,6 +305,7 @@ describe('ReturnSettlementService — the discount a returned line carries back 
       awaitingFirstInvoice: vi.fn(async () => opts.awaitingFirstInvoice ?? false),
       vatInvoiceIssuer: vi.fn(async () => opts.vatInvoiceIssuer ?? null),
       // Issue #2903 — no earlier attempt left anything behind.
+      refundMethods: { methodsWithoutConsent: vi.fn(async () => null), assertAllowed: vi.fn(async () => {}) },
       attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), refundUnconfirmed: vi.fn(async () => null), reportedAfterStatement: vi.fn(async () => null), canAsk: vi.fn(() => true), noMoneyAsked: vi.fn(async () => true) },
       commandBus: { run: vi.fn() },
       // Issue #2787 (PR 3) — the debit note damages are documented on.
@@ -711,6 +713,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       awaitingFirstInvoice: vi.fn(async () => false),
       vatInvoiceIssuer: vi.fn(async () => null),
       // Issue #2903 — no earlier attempt left anything behind.
+      refundMethods: { methodsWithoutConsent: vi.fn(async () => null), assertAllowed: vi.fn(async () => {}) },
       attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), refundUnconfirmed: vi.fn(async () => null), reportedAfterStatement: vi.fn(async () => null), canAsk: vi.fn(() => true), noMoneyAsked: vi.fn(async () => true) },
       commandBus: {
         run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {

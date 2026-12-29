@@ -172,6 +172,8 @@ export default async function ReturnDetailPage({
         <p className="b2b-auth__notice">{format(t('account.return.rejectionReason'), { reason: detail.rejectionReason })}</p>
       ) : null}
 
+      {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
+
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>
       {offPlatform ? (

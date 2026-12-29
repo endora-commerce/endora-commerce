@@ -32,6 +32,14 @@ interface Props {
    * focusable, carries this reason as its description and tooltip, and does nothing.
    */
   disabledReason?: string | undefined;
+  /**
+   * The module's manifest declares `activation.keepsPersonalDataWhileOff`
+   * (`specs/conventions/module-activation.md`): the switch-off question says,
+   * as a second sentence, that the erasure of a deleted account's data waits
+   * until the module is on again. A statement, not a gate — the operator still
+   * answers the same question.
+   */
+  keepsPersonalDataWhileOff?: boolean | undefined;
 }
 
 /**
@@ -105,6 +113,7 @@ export function ModuleActivationControl({
   t,
   onError,
   disabledReason,
+  keepsPersonalDataWhileOff = false,
 }: Props): ReactNode {
   const { refresh } = useModulePresence();
   const [pending, setPending] = useState(false);
@@ -112,10 +121,18 @@ export function ModuleActivationControl({
   const activated = presence.activated;
 
   const toggle = useCallback(async (): Promise<void> => {
+    const question = t('platform.modules.action.confirmDisable', { name: moduleName });
     if (
       activated &&
       !(await confirm({
-        message: t('platform.modules.action.confirmDisable', { name: moduleName }),
+        message: keepsPersonalDataWhileOff ? (
+          <>
+            <p>{question}</p>
+            <p className="mt-2">{t('platform.modules.action.confirmDisableKeepsPersonalData')}</p>
+          </>
+        ) : (
+          question
+        ),
         confirmLabel: t('platform.modules.action.disable'),
         destructive: true,
       }))
@@ -131,7 +148,7 @@ export function ModuleActivationControl({
     } finally {
       setPending(false);
     }
-  }, [activated, confirm, moduleId, moduleName, onError, refresh, t]);
+  }, [activated, confirm, keepsPersonalDataWhileOff, moduleId, moduleName, onError, refresh, t]);
 
   // Issue #1520 (SHELL-12): a `Switch`, not a filled "Switch on" button per
   // switched-off row — the screen used to carry as many primaries as it had

@@ -382,6 +382,16 @@ export const ModuleActivationSchema = z.union([
     settingCode: z.string().regex(settingCodeRe),
     /** Applies when the operator has never chosen. Asserted, never assumed. */
     default: z.boolean(),
+    /**
+     * The module keeps customers' personal data while it is switched off: its
+     * erasure work (an anonymisation subscriber, a retention sweep) is gated by
+     * presence like everything else it runs, so an erasure that falls due while
+     * it is off waits for its next erasure pass after it is switched on again
+     * (`specs/conventions/module-activation.md`). Declared so the switch-off
+     * confirmation on `/platform/modules` can say so for this module and no
+     * other, without a list of ids in the screen. Absent means it does not.
+     */
+    keepsPersonalDataWhileOff: z.literal(true).optional(),
   }),
   z.object({
     /** The platform cannot run without this module. */
@@ -1667,7 +1677,7 @@ function assertPolicyPointRules(m: ModuleManifest): void {
 }
 
 /**
- * The three cross-field activation rules (feature 073,
+ * The cross-field activation rules (feature 073,
  * `contracts/module-activation-manifest.md`). They live here rather than in
  * the schema because a Zod union of two non-strict objects accepts a value
  * carrying both forms, and because the resulting message has to name the
@@ -1712,6 +1722,15 @@ function assertActivationRules(id: string, activation: unknown): void {
           `("${id}" or "${id}.*").`,
       );
     }
+  }
+
+  // 4. Only a module that can be switched off can keep data while it is off;
+  //    on the locked form the declaration would be stripped without a word.
+  if (declaresNonDeactivatable && 'keepsPersonalDataWhileOff' in block) {
+    throw new Error(
+      `[contracts/modules] manifest "${id}" declares keepsPersonalDataWhileOff on a ` +
+        `non-deactivatable activation; a module that is never off cannot keep data while off.`,
+    );
   }
 }
 
@@ -2836,6 +2855,13 @@ export const ModuleListItemSchema = z.object({
    * be (issue #1809). Optional on the wire so an older server still parses.
    */
   nonDeactivatableReason: z.string().nullable().optional(),
+  /**
+   * The manifest's `activation.keepsPersonalDataWhileOff`, as a boolean: the
+   * switch-off confirmation says that this module's erasure duty waits until it
+   * is switched on again. Optional on the wire so an older server still parses,
+   * and absent reads as `false`.
+   */
+  keepsPersonalDataWhileOff: z.boolean().optional(),
   version: z.object({
     registered: z.string().nullable(),
     onDisk: z.string().nullable(),
