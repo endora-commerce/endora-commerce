@@ -96,6 +96,14 @@ describe('the retry of an acknowledgement', () => {
     );
   });
 
+  it('leaves one another send has under way, counting nothing and recording nothing', async () => {
+    const h = harness(2);
+    h.acknowledge.mockResolvedValue({ sent: false, reason: 'busy' });
+    await expect(h.service.resend(new Date())).resolves.toBe(0);
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.bell.announceUnsentAcknowledgement).not.toHaveBeenCalled();
+  });
+
   it('takes the oldest statements first, by the time they were received, and no more than the batch', async () => {
     const h = harness(0);
     await h.service.resend(new Date());

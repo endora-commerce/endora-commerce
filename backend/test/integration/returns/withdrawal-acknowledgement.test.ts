@@ -12,7 +12,7 @@ import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { MailerSendInput, MailerSendOutcome } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { AdminNotification, Organization, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
+import { AdminNotification, EmailDelivery, Organization, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import {
   runReturnsHousekeepingJob,
@@ -42,7 +42,10 @@ const DAY = 24 * HOUR;
 /** A mail server that can be down. */
 class SwitchableMailer extends InMemoryMailer {
   down = false;
+  /** Runs while the mail server is being asked: what the database looks like then. */
+  during: (() => Promise<void>) | null = null;
   override async send(input: MailerSendInput): Promise<MailerSendOutcome> {
+    if (this.during) await this.during();
     if (this.down) throw new Error('mail server down');
     return super.send(input);
   }
@@ -79,6 +82,7 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
 
   beforeEach(() => {
     mailer.down = false;
+    mailer.during = null;
   });
 
   /** A withdrawal whose `case_submitted` job never ran: the acknowledgement is the hourly pass's. */
@@ -220,6 +224,47 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
       const entries = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
       expect(entries).toHaveLength(2);
       expectNoAuditValues(entries, [consumer.email, 'Ewa Nowak', consumer.organizationId, consumer.id]);
+    });
+
+    it('holds no transaction open while the mail server answers', async () => {
+      const { id } = await filed();
+      const open: string[] = [];
+      mailer.during = async () => {
+        const rows = await h
+          .em()
+          .fork()
+          .getConnection()
+          .execute<Array<{ state: string }>>(
+            `select state from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and state like 'idle in transaction%'`,
+          );
+        open.push(...rows.map((r) => r.state));
+      };
+      const res = await admin('POST', `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`);
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(res)).toEqual({ sent: true, reason: null });
+      expect(mails(id)).toHaveLength(1);
+      expect(open, 'a transaction waited on the mail server').toEqual([]);
+    });
+
+    it('two operators pressing at once send one message, and record at most two entries', async () => {
+      const { id } = await filed();
+      mailer.during = () => new Promise((resolve) => setTimeout(resolve, 400));
+      const url = `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`;
+      const [a, b] = await Promise.all([admin('POST', url), admin('POST', url)]);
+      expect([a.statusCode, b.statusCode], `${a.body} ${b.body}`).toEqual([200, 200]);
+      expect([dataOf<WithdrawalAcknowledgementSendResult>(a), dataOf<WithdrawalAcknowledgementSendResult>(b)]).toEqual([
+        { sent: true, reason: null },
+        { sent: true, reason: null },
+      ]);
+      expect(mails(id)).toHaveLength(1);
+      const deliveries = await h
+        .em()
+        .fork()
+        .find(EmailDelivery, { messageId: `return_withdrawal_acknowledgement:${id}` }, { filters: false });
+      expect(deliveries.map((d) => d.status)).toEqual(['sent']);
+      const entries = await h.em().fork().count(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
+      expect(entries).toBeGreaterThanOrEqual(1);
+      expect(entries).toBeLessThanOrEqual(2);
+      expect((await statementOf(id)).acknowledgementSentAt).toBeInstanceOf(Date);
     });
 
     it('gets the text to send itself when it cannot go out, in the statement’s language', async () => {

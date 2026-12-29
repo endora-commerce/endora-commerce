@@ -48,6 +48,7 @@ function harness(
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
     now?: () => Date;
+    claimed?: boolean;
   } = {},
 ) {
   const sent: TransactionalEmailSendInput[] = [];
@@ -76,6 +77,8 @@ function harness(
       ),
       loadStatement: vi.fn(async () => opts.statement ?? null),
       markAcknowledged: vi.fn(async () => undefined),
+      claimAcknowledgement: vi.fn(async () => opts.claimed ?? true),
+      releaseAcknowledgement: vi.fn(async () => undefined),
       loadGuestVerification: vi.fn(async () => opts.guestVerification ?? null),
       loadStatus: vi.fn(async (code: string) =>
         code === 'received' ? { code, name: { en: 'Received', pl: 'Odebrane' }, defaultName: 'Received' } : null,
@@ -234,6 +237,27 @@ describe('a withdrawal', () => {
     const erased = harness({ rc, statement: statement({ consumerName: null, confirmationEmail: null }), customerEmail: null });
     expect((await erased.dispatch.acknowledgementText(CASE_ID))!.text).not.toContain('Ewa Nowak');
     expect(await harness({ rc, statement: null }).dispatch.acknowledgementText(CASE_ID)).toBeNull();
+  });
+
+  it('sends one try at a time: a statement another send has claimed is answered busy, and the claim is let go after', async () => {
+    const taken = harness({ rc, statement: statement(), claimed: false });
+    await expect(taken.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'busy' });
+    expect(taken.send).not.toHaveBeenCalled();
+    expect(taken.deps.store.releaseAcknowledgement).not.toHaveBeenCalled();
+
+    const free = harness({ rc, statement: statement() });
+    await expect(free.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
+    expect(free.deps.store.claimAcknowledgement).toHaveBeenCalledWith(statement().id, expect.any(Date), expect.any(Date));
+    expect(free.deps.store.releaseAcknowledgement).toHaveBeenCalledWith(statement().id);
+
+    const throwing = harness({ rc, statement: statement() });
+    vi.mocked(throwing.deps.store.markAcknowledged).mockRejectedValue(new Error('boom'));
+    await expect(throwing.dispatch.sendAcknowledgementNow(CASE_ID)).rejects.toThrow('boom');
+    expect(throwing.deps.store.releaseAcknowledgement).toHaveBeenCalledWith(statement().id);
+
+    const sent = harness({ rc, statement: statement({ acknowledgementSentAt: new Date() }) });
+    await expect(sent.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
+    expect(sent.deps.store.claimAcknowledgement, 'nothing to send, nothing to claim').not.toHaveBeenCalled();
   });
 
   it('tells the operator why one try did not send it', async () => {
