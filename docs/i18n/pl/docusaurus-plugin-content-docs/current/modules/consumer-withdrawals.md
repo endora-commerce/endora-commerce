@@ -100,7 +100,8 @@ reklamację:
    ten status ma włączone powiadamianie klienta.
 2. Anuluj reklamację. Nie odrzucaj jej: odrzucenie mówi klientowi, że reklamacji nie uznano. Reklamację, która jest już
    *Odebrana*, można anulować tylko wtedy, gdy **Zwroty → Workflow** pozwala przejść z *Odebrane* do *Anulowane*, a
-   standardowe ustawienia na to nie pozwalają. Najpierw dodaj tam to przejście.
+   standardowe ustawienia na to nie pozwalają. Najpierw dodaj tam to przejście. Workflow może
+   zmienić każdy administrator, który może rozliczać zwroty.
 3. Zgłoś te same sztuki jako zwrot, [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) i rozlicz.
 
 Po rozliczeniu reklamacji platforma nie odda już tych kwot. Wypłać je poza platformą i wystaw korektę ręcznie.
