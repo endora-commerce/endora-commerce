@@ -160,6 +160,20 @@ export interface OrderPaymentStatusApplyPort {
 }
 
 /**
+ * Container name: `orderPaymentStatusLockPort`. Owner: `orders`. Consumer: `returns`.
+ *
+ * Issue #3757 — whether a payment is recorded for an order, read on the **caller's** transaction with
+ * the row locked until it ends. A return settled without a payout commits only while no payment is recorded;
+ * a payment recorded at the same moment waits for that commit, or is seen by it.
+ *
+ * **Owner off:** unreachable, as {@link OrderPaymentStatusApplyPort}.
+ */
+export interface OrderPaymentStatusLockPort {
+  /** `null` when there is no such order. `em` must run in a transaction. */
+  lockPaymentRecorded(em: EntityManager, orderId: string): Promise<boolean | null>;
+}
+
+/**
  * Attempts the follow-up owed by a payment-status settlement after commit.
  *
  * Container name: `orderPaymentSettlementEffectsPort`. Owner: `orders`.

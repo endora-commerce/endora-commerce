@@ -27,10 +27,12 @@ import type {
   InventoryAvailabilityPort,
   ObjectStoragePort,
   PriceListReadPort,
+  SecretReencryptionRegistryPort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import { productFeedsModule, type ProductFeedsModuleOptions } from './plugin.js';
 import { feedDeliveryConfigurationType } from './services/delivery/delivery-credential.type.js';
+import { createFeedTokenReencryptionStore } from './services/token-reencryption.js';
 import { createTaxonomyScheduleValidator } from './services/taxonomy-schedule-validator.js';
 import { presenceAwareRecorder } from './services/failed-run-notifier.js';
 import {
@@ -478,6 +480,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
       createTaxonomyScheduleValidator(),
+    );
+  });
+
+  // Issue #3721 — the same again: `settings` skips and names it while this module is off.
+  ctx.onBoot(() => {
+    lazyPort<SecretReencryptionRegistryPort>(ctx, 'secretReencryptionRegistry').register(
+      createFeedTokenReencryptionStore(() => ctx.cradle<ProductFeedsCradle>().emFactory()),
     );
   });
 }

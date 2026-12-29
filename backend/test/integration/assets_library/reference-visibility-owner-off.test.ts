@@ -272,7 +272,7 @@ describe('assets library — an owner switched off (feature 166, US5)', () => {
         const list = await listed(cookies);
         expect(list, `${who} list`).not.toContain(target);
         expect(list, `${who} list keeps the unused file`).toContain(unused);
-        for (const path of ['', '/url']) {
+        for (const path of ['', '/url', '/qr-code', '/access-counts']) {
           const missing = randomUUID();
           const hidden = await inject('GET', `/api/v1/admin/assets/${target}${path}`, cookies);
           const none = await inject('GET', `/api/v1/admin/assets/${missing}${path}`, cookies);

@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { zoneComponent, type AdminContributions } from '@endora-commerce/admin-kit/contributions';
 import { Card, CardContent, EditorSection } from '@endora-commerce/admin-kit/ui';
 import { setMobileViewport } from '../../setup';
+import { LATE_SIDEBAR_MODULE, LATE_SIDEBAR_TAB, lateSidebar } from '../../helpers/late-sidebar';
 import { markup } from '../../helpers/react-ids';
 import { PROJECT_ID, ROLES, core, detail, en, renderProjects } from './projects-fixtures';
 
@@ -127,6 +128,18 @@ describe('ProjectDetail — the project.detail.sidebar zone', () => {
     // Beside the tabs, after them in reading order: the main content comes first on a narrow screen.
     const tabs = screen.getByRole('tablist', { name: en('tabs.label') });
     expect(tabs.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the open tab mounted, with what was typed in it, when the sidebar is filled later (issue #3717)', async () => {
+    cleanup();
+    const { LateSidebar, expectTabKept } = lateSidebar('project.detail.sidebar', 'project.detail.tabs');
+    renderProjects(<LateSidebar><ProjectDetail /></LateSidebar>, {
+      path: `/projects/${PROJECT_ID}?tab=${LATE_SIDEBAR_TAB}`,
+      pattern: '/projects/:id',
+      permissions: PROJECTS_PERMISSIONS,
+      present: [...PROJECTS_PRESENT, LATE_SIDEBAR_MODULE],
+    });
+    await expectTabKept();
   });
 });
 

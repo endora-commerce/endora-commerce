@@ -23,6 +23,7 @@ import type {
   ShownClause,
   OrderReadPort,
   OrderReturnContext,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
@@ -126,6 +127,8 @@ export interface ReturnCaseServiceDeps {
    * knows — the resolver falls back to the manifest default.
    */
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
+  /** Issue #3757 — whether the customer paid more than returns left to pay. Absent: the case does not say. */
+  orderAmountDue?: OrderAmountDueReadPort;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
@@ -1388,6 +1391,12 @@ export class ReturnCaseService {
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
   }
 
+  /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
+  private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
+    const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
+    return amountDue?.overpaid ? { owedAfterPayment: amountDue.overpaid } : {};
+  }
+
   private async mapDetail(
     em: EntityManager,
     id: string,
@@ -1509,6 +1518,12 @@ export class ReturnCaseService {
               rest: Number(creditDebt.rest),
               ...(creditDebt.outstanding ? { restOutstanding: true as const } : {}),
             },
+          }
+        : {}),
+      ...(refund?.amountDueLowered != null
+        ? {
+            amountDueLowered: Number(refund.amountDueLowered),
+            ...(opts.customerView ? {} : await this.owedAfterPayment(rc)),
           }
         : {}),
       // Issue #876 — what the case refunds of the order's delivery and surcharge.

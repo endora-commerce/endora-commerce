@@ -658,6 +658,15 @@
         }
       }
     },
+    "/api/v1/admin/assets/{id}/access-counts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/assets/{id}/move": {
       "post": {
         "responses": {
@@ -685,6 +694,40 @@
     },
     "/api/v1/admin/assets/{id}/previous-version/restore": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/assets/{id}/qr-code/image": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -5931,6 +5974,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/registry-lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/sales-channel-options": {
       "get": {
         "responses": {
@@ -8924,6 +8976,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/withdrawal-readiness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}": {
       "get": {
         "responses": {
@@ -10236,6 +10297,15 @@
         }
       },
       "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/transactional-emails/embeds": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -12808,6 +12878,15 @@
     },
     "/api/v1/shopping-lists/{id}/set-default": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/storefront/asset-codes/{code}": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

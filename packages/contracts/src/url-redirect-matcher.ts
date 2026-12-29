@@ -177,6 +177,8 @@ export const PROTECTED_STOREFRONT_SEGMENTS: readonly string[] = [
   'organization',
   'paid-orders',
   'password-reset',
+  // Spec 225 — `/q/<code>`, what a printed QR code of a file holds: a rule there would break prints.
+  'q',
   'quote-request',
   'quote-requests',
   'register',

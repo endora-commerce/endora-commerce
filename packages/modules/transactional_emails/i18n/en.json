@@ -24,6 +24,8 @@
   "editor.reset": "Reset to default",
   "editor.scope": "Scope",
   "editor.language": "Language",
+  "editor.languageEmptyHint": "No text in {language} yet. Saving adds this language.",
+  "editor.embedShownIn": "“{name}” is shown in {shown}: it has no text in {chosen}.",
   "editor.saveAndExit": "Save and exit",
   "editor.saved": "Saved.",
   "editor.subjectRequired": "Enter a subject before saving.",

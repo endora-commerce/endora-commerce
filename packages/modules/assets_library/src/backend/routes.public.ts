@@ -31,10 +31,12 @@ import { Asset } from './entities/asset.entity.js';
 import { LocalFsStorageAdapter } from './services/storage/local-fs-adapter.js';
 import type { AdapterRegistry } from './services/storage/adapter-registry.js';
 import type { AssetsLibraryService } from './services/assets-library.service.js';
+import type { AssetAccessCounter } from './services/asset-access-counter.js';
 import type { HmacSigner } from './services/hmac.js';
 import { SANDBOX_CSP } from './services/content-policy.js';
 import {
   decideFileResponse,
+  isDirectOpening,
   type FileDecision,
   type IdentifierForm,
 } from './services/file-response.js';
@@ -45,6 +47,8 @@ export interface PublicRoutesDeps {
   emFactory: () => EntityManager;
   /** Provider so tests that never serve files don't pay env-var cost. */
   signer: () => HmacSigner;
+  /** Where an opening of a file by its direct link is counted (`specs/225-asset-qr-codes/`). */
+  counter: Pick<AssetAccessCounter, 'record'>;
 }
 
 type FileQuery = { token?: string; exp?: string; download?: string; v?: string };
@@ -105,6 +109,12 @@ export async function registerAssetsLibraryPublicRoutes(
       signatureValid,
     });
 
+    const countOpening = (): void => {
+      if (isDirectOpening({ method: req.method, range: req.headers.range, row, version: query.v })) {
+        deps.counter.record((row as Asset).id, 'direct');
+      }
+    };
+
     applyHeaders(reply, decision);
     switch (decision.status) {
       case 404:
@@ -129,9 +139,11 @@ export async function registerAssetsLibraryPublicRoutes(
             ? `${stable.url}${stable.url.includes('?') ? '&' : '?'}v=${encodeURIComponent(target.version)}`
             : stable.url;
         }
+        countOpening();
         return reply.redirect(url, 302);
       }
       case 304:
+        countOpening();
         return reply.status(304).send();
       case 200: {
         const asset = row as Asset;
@@ -150,6 +162,7 @@ export async function registerAssetsLibraryPublicRoutes(
           reply.removeHeader('ETag');
           throw new HttpError(404, ERROR_CODES.ASSET_FILE_MISSING, 'Underlying file is missing.');
         }
+        countOpening();
         return reply.send(stream);
       }
     }

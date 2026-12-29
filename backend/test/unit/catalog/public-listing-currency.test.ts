@@ -82,6 +82,7 @@ async function mount(): Promise<{ app: FastifyInstance; recorded: Recorded }> {
   await registerCatalogPublicRoutes(app, {
     queryService: {
       listProducts: recorded.listProducts,
+      offersRatingOrder: async () => false,
       getProductByIdOrSlug: recorded.getProductByIdOrSlug,
     } as unknown as CatalogQueryService,
     searchQueryService: { listProducts: recorded.searchListProducts } as unknown as SearchQueryPort,

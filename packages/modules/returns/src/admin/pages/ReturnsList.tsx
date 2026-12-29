@@ -24,6 +24,7 @@ import {
   type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { NoReturnableProductsAlert } from '../components/NoReturnableProductsAlert.js';
 import { returnsClient } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 
@@ -449,7 +450,8 @@ export function ReturnsList(): ReactNode {
       // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
       id: 'reimbursement',
       header: tr('list.reimbursement'),
-      hideOnMobile: true,
+      // A phone shows it where a case on the page has a date: the list of refunds due is about it.
+      hideOnMobile: !rows.some((r) => r.reimbursement),
       render: (r) => {
         if (!r.reimbursement) return '—';
         const tone = reimbursementTone(r.reimbursement);
@@ -665,7 +667,10 @@ export function ReturnsList(): ReactNode {
               focusAfterClear={searchRef}
             />
           ) : (
-            <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            <>
+              <NoReturnableProductsAlert />
+              <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            </>
           )
         }
         // The case number is the way in; the menu holds where else a row

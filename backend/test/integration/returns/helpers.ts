@@ -98,6 +98,8 @@ export async function seedReturnableOrder(
     /** `specs/170-organization-roles/` WP-14 — whose order it is; the test customer's by default. */
     organizationId?: string;
     placedByCustomerAccountId?: string;
+    /** Issue #3757 — a refund of an order with no recorded payment asks what became of the money; paid by default. */
+    paymentStatus?: Order['paymentStatus'];
   } = {},
 ): Promise<SeededOrder> {
   const order = em.create(Order, {
@@ -111,6 +113,7 @@ export async function seedReturnableOrder(
     // the channel now, so the constraint that produced that note is gone.
     salesChannelId: opts.salesChannelId ?? (await systemDefaultSalesChannelId(em)),
     status: opts.status ?? 'completed',
+    paymentStatus: opts.paymentStatus ?? 'paid',
     deliveryAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
     billingAddress: { recipientName: 'A', street: 'S', city: 'C', postalCode: '00-000', country: 'PL' },
     deliveryMethodId: randomUUID(),

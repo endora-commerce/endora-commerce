@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
@@ -11,6 +12,7 @@ import type {
   TransactionalEmailStatePort,
   CreditTopupPort,
   OrderReadPort,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -29,6 +31,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { placedByConsumer } from './domain/consumer-order.js';
 import { ReturnCaseService } from './services/return-case-service.js';
+import { withdrawalReadiness, type WithdrawalReadinessDeps } from './services/withdrawal-readiness.js';
 import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
@@ -79,6 +82,9 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  orderPaymentLock: OrderPaymentStatusLockPort;
+  /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
+  orderAmountDue: OrderAmountDueReadPort;
   /**
    * `orders`' customer-scoped order reader: the order a buyer starts a return
    * from must be one they may read (`specs/170-organization-roles/` FR-054).
@@ -137,6 +143,8 @@ export interface ReturnsModuleOptions {
    */
   debitNote: DebitNotePort;
   debitNoteAvailable: () => boolean;
+  /** Issue #905 — what says that private customers have nothing they could withdraw from. */
+  withdrawalReadiness: Pick<WithdrawalReadinessDeps, 'returnable' | 'personalOrganizations'>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -266,6 +274,7 @@ export function returnsModule(
 
   const caseService = new ReturnCaseService({
     emFactory,
+    orderAmountDue: options.orderAmountDue,
     graphService,
     transitions,
     orderContext,
@@ -336,6 +345,7 @@ export function returnsModule(
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
+    orderPaymentLock: options.orderPaymentLock,
     isConsumersOrder,
     resolveTimeZone,
     commandBus: options.commandBus,
@@ -497,6 +507,7 @@ export function returnsModule(
         emFactory,
         recipients: createNewCaseRecipientResolver({ settings: settingsService }),
       }),
+    withdrawalReadiness: () => withdrawalReadiness({ emFactory, settings: settingsService, ...options.withdrawalReadiness }),
     requireAdmin: options.requireAdmin,
     resolveAdminUserId: options.resolveAdminUserId,
   });

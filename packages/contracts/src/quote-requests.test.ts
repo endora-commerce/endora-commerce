@@ -1259,6 +1259,7 @@ describe('199 — quote request parties (contracts/admin-api.md §1–§6, §10)
           isRoot: true,
           root: { organizationId: ID(20), name: 'Head office', taxId: null },
         },
+        { organizationId: ID(12), name: 'Branch South', taxId: null, depth: 1, isRoot: false, root: { name: 'Head office', outOfReach: true } },
       ],
     });
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);

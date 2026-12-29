@@ -40,7 +40,10 @@ const BUYER_STILL_OWES = new Set(['awaiting_payment', 'failed']);
 export function offersPaymentRetry(order: {
   paymentStatus: string;
   paymentMethod: { kind: string };
+  amountDue?: { lowered: number } | null | undefined;
 }): boolean {
+  // Issue #3757 — a new payment would take the full total, returned goods included.
+  if (order.amountDue) return false;
   return BUYER_STILL_OWES.has(order.paymentStatus) && order.paymentMethod.kind === 'gateway';
 }
 

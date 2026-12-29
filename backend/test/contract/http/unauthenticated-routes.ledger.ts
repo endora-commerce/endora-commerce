@@ -77,6 +77,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'GET /api/v1/returns/track',
   'GET /api/v1/returns/track/attachments/:attachmentId/file',
   'GET /api/v1/search/suggest',
+  'GET /api/v1/storefront/asset-codes/:code',
   'GET /api/v1/storefront/cms/brand-tokens',
   'GET /api/v1/storefront/filter-landing-pages/categories/:categoryId',
   'GET /api/v1/storefront/filter-landing-pages/resolve',

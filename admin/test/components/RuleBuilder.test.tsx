@@ -62,14 +62,14 @@ describe('RuleBuilder', () => {
       const { container } = render(<RuleBuilder value={rule} onChange={vi.fn()} />);
       const options = [...container.querySelectorAll('optgroup option')].map((o) => o.textContent);
       expect(options).toEqual([
-        'cartTotal',
-        'paymentMethod',
-        'deliveryMethod',
-        'deliveryCountry',
-        'deliveryPostalCode',
-        'organization',
-        'customerGroup',
-        'category',
+        'Cart total',
+        'Payment method',
+        'Delivery method',
+        'Delivery country',
+        'Delivery postal code',
+        'Organization',
+        'Customer group',
+        'Category',
       ]);
       expect(container.querySelector('optgroup')?.getAttribute('label')).toBe(
         'Cart & relationship',
@@ -103,7 +103,8 @@ describe('RuleBuilder', () => {
       const { container } = render(<RuleBuilder value={rule} onChange={vi.fn()} />);
       const selects = [...container.querySelectorAll('select')];
       const operators = [...selects[1]!.querySelectorAll('option')].map((o) => o.textContent);
-      expect(operators).toEqual(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between']);
+      expect(operators).toEqual(['is', 'is not', 'more than', 'from', 'less than', 'up to', 'between']);
+      expect([...selects[1]!.options].map((o) => o.value)).toEqual(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between']);
     });
   });
 
@@ -299,6 +300,37 @@ describe('RuleBuilder', () => {
       expect(optgroup).toBe(pl.core!['ruleBuilder.group.builtin']);
       const placeholders = [...container.querySelectorAll('input')].map((i) => i.placeholder);
       expect(placeholders).not.toContain('value(s), comma-separated');
+    });
+
+    it.each(['en', 'pl'] as const)('names every field and operator in %s, and keeps the stored keys', (language) => {
+      const core = shippedCoreBundle(language).core!;
+      const ops = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between', 'in', 'notIn', 'contains', 'startsWith', 'isSet', 'isNotSet'];
+      const condition = (key: string, op: string): StructuralRule => ({
+        kind: 'condition',
+        field: { kind: 'builtin', key },
+        op,
+        values: [],
+      });
+      const { container } = renderWithI18n(
+        <>
+          <RuleBuilder<StructuralRule> value={condition('cartTotal', 'gte')} onChange={vi.fn()} />
+          <RuleBuilder<StructuralRule>
+            value={condition('brand', 'eq')}
+            onChange={vi.fn()}
+            builtinFields={[{ key: 'brand', kind: 'string', ops: [...ops, 'matches'], label: 'Brand' }]}
+          />
+        </>,
+        { core },
+        { language },
+      );
+      const selects = [...container.querySelectorAll('select')];
+      for (const option of selects[0]!.options) {
+        expect(option.text).toBe(core[`ruleBuilder.field.${option.value.replace('builtin:', '')}`]);
+      }
+      const operators = [...selects[3]!.options];
+      expect(operators.map((option) => option.value)).toEqual([...ops, 'matches']);
+      // An operator the builder does not know is shown as it is stored.
+      expect(operators.map((option) => option.text)).toEqual([...ops.map((op) => core[`ruleBuilder.operator.${op}`]), 'matches']);
     });
 
     it('names every icon-only remove button', () => {

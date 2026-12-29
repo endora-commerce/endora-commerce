@@ -1502,7 +1502,7 @@ export async function registerOrganizationsAdminRoutes(
         if (!org) {
           throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
         }
-        const items = await treeService.ancestorNodes(request.params.id);
+        const items = await treeService.ancestorNodes(request.params.id, await orgScopeTest());
         return { items };
       },
     );

@@ -7,7 +7,7 @@ import type { ProjectDetail } from '@endora-commerce/contracts';
  *
  * Pure: no React, no backend import. The backend's subscriber answers the same
  * origin type from `src/backend/services/quote-request-origin-link-service.ts`;
- * a test there imports this file and holds the two equal.
+ * each layer's test pins its copy to the same literal.
  */
 
 /** The `origin.type` this module's subscriber answers to; `quote_requests` hands it on unread. */

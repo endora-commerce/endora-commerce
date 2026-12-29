@@ -1,6 +1,7 @@
 import {
   ERROR_CODES,
   type CustomerAccountReadPort,
+  type OrderAmountDueReadPort,
   type OrderPaymentStatus,
   type OrderReadPort,
   type PaymentAdapterRegistryPort,
@@ -72,8 +73,20 @@ const BUYER_STILL_OWES: ReadonlySet<OrderPaymentStatus> = new Set<OrderPaymentSt
   'failed',
 ]);
 
+/** Issue #3757 — a new attempt takes the order's full total, returned goods included, so none is opened. */
+export async function assertAmountNotLowered(orderAmountDue: OrderAmountDueReadPort, orderId: string): Promise<void> {
+  if (!(await orderAmountDue.findByOrderId(orderId))) return;
+  throw new HttpError(
+    409,
+    paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    'A return lowered what is left to pay for this order, so a new payment of the full amount cannot be started.',
+  );
+}
+
 export interface PaymentRetryDeps {
   orderRead: OrderReadPort;
+  /** Issue #3757 — what settled returns left to pay. */
+  orderAmountDue: OrderAmountDueReadPort;
   customerAccountRead: CustomerAccountReadPort;
   paymentService: PaymentService;
   /**
@@ -98,6 +111,8 @@ export class PaymentRetryService {
    * @throws 409 `PAYMENT_ORDER_CLOSED` when the order's lifecycle status is
    *         terminal. A different condition and so a different code: the money
    *         may well still be owed, but the order it was owed on is over.
+   * @throws 409 `PAYMENT_AMOUNT_LOWERED` when settled returns lowered what is
+   *         left to pay (issue #3757): an attempt takes the order's full total.
    * @throws 409 `PAYMENT_ADAPTER_UNAVAILABLE` when the method the order was
    *         placed with has no adapter registered any more. A third condition,
    *         and the only one that is about the shop rather than the order.
@@ -154,6 +169,7 @@ export class PaymentRetryService {
         'This order is closed and can no longer be paid.',
       );
     }
+    await assertAmountNotLowered(this.deps.orderAmountDue, order.id);
     await this.deps.assertOrganizationCanTransact(order.organizationId);
 
     const { payment, opened } = await this.deps.paymentService.openRetry(order.id);

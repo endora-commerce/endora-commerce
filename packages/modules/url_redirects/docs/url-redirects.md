@@ -92,7 +92,7 @@ A source may not be a technical storefront address or anything below one: `/api`
 `/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
 `/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
 a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
-`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
+`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`, `q`,
 `quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired`, `verify` and
 `withdraw`.
 

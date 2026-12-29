@@ -177,7 +177,8 @@ export function registerModule(ctx: ModuleContext): void {
             // `assets_library` is non-deactivatable and a declared dependency.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
             // Issue #2457 — the content languages of every sales channel, read
-            // per call, bound the tags an e-mail may be edited in. Every channel,
+            // per call, bound the tags an e-mail — and since #3776 a block or a
+            // template — may be edited in. Every channel,
             // not only the active ones: switching a channel off does not take
             // away the bodies an operator wrote for it.
             salesChannels: () => cradle().salesChannelResolutionPort.listAll(),
@@ -190,6 +191,8 @@ export function registerModule(ctx: ModuleContext): void {
                 { err: error },
                 'the product and category links of an e-mail could not be looked up; the message was rendered without them',
               ),
+            // Issue #3776 — an embed rendered in its own first language, or not at all.
+            log: ctx.log,
             requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
             resolveAdminUserId: (req: FastifyRequest) =>
               cradle().adminContextResolver(req).adminUserId,

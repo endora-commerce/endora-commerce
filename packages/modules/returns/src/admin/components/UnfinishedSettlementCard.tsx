@@ -36,6 +36,7 @@ export function UnfinishedSettlementCard({
   onFinished,
   onFailed,
   onRefundNotMade,
+  onSettleAnew,
   onTakenBack,
   onReread,
 }: {
@@ -49,6 +50,8 @@ export function UnfinishedSettlementCard({
   onFailed: (message: string, err: unknown) => Promise<void>;
   /** The operator states that the unconfirmed refund was not made: the case is settled anew. */
   onRefundNotMade: () => void;
+  /** Issue #3757 — it pays nothing out, so the case can be settled with other choices. */
+  onSettleAnew: () => void;
   /** The settlement was taken back with that statement, and the case stays open (issue #3342). */
   onTakenBack: () => Promise<void>;
   /** Taking it back was refused, so what is known has moved. */
@@ -111,7 +114,12 @@ export function UnfinishedSettlementCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <Alert variant="warning">
-          <AlertDescription>{tr(`detail.unfinishedSettlement.${decision.moneyState}.${decision.resolutionType}`)}</AlertDescription>
+          <AlertDescription>{
+              // Issue #3757 — no money is to move, so none went out.
+              decision.lowersAmountDue
+                ? tr('detail.paymentMissing.unfinished')
+                : tr(`detail.unfinishedSettlement.${decision.moneyState}.${decision.resolutionType}`)
+            }</AlertDescription>
         </Alert>
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">{tr('detail.unfinishedSettlement.decidedAt')}</dt>
@@ -134,6 +142,15 @@ export function UnfinishedSettlementCard({
           )}
           <dt className="text-muted-foreground">{tr('detail.unfinishedSettlement.total')}</dt>
           <dd className="font-medium tabular-nums">{money(decision.totalRefundAmount)}</dd>
+          {decision.lowersAmountDue && (
+            <>
+              <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
+              <dd>
+                <span className="tabular-nums">{money(decision.totalRefundAmount)}</span>
+                <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
+              </dd>
+            </>
+          )}
           {decision.creditDebt && (
             <>
               <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
@@ -183,6 +200,14 @@ export function UnfinishedSettlementCard({
         <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
           {tr('detail.unfinishedSettlement.finish')}
         </Button>
+        {decision.lowersAmountDue && (
+          <div className="space-y-2 border-t pt-3">
+            <p id="settleAnewHint" className="text-sm">{tr('detail.paymentMissing.anew.hint')}</p>
+            <Button size="sm" variant="outline" disabled={busy} aria-describedby="settleAnewHint" onClick={onSettleAnew}>
+              {tr('detail.paymentMissing.anew')}
+            </Button>
+          </div>
+        )}
         <FinishWithoutCorrection
           prefill={prefill}
           decision={decision}
