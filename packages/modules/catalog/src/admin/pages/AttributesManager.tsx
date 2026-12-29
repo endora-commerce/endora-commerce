@@ -1184,7 +1184,7 @@ function AttributeOptionsEditor({ attribute, readOnly, onError, onChanged }: Opt
               id="opt-value"
               value={newValue}
               onChange={(e): void => setNewValue(e.target.value)}
-              pattern="[a-z0-9_-]+"
+              pattern="[a-z0-9_\-]+"
               placeholder={t('attributes.options.valuePlaceholder')}
               className="font-mono"
             />

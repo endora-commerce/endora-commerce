@@ -24,6 +24,7 @@ import {
 } from '../../../helpers/test-server.js';
 import { ADMIN_COOKIE, setSellerSettings } from '../../invoices/helpers.js';
 import { emptyCustomerBasket } from '../../../helpers/customer-basket.js';
+import { csvLines } from '../../../helpers/csv-lines.js';
 
 /**
  * A correction is the `invoice.corrected` Command since issue #2474, and a
@@ -734,7 +735,7 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
       // The admin CSV export.
       const csv = await h.app.inject({ method: 'GET', url: '/api/v1/admin/orders/export', cookies: ADMIN_COOKIE });
       expect(csv.statusCode, csv.body).toBe(200);
-      const [header, ...rows] = csv.body.split('\r\n');
+      const [header, ...rows] = csvLines(csv.body);
       const columns = header!.split(',');
       const row = rows.map((r) => r.split(',')).find((cells) => cells[columns.indexOf('businessId')] === o.businessId);
       expect(row?.[columns.indexOf('total')]).toBe(v.total);

@@ -20,6 +20,7 @@ import type { CommerceAbilities } from '../../../lib/commerce-permissions';
 import { getServerContext } from '../../../lib/server-context';
 import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
+import { QuickOrderImportForm } from '../../../components/quick-order/QuickOrderImportForm';
 import { previewEmptyKey, previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
 import {
   buildOutcomeUnknown,
@@ -79,6 +80,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Issue #3386 — a preview row's controls in the storefront's own classes, as the members and roles
  * rows have them (issue #663): a bordered field and outline buttons, each at the 44px touch floor
  * (Fitts's Law, WCAG 2.5.8), *Remove* in the error ink and in its own column, away from *Update*.
+ * Issue #3706 — a search result's quantity and *Add* take the same (Law of Similarity).
  */
 const ROW_QUANTITY_CLASS =
   'h-touch w-[5rem] rounded-sm border border-line bg-surface px-[10px] font-mono text-[13px] text-fg hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--brand-600)]';
@@ -312,16 +314,18 @@ export default async function QuickOrderPage({
         </p>
       ) : null}
 
-      <form action={importAction} className="b2b-auth__form">
+      {/* Issue #3729 — each import form measures its body before sending: past the server action
+          budget it sends nothing, says so and keeps the file or the list. */}
+      <QuickOrderImportForm action={importAction} className="b2b-auth__form" contentField="quickOrderFileContent" content="file" locale={locale}>
         <FileDropzone
           filenameField="quickOrderFilename"
           contentField="quickOrderFileContent"
           locale={locale}
           label={t('quickOrder.page.dropzone')}
         />
-      </form>
+      </QuickOrderImportForm>
 
-      <form action={importAction} className="b2b-auth__form">
+      <QuickOrderImportForm action={importAction} className="b2b-auth__form" contentField="csv" content="paste" locale={locale}>
         <div className="b2b-auth__field">
           <label htmlFor="csv">{t('quickOrder.page.pasteLabel')}</label>
           {/* Issue #1253 — kept across the reload a search or an Add causes. */}
@@ -330,7 +334,7 @@ export default async function QuickOrderPage({
         <div className="b2b-auth__actions">
           <button type="submit">{t('quickOrder.page.preview')}</button>
         </div>
-      </form>
+      </QuickOrderImportForm>
 
       <h2>{t('quickOrder.search.heading')}</h2>
       <p className="b2b-auth__hint">{t('quickOrder.search.hint')}</p>
@@ -384,11 +388,12 @@ export default async function QuickOrderPage({
                           productId={r.productId}
                           ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
                           forget={buildDone}
+                          className={ROW_QUANTITY_CLASS}
                         />
                       </form>
                     </td>
                     <td>
-                      <button type="submit" form={`add-${r.productId}`}>
+                      <button type="submit" form={`add-${r.productId}`} className={ROW_ACTION_CLASS}>
                         {t('quickOrder.search.add')}
                       </button>
                     </td>

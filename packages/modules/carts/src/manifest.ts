@@ -261,6 +261,11 @@ export const manifest = defineModuleManifest({
   permissions: [
     { code: 'carts:read', label: 'View customer carts' },
     { code: 'carts:reject', label: 'Reject a cart pending organization approval' },
+    {
+      code: 'carts:approval_limit:write',
+      label: "Set the amount up to which an organization's carts need no approval",
+      requires: ['customers:read'],
+    },
   ],
   /**
    * What a member's organization role may do with carts
@@ -366,6 +371,19 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCarts.keywords',
       weight: 200,
     },
+    // `specs/225-cart-approval-limit/` — set on an organization's Commerce tab, reached from the list.
+    {
+      id: 'set-cart-approval-limit',
+      labelKey: 'actions.setApprovalLimit.label',
+      descriptionKey: 'actions.setApprovalLimit.description',
+      icon: 'ShieldCheck',
+      targetRoute: '/organizations',
+      requiredPermission: 'carts:approval_limit:write',
+      entryApiRoute: '/api/v1/admin/organizations/:id/cart-approval-limit',
+      keywords: ['cart', 'approval', 'limit', 'organization'],
+      keywordsKey: 'actions.setApprovalLimit.keywords',
+      weight: 210,
+    },
   ],
   /**
    * `specs/192-organization-merge/` T043 — an Organization merge re-points the
@@ -386,6 +404,12 @@ export const manifest = defineModuleManifest({
           { entity: 'Cart', property: 'organizationId', disposition: 're_point' },
           { entity: 'Cart', property: 'buyingForOrganizationId', disposition: 're_point' },
         ],
+      },
+      {
+        // `specs/225-cart-approval-limit/` — the survivor's limit counts; without one it has none.
+        host: 'organization',
+        key: 'kept-on-loser',
+        references: [{ entity: 'CartApprovalLimit', property: 'organizationId', disposition: 'survivor_wins' }],
       },
     ],
   },

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import { MemoryRouter } from 'react-router-dom';
 import type { ProductVisibilityOverviewResponse } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -918,6 +919,19 @@ describe('WebsiteRulesPage (T073)', () => {
         await waitFor(() => expect(document.activeElement).toBe(next));
         fireEvent.click(next!);
         await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: k('rules.editor.addAttribute') })));
+      });
+
+      it('moves focus on when a condition is removed as soon as the saved rule is there', async () => {
+        const removes = (): HTMLElement[] => screen.queryAllByRole('button', { name: k('rules.editor.removeConditionN') });
+        await pressOnCommit({
+          after: () => openEditor(EVIL),
+          // The last one: its button goes with the condition.
+          ready: () => removes()[1] ?? null,
+          then: () => {
+            expect(removes()).toHaveLength(1);
+            expect(document.activeElement).toBe(screen.getByRole('button', { name: k('rules.editor.addAttribute') }));
+          },
+        });
       });
 
       it('moves focus to "add condition" when the last of several conditions is removed', async () => {

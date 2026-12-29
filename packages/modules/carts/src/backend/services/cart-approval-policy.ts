@@ -53,6 +53,11 @@ export async function approvalSubmissionRequired(
  * judged as one that was never approved. A basket with no owner (an anonymous
  * one) is never placed and is not this rule's to refuse.
  *
+ * `specs/225-cart-approval-limit/` — a basket in no approval also awaits none while
+ * the Organization's limit covers it (`withinLimit`, asked last because it values the
+ * basket). A `pending` one keeps waiting: a limit raised meanwhile does not answer for
+ * the approver.
+ *
  * Judged on the owner's permission **now**, never on the stored approval state
  * alone (research R-25): a `pending` basket whose owner has since gained the
  * code is placeable even if the cascade that returns it to `not_required`
@@ -70,13 +75,17 @@ export async function basketAwaitsApproval(
      * (`cart-approval-contents.ts`). Read only for an `approved` basket.
      */
     approvedContentsCurrent: boolean;
+    /** Whether the Organization's approval limit covers the basket as it stands. */
+    withinLimit: () => Promise<boolean>;
   },
 ): Promise<boolean> {
   if (input.cart.approvalStatus === 'approved' && input.approvedContentsCurrent) return false;
   if (input.cart.customerAccountId === null) return false;
-  return approvalSubmissionRequired(reads, {
+  const required = await approvalSubmissionRequired(reads, {
     customerAccountId: input.cart.customerAccountId,
     organizationId: input.organizationId,
     organizationRoleId: input.organizationRoleId ?? null,
   });
+  if (!required) return false;
+  return input.cart.approvalStatus === 'pending' || !(await input.withinLimit());
 }

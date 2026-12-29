@@ -180,6 +180,7 @@ describe('RfqDetail — the cancel dialog (#1474)', () => {
   it('keeps Tab inside the dialog', async () => {
     const user = await openCancel();
     const reason = screen.getByLabelText('rfq.detail.cancelReason');
+    await waitFor(() => expect(reason).toHaveFocus());
     await user.tab();
     expect(screen.getByRole('button', { name: 'rfq.detail.cancelDialog.dismiss' })).toHaveFocus();
     await user.tab();

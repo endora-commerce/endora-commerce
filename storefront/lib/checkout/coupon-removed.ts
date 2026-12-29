@@ -9,6 +9,8 @@ const REASONS = {
   expired: 'commerce.cart.coupon.rejected.expired',
   below_min_spend: 'commerce.cart.coupon.rejected.belowMinSpend',
   wrong_channel: 'commerce.cart.coupon.rejected.wrongChannel',
+  wrong_customer_group: 'commerce.cart.coupon.rejected.wrongCustomerGroup',
+  wrong_organization: 'commerce.cart.coupon.rejected.wrongOrganization',
   usage_limit_reached: 'commerce.cart.coupon.rejected.usageLimitReached',
 } as const;
 

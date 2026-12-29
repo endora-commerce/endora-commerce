@@ -60,6 +60,12 @@ normalized to the same row model and validated against the catalog:
   sheet has more than **10 000** rows below its header:
   `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`,
   `expanded_bytes` or `rows`. A workbook row is read up to its 256th column.
+- The storefront's quick order page sends the pasted list, or the file as
+  base64, through a server action, whose body Next refuses past 1 MB. So the
+  page measures that body in the browser first and sends nothing past
+  **900 KiB**: it says how large a file (about 674 KB, as base64 is a third
+  larger) or a pasted list (about 899 KB) may be, asks the buyer to split it,
+  and keeps the file or the text.
 
 `POST /api/v1/quick-order/build` turns the confirmed recognized rows into a
 **Cart** (`CartService`) or a **Quote Request** (`RfqService`), priced at the

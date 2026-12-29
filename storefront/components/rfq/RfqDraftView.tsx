@@ -3,7 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { useLocalizedPath } from '../../lib/i18n/localized-link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { LINE_QUANTITY_MAX, lineAmountHalfUp, moneySum, unitPriceDisplayText } from '@endora-commerce/contracts';
+import {
+  LINE_QUANTITY_MAX,
+  QUOTE_REQUEST_NOTE_MAX,
+  lineAmountHalfUp,
+  moneySum,
+  unitPriceDisplayText,
+} from '@endora-commerce/contracts';
 import { formatMoney } from '../../lib/i18n/money';
 import {
   clampDraftQuantity,
@@ -294,9 +300,15 @@ export function RfqDraftView(props: {
               writeRfqDraftNote(e.target.value);
             }}
             rows={3}
+            // Issue #3700 — the most the API takes; the hint below says it.
+            maxLength={QUOTE_REQUEST_NOTE_MAX}
+            aria-describedby="rfq-note-limit"
             placeholder={t.notePlaceholder}
             className="mt-1 w-full resize-y rounded-sm border border-line px-[10px] py-[8px] text-[13px]"
           />
+          <p id="rfq-note-limit" className="mt-1 text-[12px] text-muted">
+            {t.noteLimit}
+          </p>
 
           <DraftSubmitButton
             t={t}
@@ -670,6 +682,8 @@ export interface Strings {
   removeLabel: string;
   noteLabel: string;
   notePlaceholder: string;
+  /** Issue #3700 — the note's length limit, said under the field. */
+  noteLimit: string;
   submit: string;
   submitting: string;
   submitNotAllowed: string;
@@ -709,6 +723,7 @@ export function strings(locale: string, t: Translator = tForLocale(locale)): Str
     removeLabel: t('commerce.common.remove'),
     noteLabel: t('commerce.rfqDraft.noteLabel'),
     notePlaceholder: t('commerce.rfqDraft.notePlaceholder'),
+    noteLimit: t.plural('commerce.rfqDraft.noteLimit', QUOTE_REQUEST_NOTE_MAX),
     submit: t('commerce.rfqDraft.submit'),
     submitting: t('commerce.rfqDraft.submitting'),
     submitNotAllowed: t('commerce.rfqDraft.submitNotAllowed'),

@@ -140,7 +140,7 @@ describe('SavedViewsControl — delete', () => {
     expect(onApply.mock.calls.length).toBe(appliedBefore);
     expect(api.get.mock.calls.length).toBeGreaterThan(getsBefore);
     await waitFor(() => expect(screen.queryByRole('option', { name: 'Unpaid EU' })).toBeNull());
-    expect(select).toHaveFocus();
+    await waitFor(() => expect(select).toHaveFocus());
   });
 
   it('says a view deleted elsewhere is gone, reloads and clears the selection', async () => {

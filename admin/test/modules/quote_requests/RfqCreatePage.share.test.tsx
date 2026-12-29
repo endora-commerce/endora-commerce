@@ -10,6 +10,7 @@ import { branchSearchAnswer, partyCandidatesAnswer } from '../../helpers/party-c
 import { answerConfirm } from '../../helpers/confirm-dialog';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/192-quote-request-draft-share/` T041, T042 (US2, US3; FR-013, FR-020,
@@ -113,11 +114,9 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) => {
+  postSpy.mockImplementation((path: string, body?: unknown) => {
     if (path === '/api/v1/admin/price-books/resolve') {
-      return Promise.resolve({
-        data: [{ key: 'line', price: resolvedPrice === null ? null : { amount: resolvedPrice, currency: 'PLN', source: 'base' } }],
-      });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, () => resolvedPrice));
     }
     if (path === CREATE) return Promise.resolve(createAnswer);
     if (path === SHARE) return shareAnswer instanceof Error ? Promise.reject(shareAnswer) : Promise.resolve(shareAnswer);
@@ -463,9 +462,9 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
 
   it('both actions are disabled while one is in flight', async () => {
     let finish: (value: unknown) => void = () => undefined;
-    postSpy.mockImplementation((path: string) => {
+    postSpy.mockImplementation((path: string, body?: unknown) => {
       if (path === '/api/v1/admin/price-books/resolve') {
-        return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+        return Promise.resolve(answerEveryLine(body as ResolveBody, () => '10.00'));
       }
       if (path === CREATE) return new Promise((done) => (finish = done));
       return Promise.resolve({ data: {} });
