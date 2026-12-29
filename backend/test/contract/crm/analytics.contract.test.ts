@@ -3,6 +3,9 @@ import {
   OpportunityAverageValueResponseSchema,
   OpportunityHandlingTimeResponseSchema,
   OpportunityRepEffectivenessResponseSchema,
+  OpportunityStalledNowResponseSchema,
+  OpportunityStallOutcomesResponseSchema,
+  OpportunityStallTrendResponseSchema,
   OpportunityTimeInStatusResponseSchema,
   TopOpportunitiesResponseSchema,
 } from '@endora-commerce/contracts';
@@ -125,6 +128,63 @@ describe('crm analytics (contract)', () => {
     expect(await closedIn({ from: '2025-06-01', to: '2025-06-29' })).toBe(1);
     expect(await closedIn({ from: '2025-06-30', to: '2025-06-30' })).toBe(1);
     expect(await closedIn({ from: '2025-07-01', to: '2025-07-31' })).toBe(0);
+  });
+
+  // `specs/224-crm-stalled-opportunities/` T106 — the three stall figures (`contracts/admin-api.md`
+  // §4.2 – §4.4): their shapes, their gate, their refusals and the zone they were counted in.
+  describe('the stall figures', () => {
+    const STALL_FIGURES = [
+      ['stalled-now', OpportunityStalledNowResponseSchema, {}],
+      ['stall-trend', OpportunityStallTrendResponseSchema, RANGE],
+      ['stall-outcomes', OpportunityStallOutcomesResponseSchema, RANGE],
+    ] as const;
+
+    it.each(STALL_FIGURES)('GET /analytics/%s answers its schema, with the time zone', async (figure, schema, query) => {
+      const response = await getCrmAnalytics(h, figure, query, analyst.cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      const parsed = schema.parse(response.json());
+      expect(parsed.timeZone).toBe('UTC');
+    });
+
+    it.each(STALL_FIGURES)('GET /analytics/%s is gated crm:analytics — 403 without it', async (figure, _schema, query) => {
+      const refused = await getCrmAnalytics(h, figure, query, reader.cookies);
+      expect(refused.statusCode, refused.body).toBe(403);
+      const admitted = await getCrmAnalytics(h, figure, query, CRM_ADMIN);
+      expect(admitted.statusCode, admitted.body).toBe(200);
+    });
+
+    it('each breakdown answers rows of its own kind; an unknown one is 400', async () => {
+      for (const figure of ['stalled-now', 'stall-outcomes'] as const) {
+        for (const groupBy of ['status', 'assignee', 'source', 'organization'] as const) {
+          const response = await getCrmAnalytics(h, figure, { ...RANGE, groupBy }, analyst.cookies);
+          expect(response.statusCode, response.body).toBe(200);
+          const body = response.json() as { data: { groupBy: string; rows: Array<{ key: { kind: string } }> } };
+          expect(body.data.groupBy).toBe(groupBy);
+          for (const row of body.data.rows) expect(row.key.kind).toBe(groupBy);
+        }
+        const refused = await getCrmAnalytics(h, figure, { ...RANGE, groupBy: 'channel' }, analyst.cookies);
+        expect(refused.statusCode, refused.body).toBe(400);
+      }
+    });
+
+    it('the two figures over a range refuse a range that ends before it begins — 422, and a missing one — 400', async () => {
+      for (const figure of ['stall-trend', 'stall-outcomes'] as const) {
+        const inverted = await getCrmAnalytics(h, figure, { from: '2025-06-30', to: '2025-06-01' }, analyst.cookies);
+        expect(inverted.statusCode, `${figure} ${inverted.body}`).toBe(422);
+        expect(inverted.json().error.code).toBe('VALIDATION_FAILED');
+        const missing = await getCrmAnalytics(h, figure, {}, analyst.cookies);
+        expect(missing.statusCode, `${figure} ${missing.body}`).toBe(400);
+      }
+    });
+
+    it('the trend counts days for a range of up to 62 days, and months beyond', async () => {
+      const bucketOf = async (range: { from: string; to: string }) =>
+        OpportunityStallTrendResponseSchema.parse(
+          (await getCrmAnalytics(h, 'stall-trend', range, analyst.cookies)).json(),
+        ).data.bucket;
+      expect(await bucketOf({ from: '2025-06-01', to: '2025-08-01' })).toBe('day');
+      expect(await bucketOf({ from: '2025-06-01', to: '2025-08-02' })).toBe('month');
+    });
   });
 
   it('answers `OpportunitySummary` rows for the most valuable Opportunities, highest first', async () => {

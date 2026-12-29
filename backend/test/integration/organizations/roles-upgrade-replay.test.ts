@@ -12,6 +12,7 @@ import { Migration20261207T023122CartsApprovedContentsFingerprint } from '@endor
 import {
   Migration20261103T173304OrganizationsOrganizationRoles,
   Migration20261104T094535OrganizationsDropLegacyRoleColumns,
+  Migration20261228T165759OrganizationsRoleNameCanonical,
 } from '@endora-commerce/mod-organizations/migrations';
 import { hashPassword, SalesChannel } from '@endora-commerce/platform/kernel';
 import type { BackendServerHandle } from '../../helpers/test-server.js';
@@ -486,6 +487,12 @@ describe('organization roles — the upgrade replay (170 WP-13a, WP-13)', () => 
         if (!/^\s*alter table/i.test(sql)) await execute(sql);
       }
     }
+    // Issue #2733 — M2's re-run re-created `organization_roles` in its 170 shape, so the later
+    // migration that brings role names to their canonical form runs whole, schema and data: it
+    // reads the rows in TypeScript, so it runs with the driver rather than as statements.
+    const canonicalNames = new Migration20261228T165759OrganizationsRoleNameCanonical(h.em().getDriver(), h.em().config);
+    await canonicalNames.up();
+    for (const sql of canonicalNames.getQueries()) await execute(String(sql));
 
     // ── Operator state that is not role data, as the oracle set it ───────────
     await h.settings.adminService.setValueForSubset(

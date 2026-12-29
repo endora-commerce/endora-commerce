@@ -1,6 +1,7 @@
 import type { CatalogAttributeView, CatalogVariantDescription } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { resolveLabel } from './label-resolver.js';
+import { isMissing } from './variant-values.js';
 
 /** What a label is made of; `position` is the attribute's place in the product's attribute set. */
 export interface DescribedAttribute
@@ -29,9 +30,7 @@ export function describeVariant(
   attributes: ReadonlyMap<string, DescribedAttribute>,
   languages: ReadonlyMap<string, YesNo>,
 ): CatalogVariantDescription {
-  const entries = Object.entries(variant.variantAttributeValues ?? {}).filter(
-    ([, value]) => value !== null && value !== undefined && value !== '',
-  );
+  const entries = Object.entries(variant.variantAttributeValues ?? {}).filter(([, value]) => !isMissing(value));
   const rankOf = (key: string): number => attributes.get(key)?.position ?? Number.MAX_SAFE_INTEGER;
   entries.sort(([a], [b]) => rankOf(a) - rankOf(b) || a.localeCompare(b));
   const labels: Record<string, string> = {};

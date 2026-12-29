@@ -632,6 +632,21 @@ export const ERROR_CODES = {
    * `cart_approval_rejected`.
    */
   ORDER_CART_APPROVAL_REQUIRED: 'ORDER_CART_APPROVAL_REQUIRED',
+  /**
+   * 409 — the coupon on the buyer's basket no longer counts (issue #3638). It
+   * is off the basket, which can be ordered again at the new total.
+   * `details: { couponCode, reason, total, currency, cartId }`; `reason` is a
+   * `CouponDropReason`, `total` a decimal string.
+   */
+  ORDER_COUPON_REMOVED: 'ORDER_COUPON_REMOVED',
+  /**
+   * 409 — the order costs more than the buyer was shown (`expectedTotal` of
+   * the request, issue #3654). Nothing was ordered; the same request with the
+   * new total goes through.
+   * `details: { expectedTotal, expectedCurrency, total, currency, cartId }`,
+   * the totals as decimal strings.
+   */
+  ORDER_TOTAL_INCREASED: 'ORDER_TOTAL_INCREASED',
   // Saved list views (`specs/147-saved-views/`, FR-022) — an admin already
   // holds a view on the order list whose name differs only by case or
   // surrounding spaces.
@@ -1037,6 +1052,14 @@ export const ERROR_CODES = {
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
   /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
   COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 422, admin: no encryption key is configured, so proofs of consents are kept without an address to search by. */
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
+  /** 422, admin: `orders` is not present, so a proof cannot be found by an order number. */
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+  /** 429, admin: another search by address is running; try again in a moment. */
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: 'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
+  /** 403, admin: a proof belongs to no Organization, and the administrator is limited to some of them. */
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
   /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
   COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
 

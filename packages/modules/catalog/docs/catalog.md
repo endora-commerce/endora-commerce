@@ -943,7 +943,7 @@ content and returns no warnings, as for imports and connectors.
 **The values of a variant** are checked when they are written, by these methods and by the admin endpoints:
 
 - Each key is a **variant axis** of the product: an attribute of its attribute set that is flagged as one. Anything else is refused with `400 ATTRIBUTE_VALUE_REJECTED`; `details.code` is `not_variant_axis` and `details.attributeKeys` names the keys. A product whose attribute set has **no variant axis** refuses every value: give it a set that has one first.
-- Each value exists on its axis: an option of the attribute, a boolean, a number or a text, as the attribute's type says. Otherwise `details.code` is `variant_value_not_allowed`, with `details.attributeKey` and `details.value`. Create a missing option first (`addOption`), and send its `value`, not its label.
+- Each value exists on its axis: an option of the attribute, a boolean, a number or a text, as the attribute's type says. A text that is exactly one number (`"42"`, `"1.5"`) is stored as the number on a number attribute, and a number as its text on a text attribute. Otherwise `details.code` is `variant_value_not_allowed`, with `details.attributeKey` and `details.value`. Create a missing option first (`addOption`), and send its `value`, not its label.
 - An axis may be **missing**. Write a variant first and its values later if that suits the source.
 - Two complete variants with the **same values**: the endpoints refuse the second with `409 VARIANT_COMBINATION_EXISTS`. These methods store it, because two variants that exchange their values in the source pass through that state between two writes.
 - A value that is already stored may be sent again as it is, even if it breaks a rule now.

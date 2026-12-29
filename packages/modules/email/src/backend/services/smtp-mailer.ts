@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import type { Mailer, MailerSendInput, MailerSendOutcome } from './mailer.js';
+import { listUnsubscribeHeaders } from './list-unsubscribe-headers.js';
 
 /**
  * Production SMTP mailer using `nodemailer`. Configure via `SMTP_URL`
@@ -23,6 +24,8 @@ export class SmtpMailer implements Mailer {
       to: input.to,
       // Feature 169 — the contact form's submitter, so a reply reaches them.
       ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+      // Issue #3029 — the mail program's own unsubscribe button.
+      headers: listUnsubscribeHeaders(input.listUnsubscribe),
       subject: input.subject,
       text: input.text,
       // Send a multipart alternative when an HTML body is provided (feature 047).

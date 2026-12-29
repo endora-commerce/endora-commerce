@@ -195,6 +195,8 @@ export async function registerInventoryAdminRoutes(
     }),
   );
 
+  // The two writes below and `PUT …/levels` are addressed by product id and not narrowed to the
+  // products the administrator may see (spec 202, FR-038); no refusal names a variant either.
   // Issue #3558 — the product's own stock serves all its variants again, with the quantities given
   // here. The variants' quantities are set to 0; the audit entry keeps them.
   app.post<{ Params: { productId: string } }>(

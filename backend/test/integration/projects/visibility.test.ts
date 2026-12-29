@@ -207,8 +207,11 @@ describe('projects — who sees a Project (US5)', () => {
               expect(panel.statusCode, panel.body).toBe(200);
               expect((panel.json() as { data: { id: string } }).data.id).toBe(id);
             } else {
-              expect(panel.statusCode, panel.body).toBe(404);
-              expect(errorShape(panel.body)).toEqual(await missing(`/records/task/:id/project`, cookies));
+              expect(panel.statusCode, panel.body).toBe(200);
+              // The record panel's "none" is no error (issue #3242), and the same for a Task that does not exist.
+              const none = await callProjects(h, 'GET', `/records/task/${randomUUID()}/project`, { cookies });
+              expect(panel.body).toBe(none.body);
+              expect(panel.json()).toEqual({ data: null });
             }
             // The mention list (T115): asked by this reader, it is the Project
             // they may see — or the answer for one that does not exist.

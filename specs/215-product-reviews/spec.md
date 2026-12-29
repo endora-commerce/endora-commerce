@@ -761,7 +761,9 @@ reason is refused; the automatic decision for every rating 1–5 with otherwise 
 - **FR-037**: Listing tiles (category, search, catalogue listings rendered by the reference
   storefront) MUST show average stars and count for products with visible reviews when the channel's
   listing-stars setting is on, using one batched read for each 60 products of a listing page; the stars link to the
-  product page's reviews section (`#reviews`), where the verification statement is shown.
+  product page's reviews section (`#reviews`), where the verification statement is shown. Since
+  issue #3053 the tiles of the built-in home page and of a blog article's related products show them
+  too, with one read for the page, streamed so that the page never waits for it.
 - **FR-038**: The product's `Product` structured data MUST carry `aggregateRating` (`ratingValue`
   rounded to one decimal, `ratingCount`, `reviewCount`, `bestRating` 5, `worstRating` 1) and a
   `review` array of the reviews rendered on that page **that carry an author name** (an anonymous

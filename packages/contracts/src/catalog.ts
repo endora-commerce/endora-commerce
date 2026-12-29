@@ -4155,7 +4155,8 @@ export interface CatalogProductCommandPort {
    *
    * Issue #3579 — a value that is sent must be right: `400 ATTRIBUTE_VALUE_REJECTED` names in its
    * details the key that is no variant axis of the product (`not_variant_axis`) or the axis and the
-   * value it does not have (`variant_value_not_allowed`). A missing axis is accepted, and so are the
+   * value it does not have (`variant_value_not_allowed`). A text that is exactly one number is stored as the number on a number
+   * axis, and a number as its text on a text axis. A missing axis is accepted, and so are the
    * values another variant has: two variants can exchange theirs in two writes. Both are marked in the
    * admin until it is resolved.
    */

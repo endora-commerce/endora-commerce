@@ -1783,11 +1783,22 @@ nie mieszają.
   gdy administrator zapisze rolę Członek bez niego, nie zostanie ono nadane
   ponownie.
 - **Role własne** — do 50 w organizacji, każda z nazwą niepowtarzalną w obrębie
-  organizacji (porównywaną bez względu na wielkość liter i nigdy równą nazwie
-  roli predefiniowanej w żadnym języku włączonym na ekranie Języki, w
-  tłumaczeniu z ekranu Tłumaczenia) i opcjonalnym opisem. Nazwa jest
+  organizacji (nigdy równą nazwie roli predefiniowanej w żadnym języku
+  włączonym na ekranie Języki, w tłumaczeniu z ekranu Tłumaczenia) i
+  opcjonalnym opisem. Nazwy są porównywane w jednej postaci: znaki
+  zgodności, takie jak litery pełnej szerokości i ligatury, liczą się jak
+  zwykłe litery, niewidoczne znaki formatujące są pomijane, kilka spacji z
+  rzędu liczy się jak jedna, a wielkość liter nie ma znaczenia. Litery z
+  różnych alfabetów pozostają różne, podobnie jak `ß` i `ss`. Nazwa złożona
+  wyłącznie z niewidocznych znaków jest odrzucana jak pusta. Nazwa jest
   sprawdzana przy tworzeniu roli i przy zmianie nazwy; rola zapisana z
-  niezmienioną nazwą zachowuje ją.
+  niezmienioną nazwą zachowuje ją. Dwie role, które przed aktualizacją
+  wprowadzającą to porównanie miały już taką samą nazwę w tej postaci,
+  zostają obie (późniejsza jest oznaczona `name_collision_kept`), dopóki
+  jedna z nich nie zmieni nazwy. Scalanie organizacji dopasowuje role po
+  nazwie, pomijając tylko wielkość liter i otaczające spacje, więc dwie role,
+  które jedynie wyglądają podobnie, pozostają dwiema rolami, każda z własnymi
+  uprawnieniami.
 
 Obie role predefiniowane powstają razem z organizacją, niezależnie od tego,
 która ścieżka ją tworzy (wyzwalacz w bazie danych). Organizacja osobista (B2C)

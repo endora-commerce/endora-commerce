@@ -176,7 +176,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
 import {
-  assertVariantValues,
+  checkedVariantValues,
   assertVariantValuesFree,
   namesUnknownKeyOrOption,
   variantAxesBySet,
@@ -2950,18 +2950,19 @@ export class CatalogAdminService {
         `SKU "${req.sku}" already taken by an existing Product.`,
       );
     }
+    const axes = await this.#axesFor(parent, null, req.variantAttributeValues);
     const variantId = randomUUID();
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.create',
       objectType: 'product_variant',
       objectId: variantId,
       run: async ({ em: cem }) => {
-        await this.#checkVariantValues(cem, parent, null, req.variantAttributeValues, sameValues);
+        const variantAttributeValues = await this.#checkVariantValues(cem, axes, parentProductId, null, req.variantAttributeValues, sameValues);
         const v = cem.create(ProductVariant, {
           id: variantId,
           parentProductId,
           sku: req.sku,
-          variantAttributeValues: req.variantAttributeValues,
+          variantAttributeValues,
           ...(req.stockLevel !== undefined ? { stockLevel: req.stockLevel } : {}),
         });
         try {
@@ -2990,6 +2991,7 @@ export class CatalogAdminService {
     sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     let changed = false;
+    const axes = req.variantAttributeValues === undefined ? [] : await this.#axesForStored(parentProductId, variantId, req.variantAttributeValues);
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -3013,9 +3015,7 @@ export class CatalogAdminService {
         const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
         const before = state();
         if (req.variantAttributeValues !== undefined) {
-          const parent = await em.findOneOrFail(Product, { id: parentProductId });
-          await this.#checkVariantValues(em, parent, v, req.variantAttributeValues, sameValues);
-          v.variantAttributeValues = req.variantAttributeValues;
+          v.variantAttributeValues = await this.#checkVariantValues(em, axes, parentProductId, v, req.variantAttributeValues, sameValues);
         }
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
@@ -3029,29 +3029,50 @@ export class CatalogAdminService {
     }, caller);
   }
 
-  /** Issue #3579 — refuses values the variant may not have, inside the write's transaction. */
+  /**
+   * Issue #3579 — the variant axes to check values against. The definitions are cached: when they
+   * would refuse a key or an option that another process made a moment ago, they are read afresh.
+   * Asked before the write's transaction, so that the read does not wait for a second connection
+   * while the transaction holds one.
+   */
+  async #axesFor(parent: Product, stored: ProductVariant | null, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    // Nothing is sent, or what is stored is sent back: there is nothing to check.
+    if (sameValue(stored?.variantAttributeValues ?? {}, values)) return [];
+    const axes = await this.#variantAxes(this.emFactory(), parent);
+    try {
+      checkedVariantValues(axes, values, stored?.variantAttributeValues);
+    } catch (refusal) {
+      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
+      return this.#requireAttributeRead().withStoredDefinitions(axes);
+    }
+    return axes;
+  }
+
+  /** {@link #axesFor} a stored variant; none for one that does not exist, which the write answers. */
+  async #axesForStored(parentProductId: string, variantId: string, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) return [];
+    const em = this.emFactory();
+    const stored = await em.findOne(ProductVariant, { id: variantId, parentProductId });
+    return stored ? this.#axesFor(await em.findOneOrFail(Product, { id: parentProductId }), stored, values) : [];
+  }
+
+  /** Issue #3579 — the values to store; refuses those the variant may not have, inside the write's transaction. */
   async #checkVariantValues(
     em: EntityManager,
-    parent: Product,
+    axes: readonly CatalogAttributeView[],
+    parentProductId: string,
     stored: ProductVariant | null,
-    values: Record<string, unknown>,
+    sent: Record<string, unknown>,
     sameValues: SameVariantValues,
-  ): Promise<void> {
-    if (sameValue(stored?.variantAttributeValues ?? {}, values)) return;
-    let axes = await this.#variantAxes(em, parent);
-    try {
-      assertVariantValues(axes, values, stored?.variantAttributeValues);
-    } catch (refusal) {
-      // The definitions are cached: an option made a moment ago in another process may be missing here.
-      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
-      axes = await this.#requireAttributeRead().withStoredDefinitions(axes);
-      assertVariantValues(axes, values, stored?.variantAttributeValues);
-    }
-    if (sameValues === 'accept') return;
+  ): Promise<Record<string, unknown>> {
+    if (sameValue(stored?.variantAttributeValues ?? {}, sent)) return sent;
+    const values = checkedVariantValues(axes, sent, stored?.variantAttributeValues);
+    if (sameValues === 'accept') return values;
     // Two writes with the same values wait for each other here, and the second sees the first.
-    await em.execute(`select 1 from products where id = ? for no key update`, [parent.id]);
-    const others = await em.find(ProductVariant, { parentProductId: parent.id, ...(stored ? { id: { $ne: stored.id } } : {}) });
+    await em.execute(`select 1 from products where id = ? for no key update`, [parentProductId]);
+    const others = await em.find(ProductVariant, { parentProductId, ...(stored ? { id: { $ne: stored.id } } : {}) });
     assertVariantValuesFree(axes, values, others);
+    return values;
   }
 
   async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {

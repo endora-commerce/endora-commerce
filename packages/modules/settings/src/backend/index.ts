@@ -21,6 +21,7 @@ import {
   type AdminAuditContext,
   type ModulePresencePort,
 } from './services/settings-admin.service.js';
+import { SecretReencryptionRegistry } from './services/secret-reencryption-registry.js';
 import { SettingWriteValidatorRegistry } from './services/setting-write-validators.js';
 import { SettingNoticeRegistry } from './services/setting-notices.js';
 import { CacheAdminService } from './services/cache-admin.service.js';
@@ -104,6 +105,8 @@ export interface SettingsCradle {
    */
   readonly settingWriteValidatorRegistry: SettingWriteValidatorRegistry;
   readonly settingNoticeRegistry: SettingNoticeRegistry;
+  /** Issue #3020 — what `settings reencrypt-secrets` covers besides the settings. */
+  readonly secretReencryptionRegistry: SecretReencryptionRegistry;
   readonly settingsCacheAdminService: CacheAdminService;
   readonly settingsShopInfoResolver: ShopInfoResolver;
   readonly settingsHomepageResolver: HomepageResolver;
@@ -121,6 +124,9 @@ export interface SettingsCradle {
 
 export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
+    secretReencryptionRegistry: ctx
+      .asFunction(({ settingsModulePresence }: SettingsCradle) => new SecretReencryptionRegistry(settingsModulePresence))
+      .singleton(),
     settingWriteValidatorRegistry: ctx
       .asFunction(({ settingsModulePresence }: SettingsCradle) => {
         const registry = new SettingWriteValidatorRegistry(settingsModulePresence);

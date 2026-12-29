@@ -75,8 +75,10 @@ export default async function PayersPage({
   const done = query.done && DONE.has(query.done) ? (`account.payers.done.${query.done}` as MessageKey) : null;
   const error = PAYERS_ERRORS.errorKey(query.error);
 
+  // Issue #3386 — no `.b2b-auth` card: the account panel is already one, and a card inside it took
+  // a phone's width from the tables (Law of Common Region).
   return (
-    <div className="b2b-auth max-w-[960px] space-y-8">
+    <div className="max-w-[960px] space-y-8">
       <h1>{t('account.payers.heading')}</h1>
       {done ? <p className="b2b-auth__success">{t(done)}</p> : null}
       {error ? (

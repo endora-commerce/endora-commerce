@@ -27,8 +27,10 @@ import type {
   CmsPageBuilderTranslateResponse,
   CmsPageBuilderTranslationCapability,
   CmsBrandTokensAdminRead,
+  CmsFooterPagesAdminRead,
   ContrastFinding,
   PutCmsBrandTokensRequest,
+  PutCmsFooterPagesRequest,
 } from '@endora-commerce/contracts';
 
 export type {
@@ -225,6 +227,22 @@ export const cmsClient = {
     const query = salesChannelId ? `?salesChannelId=${encodeURIComponent(salesChannelId)}` : '';
     const out = await apiClient.get<{ data: CmsPageBuilderDescriptor }>(
       `/api/v1/admin/cms/page-builder/config${query}`,
+    );
+    return out.data;
+  },
+
+  /** The pages one sales channel's footer links to (issue #3044). */
+  async getFooterPages(salesChannelId: string): Promise<CmsFooterPagesAdminRead> {
+    const out = await apiClient.get<{ data: CmsFooterPagesAdminRead }>(
+      `/api/v1/admin/cms/footer-pages/${encodeURIComponent(salesChannelId)}`,
+    );
+    return out.data;
+  },
+
+  async putFooterPages(salesChannelId: string, body: PutCmsFooterPagesRequest): Promise<CmsFooterPagesAdminRead> {
+    const out = await apiClient.put<{ data: CmsFooterPagesAdminRead }>(
+      `/api/v1/admin/cms/footer-pages/${encodeURIComponent(salesChannelId)}`,
+      body,
     );
     return out.data;
   },
