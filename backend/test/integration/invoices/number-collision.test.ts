@@ -215,7 +215,8 @@ describe('invoices — the duplicate-number refusal at issuance', () => {
     await withSystemScope('issue', () => h.invoices.invoiceService.issue(orderId, 'invoice'));
     await expect(
       withSystemScope('issue', () => h.invoices.invoiceService.issue(orderId, 'invoice')),
-    ).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+      // The details key a sentence that names the invoice (issue #3838).
+    ).rejects.toMatchObject({ code: 'VERSION_CONFLICT', details: { code: 'invoice_exists', number: expect.any(String) } });
   });
 
   it('refuses a corrective invoice that would duplicate a number', async () => {
