@@ -241,6 +241,7 @@ describe('payments contributes the order detail payment zone', () => {
       externalReference: null,
       refundReference: null,
       failureReason: null,
+      settlementMismatches: [],
       attemptNo: 1,
     };
     const answer = (body: unknown): void => {

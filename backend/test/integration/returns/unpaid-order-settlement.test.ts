@@ -8,7 +8,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { Order, Payment, Refund } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setSellerSettings } from '../invoices/helpers.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
@@ -58,7 +58,7 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     expect((await admin('POST', `/api/v1/admin/returns/${id}/transition`, { to: 'received' })).statusCode).toBe(200);
     return id;
   }
-  const settle = (caseId: string, body: object) => admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, { lines: [], ...body });
+  const settle = (caseId: string, body: object) => settleAsPreviewed(h, caseId, { lines: [], ...body });
   const lowered = { resolutionType: 'refund', paymentNotRecorded: 'amount_due_lowered' };
   const arrived = { resolutionType: 'refund', refundPaymentMethodId: SEED_PAYMENT_METHOD_ID, paymentNotRecorded: 'payment_received' };
   const prefillOf = async (id: string) =>

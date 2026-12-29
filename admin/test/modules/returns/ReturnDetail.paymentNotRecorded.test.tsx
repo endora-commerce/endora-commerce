@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #3757 — a return of an order with no recorded payment: the form warns,
@@ -15,11 +16,13 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
-      post: (...args: unknown[]) => api.post(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1], { unpaid: true }) }) : api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
       delete: (...args: unknown[]) => api.delete(...args),
@@ -127,7 +130,10 @@ beforeEach(() => {
 const TRANSFER = '00000000-0000-4000-8000-0000000000dd';
 const UNPAID = { ...PREFILL, defaultRefundPaymentMethodId: TRANSFER, paymentNotRecorded: true };
 const text = (pattern: RegExp) => screen.findByText((content) => pattern.test(content.replace(/\u00a0/g, ' ')));
-const settle = () => userEvent.click(screen.getByRole('button', { name: SETTLE }));
+const settle = async () => {
+  await summed();
+  await userEvent.click(screen.getByRole('button', { name: SETTLE }));
+};
 
 describe('ReturnDetail — a return of an order with no recorded payment (#3757)', () => {
   it('starts from paying nothing out, without a payment method', async () => {

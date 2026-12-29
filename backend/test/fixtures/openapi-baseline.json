@@ -9223,6 +9223,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/settlement/preview": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/shipments": {
       "get": {
         "responses": {
