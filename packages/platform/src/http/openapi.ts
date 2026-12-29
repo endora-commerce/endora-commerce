@@ -141,7 +141,7 @@ function buildDocument(
     const operation = document.paths?.[path]?.[method];
     // A module that registered a fuller description of its own keeps it.
     if (!operation || operation.parameters || operation.requestBody) continue;
-    const name = key.replace(/[^A-Za-z0-9]+/g, '_');
+    const name = (key.match(/\w+/g) ?? []).join('_');
     Object.assign(
       operation,
       describeRequest(route, schemas, name, (part, err) => report({ route: key, part, err })),
