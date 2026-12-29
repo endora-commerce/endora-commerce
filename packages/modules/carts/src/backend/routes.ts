@@ -83,7 +83,7 @@ import {
   rethrowIfModuleDisabled,
   type RequireCustomerGuard,
 } from '@endora-commerce/platform/kernel';
-import { cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
+import { cartAmountsView, cartLineAmount, cartSubtotal, cartVatMoney } from './services/cart-money.js';
 
 const ANON_COOKIE = 'b2b_cart_anon';
 
@@ -1318,12 +1318,13 @@ function serializeCart(
     items: serializedItems,
     itemCount: items.length,
     subtotal: { amount: Number(subtotal), currency },
-    discount:
-      application && application.discountTotal > 0
-        ? { code: cart.appliedPromotionCode ?? null, amount: application.discountTotal, currency }
-        : cart.appliedPromotionCode
-          ? { code: cart.appliedPromotionCode, amount: 0, currency }
-          : null,
+    ...cartAmountsView({
+      money,
+      currency,
+      code: cart.appliedPromotionCode ?? null,
+      discountTotal: application?.discountTotal ?? 0,
+      vatKnown: vat !== null,
+    }),
     appliedPromotions: application
       ? application.appliedPromotions.map((ap) => ({
           promotionId: ap.promotionId,
@@ -1332,10 +1333,6 @@ function serializeCart(
           currency,
         }))
       : [],
-    grandTotal: {
-      amount: money.grandTotalNet,
-      currency,
-    },
     primaryCta: resolvePrimaryCta(cart),
     droppedLines: [],
     couponDroppedThisRead,
@@ -1348,16 +1345,6 @@ function serializeCart(
     approvalReturn: null,
     // Read with the approval policy, by `answer()`.
     approvalLimit: null,
-    vat: vat
-      ? {
-          currency,
-          rows: vat.rows,
-          vatTotal: vat.vatTotal,
-          subtotalGross: vat.subtotalGross,
-          discountNet: vat.discountNet,
-          grandTotalGross: vat.grandTotalGross,
-        }
-      : null,
     buyingFor,
     buyingForReset,
   };

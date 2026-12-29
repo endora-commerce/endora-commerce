@@ -294,7 +294,7 @@ describe('TaskDetail — writing', () => {
     await userEvent.type(start, '12/24/2026');
     await userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
     const details = screen.getByRole('region', { name: en('detail.details') });
-    expect(await within(details).findByRole('alert')).toHaveTextContent('The start date cannot be after the due date.');
+    await waitFor(() => expect(within(details).getByRole('alert')).toHaveTextContent('The start date cannot be after the due date.'));
     // The kit's DateInput (#1881): the kept draft in the admin UI language, the refusal
     // first in its description and the format after it.
     expect(start).toHaveValue('12/24/2026');

@@ -119,6 +119,7 @@
   "audience.search": "Search options",
   "audience.loading": "Loading…",
   "audience.noOptions": "No options.",
+  "audience.unlisted": "Not in the list (for example, you have no access to it or it no longer exists)",
   "audience.loadError": "The options could not be loaded.",
   "audience.apply": "Apply ({count})",
   "settingLabels.pwa.app_name.name": "App name",

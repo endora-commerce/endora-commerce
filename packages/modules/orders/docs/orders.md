@@ -196,14 +196,14 @@ member's basket.
 
 An order from the customer's own cart whose coupon no longer counts is refused
 with `409 ORDER_COUPON_REMOVED`, before anything is reserved or written. The
-coupon expired, was withdrawn, is used up, left the sales channel, or the cart no
-longer reaches its minimum spend. The refusal takes the coupon off the cart, and
+coupon expired, was withdrawn, is used up, left the sales channel, is meant for another
+organization or customer group, or the cart no longer reaches its minimum spend. The refusal takes the coupon off the cart, and
 `details` says what happened:
 
 | Field | Value |
 | --- | --- |
 | `couponCode` | the coupon that came off |
-| `reason` | why, as the cart names it (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `usage_limit_reached` |
+| `reason` | why, as the cart names it (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
 | `total`, `currency` | what the order costs now, `total` as a decimal string |
 | `cartId` | the cart |
 

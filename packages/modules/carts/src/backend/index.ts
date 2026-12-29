@@ -569,6 +569,8 @@ export function registerModule(ctx: ModuleContext): void {
       cartApprovalLimits: cradle.cartApprovalLimitService,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+      cartPromotions: cartCouponService,
+      taxRates: productTaxRatesOf(ctx),
       visibilityService: new CartOrganizationVisibilityService(
         emFactory,
         lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
@@ -717,6 +719,10 @@ function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
     lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
     productTaxRatesOf(ctx),
     lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    {
+      customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    },
   );
 }
 

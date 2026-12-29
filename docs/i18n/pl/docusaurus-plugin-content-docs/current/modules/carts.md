@@ -111,7 +111,7 @@ albo wysłany ponownie:
 | --- | --- |
 | `cart_changed` | Kupujący zmienił koszyk albo jego płatnika nie można już użyć (informuje o tym wtedy `buyingForReset`) |
 | `prices_updated` | System zaktualizował jego ceny |
-| `coupon_dropped` | System usunął kupon, bo kupon wygasł, został wycofany albo koszyk nie osiąga już jego minimalnej wartości. Odpowiedź podaje jego `code` i powód (`reason`) |
+| `coupon_dropped` | System usunął kupon, bo kupon już nie obowiązuje (zobacz *Stosowanie kuponów*). Odpowiedź podaje jego `code` i powód (`reason`) |
 
 Wykonawcą wpisu w historii o zmianie dokonanej przez system jest `system`. Kupon, który nie
 obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk pozostaje `approved`. Liczy
@@ -340,7 +340,7 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/organization/carts` | Lista wszystkich koszyków w organizacji wywołującego |
-| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) |
+| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) oraz kwotami: `total` (wartość netto pozycji), `discount` z kodem kuponu, `grandTotal` (wartość netto po rabacie) i `vat`, obliczonymi tak jak w koszyku kupującego. `vat.grandTotalGross` to kwota do zapłaty bez kosztów dostawy i płatności |
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
 | `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |
@@ -667,10 +667,11 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 `PromotionService.applyToCart(snapshot)`. Metoda `CartCouponService.apply(cart, code)`:
 
 1. Wyszukuje wiersz `Promotion` o podanej nazwie.
-2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, kanał sprzedaży,
-   limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
+2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, organizacja, grupa klientów,
+   kanał sprzedaży, limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
    `CouponDropReason`: `wrong_channel` dla kuponu, którego kanał koszyka nie oferuje,
-   `usage_limit_reached` dla kuponu już wykorzystanego.
+   `usage_limit_reached` dla kuponu już wykorzystanego, `wrong_organization`
+   i `wrong_customer_group` dla kuponu przeznaczonego dla kogoś innego.
 3. Gdy sprawdzenia przejdą, wywołuje `applyToCart` i weryfikuje, że wskazana promocja jest w zwróconym
    `appliedPromotions[]`.
 4. Po powodzeniu: zapisuje `cart.applied_promotion_code = code`, zapisuje w audycie
@@ -679,7 +680,8 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
    koszyka.
 
 `GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł,
-jego limit użyć jest wykorzystany, kanał już go nie oferuje albo po usunięciu pozycji koszyk spadł
+jego limit użyć jest wykorzystany, kanał już go nie oferuje, jest
+przeznaczony dla innej organizacji lub grupy klientów albo po usunięciu pozycji koszyk spadł
 poniżej jego minimalnej wartości), jest usuwany, odpowiedź
 zawiera `couponDroppedThisRead`, a zaakceptowany koszyk wraca do akceptującego (zobacz
 *Cykl życia*). Regułę zawiera `CartCouponCheck`; pytają o nią także decyzja

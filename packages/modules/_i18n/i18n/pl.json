@@ -2391,6 +2391,7 @@
   "ruleBuilder.values.placeholder": "Dowolna wartość",
   "ruleBuilder.values.search": "Szukaj wartości…",
   "ruleBuilder.values.input": "Wartości rozdzielone przecinkami",
+  "ruleBuilder.values.unlisted": "Spoza listy (na przykład nie masz do tego dostępu albo już nie istnieje)",
   "ruleBuilder.group.builtin": "Koszyk i relacje",
   "ruleBuilder.group.attribute": "Atrybuty",
   "ruleBuilder.matchAll": "Brak warunków: pasuje wszystko.",

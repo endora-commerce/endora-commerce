@@ -803,6 +803,31 @@ describe('checkout’s placement redirects with a code, never a sentence', () =>
     expect(bare).toMatch(/39[.,]98/);
   });
 
+  it.each([
+    ['wrong_organization', 'This coupon is not available for your organization.'],
+    ['wrong_customer_group', 'This coupon is not available for your customer group.'],
+  ])('says whom the coupon is not for: %s', async (why, sentence) => {
+    removedCoupon = 'SPRING';
+    expect(await failureText({ reason: 'ORDER_COUPON_REMOVED', why, total: '39.98', currency: 'PLN' })).toContain(sentence);
+  });
+
+  it.each([
+    ['ORDER_COUPON_REMOVED', false],
+    ['ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped', false],
+    ['PROMOTION_USAGE_LIMIT_REACHED', false],
+    ['CART_PRICE_CHANGED', false],
+    ['VERSION_CONFLICT.cart_changed', false],
+    ['VERSION_CONFLICT.cart_organization_changed', false],
+    ['VERSION_CONFLICT.cart_busy', true],
+    ['ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending', true],
+    ['ORDER_DELIVERY_METHOD_UNAVAILABLE', true],
+    ['PLACE_FAILED', true],
+  ])('says that the cart is unchanged only after a refusal that left it so: %s', async (reason, unchanged) => {
+    const text = await failureText({ reason });
+    expect(text.toLowerCase()).toContain('nothing was charged');
+    expect(text.includes('Your cart is unchanged')).toBe(unchanged);
+  });
+
   it('carries PLACE_FAILED for anything it cannot name', async () => {
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await submit()).toBe('/checkout/failure?reason=PLACE_FAILED');

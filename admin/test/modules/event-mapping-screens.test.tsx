@@ -308,7 +308,7 @@ describe.each(SUBJECTS)('$module — the shared event-mapping shape (#1537)', (s
     await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: k('delete') }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: k('deleteConfirm.action') }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(k('deleteConfirm.failed'));
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(k('deleteConfirm.failed')));
     expect(screen.getByRole('link', { name: action() })).toBeInTheDocument();
   });
 
@@ -378,7 +378,7 @@ describe.each(SUBJECTS)('$module — the shared event-mapping shape (#1537)', (s
     await screen.findByDisplayValue(subject.target);
     await userEvent.click(screen.getByRole('button', { name: k('save') }));
     const bar = document.querySelector('[data-slot="sticky-form-actions"]') as HTMLElement;
-    expect(await within(bar).findByRole('alert')).toHaveTextContent(T['error.versionConflict']!);
+    await waitFor(() => expect(within(bar).getByRole('alert')).toHaveTextContent(T['error.versionConflict']!));
     expect(screen.getByDisplayValue(subject.target)).toBeInTheDocument();
   });
 });

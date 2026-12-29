@@ -810,6 +810,16 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   rejectedReason: z.string().nullable(),
   /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
   approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * Issue #3634 — the coupon and the discount, the goods' net after it and their
+   * VAT, as the buyer's cart read answers them for the prices stored on the lines
+   * ({@link cartFullPayloadSchema}); `total` is the lines' net before the discount.
+   * What the buyer pays is `vat.grandTotalGross`, delivery and payment charges left
+   * out. Additive: a reply without the keys parses as `null`.
+   */
+  discount: cartDiscountSchema.default(null),
+  grandTotal: moneySchema.nullable().default(null),
+  vat: cartVatSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;
