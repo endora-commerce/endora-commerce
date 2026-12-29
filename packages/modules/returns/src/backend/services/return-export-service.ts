@@ -52,9 +52,15 @@ export class ReturnExportService {
       if (!r.authorizedBy.adminUserId) return unknown;
       return r.authorizedBy.name ?? former;
     };
+    const cell = (r: AdminReturnRow, c: (typeof COLUMNS)[number]): string => {
+      if (c === 'authorizedBy') return authorizedBy(r);
+      // Issue #3800 — no amount until the case is settled, rather than a 0 nobody decided.
+      if (c === 'totalRefundAmount' && r.resolutionType === null) return '';
+      return String((r as Record<string, unknown>)[c] ?? '');
+    };
     const lines = result.rows.map((r) =>
       COLUMNS.map((c) =>
-        csvCell(c === 'authorizedBy' ? authorizedBy(r) : String((r as Record<string, unknown>)[c] ?? ''), {
+        csvCell(cell(r, c), {
           numeric: c === 'totalRefundAmount',
         }),
       ).join(','),

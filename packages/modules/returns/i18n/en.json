@@ -405,6 +405,8 @@
   "detail.erased": "Personal data erased on {date}.",
   "detail.settledOutsideNote": "Settled outside the platform",
   "list.offPlatform": "Bought elsewhere",
+  "list.expectedRefund": "{amount} (expected)",
+  "list.noAmount": "No amount",
   "list.notApplicable": "Not applicable",
   "list.filter.origin": "Origin",
   "list.origin.platform": "Platform order",

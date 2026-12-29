@@ -64,6 +64,26 @@ const REIMBURSEMENTS: readonly ReimbursementFilter[] = [
 const DUE_FIRST = 'reimbursementDueAt:asc';
 const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => REIMBURSEMENTS.filter((s) => values.includes(s));
 
+/** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
+function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const t = useTranslation('returns');
+  if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
+    return (
+      <span>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t(row.offPlatform ? 'list.notApplicable' : 'list.noAmount')}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="tabular-nums">
+      {row.expectedRefundAmount === undefined
+        ? formatMoney(row.totalRefundAmount, row.currency)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
+    </span>
+  );
+}
+
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
   const { language } = useTranslationContext();
@@ -435,15 +455,7 @@ export function ReturnsList(): ReactNode {
     {
       id: 'refund',
       header: t('returns.col.refund'),
-      render: (r) =>
-        r.offPlatform ? (
-          <span>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">{tr('list.notApplicable')}</span>
-          </span>
-        ) : (
-          <span className="tabular-nums">{formatMoney(r.totalRefundAmount, r.currency)}</span>
-        ),
+      render: (r) => <RefundCell row={r} />,
     },
     {
       // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.

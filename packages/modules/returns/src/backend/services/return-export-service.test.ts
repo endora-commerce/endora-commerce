@@ -46,3 +46,13 @@ describe('ReturnExportService — cells a spreadsheet would read as a formula', 
     expect(csv.split('\r\n')[1]!.split(',')[5]).toBe('-12.50');
   });
 });
+
+describe('ReturnExportService — a case that is not settled (issue #3800)', () => {
+  it('leaves the refund empty instead of writing a 0 nobody decided', async () => {
+    const { csv } = await serviceWith([
+      { ...ROW, totalRefundAmount: 0, resolutionType: null, expectedRefundAmount: 20 },
+      { ...ROW, totalRefundAmount: 0, resolutionType: 'repair' },
+    ]).exportCsv({} as never);
+    expect(csv.split('\r\n').slice(1).map((line) => line.split(',')[5])).toEqual(['', '0']);
+  });
+});
