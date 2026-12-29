@@ -193,7 +193,7 @@ function render(
 }
 
 async function reduceTo(value: string): Promise<void> {
-  const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+  const amount = await screen.findByRole('textbox', { name: 'settlement.approvedFor' });
   await userEvent.clear(amount);
   await userEvent.type(amount, value);
 }
@@ -209,7 +209,7 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
     const items = [{ ...PREFILL.items[0], earlierComplaints: [{ returnCaseId: 'c9', reference: 'RMA-9', amount: 6.15 }] }];
     stub(RECEIVED, { ...PREFILL, items });
     render();
-    const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+    const amount = await screen.findByRole('textbox', { name: 'settlement.approvedFor' });
     expect(amount).toHaveAccessibleDescription(/earlierComplaint.*earlierComplaintLower/);
     const link = screen.getByRole('link', { name: /detail\.settlement\.earlierComplaint.*opensInNewTab/ });
     expect(link).toHaveAttribute('href', '/returns/c9');
@@ -221,7 +221,7 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
   it('says nothing when there is none', async () => {
     stub(RECEIVED);
     render();
-    expect(await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' })).not.toHaveAttribute('aria-describedby');
+    expect(await screen.findByRole('textbox', { name: 'settlement.approvedFor' })).not.toHaveAttribute('aria-describedby');
   });
 });
 
@@ -229,7 +229,7 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
   it('asks nothing while every line is refunded in full', async () => {
     stub(RECEIVED);
     render();
-    await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+    await screen.findByRole('textbox', { name: 'settlement.approvedFor' });
     expect(screen.queryByRole('group', { name: LEGEND })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: REASON })).not.toBeInTheDocument();
   });
@@ -255,7 +255,7 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     stub(RECEIVED);
     api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
     render();
-    await reduceTo('10');
+    await reduceTo('10,00');
     await userEvent.click(settleButton());
     expect(await screen.findByText(KIND_REQUIRED)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
@@ -464,7 +464,7 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     await userEvent.type(screen.getByRole('textbox', { name: REASON_DAMAGES }), 'Scratched housing');
     await userEvent.click(settleButton());
     expect(await screen.findByText(sentence)).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'settlement.approvedFor' })).toHaveValue(5);
+    expect(screen.getByRole('textbox', { name: 'settlement.approvedFor' })).toHaveValue('5');
     expect(screen.getByRole('radio', { name: DAMAGES })).toBeChecked();
     expect(screen.getByRole('textbox', { name: REASON_DAMAGES })).not.toHaveAttribute('aria-invalid', 'true');
     expect(settleButton()).toBeEnabled();
