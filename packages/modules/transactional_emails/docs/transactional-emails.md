@@ -37,9 +37,11 @@ substitutes at send time.
   ahead of a global English override; to change what Polish recipients read,
   edit the Polish content.
 - **Blocks & Templates** — reusable email-safe fragments. Blocks are embedded by
-  `code` via `EmailInsertBlock`. Email templates remain a separate admin list
-  (apply/save outside the canvas); `EmailInsertTemplate` is withdrawn from the
-  palette (legacy trees still render). The seeded system blocks
+  `code` via `EmailInsertBlock`, whole templates via `EmailInsertTemplate`; in both
+  the editor offers a list to choose from. An embedded template brings its own header
+  and footer blocks with it. A newsletter embeds no template, so its editor does not
+  offer that block. A template can also be applied to an e-mail or saved from one,
+  outside the canvas. The seeded system blocks
   `default_email_header` (renders branding via `EmailLogo` / `{{var branding.logoUrl}}`) and `default_email_footer`
   are auto-included in the default content.
   The default footer is shown in the language of the e-mail, from the `core` texts

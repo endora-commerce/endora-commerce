@@ -2294,6 +2294,24 @@
         }
       }
     },
+    "/api/v1/admin/communication-consent-proofs/lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/communication-consent-proofs/search-options": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/comparisons": {
       "get": {
         "responses": {

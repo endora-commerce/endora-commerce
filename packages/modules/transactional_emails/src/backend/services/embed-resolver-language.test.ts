@@ -124,3 +124,34 @@ describe('EmbedResolver — a block follows the e-mail body’s language order',
     expect(textOf(resolved)).toBe('Footer');
   });
 });
+
+describe('EmbedResolver — what an embed holds itself (#3198)', () => {
+  const embedding = (type: 'EmailInsertBlock' | 'EmailInsertTemplate', code: string): PuckDataTree =>
+    ({
+      root: { props: {} },
+      content: [{ type: `transactional_emails.${type}`, props: { id: code, code } }],
+    }) as unknown as PuckDataTree;
+
+  it('resolves the blocks of an embedded template, and a circle ends', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en']));
+    const layout = {
+      root: { props: {} },
+      content: [
+        ...(embedding('EmailInsertBlock', 'footer').content ?? []),
+        ...(embedding('EmailInsertTemplate', 'layout').content ?? []),
+      ],
+    } as unknown as PuckDataTree;
+    const em = fakeEm(
+      new Map<unknown, Array<Record<string, unknown>>>([
+        [EmailBlock, [globalBlock({ 'en-US': 'Footer' })]],
+        [EmailTemplate, [{ id: 'layout', code: 'layout', content: { languages: { 'en-US': layout } } }]],
+      ]),
+    );
+    const resolved = await new EmbedResolver().resolve(em, embedding('EmailInsertTemplate', 'layout'), {
+      salesChannelId: null,
+      language: 'en-US',
+    });
+    expect(Object.keys(resolved.templates)).toEqual(['layout']);
+    expect(textOf(resolved)).toBe('Footer');
+  });
+});

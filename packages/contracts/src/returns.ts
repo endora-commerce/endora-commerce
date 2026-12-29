@@ -3,7 +3,7 @@ import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
 import { moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
-import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { OrderChargeLine } from './orders.js';
 
@@ -779,17 +779,21 @@ export const PRODUCT_OR_MODEL_REQUIRED = 'product_or_model_required';
 
 const clauseReferenceSchema = z.object({ id: uuidSchema, revision: z.number().int().positive() });
 
+/**
+ * Pending uploads of the caller, claimed in the case's transaction (research R-12).
+ * `line` ties a file to one line of this request — its index in `lines` — so a photo
+ * shows the defect of that product; without it the file belongs to the whole case. The
+ * index stays below the request's own line bound (issue #943).
+ */
+const caseAttachmentsSchema = (linesMax: number) =>
+  z
+    .array(z.object({ uploadId: uuidSchema, line: z.number().int().min(0).max(linesMax - 1).optional() }))
+    .max(RETURN_ATTACHMENT_LIMITS.maxFilesPerCase)
+    .optional();
+
 /** What both branches of the create request may carry (180 §C3). */
 const createReturnCaseCommon = {
-  /**
-   * Pending uploads of the caller, claimed in the case's transaction (research R-12).
-   * `line` ties a file to one line of this request — its index in `lines` — so a photo
-   * shows the defect of that product; without it the file belongs to the whole case.
-   */
-  attachments: z
-    .array(z.object({ uploadId: uuidSchema, line: z.number().int().min(0).max(REQUEST_LINE_ITEMS_MAX - 1).optional() }))
-    .max(RETURN_ATTACHMENT_LIMITS.maxFilesPerCase)
-    .optional(),
+  attachments: caseAttachmentsSchema(REQUEST_LINE_ITEMS_MAX),
   /** Every clause the form rendered (research R-14). */
   shownClauses: z.array(clauseReferenceSchema).optional(),
   /** The `must_accept` clauses ticked. */
@@ -830,8 +834,10 @@ const offPlatformReturnLineSchema = z
 export const createOrderReturnCaseRequestSchema = z.strictObject({
   orderId: uuidSchema,
   kind: returnKindSchema,
-  lines: z.array(orderReturnLineSchema).min(1).max(REQUEST_LINE_ITEMS_MAX),
+  /** As many as the order can hold (issue #943). */
+  lines: z.array(orderReturnLineSchema).min(1).max(ORDER_LINE_ITEMS_MAX),
   ...createReturnCaseCommon,
+  attachments: caseAttachmentsSchema(ORDER_LINE_ITEMS_MAX),
 });
 
 /** A complaint without a platform order (180 FR-B10 – FR-B16). */
@@ -873,11 +879,11 @@ export const submitWithdrawalRequestSchema = z
     /** Where the acknowledgement of receipt goes. */
     confirmationEmail: z.string().trim().email().max(320),
     scope: withdrawalScopeSchema,
-    /** What is withdrawn from, when it is not the whole order. */
+    /** What is withdrawn from, when it is not the whole order: as many lines as it can hold (issue #943). */
     lines: z
       .array(z.strictObject({ orderItemId: uuidSchema, quantity: lineQuantitySchema }))
       .min(1)
-      .max(REQUEST_LINE_ITEMS_MAX)
+      .max(ORDER_LINE_ITEMS_MAX)
       .optional(),
     /** An optional question, never required. */
     reasonId: uuidSchema.optional(),

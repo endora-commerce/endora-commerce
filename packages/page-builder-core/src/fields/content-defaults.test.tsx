@@ -14,6 +14,7 @@ import {
   withContentDefaultProps,
   type PageBuilderContentDefaultKey,
 } from './content-defaults-table.js';
+import { plainTextToInlineRichText } from '@endora-commerce/contracts';
 import { PageBuilderContentLocaleProvider, useContentDefault, useContentLocale } from './content-defaults.js';
 
 /**
@@ -97,6 +98,12 @@ describe('withContentDefaultProps (#1684)', () => {
     expect(localized.components['cms.Text']).toBe(config.components['cms.Text']);
     // The input config is not changed.
     expect(config.components['blog.LatestPosts'].defaultProps.readMoreLabel).toBe('Read more');
+  });
+
+  it('keeps a default that is inline rich text one (#3198)', () => {
+    const heading = { components: { 'cms.Heading': { defaultProps: { text: plainTextToInlineRichText('Section heading') } } } };
+    const localized = withContentDefaultProps(heading, 'pl', { 'cms.Heading': { text: 'heading.text' } });
+    expect(localized.components['cms.Heading'].defaultProps.text).toEqual(plainTextToInlineRichText('Nagłówek sekcji'));
   });
 
   it('ignores a mapped block the config does not offer', () => {

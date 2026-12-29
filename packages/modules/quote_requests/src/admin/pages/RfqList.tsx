@@ -270,8 +270,13 @@ export function RfqList(): ReactNode {
   const customFieldParam = toCustomFieldFiltersParam(customFieldFilters);
   /** The results region, focused once a refused filter is removed. */
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  /** Set when a refused filter is removed: focus the results once they are back. */
-  const focusResultsOnLoad = useRef(false);
+  /**
+   * Set when a refused filter is removed: the number of the last request made before it. The
+   * results take focus once a later request is answered.
+   */
+  const focusResultsAfter = useRef<number | null>(null);
+  /** The number of the last request answered, set with its answer. */
+  const [answered, setAnswered] = useState(0);
   /** Numbers each list request, so a slower, older answer cannot land last. */
   const requestSequence = useRef(0);
   /**
@@ -403,7 +408,10 @@ export function RfqList(): ReactNode {
         setError(err instanceof ApiError ? err.envelope.error.message : t('rfq.list.error.load'));
       }
     } finally {
-      if (current === requestSequence.current) setLoading(false);
+      if (current === requestSequence.current) {
+        setLoading(false);
+        setAnswered(current);
+      }
     }
   }, [listPath, syncTotal, t]);
 
@@ -439,10 +447,10 @@ export function RfqList(): ReactNode {
   }, [refresh]);
 
   useEffect(() => {
-    if (loading || !focusResultsOnLoad.current) return;
-    focusResultsOnLoad.current = false;
+    if (focusResultsAfter.current === null || answered <= focusResultsAfter.current) return;
+    focusResultsAfter.current = null;
     resultsRef.current?.focus();
-  }, [loading]);
+  }, [answered]);
 
   const statusOptions: MultiSelectOption[] = rfqStatusLabels.options(t);
   const columnLabel = (id: ColumnId): string => {
@@ -641,7 +649,7 @@ export function RfqList(): ReactNode {
     // Focus follows the operator to what they are waiting for: the results,
     // once they are read again — the list page draws its skeleton meanwhile,
     // and the region it would have focused now is gone with it.
-    focusResultsOnLoad.current = true;
+    focusResultsAfter.current = requestSequence.current;
   };
 
   const columnDefs: Record<ColumnId, ResponsiveColumn<AdminRfqRow>> = {

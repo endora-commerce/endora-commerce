@@ -136,3 +136,37 @@ describe('moneyByModeWithGross', () => {
     expect(moneyByModeWithGross(NET_8450, null, 'none', 'pl-PL').primaryKind).toBeNull();
   });
 });
+
+/**
+ * Issue #943 — `formatMoney` keeps a formatter per locale, currency and number of places, so a
+ * 1,000-line quote does not build thousands of them a render. A cached formatter must never answer
+ * for another call's places, currency or locale.
+ */
+describe('formatMoney — formatters reused per locale, currency and places (issue #943)', () => {
+  it('answers each call as a fresh formatter would, in any order', () => {
+    const fresh = (amount: number, currency: string, locale: string, unitPrice: boolean): string =>
+      formatMoney(amount, currency, locale, unitPrice ? { unitPrice: true } : {});
+    const calls: Array<[number, string, string, boolean]> = [
+      [1.2345, 'PLN', 'pl-PL', true],
+      [1.2, 'PLN', 'pl-PL', false],
+      [1.2345, 'PLN', 'pl-PL', false],
+      [1.5, 'PLN', 'pl-PL', true],
+      [1.2345, 'EUR', 'pl-PL', true],
+      [1.2345, 'PLN', 'en-US', true],
+    ];
+    const first = calls.map((call) => fresh(...call));
+    const again = calls.map((call) => fresh(...call));
+    expect(again).toEqual(first);
+    expect(first[0]).toMatch(/^1,2345\s*zł$/);
+    expect(first[1]).toMatch(/^1,20\s*zł$/);
+    expect(first[2]).toMatch(/^1,23\s*zł$/);
+    expect(first[3]).toMatch(/^1,50\s*zł$/);
+    expect(first[4]).toMatch(/^1,2345\s*€$/);
+    expect(first[5]).toMatch(/^PLN\s1\.2345$/);
+  });
+
+  it('an unknown currency still falls back to the number and its code', () => {
+    expect(formatMoney(1.5, 'NOPE', 'pl-PL')).toBe('1.50 NOPE');
+    expect(formatMoney(1.5, 'NOPE', 'pl-PL')).toBe('1.50 NOPE');
+  });
+});

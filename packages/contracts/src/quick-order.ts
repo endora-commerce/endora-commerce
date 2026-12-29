@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
 import { nextActionSchema } from './orders.js';
-import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
+import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 
 /**
  * Quick-order contracts (feature 039). The quick-order page lets buyers
@@ -272,12 +272,25 @@ export const quickOrderBuildLineSchema = z.object({
 export type QuickOrderBuildLine = z.infer<typeof quickOrderBuildLineSchema>;
 
 /**
- * Feature 155 (FR-038, research R20) — the most items a build accepts, either target.
- * Enforced by `QuickOrderBuildService.build` as its first step (`422 VALIDATION_FAILED`,
+ * Feature 155 (FR-038, research R20) — the most items a build to the cart accepts. Enforced by
+ * `QuickOrderBuildService.build` as its first step (`422 VALIDATION_FAILED`,
  * `details: { code: 'too_many_items', maximum }`), deliberately not by a schema `.max()`,
- * which would answer 400.
+ * which would answer 400. A build to a quote request has its own bound,
+ * {@link QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS} (issue #943).
  */
 export const QUICK_ORDER_BUILD_MAX_ITEMS = REQUEST_LINE_ITEMS_MAX;
+
+/**
+ * Issue #943 — the most items a build to a quote request accepts: as many lines as one quote
+ * request holds, so a list of up to 1,000 lines becomes one quote request. Refused as
+ * {@link QUICK_ORDER_BUILD_MAX_ITEMS} is, with `maximum` naming this value.
+ */
+export const QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS = QUOTE_REQUEST_LINE_ITEMS_MAX;
+
+/** Issue #943 — the most items a build to `target` accepts. */
+export function quickOrderBuildMaxItems(target: QuickOrderTarget): number {
+  return target === 'quote_request' ? QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS : QUICK_ORDER_BUILD_MAX_ITEMS;
+}
 
 export const quickOrderBuildRequestSchema = z.object({
   target: quickOrderTargetSchema,

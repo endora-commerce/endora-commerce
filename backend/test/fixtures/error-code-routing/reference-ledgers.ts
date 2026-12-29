@@ -764,6 +764,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
       'two anonymous routes.',
   },
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020), which is `customer_accounts`\' own: no ' +
+      'encryption key is configured, so no address is kept to search by. Raised by its search.',
+  },
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): `orders` is not present, so an order ' +
+      'number names nothing. Raised by the search of `customer_accounts`, never by `orders`.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a proof belongs to no Organization, so an ' +
+      'administrator limited to some of them cannot search. Raised by both of its admin routes.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a search by address decrypts the whole ' +
+      'archive, so a process runs one at a time. Raised by the search of `customer_accounts`.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
@@ -2805,6 +2829,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3558 for the buyer\'s side of `QUOTE_LINE_VARIANT_MISSING`: only the seller can ' +
       'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
       'is the quote.',
+  },
+  QUOTE_REQUEST_TOO_LARGE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #943 for a quote request write that carries lines past its body limit (4 MiB ' +
+      'the customer\'s, 8 MiB the operator\'s). It answers `413`, so `VALIDATION_FAILED` is not ' +
+      'reused, and the sentence has to say what to do: shorten the notes or split the quote. The noun ' +
+      'is the quote request, and the raise site is this module\'s `request-body-limits.ts`.',
   },
   PRODUCT_VARIANT_REQUIRED: {
     to: 'catalog',
