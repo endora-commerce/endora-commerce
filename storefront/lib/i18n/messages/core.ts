@@ -442,7 +442,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Our sales team will review your request and prepare a quote with prices and terms. You will be notified when the offer is ready.',
     'quoteRequest.success.viewRequest': 'View quote request',
-    'quoteRequest.success.allRequests': 'All quote requests',
+    'quoteRequest.success.allRequests': 'Quote requests',
     'quoteRequest.success.continueShopping': 'Continue shopping',
     // Feature 159 — a document's line groups, read-only, and the comparison's
     // notice that the arrangement changed.
@@ -1081,7 +1081,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Dział sprzedaży przeanalizuje zapytanie i przygotuje ofertę z cenami oraz warunkami. Powiadomimy Cię, gdy oferta będzie gotowa.',
     'quoteRequest.success.viewRequest': 'Zobacz zapytanie ofertowe',
-    'quoteRequest.success.allRequests': 'Wszystkie zapytania ofertowe',
+    'quoteRequest.success.allRequests': 'Zapytania ofertowe',
     'quoteRequest.success.continueShopping': 'Kontynuuj zakupy',
     'quoteRequest.diff.grouping': 'Zmieniono układ pozycji.',
     'lineGroups.otherItems': 'Pozostałe pozycje',
