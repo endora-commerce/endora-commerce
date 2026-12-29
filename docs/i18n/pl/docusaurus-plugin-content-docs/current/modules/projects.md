@@ -365,16 +365,21 @@ projektu, w dowolnej roli, jest jednym ze sposobów, by projekt *widzieć*, ale
 nigdy sposobem, by go zmieniać.
 
 **Role** (`/projects/settings/roles`) wymieniają wszystkie role z nazwą w
-każdym języku panelu administracyjnego. *Handlowiec* i *Kierownik Projektu* są
-dostępne od początku i oznaczone jako **Wbudowana**.
+każdym języku włączonym na ekranie Języki. *Handlowiec* i *Kierownik Projektu*
+są dostępne od początku i oznaczone jako **Wbudowana**.
 
-- **Dodaj rolę** prosi o nazwę w każdym języku. Nazwa angielska jest wymagana:
-  to ją widać w każdym języku, który nie ma własnej nazwy. Dwie role nie mogą
+- **Dodaj rolę** prosi o nazwę w każdym języku włączonym na ekranie Języki,
+  z jednym polem na każdy język. Nazwa angielska jest wymagana: to ją widać w
+  każdym języku, który nie ma własnej nazwy. Każdy czyta rolę w swoim języku,
+  potem w nazwie zapisanej dla tego samego języka głównego (*de* dla *de-AT*),
+  potem w nazwie angielskiej. Dwie role nie mogą
   mieć tej samej nazwy angielskiej, bez względu na wielkość liter — także jeśli
   jedna z nich jest zarchiwizowana; zamiast dodawać zarchiwizowaną rolę
   ponownie, przywróć ją.
 - **Zmień nazwę** zmienia nazwy; rola pozostaje tą samą rolą wszędzie, gdzie
-  jest używana. Nazwę roli wbudowanej też można zmienić.
+  jest używana. Nazwę roli wbudowanej też można zmienić. Nazwa zapisana w
+  języku, który nie jest już włączony, jest nadal pokazana, a zapis ją
+  zachowuje; wyczyszczenie pola usuwa nazwę w tym języku.
 - **Archiwizuj** usuwa rolę z wyboru — dla członka, etapu czy szablonu — ale
   zostawia ją w każdym projekcie i szablonie, który jej używa, oznaczoną jako
   zarchiwizowana. **Przywróć** znów ją oferuje. Zaznacz *Pokaż zarchiwizowane
