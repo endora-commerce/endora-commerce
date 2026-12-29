@@ -1504,6 +1504,23 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`VALIDATION_FAILED` is not reused: the request is well formed, and the sentence has to tell ' +
       'the operator to record the consumer\'s consent first.',
   },
+  RETURN_REFUND_METHOD_CONSENT_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted for the refusal a consumer withdrawal earns when it is refunded by another payment ' +
+      'method than the order was paid with and the customer\'s consent to that is not on record ' +
+      '(#905; Directive 2011/83 art. 13(1)). The noun is a return case\'s settlement, `returns`\' ' +
+      'own row, and the one raise site is `refund-method-consent.ts`. ' +
+      '`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` is another consent, recorded elsewhere on ' +
+      'the case, and the sentence has to say which one is missing.',
+  },
+  RETURN_REFUND_METHOD_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted for a settlement that names a payment method that does not exist (#905). The request ' +
+      'is well formed, so it is not `VALIDATION_FAILED`, and `NOT_FOUND` would name the case. The ' +
+      'one raise site is `refund-method-consent.ts` of `returns`.',
+  },
   RETURN_ORDER_NOT_ELIGIBLE: {
     to: 'returns',
     reason:

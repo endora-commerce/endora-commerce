@@ -97,14 +97,16 @@ open those Organizations' cards (FR-005).
 6. Bounds: at most 10 trees are expanded and 500 nodes read per search; the reach check is asked
    per Organization (the sales-rep port has no batch read) and stops once `limit` is filled.
 
-A match on an out-of-scope head office therefore finds the in-scope branches below it.
+A match on an out-of-scope head office therefore finds the in-scope branches below it. A match on
+any other out-of-scope Organization adds only the in-scope Organizations below it.
 
 **Response**:
 ```ts
-{ items: Array<{ organizationId, name, taxId, depth, isRoot, root: { organizationId, name, taxId } }> }
+{ items: Array<{ organizationId, name, taxId, depth, isRoot, root: { organizationId, name, taxId } | { name, outOfReach: true } }> }
 ```
 
-Only reachable Organizations are listed, each with its root's name and tax ID.
+Only reachable Organizations are listed, each with its root's name and tax ID; a root the operator
+does not reach is given by its name alone.
 
 ## 3. Change parties: `PATCH /api/v1/admin/quote-requests/:id/parties`
 

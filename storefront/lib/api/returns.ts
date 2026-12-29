@@ -70,6 +70,8 @@ export interface ReturnCaseComment {
 }
 
 export interface ReturnCaseDetail extends ReturnCaseSummary {
+  /** Issue #905 — an open withdrawal from goods that never left the shop. */
+  nothingToSendBack?: true;
   resolutionType: 'refund' | 'credit' | 'replacement' | 'repair' | 'settled_outside' | null;
   rejectionReason: string | null;
   freeReturnEligible: boolean;

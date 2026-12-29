@@ -11,6 +11,7 @@ import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { setSellerSettings } from '../invoices/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #2819 (owner's ruling, 2026-12-22, after the accountant's answer) —
@@ -131,7 +132,7 @@ describe('returns — the correction is mandatory after a VAT invoice the platfo
             ...(payload.deductionReason === undefined ? {} : { deductionReason: payload.deductionReason }),
           },
         ],
-        ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
         ...(payload.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: payload.createCorrectiveInvoice }),
       },
     });

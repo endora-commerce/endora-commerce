@@ -1064,8 +1064,8 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
 
   | Stan | Znaczenie |
   | --- | --- |
-  | `awaiting_goods` | nie dotarł ani towar, ani dowód jego odesłania, a zamówienie zrealizowano przed odstąpieniem |
-  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło albo konsument odstąpił przed zrealizowaniem zamówienia; `due_soon` zaczyna się trzy dni przed terminem |
+  | `awaiting_goods` | towar ma wrócić, a nie dotarł ani on, ani dowód jego odesłania |
+  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło albo towar nie ma wrócić; `due_soon` zaczyna się trzy dni przed terminem |
   | `payout_pending` | sprawa rozliczona, a człowiek nie potwierdził jeszcze wypłaty (zob. *Zwrot wypłacany przez człowieka*) |
   | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
   | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
@@ -1074,10 +1074,18 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
 - **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
   pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
-- **Odstąpienie przed zrealizowaniem zamówienia**: towar mógł nigdy nie opuścić sklepu, a wtedy nic nie
-  wróci. Taka sprawa nie czeka: jest na liście i uruchamia dzwonek tak, jakby towar dotarł, a sama
-  sprawa mówi dlaczego. Jeśli towar został już wysłany, sklep nadal może wstrzymać się ze zwrotem,
-  dopóki nie dotrze towar albo dowód jego odesłania.
+- **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i
+  uruchamia dzwonek tak, jakby towar dotarł, a sama sprawa mówi dlaczego. Klient dowiaduje się na
+  stronie sprawy i z e-maila o jej zaakceptowaniu, że nie musi nic odsyłać.
+  - Sklep przyjmuje to, gdy w chwili otrzymania odstąpienia zachodzą oba warunki: nikt nie zajął się
+    jeszcze zamówieniem (ma status początkowy albo zmieniła je tylko płatność) i nie ma ono przesyłki
+    innej niż nieudana. W każdym innym przypadku, także gdy sklep nie może tego wiedzieć, sprawa czeka
+    na towar.
+  - *Towar nie wróci* w czekającej sprawie mówi inaczej i wymaga powodu. Zwrot pieniędzy już wtedy nie
+    czeka; po upływie 14 dni sprawa od razu jest po terminie, o czym uprzedza okno. *Towar wróci* to
+    cofa, a także poprawia sklep, gdy paczka wyszła bez zmiany statusu zamówienia.
+  - Gdy wysłano część zamówienia, towar ma wrócić. Jeśli klient odstępuje tylko od pozycji, które nie
+    opuściły sklepu, zaznacz, że towar nie wróci.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
   późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).
@@ -1085,11 +1093,14 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   sklep. *Wyłącz z terminu* pyta o powód i zachowuje go w sprawie razem z tym, kto go podał; *Przywróć
   termin* to cofa. Poza tym sprawa pozostaje odstąpieniem konsumenta, a inne rozliczenie nadal wymaga
   jego zgody.
-- Obie czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta, odpowiadają
-  `422` (`details.code: 'not_consumer_withdrawal'`). Kupujący niczego z tego nie widzi.
+- Wszystkie te czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta,
+  odpowiadają `422` (`details.code: 'not_consumer_withdrawal'`), a *Towar nie wróci* także wtedy, gdy
+  zapisano już towar lub dowód jego odesłania (`goods_on_record`). Dziennik audytu zapisuje, że powód
+  podano, a nie jego treść; anonimizacja klienta usuwa powód. Kupujący nie widzi terminu ani powodów.
 - **Dzwonek** powiadamia każdego administratora, który może przeglądać zwroty (`returns:read`), raz, gdy
   zbliża się termin zwrotu pieniędzy, i raz, gdy minął, także wtedy, gdy wypłaty nie potwierdzono albo
-  rozliczenia nie dokończono. Milczy, dopóki sklep może wstrzymać się ze zwrotem, i nie podaje klienta.
+  rozliczenia nie dokończono. Dopóki sklep może wstrzymać się ze zwrotem, dzwonek tylko raz pyta, dwa dni
+  przed terminem, czy towar wróci, chyba że ktoś już zaznaczył to w sprawie. Nie podaje klienta.
   O terminie ustawionym od nowa powiadamia od nowa.
 - **Zwroty zgłoszone przed aktualizacją** i wciąż otwarte dostają termin w cogodzinnym zadaniu
   `returns-housekeeping`, które najpierw ustala, czy zwrot był odstąpieniem konsumenta, tak jak przy
@@ -1214,10 +1225,18 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   odrzuca z `422 RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` (`details.resolution` wskazuje
   odrzucony sposób). Dane wstępne wymieniają je w `consentRequiredFor` i nadal podają wszystkie sposoby
   w `resolutionOptions`. Zwroty firm i reklamacje się nie zmieniają.
-- **Inny sposób płatności ostrzega, ale nie blokuje.** Zamówienia płaconego przy odbiorze nie da się
-  zwrócić „tym samym sposobem”, a przyjętą praktyką jest wtedy przelew. Formularz pokazuje
-  ostrzeżenie, rozliczenie przechodzi, a jego wpis w dzienniku zdarzeń (`return.settled`) zawiera
-  `consumerWithdrawal: true` i `refundMethodDiffers: true`.
+- **Inna metoda płatności wymaga zgody klienta.** Pieniądze wracają tą drogą, którą opłacono
+  zamówienie. Zwrot inną metodą jest odrzucany z `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`, dopóki
+  nie ma zapisanej zgody samego klienta: danej w sklepie razem z odstąpieniem albo zapisanej przez
+  operatora z datą i źródłem (*Rachunek do zwrotu pieniędzy*, który formularz pokazuje pod metodą).
+  Dla zamówienia opłaconego przelewem każda metoda typu przelew to ta sama droga. Metoda samego
+  zamówienia jest przyjmowana zawsze, także po jej usunięciu. Przy zamówieniu opłaconym gotówką
+  oznacza oddanie pieniędzy do ręki i formularz to mówi: przelew wymaga zgody. Metody, które jej nie
+  wymagają, formularz dostaje w `refundMethodsWithoutConsent`. Rozpoczęte rozliczenie kończy się bez
+  ponownego sprawdzania. Wpis w historii (`return.settled`) zapisuje `consumerWithdrawal: true` i
+  `refundMethodDiffers`.
+- **Metoda musi istnieć.** W każdej sprawie identyfikator, który nie wskazuje metody płatności, jest
+  odrzucany z `422 RETURN_REFUND_METHOD_UNKNOWN`.
 - **Zapisanie zgody konsumenta.** Zgoda zwykle dociera do sklepu e-mailem albo telefonicznie.
   Operator z uprawnieniem `returns:write` zapisuje ją w panelu **Odstąpienie konsumenta od umowy**
   sprawy: na co konsument się zgodził (środki na koncie, wymiana albo naprawa), kiedy (nie w
@@ -1250,8 +1269,8 @@ oświadczenia i o powód (do 2000 znaków). To, czy klient ma prawo odstąpić o
   dopłatę za płatność, gdy oświadczenie przyszło w terminie na odstąpienie.
 - **Dzień** liczy się w strefie `returns.time_zone` i może być późniejszy niż zgłoszenie zwrotu. Dzień z
   przyszłości i dzień sprzed złożenia zamówienia są odrzucane (`422`, `details.code`
-  `received_in_future`, `received_before_order`). Od tego dnia liczy się termin. Gdy jest wcześniejszy
-  niż dzień zrealizowania zamówienia, sprawa nie czeka na towar, tak jak przy funkcji odstąpienia.
+  `received_in_future`, `received_before_order`). Od tego dnia liczy się termin. To, czy
+  towar ma wrócić, sklep ocenia tak jak przy funkcji odstąpienia, w chwili oznaczenia.
   *Ustaw wcześniejszą datę otrzymania* nie jest wtedy dostępne: dzień zmienia się razem z oznaczeniem
   (`withdrawal_marked`).
 - **Zmień dzień lub powód** poprawia oznaczenie. **Cofnij oznaczenie** przywraca zwykły zwrot i usuwa

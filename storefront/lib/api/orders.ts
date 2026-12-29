@@ -1,4 +1,4 @@
-import { purchaseConversionClaimResponseSchema, type OrderPayer } from '@endora-commerce/contracts';
+import { purchaseConversionClaimResponseSchema, type CheckoutExtensions, type OrderPayer } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
 import type { CheckoutBelowMinimumLine } from '../cartMinimum';
@@ -177,6 +177,11 @@ export interface PlaceOrderPayload {
   shippingAdapterData?: Record<string, unknown>;
   /** Issue #3654 — the total the buyer was shown: an order that costs more is refused. */
   expectedTotal?: { amount: string; currency: string };
+  /**
+   * Issue #2681 — the checkout sections' input for their modules' `order.place` hooks, per module
+   * id. Sent only when a section hands a value (`lib/checkout/sections/host.tsx`).
+   */
+  extensions?: CheckoutExtensions;
 }
 
 /** The VAT of an order at one rate, a fraction (`0.23`). */

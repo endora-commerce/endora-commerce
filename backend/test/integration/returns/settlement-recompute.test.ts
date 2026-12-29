@@ -13,6 +13,7 @@ import {
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -186,7 +187,7 @@ describe('returns — the default refund recomputed at settlement (#874, #875)',
         // Issue #2787 (PR 3) — a line the operator lowered says what it withheld;
         // one approved at a default, even one the recompute moved, withholds nothing.
         lines: movesMoney && opts.amounts ? await withDeductionReasons(h, c.id, lines) : lines,
-        ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
       },
     });
   }

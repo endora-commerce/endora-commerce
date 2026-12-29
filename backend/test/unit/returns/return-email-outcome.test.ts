@@ -87,8 +87,8 @@ describe('returns — the authorize/reject notifier reports what happened (#78)'
 
   it.each([
     ['of a completed order is to be sent back', {}, true],
-    ['was withdrawn from before completion', { withdrawnBeforeCompletion: true }, false],
-    ['was withdrawn from before completion and came back', { withdrawnBeforeCompletion: true, goodsReceivedAt: new Date() }, true],
+    ['never left the shop', { goodsNotExpected: true }, false],
+    ['was thought not to have left and came back', { goodsNotExpected: true, goodsReceivedAt: new Date() }, true],
   ] as const)('tells the template whether the goods come back: one that %s (#905)', async (_what, over, expected) => {
     const sender = new CapturingSender();
     await notifier(new CapturingMailer(), sender, []).authorized(returnCase(over));

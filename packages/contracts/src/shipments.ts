@@ -142,4 +142,9 @@ export interface ShipmentReadPort {
    * reference re-used across attempts answers with the live one.
    */
   findByExternalReference(reference: string): Promise<ShipmentRecord | null>;
+  /**
+   * Whether the order has a shipment other than a failed one (issue #905): `returns` asks it
+   * before it says that a consumer who withdrew has no goods to send back.
+   */
+  hasShipmentOf(orderId: string): Promise<boolean>;
 }

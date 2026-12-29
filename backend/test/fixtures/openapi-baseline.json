@@ -5956,6 +5956,15 @@
         }
       }
     },
+    "/api/v1/admin/organizations/registry-lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/sales-channel-options": {
       "get": {
         "responses": {
@@ -9061,6 +9070,15 @@
       }
     },
     "/api/v1/admin/returns/{id}/delivery-refused": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/goods-not-expected": {
       "put": {
         "responses": {
           "200": {
