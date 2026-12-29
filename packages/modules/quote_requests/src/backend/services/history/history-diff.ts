@@ -166,7 +166,7 @@ function separatorChangesOf(
     if (item.groupId && item.groupName != null) groupNames.set(item.groupId, item.groupName);
   }
   const nameOf = (separator: QuoteRequestRevisionSeparator): string | null =>
-    separator.groupId === null ? null : (separator.groupName ?? groupNames.get(separator.groupId) ?? null);
+    separator.groupId == null ? null : (separator.groupName ?? groupNames.get(separator.groupId) ?? null);
   const changes: QuoteRequestHistoryChange[] = [];
 
   for (const separator of afterSeparators) {

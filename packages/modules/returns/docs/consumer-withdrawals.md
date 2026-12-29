@@ -40,6 +40,8 @@ consumers:
 
 An order keeps the setting its products had when it was placed. A later change does not reach it.
 
+While private customers can order and no product is marked, the empty list of returns warns you about it.
+
 ### Check a withdrawal sent after the 14 days {#late-withdrawal}
 
 The platform does not know the day of delivery. It counts the 14 days from the day you completed the order, and

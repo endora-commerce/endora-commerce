@@ -19,6 +19,7 @@ import type {
   RecordRefundAccountRequest,
   RefundAccount,
   ReturnNotificationHealth,
+  ReturnWithdrawalReadiness,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
   ReturnStatusGraphResponse,
@@ -210,6 +211,10 @@ export const returnsClient = {
   /** Where the new-case e-mail goes to nobody (`specs/180-off-platform-complaints/` D-7). */
   notificationHealth: (): Promise<ReturnNotificationHealth> =>
     unwrap(apiClient.get<Wrap<ReturnNotificationHealth>>('/api/v1/admin/returns/notification-health')),
+
+  /** Whether private customers have nothing they could withdraw from (issue #905). */
+  withdrawalReadiness: (): Promise<ReturnWithdrawalReadiness> =>
+    unwrap(apiClient.get<Wrap<ReturnWithdrawalReadiness>>('/api/v1/admin/returns/withdrawal-readiness')),
 
   /**
    * The channels' names, for the "no recipient" alert. The list belongs to

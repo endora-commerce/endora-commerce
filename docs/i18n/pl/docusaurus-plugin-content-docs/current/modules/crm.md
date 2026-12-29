@@ -243,7 +243,7 @@ usunąć ten. Usunięcie statusu usuwa razem z nim jego przejścia i mapowania.
 
 | Metoda + ścieżka | Uprawnienie | Cel |
 | --- | --- | --- |
-| `GET /api/v1/admin/crm/workflow` | `crm:read` | Skonfigurowane statusy wraz z liczbą szans w każdym z nich, przejścia między nimi, mapowania statusów zamówień oraz statusy liczone do wartości wyliczanej. |
+| `GET /api/v1/admin/crm/workflow` | `crm:read` | Skonfigurowane statusy wraz z liczbą szans w każdym z nich, przejścia między nimi, mapowania statusów zamówień, statusy liczone do wartości wyliczanej oraz status, który ustawia udostępnienie oferty (`quoteSharedStatusCode`). |
 | `POST /api/v1/admin/crm/statuses` | `crm:configure` | Dodanie statusu. |
 | `PATCH /api/v1/admin/crm/statuses/:code` | `crm:configure` | Zmiana nazwy lub koloru statusu, zmiana jego rodzaju albo oznaczenie go jako początkowego. |
 | `PUT /api/v1/admin/crm/statuses/order` | `crm:configure` | Zmiana kolejności statusów: `{ orderedCodes }` wymienia każdy skonfigurowany status dokładnie raz, w nowej kolejności. Wszystko inne — kod, który nie jest skonfigurowany (usunięty lub przemianowany w międzyczasie), pominięty status, status podany dwa razy — daje `409` `ORDER_STALE`: lista się zmieniła, więc wczytaj ją ponownie. |
@@ -1872,8 +1872,10 @@ ani do sklepu, ani do e-maila do klienta, ani do PDF oferty, ani do webhooka.
 - Serwer odmawia, z `409` i kodem `CRM_QUOTE_LED_MANAGED` (`details.code` nazywa czynność):
   utworzenia szansy (`create`), powiązania z nią dokumentu (`link`), a w przypadku szansy oferty
   także zmiany właściciela (`owner`), wpisania wartości ręcznie (`value`), zmiany pola, którym
-  zarządza oferta (`managed_field`), przeniesienia do etapu zamykającego (`closing_stage`) i
-  usunięcia (`delete`). Na tablicy kartę oferty przenosi się tylko między etapami otwartymi.
+  zarządza oferta (`managed_field`), przeniesienia do etapu zamykającego lub z niego
+  (`closing_stage`), przeniesienia do etapu, który ustawia wyzwalacz `shared` (`shared_stage`), i
+  usunięcia (`delete`). Tablica nie proponuje tych przeniesień na karcie oferty. Oferta wysłana
+  klientowi poza sklepem, na przykład jako PDF e-mailem, nie przesuwa karty: trzeba ją też udostępnić.
 - Szansa, która istniała przed włączeniem trybu, jest **klasyczna** i nadal można z nią pracować:
   edytować, przepisywać, przesuwać i zamykać ręcznie. Odmawia się dla niej tylko `create` i `link`.
 - Tablica, kalendarz i analityka zostają. Szansa w etapie rodzaju *zamknięta — bez wyniku* nie

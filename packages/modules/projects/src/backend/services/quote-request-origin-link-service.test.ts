@@ -3,7 +3,6 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
-import { PROJECT_ORIGIN_TYPE as ADMIN_PROJECT_ORIGIN_TYPE } from '../../admin/lib/quote-request-origin.js';
 import {
   namesProjectOrBaseOrigin,
   PROJECT_ORIGIN_TYPE,
@@ -311,9 +310,12 @@ describe('QuoteRequestOriginLinkService — linked and redelivered', () => {
     expect(deps.log.warn.mock.calls[0]![0]).toMatchObject({ reason: 'link-refused', code: ERROR_CODES.PROJECT_RECORD_ALREADY_LINKED });
   });
 
+  // The admin's copy is pinned to the same word by
+  // `src/admin/lib/quote-request-origin.test.ts`; a backend test importing admin
+  // code would put the browser layer into the backend program
+  // (`module-composition.md` § *Backend, admin and the neutral layers*).
   it('names its origin type projects_project — the word the admin sends (research R-03)', () => {
     expect(PROJECT_ORIGIN_TYPE).toBe('projects_project');
-    expect(ADMIN_PROJECT_ORIGIN_TYPE).toBe(PROJECT_ORIGIN_TYPE);
   });
 });
 

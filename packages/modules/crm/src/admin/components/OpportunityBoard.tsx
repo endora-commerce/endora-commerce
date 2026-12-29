@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import { OpportunityLink } from './OpportunityLink.js';
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import type {
@@ -45,6 +45,8 @@ export interface OpportunityBoardProps {
   cardFields: readonly OpportunityBoardCardField[];
   /** The statuses the workflow allows from `statusCode`, in board order. */
   targetsOf: (statusCode: string) => readonly OpportunityStatusRef[];
+  /** The stage a quote's share sets, which its card cannot be moved to by hand; `null` for none. */
+  quoteSharedStatusCode: string | null;
   /** `crm:write` — without it the board is read-only: no handle, no menu. */
   canWrite: boolean;
   /** Cards whose move is in flight. */
@@ -64,7 +66,7 @@ export interface OpportunityBoardProps {
    * A quote's card was dropped on a closing stage, which the board refuses without asking the
    * server: the page shows `reason` as it shows a refused move.
    */
-  onQuoteClosingRefused: (item: OpportunitySummary, to: OpportunityStatusRef, reason: string) => void;
+  onQuoteStageRefused: (item: OpportunitySummary, to: OpportunityStatusRef, reason: string) => void;
   onShowMore: (statusCode: string) => void;
 }
 
@@ -93,29 +95,30 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
     columns,
     cardFields,
     targetsOf,
+    quoteSharedStatusCode,
     canWrite,
     movingIds,
     refusedOrders,
     filtered,
     onMove,
-    onQuoteClosingRefused,
+    onQuoteStageRefused,
     onShowMore,
   } = props;
   const t = useTranslation('crm');
   /**
-   * `specs/209-quote-led-crm/` FR-045 — a quote's Opportunity moves between open stages only:
-   * its closing stage is set by the quote's progress. The server refuses it anyway
-   * (`closing_stage`); the board neither offers nor accepts such a drop.
+   * `specs/209-quote-led-crm/` FR-045 — why a quote's card may not be moved to `status` by hand, or
+   * `null`: the quote's progress sets the closing stages and its share the shared one. The server
+   * refuses such a move anyway; the board neither offers nor accepts the drop.
    */
-  /** Checkpoint B — a closing column a quote card may not enter: the quote's progress sets it. */
-  const closingForQuote = (item: OpportunitySummary, status: OpportunityStatusRef): boolean =>
-    item.quoteRequest !== undefined && status.kind !== 'open';
+  const quoteSets = useCallback((item: OpportunitySummary, status: OpportunityStatusRef): string | null => {
+    if (item.quoteRequest === undefined) return null;
+    if (status.kind !== 'open') return t('errors.CRM_QUOTE_LED_MANAGED.closing_stage');
+    return status.code === quoteSharedStatusCode ? t('errors.CRM_QUOTE_LED_MANAGED.shared_stage') : null;
+  }, [t, quoteSharedStatusCode]);
   const movesOf = (item: OpportunitySummary): readonly OpportunityStatusRef[] =>
-    item.quoteRequest === undefined
-      ? targetsOf(item.status.code)
-      : item.status.kind === 'open'
-        ? targetsOf(item.status.code).filter((target) => target.kind === 'open')
-        : [];
+    item.quoteRequest !== undefined && item.status.kind !== 'open'
+      ? []
+      : targetsOf(item.status.code).filter((target) => quoteSets(item, target) === null);
 
   const itemsByColumn = useMemo(
     () => Object.fromEntries(columns.map((column) => [column.status.code, column.items])),
@@ -131,33 +134,28 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       instructions: t('board.drag.instructions'),
       pickedUp: (item, from) =>
         t('board.announce.pickedUp', { title: item.title, status: from.status.name }),
-      over: (item, column, allowed) =>
-        !allowed && closingForQuote(item, column.status)
-          ? t('board.announce.overQuoteClosing', {
-              title: item.title,
-              status: column.status.name,
-              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
-            })
+      over: (item, column, allowed) => {
+        const reason = allowed ? null : quoteSets(item, column.status);
+        return reason !== null
+          ? t('board.announce.overQuoteClosing', { title: item.title, status: column.status.name, reason })
           : t(allowed ? 'board.announce.overAllowed' : 'board.announce.overRefused', {
               title: item.title,
               status: column.status.name,
-            }),
+            });
+      },
       dropped: (item, _from, to) =>
         t('board.announce.dropped', { title: item.title, status: to.status.name }),
-      refused: (item, from, to) =>
-        closingForQuote(item, to.status)
-          ? t('board.announce.refusedQuoteClosing', {
-              title: item.title,
-              from: from.status.name,
-              reason: t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'),
-            })
+      refused: (item, from, to) => {
+        const reason = quoteSets(item, to.status);
+        return reason !== null
+          ? t('board.announce.refusedQuoteClosing', { title: item.title, from: from.status.name, reason })
           : t('board.announce.refused', {
               title: item.title,
               from: from.status.name,
               to: to.status.name,
-            }),
-      refusedReason: (item, column) =>
-        closingForQuote(item, column.status) ? t('errors.CRM_QUOTE_LED_MANAGED.closing_stage') : undefined,
+            });
+      },
+      refusedReason: (item, column) => quoteSets(item, column.status) ?? undefined,
       cancelled: (item, from) =>
         t('board.announce.cancelled', { title: item.title, status: from.status.name }),
       moveFailed: (item, from, _to, error) =>
@@ -167,7 +165,7 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
           reason: errorMessage(error, t('board.move.error'), t),
         }),
     }),
-    [t],
+    [t, quoteSets],
   );
 
   const renderCard = (item: OpportunitySummary, state: KanbanCardRenderState): ReactNode => {
@@ -233,9 +231,8 @@ export function OpportunityBoard(props: OpportunityBoardProps): ReactNode {
       onRefuse={(refusedId, fromColumnId, toColumnId): void => {
         const item = itemsByColumn[fromColumnId]?.find((candidate) => candidate.id === refusedId);
         const to = columns.find((column) => column.status.code === toColumnId)?.status;
-        if (item && to && closingForQuote(item, to)) {
-          onQuoteClosingRefused(item, to, t('errors.CRM_QUOTE_LED_MANAGED.closing_stage'));
-        }
+        const reason = item && to ? quoteSets(item, to) : null;
+        if (item && to && reason !== null) onQuoteStageRefused(item, to, reason);
       }}
       getColumnState={(column): BoardColumnView['state'] => column.state}
       renderColumnHeader={(column): ReactNode => (

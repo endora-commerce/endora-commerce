@@ -345,6 +345,7 @@ is refused like an operator.
 | PATCH `valueMode` / `manualValue` | mode on and quote's opportunity | `value` |
 | PATCH `title`, `description`, `customerAccountId`, `salesChannelId`, `expectedCloseDate` | mode on and quote's opportunity (FR-025: no own screen; tags and custom fields stay) | `managed_field` |
 | transition into/out of a won/lost/closed stage | mode on, quote's opportunity, cause `manual` (route, board, port `transition`) | `closing_stage` |
+| transition into the stage mapped to the `shared` trigger *(added 2026-12-29)* | mode on, quote's opportunity, cause `manual` | `shared_stage` |
 | delete (`crm:configure`) | mode on and quote's opportunity (A-5: for everyone) | `delete` |
 | tags, custom fields, notes, messages, events, attachments | never (FR-023, FR-020) | — |
 
@@ -369,7 +370,7 @@ event" in `BT/contract/crm/quote-led-refusals.contract.test.ts`.
 | `crm.opportunity.link_add` | `opportunity-link-service.ts` `linkAutomatically` | the order joining its quote's Opportunity; origin link | refused `link` without `quoteLedSystem`; the join carries it; the origin branch is ignored and logged in the mode before it is reached |
 | `crm.opportunity.link_remove` | `opportunity-link-service.ts` `remove` | unlink route, port `unlink` | refused `link` |
 | `crm.opportunity.link_sync_set` | `opportunity-link-service.ts` `setSyncStatus` | PATCH link route | refused `link` |
-| `crm.opportunity.transition` | `opportunity-transition-service.ts` `apply` | route (the board's move), port `transition`, trigger, order status | refused `closing_stage` (pre-check and under the lock) unless `quoteLedSystem` + cause `quote_trigger`/`order_status`; `quote_trigger` without it throws |
+| `crm.opportunity.transition` | `opportunity-transition-service.ts` `apply` | route (the board's move), port `transition`, trigger, order status | refused `closing_stage` / `shared_stage` (pre-check and under the lock) unless `quoteLedSystem` + cause `quote_trigger`/`order_status`; `quote_trigger` without it throws |
 | `crm.opportunity.delete` | `opportunity-service.ts` `delete` | delete route (`crm:configure`), port `delete` | refused `delete` on a quote's Opportunity for everyone (A-5); mode off → pairing `detached` |
 | `crm.opportunity.follow_quote` | `quote-led-reconcile-service.ts` | quote events, sweep | system only: requires `quoteLedSystem` |
 

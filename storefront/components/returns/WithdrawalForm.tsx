@@ -25,10 +25,13 @@ export function WithdrawalUnavailable({
   orderId,
   availability,
   locale,
+  contact,
 }: {
   orderId: string;
   availability: WithdrawalAvailability;
   locale: string;
+  /** How to reach the shop, on an order the form is not for. */
+  contact?: { readonly email: string; readonly phone: string };
 }): ReactNode {
   const t = tForLocale(locale);
   const reason = availability.reason ?? 'nothing_to_withdraw';
@@ -40,6 +43,12 @@ export function WithdrawalUnavailable({
           ? format(t('account.withdraw.unavailable.period_ended'), { date: withdrawalDate(until, locale, availability.timeZone) })
           : t(reason === 'period_ended' ? 'account.withdraw.unavailable.ended' : `account.withdraw.unavailable.${reason}`)}
       </p>
+      {reason === 'not_consumer' && (contact?.email || contact?.phone) ? (
+        <p className="flex flex-wrap gap-x-4 gap-y-1">
+          {contact.email ? <a href={`mailto:${contact.email}`}>{contact.email}</a> : null}
+          {contact.phone ? <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`}>{contact.phone}</a> : null}
+        </p>
+      ) : null}
       <p className="flex flex-wrap gap-2">
         {reason === 'nothing_to_withdraw' ? (
           <LocalizedLink href="/returns" className="btn btn--outline">{t('account.withdraw.yourReturns')}</LocalizedLink>

@@ -18,7 +18,7 @@
  *   3. otherwise `ran`, with the estate's own `read:` line.
  */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import ts from 'typescript';
@@ -42,6 +42,12 @@ import {
   PREFIX as BLOCK_RENDERERS_PREFIX,
 } from '../rules/block-renderers.js';
 import { checkBundlePairing, type ModuleUnderCheck } from '../rules/bundle-pairing.js';
+import {
+  checkModuleLayers,
+  describeModuleLayersPackage,
+  judgedLayersDeclared,
+  PREFIX as MODULE_LAYERS_PREFIX,
+} from '../rules/module-layers.js';
 import { checkExtensibleTables, publishedBindings } from '../rules/extensible-tables.js';
 import {
   ENTITY_HINT,
@@ -67,6 +73,14 @@ import {
   collectSourceFiles as collectEntityDecoratorFiles,
   findingMessage as entityDecoratorsMessage,
 } from '../rules/entity-decorators.js';
+import {
+  PREFIX as ENTITY_NULL_PREFIX,
+  checkEntityNullComparisons,
+  collectEntityNullSources,
+  describeEntityNullComparison,
+  keyOf as entityNullKeyOf,
+  readCompilerOptions,
+} from '../rules/entity-null-comparisons.js';
 import {
   checkNulBytes,
   isScannablePath,
@@ -402,6 +416,54 @@ const blockRenderers: PackageRuleHost = (layout) => {
     result.findings.map((finding) => ({
       rule: id,
       key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.line)}`,
+      location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
+      message: `${finding.kind}: ${finding.detail}`,
+    })),
+  );
+};
+
+/* ------------------------------------------------------------ module-layers */
+
+/**
+ * A package's admin layer and its backend layer do not import each other, and
+ * its neutral layers stay neutral (issue #2745).
+ *
+ * The subject is the package's own declaration: an `exports` subpath publishing
+ * an admin, a backend or a neutral layer. A package with none of them has no
+ * layer to cross and is `not-applicable`. The walk is every source file under
+ * the package's source root, tests included, and the coverage token holds the
+ * judged layers the map publishes against those the walk read a file of.
+ */
+const moduleLayers: PackageRuleHost = (layout) => {
+  const id = 'check:module-layers';
+  const pkg = describeModuleLayersPackage(layout.packageRoot);
+  if (pkg === null) {
+    return unreadable(
+      id,
+      `${layout.packageRoot} could not be read as a module package: its \`package.json\` ` +
+        `declares no \`endora: { "type": "module", "id": … }\`.`,
+      null,
+    );
+  }
+  const declared = judgedLayersDeclared(pkg);
+  if (declared.length === 0) return notApplicable(id, absentDeclaration(entryOf(id)));
+
+  const result = checkModuleLayers([pkg]);
+  const readSize: ReadSizeInput = {
+    prefix: MODULE_LAYERS_PREFIX,
+    files: result.filesRead,
+    sites: result.sitesJudged,
+    coverage: [{ source: PACKAGE_EXPORTS, expected: declared.length, covered: result.layersRead.size }],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.findings.map((finding) => ({
+      rule: id,
+      key: `${finding.kind}|${layout.keyOf(finding.path)}|${String(finding.specifier)}`,
       location: `${layout.keyOf(finding.path)}:${String(finding.line)}`,
       message: `${finding.kind}: ${finding.detail}`,
     })),
@@ -1114,6 +1176,63 @@ const portShape: PackageRuleHost = (layout) => {
         `port is impossible by construction. \`lazyPort\`'s proxy answers every property ` +
         `with a function, so \`if (port.maybe)\` is always true and the forward throws when ` +
         `the provider has none.`,
+    })),
+  );
+};
+
+/* ------------------------------------------------- entity-null-comparisons */
+
+/**
+ * Issue #3257 — a nullable column of a loaded entity compared with `null` alone.
+ *
+ * The package's own `tsconfig.json` says how its imports resolve. An import that
+ * resolves to nothing is `unreadable` when a compared property has no type for
+ * it: that is a package whose dependencies are not installed, not a clean one.
+ */
+const entityNullComparisons: PackageRuleHost = (layout) => {
+  const id = 'check:entity-null-comparisons';
+  const entry = entryOf(id);
+  const files = collectEntityNullSources(layout.sourceRoot);
+  const coverage = coverageOf(layout, files, opensTypeScript);
+  if (isRefusal(coverage)) return unreadable(id, coverage.refusal, null);
+  if (coverage === null) return notApplicable(id, absentDeclaration(entry));
+
+  const configPath = join(layout.packageRoot, 'tsconfig.json');
+  const result = checkEntityNullComparisons({
+    sources: new Map(files.map((file) => [file, readFileSync(file, 'utf8')])),
+    options: existsSync(configPath)
+      ? readCompilerOptions(configPath)
+      : {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ESNext,
+          moduleResolution: ts.ModuleResolutionKind.Bundler,
+        },
+  });
+  if (result.unresolvedImports.length > 0) {
+    return unreadable(
+      id,
+      `a property compared with \`null\` has no type, and these imports resolve to nothing: ` +
+        `${result.unresolvedImports.join(', ')}. Install the package's dependencies and run it again.`,
+      null,
+    );
+  }
+  const readSize: ReadSizeInput = {
+    prefix: ENTITY_NULL_PREFIX,
+    files: files.length,
+    sites: result.sites,
+    coverage: [coverage],
+  };
+  const short = readSizeOrShortWalk(id, readSize);
+  if (!short.ok) return short.result;
+
+  return ran(
+    id,
+    readSize,
+    result.violations.map((found) => ({
+      rule: id,
+      key: entityNullKeyOf({ ...found, file: layout.keyOf(found.file) }),
+      location: `${layout.displayOf(found.file)}:${found.line}`,
+      message: describeEntityNullComparison(found),
     })),
   );
 };
@@ -2037,12 +2156,14 @@ export const PACKAGE_HOSTS: ReadonlyMap<string, PackageRuleHost> = new Map<
   ['check:extensible-tables', extensibleTables],
   ['check:kernel-boundary', kernelBoundary],
   ['check:merge-participation', mergeParticipation],
+  ['check:module-layers', moduleLayers],
   ['check:nul-bytes', nulBytes],
   ['check:platform-surface', platformSurface],
   ['check:port-catches', portCatches],
   ['check:port-shape', portShape],
   ['check:queue-names', queueNames],
   ['check:subscribe-seam', subscribeSeam],
+  ['check:entity-null-comparisons', entityNullComparisons],
   ['check:query-builder-scope', queryBuilderScope],
   ['check:transaction-context', transactionContext],
 ]);

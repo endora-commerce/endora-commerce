@@ -5077,3 +5077,15 @@ export const CATALOG_WEBHOOK_EVENT_SCHEMAS = {
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_UPDATED]: ProductUpdatedEventV1Schema,
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_ARCHIVED]: ProductArchivedEventV1Schema,
 } as const;
+
+/**
+ * Container name: `catalogReturnableReadPort`. Owner: `catalog`.
+ *
+ * Whether any product of the shop may be returned (issue #905): one marked returnable itself or on
+ * a sales channel, neither deleted nor archived. No product is until somebody marks it.
+ *
+ * **Owner off:** the seam fails closed.
+ */
+export interface CatalogReturnableReadPort {
+  anyReturnable(): Promise<boolean>;
+}

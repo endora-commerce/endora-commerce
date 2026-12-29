@@ -17,6 +17,11 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations). T
 case page offers *Authorize*, *Reject* and *Move to …* only where the status graph
 allows the move, and without `returns:write` it is read-only. It links the order for
 a holder of `orders:read` and the corrective invoice for a holder of `invoices:read`.
+It names the customer and the organization the case was filed for, and links them for a
+holder of `customers:read`. An administrator who may not see the account gets no name, and
+neither does anyone once the account's personal data is erased. Under each product it shows
+the reason in the administrator's language (one switched off since included), the
+description as the customer wrote it, and the serial number, each only when there is one.
 A case is rejected with *Reject* only, which asks for the reason, and a case the
 settlement form is shown for is resolved by settling it: neither has a *Move to …* button.
 
@@ -58,6 +63,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | admin (`returns:write`) | Read the whole number of the account a consumer's refund goes to / record it, with or without the consent to a transfer / delete both (see *The account of the refund*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
+| `GET /api/v1/admin/returns/withdrawal-readiness` | admin | Whether private customers can order while no product is marked as returnable (see *Returnable products*) |
 | `GET\|POST /api/v1/admin/returns/:id/shipments` + `/:shipmentId/receive` | admin | Return shipments |
 | `GET /api/v1/admin/returns/:id/attachments/:attachmentId/file` | admin | Download a case's file |
 | `POST /api/v1/admin/returns/:id/guest/tracking-link` | admin | Send a guest a new tracking link (see *Complaints from guests*) |
@@ -489,7 +495,7 @@ When a customer account is anonymised, its cases keep their lines, purchase data
 and comments, and lose the contact details, the return address, the account number of a refund, every file, the
 reason an operator gave for an amount withheld on a line, the notes an operator wrote
 about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
-evidence of the consumer's consent; the dates, who and what was agreed stay), the reason and the day
+evidence of the consumer's consent; the dates, who and what was agreed stay), the reason
 of a return marked as a consumer's withdrawal, and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
 is switched off at that moment, the daily `returns-maintenance` pass clears the reason
@@ -1407,9 +1413,9 @@ the shop's to judge.
   moved for it the mark can no longer change (`409`, `mark_frozen`, or `RETURN_SETTLEMENT_UNFINISHED`
   while a settlement is not finished), nor on a closed case (`409`, `case_closed`).
 - **No e-mail is sent** because of the mark, and the buyer does not see who made it or why.
-- **The case** reports it as `withdrawalMark`. Anonymising the customer's account clears the reason
-  and the day; the date by which to refund stays, and nothing more can be marked on such a case
-  (`409`, `personal_data_erased`).
+- **The case** reports it as `withdrawalMark`. Anonymising the customer's account clears the reason.
+  The day stays, as a date alone, because the settlement and the consents count from it, and so does
+  the date by which to refund. Nothing more can be marked on such a case (`409`, `personal_data_erased`).
 
 ### The withdrawal function
 
@@ -1432,7 +1438,8 @@ A consumer can withdraw from the contract on their own, without an operator
   `/withdraw`, where the customer chooses the order. A visitor who is not signed in
   signs in first and comes back to the form. The footer's link is shown to customers
   with a personal account, and to visitors while the shop lets people register
-  without a company. A CMS page with the address `/withdraw` is no longer shown:
+  without a company or has a customer with a personal account. The last can take five
+  minutes to show. A CMS page with the address `/withdraw` is no longer shown:
   give it another one.
 - **Three steps, without JavaScript.** The form (the whole order or some products,
   the name, the e-mail address, and the account of the refund where it is needed),
@@ -1519,8 +1526,15 @@ While the payments module is off, the form asks for both. `GET
   stays, and it stays again when the confirmation is taken back. It also stays while a
   refund through a gateway waits or has failed. When and how the consent was given is kept with the
   case. The shop's bank statement is the proof of the transfer, not this number.
+- **After the customer's data was erased**, a settled or closed case takes a number only while its
+  refund still has to be paid: `409 INVALID_TRANSITION`, code `customer_erased`.
 
 ## Returnable products
+
+No product is returnable until somebody marks it. While private customers can order and no
+product is marked, nobody can withdraw from a contract in the shop, and the empty list of
+returns and *Statuses* say so. Private customers can order when one of them has an account or
+an active sales channel lets people register without a company.
 
 Whether a line may be returned is decided by the product's **Returnable** flag
 as it stood when the order was placed — the Orders module records it on each
@@ -1665,6 +1679,9 @@ internal imports:
 - `OrganizationDetailsPort` (organizations) — whether the order's organization
   is a personal one (B2C), which decides whether a withdrawal refunds the
   delivery and the surcharge.
+- `CatalogReturnableReadPort` (catalog) and `PersonalOrganizationReadPort` (organizations) —
+  whether any product is returnable and whether a private customer exists, for the warning
+  that nobody can withdraw.
 - `PaymentRefundPort` (payments) — issue the refund, answer `pending_manual`
   where no PSP integration exists, say with `moneySent` that nobody has to send
   the money, or refuse when the gateway that took the
