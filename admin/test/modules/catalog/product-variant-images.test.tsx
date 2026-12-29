@@ -15,6 +15,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => ({
 }));
 const { ProductVariantImagesSection } = await import('../../../../packages/modules/catalog/src/admin/components/ProductVariantImagesSection');
 
+const { galleryItemName } = await import('../../../../packages/modules/catalog/src/admin/components/ProductGallerySection');
+
 const IMAGES = ['front', 'warm'].map((id) => ({ id, name: `Image ${id}`, url: `/assets/${id}.jpg` }));
 const variant = (id: string, galleryItemIds: string[] = []) => ({ id, label: `Colour ${id}`, galleryItemIds });
 
@@ -101,5 +103,15 @@ describe('the images of the variants', () => {
     expect(screen.queryByRole('button')).toBeNull();
     show({ start: [variant('red')], images: [] });
     expect(screen.getByText(/^The product has no images yet/)).toBeTruthy();
+  });
+});
+
+describe('galleryItemName', () => {
+  const t = (key: string, values: Record<string, string> = {}): string =>
+    Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), (catalog as Record<string, string>)[key]!);
+
+  it('is the place in the gallery with the file, and the place alone for an image kept in its address', () => {
+    expect(galleryItemName(t, 0, '/assets/red%20bolt.png?v=2')).toBe('Image 1 · red bolt.png');
+    expect(galleryItemName(t, 1, 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>')).toBe('Image 2');
   });
 });

@@ -25,13 +25,19 @@ import { BooleanControl, SelectControl, TextControl } from './editor/scoped-cont
 const ROLE_LABELS = ['base_image', 'small_image', 'thumbnail'] as const;
 const ROLE_KEY = { base_image: 'baseImage', small_image: 'smallImage', thumbnail: 'thumbnail' } as const;
 
-export function fileOf(url: string): string {
+function fileOf(url: string): string {
   const last = url.split('?')[0]?.split('/').filter(Boolean).pop() ?? '';
   try {
     return decodeURIComponent(last);
   } catch {
     return last;
   }
+}
+
+/** "Image 1 · bolt.png"; an image kept in its own address (`data:`) has no file name to add. */
+export function galleryItemName(t: (key: string, values?: Record<string, string>) => string, index: number, url: string | undefined): string {
+  const item = t('productEditor.gallery.itemName', { n: String(index + 1) });
+  return url === undefined || url.startsWith('data:') ? item : t('productEditor.gallery.itemOption', { item, file: fileOf(url) });
 }
 
 type FocusTarget = { id: string; dir: 'up' | 'down' } | 'heading';
@@ -83,11 +89,7 @@ export function GallerySection({ labelOverride, helpOverride }: GallerySectionPr
   const items = [...data.gallery.items].sort((a, b) => a.position - b.position);
   const itemName = (id: string): string => {
     const index = items.findIndex((i) => i.id === id);
-    const item = items[index];
-    return t('productEditor.gallery.itemOption', {
-      item: t('productEditor.gallery.itemName', { n: String(index + 1) }),
-      file: item ? fileOf(item.url) : '',
-    });
+    return galleryItemName(t, index, items[index]?.url);
   };
   const base = `/api/v1/admin/catalog/products/${encodeURIComponent(ctx.productId)}/gallery`;
 

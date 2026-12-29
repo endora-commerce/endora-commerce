@@ -24,7 +24,7 @@ import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i
 import { useConfirmRemoval } from './editor/confirm-removal.js';
 import { RowRemoveButton } from './editor/RowRemoveButton.js';
 import { useProductEditor } from './editor/editor-context.js';
-import { fileOf } from './ProductGallerySection.js';
+import { galleryItemName } from './ProductGallerySection.js';
 import { ProductVariantImagesSection } from './ProductVariantImagesSection.js';
 import {
   OPTION_VALUE_TYPES,
@@ -229,7 +229,7 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
     .map(({ id, url }, index) => ({
       id,
       url,
-      name: t('productEditor.gallery.itemOption', { item: t('productEditor.gallery.itemName', { n: String(index + 1) }), file: fileOf(url) }),
+      name: galleryItemName(t, index, url),
     }));
 
   return (
