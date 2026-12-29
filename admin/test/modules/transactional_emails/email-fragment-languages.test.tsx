@@ -25,7 +25,17 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 
 // Puck needs an iframe and a layout engine, and nothing here is about the canvas.
 vi.mock('../../../../packages/modules/transactional_emails/src/admin/components/EmailEditorPane', () => ({
-  EmailEditorPane: (): ReactElement => <div data-testid="canvas-stub">canvas</div>,
+  EmailEditorPane: ({ onChange }: { onChange?: (data: unknown) => void }): ReactElement => (
+    <div data-testid="canvas-stub">
+      canvas
+      <button
+        type="button"
+        onClick={() => onChange?.({ root: { props: {} }, content: [{ type: 'transactional_emails.EmailText', props: { id: 'd1', text: 'Fußzeile' } }] })}
+      >
+        edit-canvas
+      </button>
+    </div>
+  ),
 }));
 
 const { EmailFragmentEditor } = await import(
@@ -149,6 +159,23 @@ describe.each(['block', 'template'] as const)('EmailFragmentEditor (%s) — its 
     expect(path).toBe(`/api/v1/admin/transactional-emails/${kind}s/fragment-1/content/de-DE`);
     // Not the English text under a German name.
     expect(body).toEqual({ content: empty, expectedVersion: 4 });
+  });
+
+  it('asks before a language switch throws away unsaved work in a new language, and keeps it on Stay', async () => {
+    const language = await open();
+    fireEvent.change(language, { target: { value: 'de-DE' } });
+    fireEvent.click(screen.getByRole('button', { name: 'edit-canvas' }));
+
+    fireEvent.change(language, { target: { value: 'pl-PL' } });
+    const dialog = await screen.findByRole('dialog', { name: core['form.unsavedChanges.title']! });
+    fireEvent.click(within(dialog).getByRole('button', { name: core['form.unsavedChanges.stay']! }));
+    expect(language.value).toBe('de-DE');
+
+    fireEvent.click(screen.getByRole('button', { name: copy('editor.save') }));
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    const [path, body] = put.mock.calls[0] as [string, { content: { content: Array<{ props: { text: string } }> } }];
+    expect(path).toBe(`/api/v1/admin/transactional-emails/${kind}s/fragment-1/content/de-DE`);
+    expect(body.content.content[0]?.props.text).toBe('Fußzeile');
   });
 
   it('does not call a language with text empty', async () => {

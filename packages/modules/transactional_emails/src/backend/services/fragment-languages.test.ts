@@ -234,3 +234,24 @@ describe.each(KINDS)('an e-mail $name — the languages it may be written in', (
     });
   });
 });
+
+/**
+ * Issue #3776 — the shipped default header and footer are blocks like any other: German can be
+ * added to them, and they ship no German text of their own.
+ */
+describe.each(['default_email_header', 'default_email_footer'])('the shipped %s block', (code) => {
+  it('may be given German beside the languages it ships', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const rows = new Map<unknown, Array<Record<string, unknown>>>([
+      [EmailBlock, [{ ...stored(['en-US', 'pl-PL']), code, isSystem: true }]],
+      [EmailBlockSalesChannel, []],
+    ]);
+    const { em } = fakeEm(rows);
+    const service = new EmailBlockService(() => em, directCommandBus(em), undefined, undefined, async () => CHANNELS);
+    const before = await service.get(ROW_ID);
+    expect(before.languages).toEqual(['en-US', 'pl-PL']);
+    expect(before.editableLanguages).toContain('de-DE');
+    const saved = await service.setContent(ROW_ID, 'de-DE', { content: emptyTree, expectedVersion: 1 });
+    expect(saved.languages).toEqual(['en-US', 'pl-PL', 'de-DE']);
+  });
+});
