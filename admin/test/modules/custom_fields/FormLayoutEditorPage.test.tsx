@@ -152,11 +152,37 @@ describe('the operator form layout editor (T067)', () => {
     await open();
     const taxId = adjust('taxId');
     const label = within(taxId).getByRole('group', { name: 'Label' });
-    expect(Array.from(label.querySelectorAll('input')).map((input) => input.lang)).toEqual(['en', 'pl', 'de', 'fr']);
+    const languages = (): string[] => Array.from(label.querySelectorAll('input')).map((input) => input.lang);
+    // English is required and stays in view; the others fold (issue #3775).
+    expect(languages()).toEqual(['en']);
+    fireEvent.click(within(label).getByRole('button', { name: 'Translations: 3 of 4 filled in, Label of Tax ID' }));
+    expect(languages()).toEqual(['en', 'pl', 'de', 'fr']);
     fireEvent.change(within(label).getByRole('textbox', { name: 'Label (German)' }), { target: { value: 'USt-IdNr.' } });
     fireEvent.click(saveButton(1));
     await waitFor(() => expect(client.set).toHaveBeenCalledTimes(1));
     expect(client.set.mock.calls[0]![1][0].labels).toEqual({ en: 'VAT number', pl: 'NIP', fr: 'Numéro de TVA', de: 'USt-IdNr.' });
+  });
+
+  it('opens a folded text that is refused, says it at the language that is too long, and focuses it (issue #3775)', async () => {
+    stubTranslationLanguages(['en', 'pl', 'de']);
+    await open();
+    const label = within(adjust('name')).getByRole('group', { name: 'Label' });
+    const toggle = (): HTMLElement => within(label).getByRole('button', { name: /^Translations: / });
+    fireEvent.change(within(label).getByRole('textbox', { name: 'Label (English)' }), { target: { value: 'Company' } });
+    fireEvent.click(toggle());
+    fireEvent.change(within(label).getByRole('textbox', { name: 'Label (German)' }), { target: { value: 'x'.repeat(201) } });
+    fireEvent.click(toggle());
+    expect(within(label).queryByRole('textbox', { name: 'Label (German)' })).toBeNull();
+    fireEvent.click(saveButton(1));
+    const german = await within(label).findByRole('textbox', { name: 'Label (German)' });
+    expect(german).toHaveAccessibleDescription(tr('formLayout.error.too-long', { limit: 200 }));
+    expect(within(label).getByRole('textbox', { name: 'Label (English)' })).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /^Show\s*Form layout$/ }));
+    await waitFor(() => expect(german).toHaveFocus());
+    // Correcting it clears the refusal and does not fold the field away.
+    fireEvent.change(german, { target: { value: 'Firma' } });
+    expect(german).toBeInTheDocument();
+    expect(client.set).not.toHaveBeenCalled();
   });
 
   it('resets a kind to the deployment’s value where a module sets one, and to core where none does', async () => {

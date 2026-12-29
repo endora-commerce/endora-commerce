@@ -60,7 +60,9 @@ that later edits it, with the same sections in the same order. The page has its 
    enabled stays in the form and is kept on save.
 3. **Options**, for *Single choice* and *Multiple choice* — **Add option** adds a row with:
    - its **stored value**, what records hold — unique within the field;
-   - its **default label** (required) and a label for every enabled language;
+   - its **default label** (required) and a label for every enabled language. With more than two
+     languages they are folded under **Translations**, which says how many are filled in; **Show
+     all translations** above the options opens every option at once;
    - **Default**, the option a new record starts with. A *Single choice* field can have one default
      option at most; a *Multiple choice* field can have several. Neither needs one;
    - **Move up** / **Move down**, the order the options are offered in, and **Remove**.
@@ -405,7 +407,8 @@ other modules add to it:
   screen. English is required once any language is filled in, because a reader whose language has no
   text sees the English one; the others are optional. Leave every language empty to keep the
   deployment's text, or the core one. A text in a language that is no longer enabled stays in the
-  form and is kept on save.
+  form and is kept on save. With more than two languages, English stays in view and the others are
+  folded under **Translations**; a text that is too long opens them.
 - **Position.** Move a field up or down within its section with the arrows, or choose a position:
   the end of a section, or before or after another field.
 - **Hidden** and **read-only.** These change only how the form looks. They do **not** restrict the
