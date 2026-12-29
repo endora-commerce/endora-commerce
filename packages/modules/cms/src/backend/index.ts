@@ -59,6 +59,7 @@ import { createCmsPageAddressSource } from './services/url-address-source.js';
 import { registerCmsLanguageReferences } from './services/cms-language-reference.js';
 import { CmsBlock } from './entities/cms-block.entity.js';
 import { CmsBrandTokens } from './entities/cms-brand-tokens.entity.js';
+import { CmsFooterPages } from './entities/cms-footer-pages.entity.js';
 import { CmsHookBlockAttachment } from './entities/cms-hook-block-attachment.entity.js';
 import { CmsHook } from './entities/cms-hook.entity.js';
 import { CmsPage } from './entities/cms-page.entity.js';
@@ -812,6 +813,7 @@ export function registerModule(ctx: ModuleContext): void {
 export const entities = [
   CmsBlock,
   CmsBrandTokens,
+  CmsFooterPages,
   CmsHookBlockAttachment,
   CmsHook,
   CmsPage,

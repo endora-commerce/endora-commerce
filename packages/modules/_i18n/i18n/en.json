@@ -2389,6 +2389,7 @@
   "ruleBuilder.values.placeholder": "Any value",
   "ruleBuilder.values.search": "Search values…",
   "ruleBuilder.values.input": "Values, separated by commas",
+  "ruleBuilder.values.unlisted": "Not in the list (for example, you have no access to it or it no longer exists)",
   "ruleBuilder.group.builtin": "Cart & relationship",
   "ruleBuilder.group.attribute": "Attributes",
   "ruleBuilder.matchAll": "No conditions: everything matches.",
