@@ -25,13 +25,13 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import {
-  EmailEditorPane,
   EmailSubjectWithVariables,
   EmailVariablesProvider,
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
 import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
@@ -469,7 +469,7 @@ export function AutomationBuilder(): React.ReactElement {
                           />
                         )}
                       </FormField>
-                      <EmailEditorPane
+                      <NewsletterEmailEditorPane
                         editorKey={`automation:${id ?? 'new'}:step:${step.id}:${language}`}
                         // Issue #3034 — what the canvas completes while it loads is no edit.
                         onLoadNormalized={ignoreLoadCompletion}
@@ -477,7 +477,6 @@ export function AutomationBuilder(): React.ReactElement {
                         onChange={(content) =>
                           setSteps((p) => p.map((s, i) => (i === idx && s.type === 'send' ? { ...s, content } : s)))
                         }
-                        builderContext="newsletter"
                         previewLanguage={language}
                         // Issue #3238 — a reader's canvas reports nothing, so the automation is never changed.
                         readOnly={!canWrite}

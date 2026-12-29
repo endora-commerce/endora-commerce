@@ -39,7 +39,10 @@ export type QuoteRequestEventType =
   | 'parties-filled'
   // `specs/219-quote-base-document/` (data-model §3) — the share of a quote derived
   // from this one closed it; payload `{ type: 'superseded', supersededByRfqId }`.
-  | 'superseded';
+  | 'superseded'
+  // Issue #3558 — an operator set the variant of a line stored without one; payload
+  // `{ type: 'variant-completed', productName }`.
+  | 'variant-completed';
 
 /**
  * Classified `@TransitivelyScoped('QuoteRequest', 'quoteRequestId')` (issue

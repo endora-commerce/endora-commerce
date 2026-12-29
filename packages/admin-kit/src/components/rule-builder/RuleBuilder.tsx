@@ -101,6 +101,8 @@ export interface RuleBuilderLabels {
   valuesSearchPlaceholder?: string;
   /** Placeholder of the free-text value input, for a field with no option set. */
   valuesInputPlaceholder?: string;
+  /** What a stored value that is not among the field's options is called. */
+  valuesUnlisted?: string;
   /** Accessible name of a condition's field select. */
   fieldLabel?: string;
   /** Accessible name of a condition's operator select. */
@@ -150,6 +152,7 @@ const DEFAULT_LABEL_KEYS: Readonly<Record<keyof RuleBuilderLabels, string>> = {
   valuesLabel: 'ruleBuilder.values.label',
   valuesSearchPlaceholder: 'ruleBuilder.values.search',
   valuesInputPlaceholder: 'ruleBuilder.values.input',
+  valuesUnlisted: 'ruleBuilder.values.unlisted',
   fieldLabel: 'ruleBuilder.field.label',
   operatorLabel: 'ruleBuilder.operator.label',
   addCondition: 'ruleBuilder.add.condition',
@@ -544,6 +547,8 @@ function ConditionRow({
           // Worth it wherever the set can be long; harmless when it is short.
           searchable
           searchPlaceholder={labels.valuesSearchPlaceholder}
+          // A stored value the reader's list does not hold stays in the condition.
+          unlistedLabel={labels.valuesUnlisted}
         />
       ) : (
         <Input

@@ -113,6 +113,7 @@ const ACTIONS = [
   'approval_approved',
   'approval_rejected',
   'approval_policy_reset',
+  'approval_auto_granted',
   'approval_resubmission_required',
   'coupon_applied',
   'coupon_dropped',

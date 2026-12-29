@@ -118,7 +118,7 @@ describe('Share with customer — the parties (199)', () => {
     const id = await draft(b.id, ids.headRollup);
     const res = await share(id);
     expect(res.statusCode, res.body).toBe(200);
-    expect(await state(id)).toMatchObject({ shared_with_customer: true, payer_organization_id: ids.head });
+    expect(await state(id)).toMatchObject({ shared_with_customer: true, payer_organization_id: b.id });
     expect((await state(id)).payer_fixed_at).not.toBeNull();
     // T030: the notification recipients judge the contact by `recipientEligibility`.
     expect((await prepared(id)).map((r) => r.recipient_id)).toEqual([ids.headRollup]);
@@ -158,7 +158,7 @@ describe('Share with customer — the parties (199)', () => {
     expect(await state(id)).toMatchObject({ shared_with_customer: false, payer_fixed_at: null });
 
     // The operator picks the payer again through `change_parties`: the stored one is no candidate any more.
-    const picked = await h.app.inject({ method: 'PATCH', url: `${QR}/${id}/parties`, cookies: ADMIN, payload: { payerOrganizationId: ids.head } });
+    const picked = await h.app.inject({ method: 'PATCH', url: `${QR}/${id}/parties`, cookies: ADMIN, payload: { payerOrganizationId: b.id } });
     expect(picked.statusCode, picked.body).toBe(200);
     expect((await share(id)).statusCode).toBe(200);
   });
@@ -174,10 +174,9 @@ describe('Share with customer — the parties (199)', () => {
       expect(candidates.statusCode, candidates.body).toBe(200);
       const body = (candidates.json() as { data: { candidates: Array<{ organizationId: string; kind: string }>; preset: string } }).data;
       expect(body.candidates.map((c) => [c.organizationId, c.kind])).toEqual([
-        [ids.head, 'root'],
         [b.id, 'self'],
       ]);
-      expect(body.preset).toBe(ids.head);
+      expect(body.preset).toBe(b.id);
 
       const refused = await share(id);
       expect(refused.statusCode, refused.body).toBe(422);

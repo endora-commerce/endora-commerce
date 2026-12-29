@@ -200,11 +200,25 @@ describe('customerAccountCommandPort — the admin routes’ Commands (#1822)', 
 
   it('setCustomFieldValues — customer.custom_fields.update, as PATCH …/custom-fields', async () => {
     const [a, b] = [await member(), await member()];
-    await expectPortParity({
-      viaRoute: () => observe('customer_account', a.account.id, () => route('PATCH', `${CUSTOMERS}/${a.account.id}/custom-fields`, {})),
-      viaPort: () =>
-        observe('customer_account', b.account.id, () => asAdmin(() => port.setCustomFieldValues(b.account.id, async (current) => current))),
-    });
+    const key = `port_tier_${stamp}`;
+    const definitions = '/api/v1/admin/custom-fields/definitions';
+    const defined = await route(
+      'POST',
+      definitions,
+      { entityType: 'customer', key, labelDefault: 'Tier', label: {}, valueType: 'text', required: false, audience: 'internal', sortOrder: 0, config: {}, carryTo: [], options: [] },
+      201,
+    );
+    try {
+      await expectPortParity({
+        viaRoute: () => observe('customer_account', a.account.id, () => route('PATCH', `${CUSTOMERS}/${a.account.id}/custom-fields`, { [key]: 'gold' })),
+        viaPort: () =>
+          observe('customer_account', b.account.id, () =>
+            asAdmin(() => port.setCustomFieldValues(b.account.id, async (current) => ({ ...current, [key]: 'gold' }))),
+          ),
+      });
+    } finally {
+      await h.app.inject({ method: 'DELETE', url: `${definitions}/${defined!.data['id'] as string}`, cookies: ADMIN });
+    }
   });
 
   it('create — customer_account.create, as POST …/organizations/:id/members', async () => {

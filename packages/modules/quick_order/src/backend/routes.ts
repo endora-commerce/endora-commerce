@@ -14,6 +14,7 @@ import { productAudienceOf } from '@endora-commerce/platform/http';
 import type { QuickOrderImportPipeline } from './services/import-pipeline.js';
 import type { QuickOrderBuildService } from './services/quick-order-build-service.js';
 import { parseImportRequest } from './services/import-from-request.js';
+import { withBuildReportMessages } from './services/build-report-messages.js';
 
 /**
  * Quick-order routes (feature 039).
@@ -149,7 +150,7 @@ export async function registerQuickOrderRoutes(
         // the message language.
         { language: await request.responseLanguage(), languageTag: channelLanguageOf(request) },
       );
-      return { data: result };
+      return { data: await withBuildReportMessages(request, result) };
     },
   );
 
@@ -200,6 +201,7 @@ export async function registerQuickOrderRoutes(
         slug: hit.slug,
         status: hit.status,
         matchedOn: hit.matchedOn,
+        variantRequired: hit.type === 'configurable',
       })),
     };
   });

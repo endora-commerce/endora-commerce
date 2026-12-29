@@ -92,8 +92,9 @@ A source may not be a technical storefront address or anything below one: `/api`
 `/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
 `/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
 a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
-`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
-`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired` and `verify`.
+`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`, `q`,
+`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired`, `verify` and
+`withdraw`.
 
 The setting *Reserved page-slug segments* (`cms.reserved_slug_segments`), empty on a fresh
 installation, adds the deployment's own areas to that list, except the product and category segments
@@ -662,7 +663,8 @@ out) and `POST /api/v1/admin/import/url-redirects` (with `dryRun`, `flattenChain
 Each rule carries its `tier` and `health` as the channel's last compile left them: `tier` is
 `public` (served to everyone), `lazy` (answered only on a would-be not-found page to a signed-in
 visitor who may see the target) or `none`; a rule saved or changed since the last compile is
-`not_compiled` until the next one. A rule that applies to all channels is read on the channel the
+`not_compiled` until the next one. A rule whose source a release protected after it was saved (see
+*Addresses a rule may not use*) is `source_protected` at once, without a compile. A rule that applies to all channels is read on the channel the
 list is filtered by, otherwise on the default channel.
 
 `origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
@@ -725,7 +727,8 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   recently hit. The filters, search and sort stay in the page address, so a link or a return from
   a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
   buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
-  only*. An entity target shows its name, when the operator may see the entity, and its address in
+  only*. A rule saved before a release protected its old address is marked *Never redirects*: it stays
+  as it is until you give it another old address or delete it. An entity target shows its name, when the operator may see the entity, and its address in
   each language, also when the operator may not see the entity. Selected rules can be turned on, turned off or deleted together, and a bulk delete can be undone right after it — see *Undoing a bulk delete*. The rows *Kept by
   products and blog* are read-only and cannot be opened or selected: those modules keep their
   former addresses themselves.

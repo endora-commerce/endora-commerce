@@ -11,6 +11,7 @@ import {
   type AdminI18nTranslatePort,
   type AdminNotificationRecordPort,
   type AdminProductVisibilityPort,
+  type CatalogListingRatingSourceRegistryPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
   type CustomerAccountAnonymizedEventV1,
@@ -73,6 +74,7 @@ import { ReviewRequestService } from './services/review-request.service.js';
 import { createVerificationStatementValidator } from './services/verification-statement.js';
 import { ReviewRetentionService } from './services/review-retention.service.js';
 import { REVERIFY_EVENTS, ReverificationService, reverifyRequestOf } from './services/reverification.service.js';
+import { createListingRatingSource } from './services/listing-rating-source.js';
 import { ProductReviewsRevalidation, SettingsFingerprintPass } from './services/storefront-revalidation.js';
 import {
   PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
@@ -376,6 +378,15 @@ export function registerModule(ctx: ModuleContext): void {
     });
   }
   // --- end of Pending notification -----------------------------------------------------------------
+
+  // --- The rating order of product lists (issue #2678) ----------------------------------------------
+  // A contribution without a presence probe: the registry asks for this module's presence at every read.
+  ctx.onBoot(() => {
+    lazyPort<CatalogListingRatingSourceRegistryPort>(ctx, 'catalogListingRatingSourceRegistry').register(
+      createListingRatingSource(() => ({ scope: ctx.cradle<ProductReviewsCradle>().productReviewsScope })),
+    );
+  });
+  // --- end of The rating order of product lists ----------------------------------------------------
 
   // --- Storefront revalidation (research R-19, FR-039) ---------------------------------------------
   // Every own event drops its product; a channel setting the public answers depend on drops them all.

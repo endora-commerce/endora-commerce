@@ -149,7 +149,7 @@ function header(): string {
 }
 
 function footer(): string {
-  return renderToString(<Footer links={{ categories: [], pages: {} }} locale="en-US" modules={modules} />);
+  return renderToString(<Footer links={{ categories: [], pages: {}, consumers: true }} locale="en-US" modules={modules} />);
 }
 
 function tabBar(): string {

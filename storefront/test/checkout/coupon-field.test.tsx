@@ -10,10 +10,10 @@ import { COUPON_FORM_ID, CouponField, CouponScope } from '../../components/check
  */
 const action = async () => ({ outcome: 'idle' as const, code: '', message: null });
 
-function render(applied: Parameters<typeof CouponField>[0]['applied']): string {
+function render(applied: Parameters<typeof CouponField>[0]['applied'], locale = 'en-US'): string {
   return renderToString(
     <CouponScope action={action}>
-      <CouponField applied={applied} locale="en-US" />
+      <CouponField applied={applied} locale={locale} />
     </CouponScope>,
   );
 }
@@ -31,8 +31,14 @@ describe('CouponField', () => {
   it('reflects the applied coupon and its discount', () => {
     const html = render({ code: 'CHECKOUT10', amount: 12.5, currency: 'PLN' });
     expect(html).toContain('CHECKOUT10');
-    expect(html).toContain('−12.50 PLN');
+    expect(html).toContain('−PLN\u00a012.50');
     expect(html).toContain('Remove');
+  });
+
+  it('writes the discount in the language of the page (#2387)', () => {
+    const html = render({ code: 'CHECKOUT10', amount: 1234.5, currency: 'PLN' }, 'pl-PL');
+    expect(html).toContain('−1234,50\u00a0zł');
+    expect(html).not.toContain('PLN');
   });
 
   it('ties the input and both buttons to the coupon form, rendered after the field', () => {

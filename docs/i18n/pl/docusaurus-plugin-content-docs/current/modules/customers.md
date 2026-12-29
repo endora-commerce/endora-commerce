@@ -120,13 +120,13 @@ zmiany”.
 
 Zapisz widzi operator z `customers:manage` albo taki, który może zmienić któryś z paneli.
 
-**Dwie zakładki.** Ekran to jedna karta z dwiema zakładkami. **Profil** zawiera informacje o koncie z
+**Trzy zakładki.** Ekran to jedna karta z trzema zakładkami. **Profil** zawiera informacje o koncie z
 polami **Organizacja** i **Grupa klientów**, adresy (tutaj tylko do odczytu, z linkiem do
 organizacji, w której się je edytuje), panele dodawane przez inne moduły i pola
 niestandardowe; **Aktywność** zawiera zamówienia, zapytania ofertowe, koszyki i zgody
-na e-maile. Link może otworzyć
-od razu Aktywność (`/customers/:id?tab=activity`). Gdy coś na Profilu czeka na zapis, zakładka to
-pokazuje, a przejście do Aktywności zachowuje zmianę.
+na e-maile; **Historia** pokazuje, co zmieniono na koncie (zob. *Historia zmian* niżej). Link może otworzyć
+od razu wybraną zakładkę (`/customers/:id?tab=activity`, `?tab=history`). Gdy coś na Profilu czeka na zapis, zakładka to
+pokazuje, a przejście do innej zakładki zachowuje zmianę.
 
 **Zgody na e-maile**, w *Aktywności*, to lista wszystkich zgód klienta na e-maile, także wycofanych, bo są
 dowodem: kiedy zgoda została udzielona, przy składaniu zamówienia czy na koncie, dla którego sklepu
@@ -140,6 +140,39 @@ Dla autorów modułów: inne moduły mogą dodawać karty do tego ekranu, międz
 **Aktywnością**, przez strefę zakładek rekordu `customer.detail.tabs`, która przekazuje wkładowi
 `{ customerId, saveSession }`: dodana karta albo od razu zapisuje własne dane, albo dołącza do
 jednego przycisku Zapisz ekranu. Ten moduł nie wymienia żadnego wkładu. Jak to zrobić, wyjaśnia przewodnik *Zakładki rekordów w panelu* w części Architektura tej dokumentacji.
+
+### Historia zmian {#change-history}
+
+Zakładka **Historia** pokazuje, co zrobiono z kontem, od najnowszych: czynność, kto ją wykonał i
+kiedy. Historia sięga 499 wpisów wstecz; gdy są wcześniejsze, zakładka o tym mówi.
+
+Dla **imienia**, **nazwiska** i **pól niestandardowych** pokazuje wartość przed zmianą i po niej,
+niezależnie od tego, kto zmienił: operator, integracja czy klient. Inne zmiany są tylko nazwane, bez
+wartości:
+
+- adres e-mail: historia mówi, że się zmienił, a poprzedni adres nie jest w niej zapisany;
+- organizacja, rola i język e-maili; historia nie podaje nazwy drugiej organizacji;
+- przy blokadzie widać, czy zablokował sklep, czy organizacja klienta, i czy podano powód, ale nie
+  sam powód;
+- zmiana hasła, weryfikacja dwuetapowa i sesja wsparcia (logowanie jako klient) bez szczegółów,
+  a więc bez powodu podanego przy sesji;
+- pole niestandardowe typu *kreator stron*;
+- zmiana zapisana przed 0.118.0 podaje nazwy zmienionych pól.
+
+Tekst dłuższy niż 500 znaków jest zapisywany w skrócie, lista do 50 pozycji, a zakładka dodaje
+*(skrócone)*. Utworzenie konta nie pokazuje wartości: są na stronie, dopóki ktoś ich nie zmieni.
+
+Zakładka wymaga tego samego co strona: `customers:read` i klienta w zasięgu czytającego. Pola
+niestandardowe wymagają też `custom_fields:read`; bez niego historia nie pokazuje ani ich wartości,
+ani nazw. Gdy klient przejdzie do innej organizacji, operator, który nie ma dostępu do wszystkich
+organizacji (przedstawiciel handlowy), widzi zmiany sprzed ostatniego przejścia bez wartości: tylko
+pole, datę i autora. Operator bez tego ograniczenia widzi wartości.
+
+**Co jest zapisywane i jak długo.** Wartości to dane osobowe: imię, nazwisko i pola niestandardowe.
+Są wierszami tabeli `customer_account_value_changes`, która należy do modułu *Konta klientów* i którą
+czyta tylko ta historia; nigdy nie trafiają do dziennika audytu platformy, jego eksportu ani do webhooków. Nie
+mają własnego terminu: są przechowywane tak długo jak konto i **usuwane przy jego anonimizacji**, w tej
+samej transakcji. Dodaj to do swojego rejestru czynności przetwarzania.
 
 Akcje konta — blokada, reset hasła, reset weryfikacji dwuetapowej, logowanie jako klient i
 usunięcie — są w menu **Więcej** w nagłówku, a usunięcie jest ostatnie i oddzielone. Przy
@@ -178,13 +211,9 @@ jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie z
 wcale. `DELETE /api/v1/admin/customers/:id` nic o tych wyborach nie wie, więc integracja, która go wywołuje,
 usuwa konto i nie zmienia żadnego zapisu na newsletter.
 
-:::warning
-
-Anonimizacja usuwa też zgody klienta na e-maile, a z nimi dowód, że zostały udzielone. Jeśli potrzebujesz tego
-dowodu dłużej, ustaw dłuższy okres przywracania, zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także
-wszystkie inne dane usuniętego konta.
-
-:::
+Zgody klienta na e-maile są po anonimizacji przechowywane jako dowód, przez sześć lat od końca roku, w którym się
+skończyły lub ostatnio z nich korzystano. Dowód zawiera zaszyfrowany adres e-mail klienta, więc to nadal dane
+osobowe: zob. *Zgody na e-maile* w module `customer_accounts`.
 
 Usuwane są też uzasadnienia, które operatorzy zapisali o kliencie: powód zablokowania konta, a w
 przypadku klienta indywidualnego także powody zablokowania i odrzucenia jego organizacji
@@ -311,6 +340,7 @@ Trasy administracyjne są chronione przez `customers:read` (odczyt), `customers:
 | `POST /api/v1/admin/customers/:id/vat-validate` | administrator | Walidacja numeru NIP/VAT |
 | `GET /api/v1/admin/customers/:id/orders` · `/quote-requests` · `/carts` | administrator | Panele historii tylko do odczytu |
 | `GET /api/v1/admin/customers/:id/communication-consents` | administrator | Tylko do odczytu: zgody klienta na e-maile, także wycofane (`customers:read`) |
+| `GET /api/v1/admin/customers/:id/history` | administrator (`customers:read`) | Historia zmian klienta, od najnowszych (`?limit&cursor`), z wartościami (zob. *Historia zmian*). `404` poza zasięgiem przedstawiciela handlowego, tak samo jak dla klienta, który nie istnieje |
 | `GET /api/v1/admin/customers/online` | administrator | Klienci obecnie online |
 
 ## Ustawienia

@@ -369,6 +369,80 @@ describe('WorkflowConfigPage', () => {
     });
   });
 
+  // Issue #2583 (owner ruling of 2026-12-15) — a field per language enabled on the Languages
+  // screen, not English and Polish only; a name stored in a language switched off since is kept.
+  describe('the names of a status in every enabled language (issue #2583)', () => {
+    const LANGUAGES_PATH = '/api/v1/admin/i18n/languages';
+
+    function enable(codes: readonly string[], workflow: OpportunityWorkflow = WORKFLOW): void {
+      getSpy.mockImplementation((path: string) => {
+        if (path === LANGUAGES_PATH) return Promise.resolve({ data: codes.map((code) => ({ code })) });
+        if (path === WORKFLOW_PATH) return Promise.resolve({ data: workflow });
+        if (path === '/api/v1/admin/orders/statuses') return Promise.resolve({ data: ORDER_STATUS_GRAPH });
+        return Promise.reject(new Error(`unexpected GET ${path}`));
+      });
+    }
+
+    it('offers a name field per enabled language, German included, and sends the German name', async () => {
+      enable(['en', 'pl', 'de']);
+      await renderPage();
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByLabelText(en('workflow.field.nameIn', { language: 'English' }))).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'Polish' }))).toBeInTheDocument();
+      await userEvent.type(within(dialog).getByLabelText(en('workflow.field.defaultName')), 'In delivery');
+      await userEvent.type(
+        within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'German' })),
+        '  In Lieferung ',
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+
+      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+      expect(postSpy).toHaveBeenCalledWith(
+        '/api/v1/admin/crm/statuses',
+        expect.objectContaining({ defaultName: 'In delivery', name: { de: 'In Lieferung' } }),
+      );
+    });
+
+    it('shows and keeps a name stored in a language no longer enabled when another is changed', async () => {
+      const stored: OpportunityWorkflow = {
+        ...WORKFLOW,
+        statuses: WORKFLOW.statuses.map((status) =>
+          status.code === 'qualified' ? { ...status, name: { en: 'Qualified', fr: 'Qualifiée' } } : status,
+        ),
+      };
+      enable(['en', 'de'], stored);
+      await renderPage();
+      await userEvent.click(
+        within(statusRow('qualified')).getByRole('button', {
+          name: en('workflow.status.editLabel', { name: 'Qualified' }),
+        }),
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByLabelText(en('workflow.field.nameIn', { language: 'French' }))).toHaveValue(
+        'Qualifiée',
+      );
+      await userEvent.type(
+        within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'German' })),
+        'Qualifiziert',
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: core('common.action.save') }));
+
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+      expect(patchSpy).toHaveBeenCalledWith('/api/v1/admin/crm/statuses/qualified', {
+        name: { en: 'Qualified', fr: 'Qualifiée', de: 'Qualifiziert' },
+      });
+    });
+
+    it('still offers English and the admin\'s language when the enabled languages cannot be read', async () => {
+      await renderPage();
+      await userEvent.click(screen.getByRole('button', { name: en('workflow.status.add') }));
+      const dialog = screen.getByRole('dialog');
+      expect(await within(dialog).findByText(core('localizedTextFields.languages.failed'))).toBeInTheDocument();
+      expect(within(dialog).getByLabelText(en('workflow.field.nameIn', { language: 'English' }))).toBeInTheDocument();
+    });
+  });
+
   it('marks an existing status as closing-won', async () => {
     await renderPage();
     await userEvent.click(

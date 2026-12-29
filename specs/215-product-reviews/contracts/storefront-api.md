@@ -86,6 +86,21 @@ export const productReviewSummariesResponseSchema = z.object({
 
 Cache tags: `product_reviews:summaries`, `product_reviews:all`.
 
+### `GET /api/v1/product-reviews/listing` *(issue #2973)*
+
+Whether lists of products on the request channel show averages: `listingStars` is
+`channel_enabled && listing_stars`, the condition under which `/summaries` answers nothing. The storefront
+reads it before `/summaries` and asks for no summaries on `false`; a failed read asks for them as before.
+Both reads together stay within the listing's one 500 ms limit. HTTP caching is that of the other public
+reads (below).
+
+```ts
+export const productReviewsListingSchema = z.object({ listingStars: z.boolean() }).strict();
+export const productReviewsListingResponseSchema = z.object({ data: productReviewsListingSchema }).strict();
+```
+
+Cache tags (storefront, per channel, `revalidate: 300`): `product_reviews:all`, `channel:<code>`.
+
 ### HTTP caching of the two public reads *(PR B3a)*
 
 Both answers depend on the resolved channel (the `X-Sales-Channel` header or the host), the content

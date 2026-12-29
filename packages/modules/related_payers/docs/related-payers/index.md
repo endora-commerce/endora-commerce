@@ -204,8 +204,8 @@ moment, by the same rule an order applies, without any person's permission: the 
 system scope. `quote_requests` reads it for a quote's payer candidates
 (`specs/199-quote-request-parties/`): one usable link presets the quote's payer, several leave it
 for the operator to pick. `salesChannelId: null` is judged on the default channel. While the
-module is off, `quote_requests` uses no linked payers and the candidates are the head office and
-the branch.
+module is off, `quote_requests` uses no linked payers and the only candidate is the branch. A head
+office pays for a branch's quote only through a payer link.
 
 `paidOrderRecipientsPort` (`PaidOrderRecipientsPort.recipientsOf(payerOrganizationId)`) lists the
 payer's active members whose role holds *View orders we pay for*. `invoices` reads it for the

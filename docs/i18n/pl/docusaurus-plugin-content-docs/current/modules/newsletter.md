@@ -171,8 +171,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
-  tym samym edytorem Puck. Blok **Insert block** wstawia taki fragment do kampanii lub kroku
-  automatyzacji po jego kodzie; nieaktywny jest pomijany. Moduł ma od razu
+  tym samym edytorem Puck. Blok **Wstaw blok** wstawia taki fragment do kampanii lub kroku
+  automatyzacji: ma na liście aktywne, czyli te, które wysyłany e-mail osadza, a gdy żadnego nie ma,
+  nie jest proponowany. Moduł ma od razu
   `newsletter_default_header` i `newsletter_default_footer`.
 - **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
   z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po

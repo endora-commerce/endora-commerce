@@ -16,6 +16,7 @@ import { DECLARED_ERROR_TRANSLATION_TARGETS } from '../../helpers/error-code-tar
 import { RFQ_SHIPPED_ORDER_ID, seedShippedOrder } from '../../helpers/seed-commerce.js';
 
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
+import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 
 
 /**
@@ -83,6 +84,7 @@ describe('an error code renders the sentence its owning module wrote (issue #229
      * languages.
      */
     let cookies: Record<string, string>;
+    let variantId: string;
 
     beforeAll(async () => {
       cookies = { b2b_cart_anon: `anon-w229-cap-${Date.now()}` };
@@ -110,13 +112,15 @@ describe('an error code renders the sentence its owning module wrote (issue #229
         });
       }
       await em.flush();
+      // A variant the product has: another one is refused as such.
+      variantId = await createMinimumVariant(em, SEED_PRODUCT_101_ID, `CAP-${randomUUID()}`);
     });
 
     async function overflow(acceptLanguage: string): Promise<ErrorBody['error']> {
       const res = await h.app.inject({
         method: 'POST',
         url: '/api/v1/cart/items',
-        payload: { productId: SEED_PRODUCT_101_ID, variantId: randomUUID(), quantity: 1 },
+        payload: { productId: SEED_PRODUCT_101_ID, variantId, quantity: 1 },
         cookies,
         headers: { 'accept-language': acceptLanguage },
       });

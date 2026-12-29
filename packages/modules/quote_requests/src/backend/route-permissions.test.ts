@@ -91,9 +91,9 @@ describe('quote request admin routes — the read code (issue #3238)', () => {
     expect(pdf?.gates).toEqual([HANDLE]);
   });
 
-  it('has thirteen GETs and leaves every other method on rfqs:handle', async () => {
+  it('has fourteen GETs and leaves every other method on rfqs:handle', async () => {
     const routes = await registeredRoutes();
-    expect(routes.filter((r) => r.method === 'GET')).toHaveLength(13);
+    expect(routes.filter((r) => r.method === 'GET')).toHaveLength(14);
     const writes = routes.filter((r) => r.method !== 'GET');
     expect(writes.length).toBeGreaterThan(0);
     for (const route of writes) {

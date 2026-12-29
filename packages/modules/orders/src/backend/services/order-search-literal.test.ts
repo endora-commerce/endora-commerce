@@ -54,6 +54,13 @@ describe('orders — the order-number fragment is matched as typed', () => {
     expectLiteral(strings);
   });
 
+  it('matches % and _ literally in a whole order number, and nothing around it', async () => {
+    const { em, strings } = recordingEm();
+    await new OrderReadService(() => em, {} as never, {} as never).findIdsByBusinessId(` ${TYPED} `);
+    expect(strings).toContain(LITERAL);
+    expect(strings).not.toContain(`%${LITERAL}%`);
+  });
+
   it('matches % and _ literally in the order list', async () => {
     const { em, strings } = recordingEm();
     const names = { searchIdsByName: async () => [] } as never;

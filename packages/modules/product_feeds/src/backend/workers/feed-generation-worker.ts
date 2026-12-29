@@ -21,7 +21,8 @@ import {
  * the `queued` row so it could answer `202` with a run id the operator can
  * follow. A **scheduled** tick arrives with an empty `feedRunId`, because the
  * Job Scheduler's payload is fixed at upsert time and cannot carry a per-tick
- * row id. The worker creates the row for that case.
+ * row id. The worker creates the row for that case. An **early** run (issue
+ * #439) also arrives with a row, created by the five-minute tick.
  *
  * ## Idempotence under redelivery
  *
@@ -67,7 +68,7 @@ export async function processGenerationJob(
     return;
   }
 
-  // A manual run's row already exists. Refuse a redelivery of one that already
+  // A manual or an early run's row already exists, and names its own trigger. Refuse a redelivery of one that already
   // finished: re-running it would overwrite the counters an operator is looking
   // at with a second attempt's.
   const claimable = await deps.runs.isClaimable(feedRunId);

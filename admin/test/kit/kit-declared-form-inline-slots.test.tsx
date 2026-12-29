@@ -208,7 +208,7 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     fireEvent.change(await screen.findByRole('textbox', { name: 'ERP code' }), { target: { value: 'bad' } });
     await userEvent.click(saveButton());
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Use the ERP format. The code needs a credit limit first.');
+    await waitFor(() => expect(alert).toHaveTextContent('Use the ERP format. The code needs a credit limit first.'));
     const input = screen.getByRole('textbox', { name: 'ERP code' });
     expect(input).toHaveValue('bad');
     expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -222,7 +222,7 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     await userEvent.click(await pencil());
     fireEvent.change(await screen.findByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-4' } });
     await userEvent.click(saveButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(core['declaredForm.error.permissionChanged']!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(core['declaredForm.error.permissionChanged']!));
     const input = screen.getByRole('textbox', { name: 'ERP code' });
     expect(input).toHaveValue('E-4');
     expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -235,7 +235,7 @@ describe('slotSave inline — a slot field edited like a fact (T135, §3.1)', ()
     await userEvent.click(await pencil());
     fireEvent.change(await screen.findByRole('textbox', { name: 'ERP code' }), { target: { value: 'E-3' } });
     await userEvent.click(saveButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed this record in the meantime.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Someone else changed this record in the meantime.'));
     expect(screen.getByRole('textbox', { name: 'ERP code' })).toHaveValue('E-3');
   });
 

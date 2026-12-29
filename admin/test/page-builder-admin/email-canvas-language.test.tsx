@@ -183,3 +183,70 @@ describe('the category grid fills its cards in the edited language (#2602)', () 
     expect(await gridTitles('de-DE')).toEqual(['Werkzeuge', 'Ogród']);
   });
 });
+
+describe('the blocks’ own fields, and *Insert template* (#3198)', () => {
+  const INSERT_TEMPLATE = 'transactional_emails.EmailInsertTemplate';
+  type Fields = Record<string, { label?: string; options?: Array<{ label: string; value: unknown }> }>;
+
+  type EmbedOptions = Array<{ label: string; value: string }>;
+
+  async function configOf(
+    templateOptions?: EmbedOptions,
+    blockOptions?: EmbedOptions,
+  ): Promise<Config> {
+    answerCategories();
+    renderWithI18n(
+      withSession(
+        <EmailEditorPane
+          data={{ root: { props: {} }, content: [] }}
+          onChange={() => undefined}
+          editorKey="pb3198"
+          previewLanguage="en-US"
+          {...(templateOptions ? { templateOptions } : {})}
+          {...(blockOptions ? { blockOptions } : {})}
+        />,
+        {
+          session: adminSession({ permissions: ['*'], preferredLanguage: 'pl' }),
+          presence: modulePresence({ present: ['transactional_emails'] }),
+        },
+      ),
+      shippedCoreBundle('pl'),
+      { language: 'pl' },
+    );
+    await screen.findByTestId('puck');
+    return puckConfig!;
+  }
+
+  it('are named in the admin’s language, whatever language is edited', async () => {
+    const fields = (await configOf()).components['transactional_emails.EmailRow']?.fields as unknown as Fields;
+    expect(fields.gap?.label).toBe('Odstęp między kolumnami (px)');
+  });
+
+  it('offers the host’s templates to choose from', async () => {
+    const config = await configOf([{ label: 'Shop layout (layout)', value: 'layout' }]);
+    const { code } = config.components[INSERT_TEMPLATE]?.fields as unknown as Fields;
+    expect(code?.label).toBe('Szablon');
+    expect(code?.options).toEqual([
+      { label: '—', value: '' },
+      { label: 'Shop layout (layout)', value: 'layout' },
+    ]);
+  });
+
+  it('leaves the block out for a host that embeds no template, such as a newsletter', async () => {
+    const config = await configOf();
+    expect(config.components[INSERT_TEMPLATE]).toBeUndefined();
+    expect(Object.values(config.categories ?? {}).flatMap((category) => category?.components ?? [])).not.toContain(INSERT_TEMPLATE);
+  });
+
+  it('offers *Insert block* to a host that names its blocks, and to no other (#3711)', async () => {
+    const INSERT_BLOCK = 'transactional_emails.EmailInsertBlock';
+    const { code } = (await configOf(undefined, [{ label: 'Footer (footer)', value: 'footer' }])).components[INSERT_BLOCK]
+      ?.fields as unknown as Fields;
+    expect(code?.options).toEqual([
+      { label: '—', value: '' },
+      { label: 'Footer (footer)', value: 'footer' },
+    ]);
+    cleanup();
+    expect((await configOf()).components[INSERT_BLOCK]).toBeUndefined();
+  });
+});

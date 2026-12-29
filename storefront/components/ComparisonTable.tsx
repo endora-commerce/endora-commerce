@@ -474,14 +474,20 @@ function PlaceholderGlyph(): ReactNode {
  * `carts.create` (170, FR-057), and the way to the product page, always.
  */
 export function CompareActionCell(props: {
-  readonly product: Pick<ComparisonOwnerView['products'][number], 'id' | 'slug' | 'available' | 'minOrderQuantity'>;
+  readonly product: Pick<ComparisonOwnerView['products'][number], 'id' | 'slug' | 'type' | 'available' | 'minOrderQuantity'>;
   readonly canAddToCart: boolean;
   readonly locale: string;
 }): ReactNode {
   const { product: p, locale } = props;
+  const t = useTranslator(locale);
   return (
     <div className="industria-compare-table__actions">
-      {props.canAddToCart ? (
+      {props.canAddToCart && p.type === 'configurable' && p.available ? (
+        // Issue #3558 — the cart takes a variant, not the configurable product itself.
+        <LocalizedAnchor href={`/p/${p.slug}#variants`} className="btn btn--dark btn--sm">
+          {t('card.chooseVariant')}
+        </LocalizedAnchor>
+      ) : props.canAddToCart ? (
         <CompareAddToCartButton
           productId={p.id}
           disabled={!p.available}

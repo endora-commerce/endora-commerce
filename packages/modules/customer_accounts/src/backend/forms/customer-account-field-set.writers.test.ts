@@ -99,6 +99,8 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'communication_consent.grant': 'writes a communication consent, not the account (specs/215-product-reviews)',
   'communication_consent.withdraw': 'ends a communication consent, not the account (specs/215-product-reviews)',
   'communication_consent.email_sent': 'dates the last e-mail sent under a consent, not the account (specs/215-product-reviews)',
+  'communication_consent_proof.lookup': 'records a search of the proof archive and writes nothing (issue #3020)',
+  'communication_consent_proof.expired': 'deletes a proof of an anonymised account, not an account (issue #3020)',
   'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
   'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
   'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',

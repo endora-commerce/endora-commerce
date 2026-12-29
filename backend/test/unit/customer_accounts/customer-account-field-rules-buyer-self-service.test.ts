@@ -105,6 +105,10 @@ class FakeEm {
   async nativeDelete(): Promise<number> {
     return 0;
   }
+  /** Issue #3627 — the account's value store writes and deletes in SQL; it has no row here. */
+  async execute(): Promise<Row[]> {
+    return [];
+  }
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
     return fn(this);
   }

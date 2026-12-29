@@ -29,6 +29,7 @@ import { CmsHookService } from './services/cms-hook-service.js';
 import { CmsCache } from './services/cms-cache.js';
 import { CmsContentInvalidator } from './services/cms-content-invalidator.js';
 import { CmsBrandTokensService } from './services/brand-tokens-service.js';
+import { CmsFooterPagesService } from './services/footer-pages-service.js';
 import { registerCmsAdminRoutes } from './routes.admin.js';
 import { registerCmsStorefrontRoutes } from './routes.storefront.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -94,7 +95,7 @@ export interface CmsModuleOptions {
   translationConfig?: () => Promise<TranslationConfig>;
   /**
    * Feature 163 — asks the storefront to drop Data Cache entries by tag after a
-   * brand-token write commits. `backend/index.ts` binds it to
+   * brand-token or footer-page write commits. `backend/index.ts` binds it to
    * `cmsStorefrontRevalidator`; a composition that passes nothing revalidates
    * nothing.
    */
@@ -225,6 +226,11 @@ export function cmsModule(options: CmsModuleOptions): {
     commandBus: options.commandBus,
     ...(options.revalidateStorefront ? { revalidateStorefront: options.revalidateStorefront } : {}),
   });
+  const footerPagesService = new CmsFooterPagesService({
+    emFactory: options.emFactory,
+    commandBus: options.commandBus,
+    ...(options.revalidateStorefront ? { revalidateStorefront: options.revalidateStorefront } : {}),
+  });
   // The page-builder descriptor carries the effective set for the previewed
   // channel (feature 163, research R-4).
   pageBuilderRegistry.setBrandTokensResolver((salesChannelId) =>
@@ -276,6 +282,7 @@ export function cmsModule(options: CmsModuleOptions): {
   const plugin = async (app: FastifyInstance) => {
     // `app.log` exists from here on; a failed brand revalidation is logged to it.
     brandTokensService.setLogger(app.log);
+    footerPagesService.setLogger(app.log);
     await registerCmsAdminRoutes(app, {
       pageService,
       blockService,
@@ -286,6 +293,7 @@ export function cmsModule(options: CmsModuleOptions): {
       requireAdmin: options.requireAdmin,
       translation,
       brandTokensService,
+      footerPagesService,
       ...(options.hookText ? { hookText: options.hookText } : {}),
     });
     await registerCmsStorefrontRoutes(app, { storefrontResolver, brandTokensService });

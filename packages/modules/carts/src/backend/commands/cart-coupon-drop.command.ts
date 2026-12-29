@@ -3,12 +3,13 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { Cart } from '../entities/cart.entity.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { COUPON_DROPPED } from '../services/cart-approval-return.js';
-import { cartIsClosed, makeCartApprovalReArmCommand } from './cart-line.commands.js';
+import { cartIsClosed, makeCartApprovalReArmCommand, type CartApprovalLimitCheck } from './cart-line.commands.js';
 import { lockCart } from './cart-row-lock.js';
 
 /**
  * The system takes a coupon that no longer counts off a cart. The amount to pay
  * rises, so a cart in approval moves back one step with it: `approved` → `pending`, `pending` → `not_required`.
+ * An approved cart the Organization's approval limit covers without the coupon needs no approval at all.
  * The coupon and its reason stay on the history row, which is where the buyer
  * and the approver are told from (`cart-approval-return.ts`).
  *
@@ -24,6 +25,7 @@ export function makeCartCouponDropCommand(input: {
   readonly customerAccountId: string;
   readonly coupon: DroppedCoupon;
   readonly wait: boolean;
+  readonly approvalWithin?: CartApprovalLimitCheck;
 }): Command<Cart | null> {
   const { cartId, coupon } = input;
   return {
@@ -42,6 +44,7 @@ export function makeCartCouponDropCommand(input: {
         cart,
         customerAccountId: input.customerAccountId,
         system: { cause: COUPON_DROPPED, ...coupon },
+        ...(input.approvalWithin ? { approvalWithin: input.approvalWithin } : {}),
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

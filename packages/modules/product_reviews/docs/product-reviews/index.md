@@ -203,7 +203,8 @@ The module adds two entries to the **Catalog** section of the sidebar, both also
   report, the most reported first.
 
 The lists can be searched by title, text and public name, and filtered by sales channel, language,
-verification, source and open reports. On every tab except *Pending* they can also be filtered by
+verification, source and open reports. *More filters* also has a filter by product, for an
+administrator with **View catalog**. On every tab except *Pending* they can also be filtered by
 rating and sorted by rating; *Pending* offers neither, so the queue cannot be worked through by rating.
 
 Clicking a review opens it in a side panel: the rating, the text, the product, the sales channel and
@@ -313,14 +314,18 @@ how the shop checks reviews ([Verification statement](#verification-statement)) 
 with links to the others. A product without reviews has the section too, with the statement. Lists of
 products — the catalogue, search results, category pages and filter landing pages — show the average and
 the count of each product that has reviews, unless **Average on product lists** is off; they lead to the
-product's reviews as well.
+product's reviews as well. So do the product tiles of the built-in home page and the related products of
+a blog article.
 
 A review in another language than the page says which. A signed-in customer can **Report** a review that
 is not their own ([Abuse reports](#abuse-reports)).
 
 Reviews never delay a product page. The page is sent at once and its reviews follow in the same
 answer; if they cannot be read within three seconds, the page is shown without them. A product list
-waits for its averages for at most half a second. In a browser without JavaScript the reviews are in
+waits for its averages for at most half a second. The home page and a blog article do not wait: they are
+sent at once and the averages follow, or are left out after half a second. While **Average on product lists** is off, or the
+channel offers no reviews, the storefront does not ask for the averages at all, and a change of either
+setting reaches it at once. In a browser without JavaScript the reviews are in
 the page's source but are not displayed.
 
 The storefront shows a product's **approved** reviews, newest first, with the count of reviews, the
@@ -377,6 +382,32 @@ shop about itself. So a product without reviews carries no rating, and neither d
 `Organization` object. The module does not promise stars in
 search results: whether they appear is Google's decision.
 
+### Sorting by rating {#sorting-by-rating}
+
+The same lists can be sorted by **Highest rated** while the channel offers reviews and **Average on
+product lists** is on. The order counts the reviews behind the stars: those of the channel, or of the
+channels it shares reviews with, in every language or in the page's language, as set.
+
+Products are not ordered by the average alone. Otherwise one review of five stars would put a product
+above another with fifty reviews averaging 4.8. Every product is reckoned as if it had five more reviews
+of 3.5 stars each, so a few reviews weigh little and many decide:
+
+| Reviews | Average shown | Counted as |
+| --- | --- | --- |
+| 50 | 4.8 | 4.68 |
+| 4 | 5.0 | 4.17 |
+| 1 | 5.0 | 3.75 |
+| 9 | 1.0 | 1.89 |
+
+A list can therefore show a product with 4.8 stars above one with 5. Only the order uses this number:
+the stars show the plain average. Products without reviews come last, newest first. The five reviews and
+the 3.5 stars are fixed, not a setting.
+
+A newly published review, and a change of the settings, count in the order at once; the storefront keeps
+a list for up to a minute. In a list sorted by a kept address on a channel that no longer offers the
+order, shoppers see the default order. An address sorted by rating is treated by search engines' rules
+like one sorted by price: its canonical address is the list itself.
+
 ### Your own storefront {#custom-storefront}
 
 A storefront of your own reads the same answers from the [Storefront API](#storefront-api). It has to:
@@ -410,6 +441,11 @@ Customer accounts documentation describes both, and what happens when the name c
 - **In My reviews** (`/account/reviews`) the customer agrees or withdraws at any time.
 - **Every e-mail has a link** that withdraws the consent without signing in, and the customer's
   **E-mail consents** page lists it. Both keep working while this module is off.
+- **The mail program's own unsubscribe button** works too. Every e-mail carries the headers
+  `List-Unsubscribe` and, when the storefront address is `https`, `List-Unsubscribe-Post`
+  (RFC 8058). The button withdraws the same consent as the link, at once and without signing in;
+  the storefront address `/consent/withdraw/one-click` does it on the mail program's POST only.
+  Opening that address withdraws nothing: it leads to the link's page with its button.
 
 The text beside the box names the sender and the shop. Change it under **Settings → Translations**
 (`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for in
@@ -475,7 +511,7 @@ review requests, which apply everywhere.
 | Reviews shown from | this channel only | *Every sharing channel* shows the reviews of every channel set to share. A channel that keeps its own never shows another's. |
 | Review languages shown | every language, page language first | *Page language only* shows and counts only reviews in the page's language. |
 | Reviews per page | 10 | From 1 to 50. |
-| Average on product lists | on | Off: product lists show no average. |
+| Average on product lists | on | Off: product lists, the home page and blog articles show no average. |
 | Review verification statement | none | The shop's own [verification statement](#verification-statement) per language. A language without one shows the built-in statement. |
 | Words that hold a review | none | See [Publishing](#publishing). |
 | Notify about reviews to moderate | on | Applies to the whole platform. Off: no notification about reviews to moderate. |
@@ -489,6 +525,7 @@ review requests, which apply everywhere.
 | --- | --- | --- |
 | `GET /api/v1/product-reviews/products/:productId?page=` | anyone | The approved reviews and their counts |
 | `GET /api/v1/product-reviews/summaries?productIds=` | anyone | The count and average of up to 60 products, for product lists |
+| `GET /api/v1/product-reviews/listing` | anyone | Whether product lists on the channel show averages: `{ "listingStars": true }` only while the channel offers reviews and **Average on product lists** is on |
 | `GET /api/v1/product-reviews/products/:productId/eligibility` | signed-in customer | Whether the customer can review the product, and why not |
 | `POST /api/v1/product-reviews` | signed-in customer | Writes a review |
 | `GET /api/v1/me/product-reviews?page=` | signed-in customer | The customer's own reviews on every channel, with their status |

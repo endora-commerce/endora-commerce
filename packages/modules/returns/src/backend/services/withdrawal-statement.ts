@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import type {
-  OrderReturnContext,
-  ReturnableResponse,
-  SubmitWithdrawalRequest,
-  WithdrawalScope,
-  WithdrawalStatement,
-  WithdrawalUnavailableReason,
+import {
+  normalizeBankAccountNumber,
+  type OrderReturnContext,
+  type ReturnableResponse,
+  type SubmitWithdrawalRequest,
+  type WithdrawalScope,
+  type WithdrawalStatement,
+  type WithdrawalUnavailableReason,
 } from '@endora-commerce/contracts';
 import type { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import { isWithdrawalAvailableAt, type WithdrawalPeriod } from '../domain/withdrawal-period.js';
@@ -19,7 +20,7 @@ import { isLineReturnable, requestedTotals, type RequestedLine } from './return-
 
 /** What decides whether the account that placed an order may withdraw from it. */
 export interface WithdrawalFacts {
-  /** The Organization was a consumer when the order was placed (`organizationWasConsumerAt`). */
+  /** The Organization was a consumer when the order was placed (`placedByConsumer`). */
   readonly wasConsumer: boolean;
   readonly orderCancelled: boolean;
   readonly period: WithdrawalPeriod;
@@ -69,10 +70,19 @@ export function notIncludedLines(lines: OrderLines): WithdrawalStatement['notInc
     .map((l) => ({ orderItemId: l.orderItemId, productName: l.name, quantity: l.remainingReturnableQty }));
 }
 
-/** The confirmed content of a request, without its id: two confirmations of one content are one statement. */
+/**
+ * The confirmed content of a request, without its id: two confirmations of one content are one
+ * statement. It is cleared with the account number, which it would otherwise confirm to a guess.
+ */
 export function submissionDigest(input: SubmitWithdrawalRequest): string {
   const lines = (input.lines ?? []).map((l) => `${l.orderItemId}:${l.quantity}`).sort();
-  const content = [input.consumerName, input.confirmationEmail, input.scope, lines, input.reasonId ?? null, input.comment ?? null];
+  const { consumerName, confirmationEmail, scope, reasonId, comment, refund } = input;
+  const account = refund?.accountNumber?.trim() ?? '';
+  const content = [
+    [consumerName, confirmationEmail, scope, lines, reasonId ?? null, comment ?? null],
+    // A number that is not valid is not kept, so nothing here is made of it either.
+    [account === '' ? null : (normalizeBankAccountNumber(account) ?? 'invalid'), refund?.transferConsent === true],
+  ];
   return createHash('sha256').update(JSON.stringify(content)).digest('hex');
 }
 

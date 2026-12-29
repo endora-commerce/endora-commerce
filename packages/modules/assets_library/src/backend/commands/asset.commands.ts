@@ -1,5 +1,5 @@
 import { LockMode } from '@mikro-orm/core';
-import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, type TranslationLanguage } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Asset } from '../entities/asset.entity.js';
@@ -176,6 +176,8 @@ export function makeSoftDeleteAssetCommand(
   },
   assetId: string,
   retentionDays: number,
+  /** The language the refusal names the records in (issue #2730); English without one. */
+  language?: TranslationLanguage,
 ): Command<SoftDeleteOutcome> {
   const purgeAfter = (deletedAt: Date) => new Date(deletedAt.getTime() + retentionDays * 24 * 60 * 60 * 1000);
   return {
@@ -200,7 +202,7 @@ export function makeSoftDeleteAssetCommand(
       // neither named nor counted.
       const refs = await deps.referenceRegistry.findReferences(assetId);
       if (refs.length > 0) {
-        const visible = await deps.visibility.visibleReferences(assetId);
+        const visible = await deps.visibility.visibleReferences(assetId, language);
         throw new HttpError(
           409,
           ERROR_CODES.ASSET_REFERENCED,

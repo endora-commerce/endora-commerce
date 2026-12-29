@@ -73,8 +73,10 @@ PDF otwiera się w oknie nad edytorem; **Otwórz w nowej karcie** pokazuje go w 
 przeglądarki.
 
 **Ustawienia strony** (korzeń drzewa) określają rozmiar strony (A4 lub Letter), orientację
-(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy, bazowy
-rozmiar czcionki, opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
+(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pt),
+bazowy rozmiar czcionki (od 6 do 18), opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
+Edytor pokazuje dozwolone wartości liczby obok jej nazwy; zapis z inną wartością jest odrzucany, a
+komunikat podaje pole i te wartości.
 
 **Pola korespondencji** to symbole wpisywane w tekst, np. `{{date}}` albo `{{customerName}}`,
 zastępowane podczas generowania PDF. Edytor wyświetla pola korespondencji danego typu dokumentu;
@@ -127,6 +129,11 @@ ofertowemu.
   nazwa produktu i adres strony produktu). Po jej zaznaczeniu wartość każdej pozycji jest drukowana
   jako link do strony tej pozycji; pozycja bez strony drukuje zwykły tekst. Domyślnie wyłączona,
   więc istniejące szablony drukują się bez zmian.
+- **Pod wartością** — do 8 dalszych pól drukowanych w tej samej komórce, pod wartością kolumny i
+  mniejszą czcionką, jako „etykieta: wartość” w jednym ciągu. Służy krótkim informacjom o pozycji
+  (w ofercie: wariant, SKU, opakowanie), które nie muszą mieć osobnych kolumn, więc długa nazwa ma
+  więcej miejsca. Wpis jest domyślnie drukowany *Tylko gdy ma wartość*. W odróżnieniu od wiersza
+  szczegółów nigdy nie oddziela się od wartości na końcu strony. Domyślnie puste.
 - Pola oznaczone jako **Wewnętrzne** — w ofercie: cena katalogowa i rabaty — to wartości, których
   klienci nie widzą w innych miejscach. Można je drukować; oznaczenie jest ostrzeżeniem.
 - Pole, które już nie istnieje (usunięty atrybut produktu), jest oznaczone jako *Nieznane pole*; jego
@@ -251,3 +258,11 @@ wskazuje pole kolekcji przechowujące jego stronę (`linkPath`), otrzymuje *Druk
 której tabela nie może użyć, jest jednorazowo logowana, a tabela drukuje się bez podziału i nigdy
 nie przerywa generowania dokumentu); typ z wyborem szablonu dla pojedynczego dokumentu pyta port
 `listChoices` o szablony, które można wybrać dla jednego dokumentu.
+
+Pola bloku mają nazwy w języku administratora, z tekstów modułu, do którego blok
+należy. Przy `labelKey` bloku `blocks.note.label` pole `align` czyta
+`blocks.note.fields.align.label`, a jego możliwe wartości
+`blocks.note.fields.align.options.<value>`. Tekst wspólny dla kilku bloków modułu ma klucz
+z `blocks.fields.` (`blocks.fields.align.label`), a dwa słowa pola tak/nie to
+`blocks.fields.yes` i `blocks.fields.no`. Pole bez tekstu zachowuje etykietę, z którą
+zostało zadeklarowane.

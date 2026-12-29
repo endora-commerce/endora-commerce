@@ -34,18 +34,28 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'lineCount',
   'attachmentCount',
   'clauseCount',
+  // Also `return_case.consumer_withdrawal.classify` (issue #905), `.mark` and `.unmark` (issue #3722):
+  // a boolean before and after.
   'consumerWithdrawal',
+  // `.mark`: whether it states another day than before — never the day, which goes with the customer's data.
+  'receivedOnChanged',
   // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
   // and whether it came within the statutory period — never the name, the address or a product.
   'withdrawalStatementId',
   'withdrawalChannel',
   'withdrawalScope',
   'withinStatutoryPeriod',
+  // Issue #905, `return_case.refund_account.*`: whether there is a number, whether it is another one,
+  // and when and through whom the consumer consented — never the number or the note.
+  'hasRefundAccount',
+  'refundAccountReplaced',
+  'refundMethodConsentAt',
+  'refundMethodConsentSource',
   // Who filed or wrote it when that is not the actor: `'guest'`, and the guest's session by id;
   // `'customer'` when they filed in a system scope (issue #905).
   'by',
   'guestSessionId',
-  // `return.status_changed`: that a reason was given, never the reason.
+  // `return.status_changed`, `return_case.consumer_withdrawal.mark`: that a reason was given, never the reason.
   'hasReason',
   // `return.settled`: codes, booleans and line ids — never an amount or the note.
   'resolutionType',
@@ -85,13 +95,16 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'direction',
   'status',
   // `return_case.alternative_consent.record` / `.revoke`: the resolution code, when, and its source code.
+  // `return_case.withdrawal_received_at.set`: when the withdrawal was received, never the note.
   'resolution',
   'at',
   'source',
+  // `return_case.reimbursement_exclusion.set` (issue #905): whether the case is outside the deadline, never why.
+  'excluded',
   // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
   'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the
-  // names of the fields cleared.
+  // names of the fields cleared; those also of `return_case.consumer_withdrawal.unmark`.
   'caseCount',
   'trigger',
   'fields',
@@ -116,6 +129,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // document that replaces the correction, which the entry has to name (owner decision).
   'correctionRefusedWith',
   'refundStatedPaidByHand',
+  // Issue #905, `return_case.refund_payout.record`: whether the payout is confirmed, a boolean.
+  'paidOut',
   'replacedByNumber',
   'replacedByDate',
 ]);

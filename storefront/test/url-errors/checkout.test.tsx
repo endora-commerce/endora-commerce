@@ -35,10 +35,15 @@ let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, n
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+let removedCoupon: string | null = null;
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'sess',
   getAnonCartCookie: async () => null,
   setAnonCartCookie: async () => undefined,
+  setRemovedCouponFlash: async (code: string | null) => {
+    removedCoupon = code;
+  },
+  readRemovedCouponFlash: async () => removedCoupon,
 }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({ locale, ctx: { locale, salesChannelCode: 'pl-shop', viewerSession: 'sess' }, modules: { isPresent: (id: string) => id !== 'product_reviews', presentIds: [], absentIds: [] } }),
@@ -83,6 +88,13 @@ vi.mock('../../lib/api/payments', () => ({
   },
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
+// Issue #3642 — the checkout draft has its own suite (`test/checkout/checkout-draft.test.tsx`);
+// here it is held still so the requests these cases count are the ones they are about.
+vi.mock('../../lib/api/checkout-draft', () => ({
+  readCheckoutDraft: async () => null,
+  writeCheckoutDraft: async () => undefined,
+  clearCheckoutDraft: async () => undefined,
+}));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
@@ -158,6 +170,7 @@ async function failureText(sp: Record<string, string | string[]>): Promise<strin
 
 beforeEach(() => {
   locale = 'en-US';
+  removedCoupon = null;
   failure = null;
   methodsAvailable = false;
   displayMode = 'net_only';
@@ -768,6 +781,53 @@ describe('checkout’s placement redirects with a code, never a sentence', () =>
     expect(await submit()).toBe('/checkout/failure?reason=ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted');
   });
 
+  // Issue #3638 — the coupon's code goes in a cookie: a URL carries no text a buyer or an operator wrote.
+  it.each([
+    ['en-US', 'The coupon SPRING no longer applies and was removed from your cart, so the order was not placed. This coupon has been used the maximum number of times. The order now costs PLN 39.98. You can place it again at this price.'],
+    ['pl-PL', 'Kupon SPRING już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone. Ten kupon został już wykorzystany maksymalną liczbę razy. Zamówienie kosztuje teraz 39,98 zł. Możesz je złożyć ponownie w tej cenie.'],
+  ])('names the coupon a refused order lost, why, and the new total (%s)', async (language, sentence) => {
+    locale = language;
+    failure = new StorefrontApiError(409, 'ORDER_COUPON_REMOVED', 'The coupon SPRING…', undefined, {
+      couponCode: 'SPRING', reason: 'usage_limit_reached', total: '39.98', currency: 'PLN', cartId: 'c1',
+    });
+    const target = new URL(await submit(), 'http://store.test');
+    expect(target.pathname + target.search).toBe(
+      '/checkout/failure?reason=ORDER_COUPON_REMOVED&why=usage_limit_reached&total=39.98&currency=PLN',
+    );
+    const query = Object.fromEntries(target.searchParams);
+    expect((await failureText(query)).replace(/\s+/gu, ' ')).toContain(sentence);
+    removedCoupon = null;
+    const bare = await failureText({ ...query, why: untrustedDetail });
+    expect(bare).not.toContain('SPRING');
+    expect(bare).not.toContain(untrustedDetail);
+    expect(bare).toMatch(/39[.,]98/);
+  });
+
+  it.each([
+    ['wrong_organization', 'This coupon is not available for your organization.'],
+    ['wrong_customer_group', 'This coupon is not available for your customer group.'],
+  ])('says whom the coupon is not for: %s', async (why, sentence) => {
+    removedCoupon = 'SPRING';
+    expect(await failureText({ reason: 'ORDER_COUPON_REMOVED', why, total: '39.98', currency: 'PLN' })).toContain(sentence);
+  });
+
+  it.each([
+    ['ORDER_COUPON_REMOVED', false],
+    ['ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped', false],
+    ['PROMOTION_USAGE_LIMIT_REACHED', false],
+    ['CART_PRICE_CHANGED', false],
+    ['VERSION_CONFLICT.cart_changed', false],
+    ['VERSION_CONFLICT.cart_organization_changed', false],
+    ['VERSION_CONFLICT.cart_busy', true],
+    ['ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending', true],
+    ['ORDER_DELIVERY_METHOD_UNAVAILABLE', true],
+    ['PLACE_FAILED', true],
+  ])('says that the cart is unchanged only after a refusal that left it so: %s', async (reason, unchanged) => {
+    const text = await failureText({ reason });
+    expect(text.toLowerCase()).toContain('nothing was charged');
+    expect(text.includes('Your cart is unchanged')).toBe(unchanged);
+  });
+
   it('carries PLACE_FAILED for anything it cannot name', async () => {
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await submit()).toBe('/checkout/failure?reason=PLACE_FAILED');
@@ -897,5 +957,100 @@ describe('the failure page’s pay-again lands on the order with a code', () => 
     expect(await payAgain()).toBe('/orders/o1?error=PAYMENT_NOT_DUE');
     failure = new StorefrontApiError(500, 'INTERNAL', 'Database exploded.');
     expect(await payAgain()).toBe('/orders/o1?error=PAYMENT_RETRY_FAILED');
+  });
+});
+
+// Issue #3654 — the checkout sends the total it shows, and an order that costs more comes back to it.
+describe('an order that costs more than the checkout showed', () => {
+  const told = (host: HTMLElement) => ({
+    amount: host.querySelector<HTMLInputElement>('input[name="expectedTotal"]')?.value,
+    currency: host.querySelector<HTMLInputElement>('input[name="expectedTotalCurrency"]')?.value,
+  });
+  const alerts = (host: HTMLElement) => [...host.querySelectorAll('[role="alert"]')].map((el) => el.textContent)
+    .join(' ').replace(/\s+/gu, ' ');
+  const place = async (page: ReactNode, host: HTMLElement): Promise<string> => {
+    const { amount, currency } = told(host);
+    return redirectOf(() => actionsOf(page).get('submitAction')!(form({
+      deliveryAddressId: 'a1', billingSameAsShipping: 'on', deliveryMethodId: 'delivery-1', paymentMethodId: 'payment-1',
+      ...(amount && currency ? { expectedTotal: amount, expectedTotalCurrency: currency } : {}),
+    }) as never));
+  };
+  const costs = (total: string) => () => refusal('ORDER_TOTAL_INCREASED', {
+    expectedTotal: '30', expectedCurrency: 'PLN', total, currency: 'PLN', cartId: 'c1',
+  });
+  const bare = 'The price of the order went up while you were ordering, so it was not placed.';
+
+  beforeEach(() => { methodsAvailable = true; });
+
+  it.each([
+    ['en-US', 'The order now costs PLN 45.00, more than the checkout showed, so it was not placed.'],
+    ['pl-PL', 'Zamówienie kosztuje teraz 45,00 zł, czyli więcej, niż pokazywała kasa, więc nie zostało złożone.'],
+  ])('comes back to the checkout, reads the new total and orders at it only when asked again (%s)', async (language, sentence) => {
+    locale = language;
+    previewReply = () => okPreview({ total: 30 });
+    placementReply = costs('45.00');
+    const page = await checkoutPage();
+    const target = new URL(await place(page, markup(page)), 'http://store.test');
+    expect(target.pathname + target.search).toBe('/checkout?error=ORDER_TOTAL_INCREASED&total=45.00&currency=PLN');
+    expect(placementRequests()).toMatchObject([{ body: { expectedTotal: { amount: '30', currency: 'PLN' } } }]);
+
+    previewReply = () => okPreview({ total: 45 });
+    placementReply = orderPlaced;
+    const again = await checkoutPage(Object.fromEntries(target.searchParams));
+    const host = markup(again);
+    expect(alerts(host)).toContain(sentence);
+    expect(told(host)).toEqual({ amount: '45', currency: 'PLN' });
+    expect(placementRequests()).toHaveLength(1);
+    expect(await place(again, host)).toBe('/checkout/success?id=o1');
+    expect(placementRequests()[1]).toMatchObject({ body: { expectedTotal: { amount: '45', currency: 'PLN' } } });
+  });
+
+  it.each([
+    { total: '999.00', currency: 'PLN' },
+    { total: '45.00', currency: 'EUR' },
+    { total: untrustedDetail, currency: 'PLN' },
+    { total: '45.00', currency: untrustedDetail },
+    {},
+  ])('never takes a total from the address over the one it works out (%j)', async (figures) => {
+    previewReply = () => okPreview({ total: 45 });
+    const host = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', ...figures } as Record<string, string>));
+    expect(alerts(host)).toContain(bare);
+    expect(host.textContent).not.toContain(untrustedDetail);
+    expect(host.textContent).not.toContain('999');
+    expect(told(host)).toEqual({ amount: '45', currency: 'PLN' });
+  });
+
+  it('sends no total when it could show none, and the refused one when that is all the buyer saw', async () => {
+    previewReply = () => refusal('INTERNAL', undefined, 500);
+    const none = markup(await checkoutPage());
+    expect(told(none)).toEqual({ amount: undefined, currency: undefined });
+    const unreadable = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: untrustedDetail, currency: 'PLN' }));
+    expect(alerts(unreadable)).toContain(bare);
+    expect(told(unreadable)).toEqual({ amount: undefined, currency: undefined });
+    const refused = markup(await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: '45.00', currency: 'PLN' }));
+    expect(alerts(refused)).toContain('The order now costs PLN 45.00');
+    expect(told(refused)).toEqual({ amount: '45', currency: 'PLN' });
+  });
+
+  it('reads no other code from the address', async () => {
+    const host = markup(await checkoutPage({ error: 'LIMIT_INSUFFICIENT', available: '1', total: '45.00', currency: 'PLN' }));
+    expect(alerts(host)).toBe('');
+  });
+
+  it('drops the sentence once the buyer chooses something else', async () => {
+    deliveryMethods = [delivery('delivery-1', 'PLN'), delivery('delivery-2', 'PLN')];
+    previewReply = () => okPreview({ total: 45 });
+    const page = await checkoutPage({ error: 'ORDER_TOTAL_INCREASED', total: '45.00', currency: 'PLN' });
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(page));
+      expect(alerts(host)).toContain('The order now costs PLN 45.00');
+      await act(async () => host.querySelector<HTMLInputElement>('input[name="deliveryMethodId"][value="delivery-2"]')!.click());
+      expect(alerts(host)).toBe('');
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
   });
 });

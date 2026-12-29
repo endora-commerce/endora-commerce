@@ -179,6 +179,42 @@ export interface CustomerGroupReadPort {
   listAll(): Promise<CustomerGroupRecord[]>;
 }
 
+// --- change history ----------------------------------------------------------
+
+/** The values of a customer account a history shows: only what one write changed. */
+export interface CustomerAccountValueState {
+  readonly firstName?: unknown;
+  readonly lastName?: unknown;
+  readonly customFieldValues?: Readonly<Record<string, unknown>>;
+}
+
+/** Both sides of one stored change; the same keys on each. */
+export interface CustomerAccountValueChangeRecord {
+  readonly id: string;
+  readonly before: CustomerAccountValueState;
+  readonly after: CustomerAccountValueState;
+}
+
+/**
+ * Container name: `customerAccountValueChangeReadPort`. Owner: `customer_accounts` (issue #3627).
+ *
+ * The values an account's audit entries only name, for the change history on the customer page.
+ * **For a caller that has proved the account is in the reader's reach**: the port reads without a
+ * tenant scope. A row that belongs to another account is not returned.
+ */
+export interface CustomerAccountValueChangeReadPort {
+  /**
+   * `ids` are the `valueChangeId`s of the account's own audit entries. `sinceLastMoveOnly` leaves
+   * out the values from before the account last changed its Organization: pass `true` for a reader
+   * whose reach is limited, who may not have seen the account where it was then.
+   */
+  findForAccount(
+    customerAccountId: string,
+    ids: readonly string[],
+    options: { readonly sinceLastMoveOnly: boolean },
+  ): Promise<readonly CustomerAccountValueChangeRecord[]>;
+}
+
 // --- records -----------------------------------------------------------------
 
 export type CustomerAccountBlockSource = 'staff' | 'org_owner';
@@ -203,6 +239,7 @@ export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = [
   'blockSource',
   'via',
   'communicationConsentCount',
+  'consentProofAddress',
   'historyRedactionVersion',
 ];
 

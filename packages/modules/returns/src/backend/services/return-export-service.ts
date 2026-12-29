@@ -1,4 +1,4 @@
-import { csvCell, type AdminReturnRow, type AdminReturnsListQuery } from '@endora-commerce/contracts';
+import { csvCell, csvDownload, type AdminReturnRow, type AdminReturnsListQuery } from '@endora-commerce/contracts';
 import type { ReturnListService } from './return-list-service.js';
 
 const MAX_EXPORT_ROWS = 10_000;
@@ -60,7 +60,7 @@ export class ReturnExportService {
       ).join(','),
     );
     return {
-      csv: [header, ...lines].join('\r\n'),
+      csv: csvDownload([header, ...lines].join('\r\n')),
       rowCount: result.rows.length,
       truncated: result.total > result.rows.length,
     };

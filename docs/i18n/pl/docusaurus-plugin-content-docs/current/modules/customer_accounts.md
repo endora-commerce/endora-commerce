@@ -196,7 +196,12 @@ to, które organizacje widzi, dlatego wpisy konta zawierają nazwy i strukturę,
 nigdy jego wartości:
 
 - zmiana profilu (`customer_account.update_profile`) wymienia zmienione pola
-  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska;
+  jako `changedFields`, bez adresu e-mail i bez imienia i nazwiska. Od wersji 0.118.0 imię, nazwisko
+  i pola niestandardowe przed zmianą i po niej są wierszem tabeli `customer_account_value_changes`,
+  zapisanym w tej samej transakcji, a wpis wskazuje go przez `valueChangeId`. Wiersze czyta tylko
+  historia klienta, przez `customerAccountValueChangeReadPort`. Są przechowywane tak długo jak konto;
+  `customer_account.anonymized` je usuwa, a wiersz znaleziony przy koncie zanonimizowanym wcześniej
+  przywraca je na listę zadania anonimizacji;
 - utworzenie konta (`customer_account.create`, `.register_standalone`,
   `.register_social`) wymienia pola, z którymi konto powstało, jego rolę przez
   identyfikator i to, czy adres został potwierdzony. Od wersji 0.115.0
@@ -225,7 +230,8 @@ nigdy jego wartości:
 - blokada (`customer_account.blocked`, `.unblocked`) zapisuje moment, źródło i
   `hasBlockReason`, nigdy sam powód;
 - zmiana pól niestandardowych (`customer.custom_fields.update`) wymienia
-  zmienione klucze jako `changedCustomFields`;
+  zmienione klucze jako `changedCustomFields`. Od wersji 0.118.0 zapis profilu lub pól
+  niestandardowych, który nie zmienia żadnej wartości, nie tworzy wpisu;
 - zmiana roli zapisuje rolę przez identyfikator i rodzaj, nigdy nazwę roli
   niestandardowej;
 - zmiana preferowanego języka (`customer_account.set_preferred_language`)
@@ -425,14 +431,8 @@ wysłany na podstawie zgody – czas wysłania. Poza tym wiersz się nie zmienia
 Dziennik audytu odnotowuje każde udzielenie i wycofanie tylko za pomocą kodów i identyfikatorów, nigdy z
 treścią.
 
-:::warning
-
-Przy anonimizacji konta jego zgody są usuwane razem z nim, a z nimi dowód, że zostały udzielone. Jeśli
-potrzebujesz tego dowodu dłużej, ustaw dłuższe *Okno przywracania usuniętego klienta (dni)*
-(`customers.deletion_retention_days`), zanim zaczniesz usuwać konta. Dłużej przechowywane są wtedy także wszystkie
-inne dane usuniętego konta, nie tylko zgody.
-
-:::
+Przy anonimizacji konta jego zgody trafiają do archiwum dowodów: zob.
+[Dowód po anonimizacji konta](#consent-proofs).
 
 **Osobna zgoda dla każdego kanału sprzedaży.** Zgoda udzielona w jednym sklepie nie pozwala na e-mail z innego.
 Link w e-mailu wycofuje zgodę dla kanału, z którego e-mail przyszedł, a lista na koncie klienta podaje sklep przy
@@ -503,6 +503,44 @@ od jednego z nich blokuje link wszystkim.
 | `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
 | `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
 
+### Dowód po anonimizacji konta {#consent-proofs}
+
+Sklep może musieć wykazać, że klient zgodził się na e-maile, także wtedy, gdy jego konta już nie ma. Przy
+anonimizacji konta każda jego zgoda zostaje jako dowód: wszystko, co było z nią zapisane, oraz adres e-mail
+klienta. Zgoda, której nikt nie wycofał, kończy się w tym momencie. Na podstawie dowodu nigdy nie jest wysyłany
+e-mail i żaden link go nie wycofuje.
+
+- **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód jest
+  przechowywany bez adresu i można go znaleźć tylko po zamówieniu. Klucz, który jest ustawiony, ale nie działa,
+  wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
+  `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
+  którego klucz przepadł, nie da się już odczytać.
+- **Dowód jest przechowywany przez sześć lat** od końca roku kalendarzowego, w którym zgoda się skończyła albo,
+  jeśli to później, wysłano na jej podstawie ostatni e-mail. Potem usuwa go codzienne zadanie. Zgoda, która
+  skończyła się w ostatnich godzinach roku, może być przechowywana o rok dłużej, bo w każdej strefie czasowej
+  rok kończy się w innym momencie. Zadanie działa niezależnie od tego, czy moduł `customers` jest włączony.
+- **Dowód to nadal dane osobowe.** Dopóki dowody nie zostaną usunięte, zanonimizowanego klienta, który zgodził
+  się na e-maile, można na ich podstawie zidentyfikować. Uwzględnij to w rejestrze czynności przetwarzania i w
+  polityce prywatności.
+- **Konta zanonimizowane, zanim zaczęto przechowywać dowody, nie mają ich.** Ich zgody zostały usunięte.
+
+**Aby znaleźć dowód**, otwórz **Dowody zgód na e-maile** z palety poleceń (⌘K lub Ctrl+K). Nie ma ich w menu
+bocznym. Szukaj po adresie e-mail klienta albo po numerze zamówienia, przy którym udzielono zgody, i wybierz
+powód. Nie ma listy ani eksportu, a adres nigdy nie jest pokazywany. Ekran ostrzega, gdy części adresów nie
+można odczytać skonfigurowanymi kluczami, bo wynik może być wtedy niepełny.
+
+- Uprawnienie to `communication_consent_proofs:read`. Po instalacji nie ma go żadna rola, więc nadaj je
+  świadomie; rola z pełnym dostępem (`*`) je ma. Administrator, który widzi tylko część klientów, na przykład
+  przedstawiciel handlowy, dostaje odmowę nawet z tym uprawnieniem.
+- Każde wyszukanie trafia do dziennika audytu jako `communication_consent_proof.lookup`: kto szukał, kiedy, z
+  jakiego powodu i które dowody znaleziono. To, co wpisano, nie jest zapisywane. Usunięcie dowodu to
+  `communication_consent_proof.expired`.
+
+| Metoda i ścieżka | Cel |
+| --- | --- |
+| `GET /api/v1/admin/communication-consent-proofs/search-options` | Czy można szukać po adresie (`byAddress`) i po numerze zamówienia (`byOrder`) |
+| `POST /api/v1/admin/communication-consent-proofs/lookup` | `{ by: 'address', address, reason }` albo `{ by: 'order', orderNumber, reason }`; najwyżej 100 dowodów, od zgody zakończonej najpóźniej, i dziesięć wyszukań na minutę dla każdego administratora. `reason` to `customer_request`, `complaint`, `authority_request` albo `legal_claim`. `422 COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE` bez klucza, `422 COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE` bez `orders`, `403 COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED` dla administratora, który widzi tylko część klientów, `429 COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY`, gdy trwa inne wyszukiwanie po adresie |
+
 ### Prośba o zgodę z innego modułu
 
 Zadeklaruj cel w haku `ctx.onBoot`, z `customer_accounts` w `dependencies` manifestu:
@@ -549,7 +587,8 @@ wcześniej się nie zmieniają. `resolveText` dostaje też
 ## Encje
 
 `CustomerAccount` (e-mail, passwordHash, organizationRoleId, preferredLanguage), `PasswordResetToken`,
-`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*).
+`CustomerCommunicationConsent` (jedna zgoda na określone e-maile; zob. *Zgody na e-maile*),
+`CustomerAccountValueChange` (wartości zastąpione jedną zmianą; zob. *Co zawiera dziennik audytu*).
 `organizationRoleId` wskazuje rolę konta w organizacji. Starsze, dwuwartościowe
 pole `role` (`organization_admin | regular_user`) jest nadal utrzymywane zgodnie
 z nią, dopóki platforma z niego nie zrezygnuje, i zostanie usunięte.

@@ -272,7 +272,7 @@ describe('TaskDetail — related Tasks (US5)', () => {
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${TASK_PATH}/relations/${OTHER_TASK_ID}`));
     expect(await within(section).findByText(en('related.empty'))).toBeInTheDocument();
     // The removed row's button is gone: focus rests on the section's heading (WCAG 2.4.3).
-    expect(within(section).getByRole('heading', { name: en('detail.related') })).toHaveFocus();
+    await waitFor(() => expect(within(section).getByRole('heading', { name: en('detail.related') })).toHaveFocus());
   });
 
   it('relates another Task through the picker', async () => {

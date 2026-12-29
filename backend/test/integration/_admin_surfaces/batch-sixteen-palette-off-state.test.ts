@@ -97,6 +97,7 @@ const SUBJECTS: readonly Subject[] = [
       'open-blocks',
       // Feature 163 — the brand screen, `/cms/brand`.
       'open-cms-brand',
+      'open-cms-footer',
       // Feature 169 (FR-023) — the contact form's recipients, on `/settings`.
       'open-contact-form-settings',
       'open-hooks',

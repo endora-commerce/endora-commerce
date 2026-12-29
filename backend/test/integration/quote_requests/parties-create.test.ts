@@ -145,11 +145,11 @@ describe('Quote request parties at create', () => {
   });
 
   describe('the operator’s create', () => {
-    it('applies the preset (the root) and stores the channel’s currency', async () => {
+    it('applies the preset (the branch itself, without a payer link — issue #3309) and stores the channel’s currency', async () => {
       const res = await adminCreate({ organizationId: ids.branch, customerAccountId: accounts.branch });
       expect(res.statusCode, res.body).toBe(201);
       const row = await stored((res.json() as { data: { id: string } }).data.id);
-      expect(row.payer_organization_id).toBe(ids.head);
+      expect(row.payer_organization_id).toBe(ids.branch);
       expect(row.payer_fixed_at).toBeNull();
       expect(row.currency).toBe(row.channel_currency);
     });
@@ -162,6 +162,9 @@ describe('Quote request parties at create', () => {
       const refused = await adminCreate({ organizationId: ids.branch, customerAccountId: accounts.branch, payerOrganizationId: ids.region });
       expect(refused.statusCode, refused.body).toBe(422);
       expect(errorOf(refused)).toMatchObject({ code: 'RFQ_PAYER_NOT_CANDIDATE', details: { code: 'not_candidate' } });
+      // Issue #3309 — nor is the head office, without a payer link.
+      const head = await adminCreate({ organizationId: ids.branch, customerAccountId: accounts.branch, payerOrganizationId: ids.head });
+      expect(errorOf(head)).toMatchObject({ code: 'RFQ_PAYER_NOT_CANDIDATE', details: { code: 'not_candidate' } });
     });
 
     it('refuses a branch with several payer links and no payer named (RFQ_PAYER_REQUIRED)', async () => {
@@ -201,16 +204,16 @@ describe('Quote request parties at create', () => {
       const submitted = await inject('POST', '/api/v1/quote-requests', as, { items: ITEMS });
       expect(submitted.statusCode, submitted.body).toBe(201);
       const first = (submitted.json() as { data: { id: string } }).data.id;
-      expect(await stored(first)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.head });
+      expect(await stored(first)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.branch });
 
       // The stored payer of the source does not carry over: the resubmit takes the preset now.
       // SQL on purpose: `change_parties` refuses this change (`stored_payer_valid`, FR-009 a) while
       // the preset is still a candidate, so no route can store a different payer on this draft.
-      await h.em().getConnection().execute(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [ids.branch, first]);
+      await h.em().getConnection().execute(`update "quote_requests" set "payer_organization_id" = ? where "id" = ?`, [ids.head, first]);
       const again = await inject('POST', `/api/v1/quote-requests/${first}/resubmit`, as, {});
       expect(again.statusCode, again.body).toBe(201);
       const second = (again.json() as { data: { id: string } }).data.id;
-      expect(await stored(second)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.head });
+      expect(await stored(second)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.branch });
     });
 
     it('submit on a branch with several payer links stores no payer (US1-13, US1-14)', async () => {
@@ -265,7 +268,7 @@ describe('Quote request parties at create', () => {
         const cloned = await inject('POST', url, as);
         expect(cloned.statusCode, `${url}: ${cloned.body}`).toBe(200);
         const id = (cloned.json() as { data: { quoteRequestId: string } }).data.quoteRequestId;
-        expect(await stored(id)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.head });
+        expect(await stored(id)).toMatchObject({ customer_account_id: accounts.branch, payer_organization_id: ids.branch });
       }
     });
   });
@@ -276,7 +279,7 @@ describe('Quote request parties at create', () => {
     expect(res.statusCode, res.body).toBe(201);
     const id = (res.json() as { data: { id: string } }).data.id;
     const before = await stored(id);
-    expect(before.payer_organization_id).toBe(ids.head);
+    expect(before.payer_organization_id).toBe(moved.id);
     await withSystemScope('199 parties create: the branch leaves the tree', () =>
       h.em().getConnection().execute(`update "organizations" set "parent_id" = null, "path" = ? where "id" = ?`, [`/${moved.id}/`, moved.id]),
     );

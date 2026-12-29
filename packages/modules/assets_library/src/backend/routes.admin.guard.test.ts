@@ -74,7 +74,7 @@ function unguardedAssetIdRoutes(routes: readonly RecordedRoute[]): string[] {
 }
 
 describe('requireVisibleAsset on every :id route (R-7)', () => {
-  it('guards each of the ten admin routes that take an asset id, after the permission gate', async () => {
+  it('guards each admin route that takes an asset id, after the permission gate', async () => {
     const routes = await recordRoutes();
     const idRoutes = routes.filter(takesAssetId).map((r) => `${r.method} ${r.url}`);
 
@@ -90,6 +90,11 @@ describe('requireVisibleAsset on every :id route (R-7)', () => {
         'POST /api/v1/admin/assets/:id/restore',
         'POST /api/v1/admin/assets/:id/move',
         'PATCH /api/v1/admin/assets/:id',
+        'GET /api/v1/admin/assets/:id/qr-code',
+        'POST /api/v1/admin/assets/:id/qr-code',
+        'GET /api/v1/admin/assets/:id/qr-code/image',
+        'POST /api/v1/admin/assets/:id/qr-code/check',
+        'GET /api/v1/admin/assets/:id/access-counts',
       ].sort(),
     );
     expect(unguardedAssetIdRoutes(routes)).toEqual([]);
