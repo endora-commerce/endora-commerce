@@ -20,15 +20,8 @@ import {
 } from '@endora-commerce/admin-kit/ui';
 import { ApiError, useDerivedKey, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { LocalizedTextFields, ModalDialog, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { errorMessage, workflowStatusLabel } from '../../lib/labels.js';
-
-/**
- * The languages a status is named in. They are the Admin UI's own two: the
- * backend resolves a status's name from the acting administrator's stored
- * language, which is one of these.
- */
-const NAME_LANGUAGES = ['en', 'pl'] as const;
 
 const KINDS: readonly OpportunityStageKind[] = ['open', 'won', 'lost'];
 
@@ -59,7 +52,11 @@ export interface StatusDialogProps {
   onClose: () => void;
 }
 
-/** Drop the languages left blank: the schema refuses an empty name. */
+/**
+ * Drop the languages left blank: the schema refuses an empty name. Every other
+ * language of the map is sent, the ones the form does not draw included, so a
+ * save keeps them: the server replaces the whole map.
+ */
 function cleanNames(names: Record<string, string>): Record<string, string> {
   return Object.fromEntries(
     Object.entries(names)
@@ -118,6 +115,9 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
   const [code, setCode] = useState(status?.code ?? '');
   const [defaultName, setDefaultName] = useState(status?.defaultName ?? '');
   const [names, setNames] = useState<Record<string, string>>({ ...(status?.name ?? {}) });
+  // Issue #2583 (owner ruling of 2026-12-15, superseding the Admin UI's own two languages): a
+  // field per language enabled on the Languages screen, then any other language the status holds.
+  const nameOffer = useTranslationLanguageOffer(Object.keys(status?.name ?? {}));
   const [kind, setKind] = useState<OpportunityStageKind>(status?.kind ?? 'open');
   // `specs/209-quote-led-crm/` FR-056 — `closed` (no outcome) is offered only in quote-led mode,
   // where a quote's progress uses it; a stage that already has it keeps showing it.
@@ -313,23 +313,16 @@ export function StatusDialog(props: StatusDialogProps): ReactNode {
           ) : null}
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          {NAME_LANGUAGES.map((language) => (
-            <div key={language} className="space-y-1">
-              <Label htmlFor={`${fieldId}-name-${language}`}>
-                {t(`workflow.field.name.${language}`)}
-              </Label>
-              <Input
-                id={`${fieldId}-name-${language}`}
-                value={names[language] ?? ''}
-                placeholder={defaultName}
-                onChange={(event): void =>
-                  setNames((previous) => ({ ...previous, [language]: event.target.value }))
-                }
-              />
-            </div>
-          ))}
-        </div>
+        <LocalizedTextFields
+          idBase={`${fieldId}-names`}
+          source="translationLanguages"
+          offer={nameOffer}
+          values={names}
+          maxLength={120}
+          hint={t('workflow.field.nameHint')}
+          fieldLabel={(language): string => t('workflow.field.nameIn', { language })}
+          onChange={(language, value): void => setNames((previous) => ({ ...previous, [language]: value }))}
+        />
 
         <div className="space-y-1">
           <Label htmlFor={`${fieldId}-kind`}>{t('workflow.field.kind')}</Label>
