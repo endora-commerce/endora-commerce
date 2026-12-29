@@ -1,7 +1,7 @@
 import { useId, type ReactNode, type Ref } from 'react';
 import { Checkbox, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { ImmediateBadge } from '@endora-commerce/admin-kit/components';
+import { ImmediateBadge, LocalizedTextFields, type ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
 import type { DerivedKeyField } from '@endora-commerce/admin-kit/lib';
 import type {
   CustomFieldAdminAccess,
@@ -16,7 +16,7 @@ import type {
 import { ADMIN_ACCESS_LEVELS, adminAccessAllowed, hasOptions, type OptionIssues } from '../lib/definition-draft.js';
 import { DefinitionBehaviourFields, type DefinitionBehaviourValue } from './DefinitionBehaviourFields.js';
 import { DefinitionOptionsEditor, type CarryDriftGuard } from './DefinitionOptionsEditor.js';
-import { LABEL_LANGUAGES, useLanguageName } from './localized-label.js';
+import { offerFor, withText } from './localized-label.js';
 
 export const VALUE_TYPES: readonly CustomFieldValueType[] = [
   'text',
@@ -34,7 +34,7 @@ export interface DefinitionFormValue {
   key: string;
   valueType: CustomFieldValueType;
   labelDefault: string;
-  /** One text per label language; an empty one is not stored. */
+  /** One text per translation language, one switched off since included; an empty one is not stored. */
   labels: Record<string, string>;
   required: boolean;
   audience: CustomFieldAudience;
@@ -64,6 +64,8 @@ interface CommonProps {
   entityTypeInfo: CustomFieldEntityTypeInfo;
   /** The entity-types list: the record types a field can be created for, and how a carry target is named. */
   entityTypes: readonly CustomFieldEntityTypeInfo[];
+  /** The enabled translation languages; each label adds the ones it is stored in (issue #2599). */
+  languageOffer: ContentLanguageOffer;
   errors: DefinitionFormErrors;
   busy: boolean;
   /** A refused save's carry sentence (R16), said beside the carry options. */
@@ -101,7 +103,7 @@ export type DefinitionFormProps = CommonProps &
  *
  * 1. **Definition** — record type, key and type: offered on create, shown as
  *    fixed text on edit.
- * 2. **Labels** — the default label and one per label language.
+ * 2. **Labels** — the default label and one per enabled translation language.
  * 3. **Options** (choice types) — a local draft list on create, sent with the
  *    field; saved one action at a time on edit, under *Applies immediately*.
  * 4. **Rules** — required (with its notice on edit), who can see the value and
@@ -116,7 +118,6 @@ export type DefinitionFormProps = CommonProps &
 export function DefinitionForm(props: DefinitionFormProps): ReactNode {
   const { value, onChange, entityTypeInfo, entityTypes, errors, busy, carryError, carryErrorRef } = props;
   const t = useTranslation('custom_fields');
-  const languageName = useLanguageName();
   const id = useId();
   const editing = props.mode === 'edit';
   const errorId = (field: string): string => `${id}-${field}-error`;
@@ -218,7 +219,7 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
         )}
       </section>
 
-      <fieldset className="space-y-2">
+      <fieldset className="space-y-4">
         <legend className="text-sm font-semibold">{t('customFields.editor.section.labels')}</legend>
         <div className="space-y-1">
           <Label htmlFor={`${id}-default`}>{t('customFields.editor.labelDefault')}</Label>
@@ -238,21 +239,15 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
             </p>
           ) : null}
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {LABEL_LANGUAGES.map((language) => (
-            <div key={language} className="min-w-0 space-y-1">
-              <Label htmlFor={`${id}-label-${language}`}>
-                {t('customFields.editor.labelIn', { language: languageName(language) })}
-              </Label>
-              <Input
-                id={`${id}-label-${language}`}
-                value={value.labels[language] ?? ''}
-                disabled={busy}
-                onChange={(event): void => onChange({ labels: { ...value.labels, [language]: event.target.value } })}
-              />
-            </div>
-          ))}
-        </div>
+        <LocalizedTextFields
+          idBase={`${id}-label`}
+          offer={offerFor(props.languageOffer, editing ? Object.keys(props.definition.label) : [])}
+          source="translationLanguages"
+          values={value.labels}
+          onChange={(language, text): void => onChange({ labels: withText(value.labels, language, text) })}
+          fieldLabel={(language): string => t('customFields.editor.labelIn', { language })}
+          disabled={busy}
+        />
       </fieldset>
 
       {hasOptions(editing ? props.definition.valueType : value.valueType) ? (
@@ -276,6 +271,7 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
           {props.mode === 'edit' ? (
             <DefinitionOptionsEditor
               definition={props.definition}
+              languageOffer={props.languageOffer}
               onChanged={props.onOptionsChanged}
               disabled={busy}
               {...(props.carryGuard ? { carryGuard: props.carryGuard } : {})}
@@ -285,6 +281,7 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
               mode="draft"
               valueType={value.valueType}
               options={value.options}
+              languageOffer={props.languageOffer}
               onChange={(options): void => onChange({ options })}
               errors={errors.optionRows ?? {}}
               disabled={busy}

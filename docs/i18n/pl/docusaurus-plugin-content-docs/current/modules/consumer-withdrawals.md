@@ -28,6 +28,17 @@ przyczyny. Ta strona mówi, co platforma robi sama, a co należy do sklepu. Opis
 
 ## Co robi sklep {#what-the-shop-does}
 
+### Oznacza produkty, które można zwrócić {#returnable-products}
+
+**Produkt nie podlega zwrotowi, dopóki tego nie ustawisz, a konsument może odstąpić od umowy tylko w zakresie produktów,
+które można zwrócić.** Gdy w zamówieniu nie ma żadnego, ani strona zamówienia, ani e-mail z potwierdzeniem nie proponują
+odstąpienia. Zanim otworzysz sklep dla konsumentów:
+
+1. Na liście produktów zaznacz produkty i wybierz **Edycja masowa → Podlega zwrotowi → Tak — podlega zwrotowi**.
+2. Pomiń tylko produkty, przy których prawo nie daje odstąpienia, na przykład towar wykonany na zamówienie klienta.
+
+Zamówienie zachowuje ustawienie, które produkty miały w chwili jego złożenia. Późniejsza zmiana go nie obejmie.
+
 ### Sprawdza odstąpienie wysłane po 14 dniach {#late-withdrawal}
 
 Platforma nie zna dnia dostawy. Liczy 14 dni od dnia, w którym oznaczono zamówienie jako zrealizowane, i przyjmuje
@@ -79,6 +90,8 @@ Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
   platforma nie zna dnia dostawy, i nie jest obietnicą dla klienta.
 - Nadal przekazuj klientom ustawowe pouczenie o prawie odstąpienia i wzór formularza odstąpienia, także w
   potwierdzeniu zamówienia. Funkcja w sklepie ich nie zastępuje.
+- Podaj klientom adres, na który mają odesłać towar. Platforma go nie zna: dodaj go do e-maila *Przyjęcie odstąpienia od umowy* w
+  **Wiadomości → Maile transakcyjne**.
 
 ## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
 

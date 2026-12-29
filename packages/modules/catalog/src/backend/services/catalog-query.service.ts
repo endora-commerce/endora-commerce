@@ -45,6 +45,12 @@ import {
   type SqlExpression,
 } from './effective-value.sql.js';
 import { gatheredProductsCondition } from './gathered-products.sql.js';
+import type { ListingRatingReads } from './listing-rating-source-registry.js';
+import {
+  ratingOrderedPageSql,
+  unratedCondition,
+  type RatingOrderedRow,
+} from './rating-ordered-page.sql.js';
 import { nameOrderedPageSql, type NameOrderedRow } from './name-ordered-page.sql.js';
 import { textSearchPageCondition } from './text-search-page.sql.js';
 import {
@@ -76,6 +82,7 @@ import {
   normaliseAmount,
   effectiveAudience,
   isPriceSort,
+  type ListingRatedProducts,
   isProductVisibleTo,
   listingPriceChannelContext,
   resolveScopeLanguage,
@@ -263,6 +270,11 @@ export interface CatalogQueryContext {
    * refusal never depends on a caller remembering to ask.
    */
   pageDisplayMode?: DisplayMode | undefined;
+  /**
+   * Issue #2678 — the rated products `sort=-rating` orders by, resolved once by `listProducts` and
+   * travelling with the context to every statement of the page. Set there and nowhere else.
+   */
+  ratedProducts?: ListingRatedProducts | undefined;
 }
 
 /**
@@ -505,7 +517,26 @@ interface PriceWalkScope {
  * The cursor a listing that pages by a keyset issues. Opaque to every caller,
  * and **shaped by the ordering it was issued under** — see `#keysetFor`.
  */
-type ListingKeysetCursor = { createdAt: string; id: string } | { name: string; id: string };
+type ListingKeysetCursor =
+  | { createdAt: string; id: string }
+  | { name: string; id: string }
+  /**
+   * Issue #2678 — the rating ordering's two parts: a rated product by its score, and after them a
+   * product without a rating by its place in the default order.
+   */
+  | { rating: string; id: string }
+  | { unratedCreatedAt: string; id: string };
+
+/** Issue #2678 — the next rated products of a listing in the rating order. */
+interface RatedPart {
+  /** Their scores by id, in the order the listing shows them. */
+  scores: ReadonlyMap<string, string>;
+  /** Narrows the default order's statement to the products that come after all of them. */
+  others: ListingCondition;
+}
+
+/** A score as a cursor of the rating ordering carries it. */
+const RATING_CURSOR_RE = /^\d{1,15}$/;
 
 /**
  * A keyset: how to name the last row of a chunk, and how to ask for the rows
@@ -516,11 +547,13 @@ interface ListingKeyset {
    * The cursor payload for a row a chunk ended on. Under a name ordering it
    * carries the row's **effective** name (feature 163, D6), which `nameOf`
    * answers — the value the statement sorted on, by the parity of
-   * `effectiveTextSql` with #384's walk.
+   * `effectiveTextSql` with #384's walk. Under the rating ordering `nameOf` answers the score.
    */
   of(product: Product, nameOf: (productId: string) => string | undefined): ListingKeysetCursor;
   /** Whether {@link of} needs the effective name. */
   readonly byName: boolean;
+  /** Issue #2678 — whether {@link of} needs the score, which the page's own statement answered. */
+  readonly byRating?: boolean;
   /**
    * The decoded cursor, or `null` when it was issued under another ordering.
    * Discarding it is the existing behaviour for a cursor that does not parse,
@@ -654,7 +687,7 @@ const isStatementTimeout = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '57014';
 
 /** `changedSince` for a statement that finds its products by itself; the listing's `where` states it too. */
-const changedSinceCondition = ({ changedSince }: ListProductsParams): ListingCondition[] =>
+const changedSinceCondition = ({ changedSince }: Pick<ListProductsParams, 'changedSince'>): ListingCondition[] =>
   changedSince
     ? [{ sql: (alias) => `${alias}.updated_at > ?::timestamptz`, params: [new Date(changedSince).toISOString()] }]
     : [];
@@ -785,7 +818,14 @@ export class CatalogQueryService {
      * content rather than content the operator may have switched off.
      */
     private readonly isPageBuilderPresent?: () => boolean,
+    /** Issue #2678 — the source of the rating order. Optional: without it no listing offers one. */
+    private readonly ratings?: ListingRatingReads,
   ) {}
+
+  /** Issue #2678 — whether this request's listings may be ordered by rating (`capabilities.ratingOrdering`). */
+  async offersRatingOrder(ctx: Pick<CatalogQueryContext, 'resolvedChannel'>): Promise<boolean> {
+    return (await this.ratings?.offered(ctx.resolvedChannel.id)) ?? false;
+  }
 
   #requireCursorSeal(): CatalogCursorSeal {
     if (!this.cursorSeal) {
@@ -1213,6 +1253,16 @@ export class CatalogQueryService {
     // price path would read first is read (review 2, finding 7).
     const priceCursor = isPriceSort(params.sort) && params.cursor ? this.#priceCursor(params.cursor, ctx) : null;
     if (priceCursor?.stream === 'unordered') return this.#listUnordered(params, ctx, priceCursor.cursor);
+    // Issue #2678 — where the shop offers no rating order (no module that rates products, or the channel
+    // shows no ratings) the listing is the default one: a kept address goes on answering products.
+    if (params.sort === '-rating') {
+      const ratedProducts = await this.ratings?.ratedProducts({
+        channelId: ctx.resolvedChannel.id,
+        languageCode: this.#availabilityScope(ctx).languageCode,
+      });
+      if (ratedProducts) ctx = { ...ctx, ratedProducts };
+      else params = { ...params, sort: undefined };
+    }
     const em = this.emFactory();
     const channel = ctx.resolvedChannel;
 
@@ -1301,6 +1351,23 @@ export class CatalogQueryService {
         ? await this.#nameOrderedPage(em, params, ctx, narrowing, filters, decodedCursor)
         : null;
 
+    // Issue #2678 — the rating order: the rated products first, by a statement of their own. The rest
+    // of the page is the default order's statement below, over the products without a rating.
+    const best =
+      ctx.ratedProducts === undefined
+        ? null
+        : await this.#ratedPart(em, params, ctx, narrowing, filters, decodedCursor, params.limit + 1);
+    if (best !== null) narrowing.push(best.others);
+    const missing = params.limit + 1 - (best?.scores.size ?? 0);
+    const newestAfter =
+      decodedCursor === null
+        ? undefined
+        : 'createdAt' in decodedCursor
+          ? decodedCursor.createdAt
+          : 'unratedCreatedAt' in decodedCursor
+            ? decodedCursor.unratedCreatedAt
+            : undefined;
+
     // A text search inside a category, in the default order, finds its page's products first (issue
     // #3552). Over a whole channel it does not: the statement below walks the products newest first
     // and stops once the page is full, where finding every match first reads the names of the whole
@@ -1313,10 +1380,10 @@ export class CatalogQueryService {
             availability,
             narrowing: [...narrowed, ...changedSinceCondition(params)],
             filters: filters.conditions,
-            ...(decodedCursor !== null && 'createdAt' in decodedCursor
-              ? { after: { createdAt: new Date(decodedCursor.createdAt).toISOString(), id: decodedCursor.id } }
+            ...(decodedCursor !== null && newestAfter !== undefined
+              ? { after: { createdAt: new Date(newestAfter).toISOString(), id: decodedCursor.id } }
               : {}),
-            limit: params.limit + 1,
+            limit: missing,
           })
         : null;
 
@@ -1331,7 +1398,7 @@ export class CatalogQueryService {
             ...[...narrowing, ...filters.conditions].map((c) => ({ [raw(c.sql, c.params)]: [] })),
           ],
         },
-        { limit: params.limit + 1, orderBy: keyset.orderBy() },
+        { limit: missing, orderBy: keyset.orderBy() },
       );
 
     // Over-fetch by one to detect hasMore — one more **matching** row, which is
@@ -1352,15 +1419,17 @@ export class CatalogQueryService {
     // statement stops at `limit + 1` rows, which is what that form is for (issue #2845). A text
     // search is under the same limit: it reads every product it may match, and it is asked of the
     // database by every visitor at once when the search index is down (issue #3552).
-    const products =
+    const listed =
       named !== null
         ? named.products
+        : missing <= 0
+        ? []
         : found !== null
         ? await this.#listingRead(em, (tx) =>
             tx.find(
               Product,
               { $and: [where, { [raw(found.sql, found.params)]: [] }] },
-              { limit: params.limit + 1, orderBy: keyset.orderBy() },
+              { limit: missing, orderBy: keyset.orderBy() },
             ),
             { compile: false },
           )
@@ -1374,14 +1443,18 @@ export class CatalogQueryService {
             ),
           );
 
-    const hasMore = named?.hasMore ?? products.length > params.limit;
+    // What follows the page is decided on the rated products named, not on those read: one deleted
+    // between the two statements makes the page shorter and never ends the listing.
+    const hasMore = named?.hasMore ?? (best?.scores.size ?? 0) + listed.length > params.limit;
+    const products =
+      best === null ? listed : [...(await this.#productsInOrder(em, [...best.scores.keys()])), ...listed];
     const page = named === null && hasMore ? products.slice(0, params.limit) : products;
     const lastOfPage = page[page.length - 1];
     const nextCursor =
       named !== null
         ? named.cursor && encodeObjectCursor(named.cursor)
         : hasMore && lastOfPage
-          ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx)))
+          ? encodeObjectCursor(keyset.of(lastOfPage, await this.#cursorNames(em, keyset, [lastOfPage], ctx, best?.scores)))
           : null;
 
     // The availability and attribute predicates once more, over the rows the
@@ -2178,6 +2251,8 @@ export class CatalogQueryService {
     let bound = false;
     /** The matches after the first chunk, in the page's order, and how many of them are read. */
     let ahead: { ids: string[]; read: number } | null = null;
+    /** Issue #2678 — the scores of the rated products read, for the cursor. */
+    const scores = new Map<string, string>();
 
     const collected: Product[] = [];
     const prices = new Map<string, ListingPriceDetail>();
@@ -2195,27 +2270,46 @@ export class CatalogQueryService {
       const narrowing = this.#narrowingFor(categoryIds, scope.availability);
       // The category names nothing a storefront may browse.
       if (narrowing === null) break;
-      const matching = () => ({
+      const matching = (others?: ListingCondition) => ({
         $and: [
           where,
           ...(cursor ? [keyset.after(cursor)] : []),
-          ...[...narrowing, ...filters.conditions, ...(walk.stored ? [walk.stored] : [])].map((c) => ({
+          ...[...narrowing, ...filters.conditions, ...(walk.stored ? [walk.stored] : []), ...(others ? [others] : [])].map((c) => ({
             [raw(c.sql, c.params)]: [],
           })),
         ],
       });
       let rows: Product[];
       let ended: boolean;
+      /** Issue #2678 — under the rating order, the next rated products: they come before the others. */
+      const nextRated = async (limit: number): Promise<RatedPart | null> => {
+        if (ctx.ratedProducts === undefined) return null;
+        const [available, ...rest] = narrowing;
+        const part = await this.#ratedPart(
+          em, params, ctx, [available, ...rest, ...(walk.stored ? [walk.stored] : [])], filters, cursor, limit,
+        );
+        for (const [id, score] of part.scores) scores.set(id, score);
+        return part;
+      };
       if (walk.stored === undefined || spent === 0) {
-        rows = await em.find(Product, matching(), { limit: chunkSize, orderBy: keyset.orderBy() });
-        ended = rows.length < chunkSize;
+        const best = await nextRated(chunkSize);
+        const missing = chunkSize - (best?.scores.size ?? 0);
+        const others =
+          missing === 0 ? [] : await em.find(Product, matching(best?.others), { limit: missing, orderBy: keyset.orderBy() });
+        rows = best === null ? others : [...(await this.#productsInOrder(em, [...best.scores.keys()])), ...others];
+        ended = others.length < missing;
       } else {
         if (ahead === null) {
+          const best = await nextRated(STORED_PRICE_READ_AHEAD);
+          const missing = STORED_PRICE_READ_AHEAD - (best?.scores.size ?? 0);
           try {
-            const named = await this.#underListingTimeLimit(em, (tx) =>
-              tx.find(Product, matching(), { fields: ['id'], limit: STORED_PRICE_READ_AHEAD, orderBy: keyset.orderBy() }),
-            );
-            ahead = { ids: named.map((p) => p.id), read: 0 };
+            const named =
+              missing === 0
+                ? []
+                : await this.#underListingTimeLimit(em, (tx) =>
+                    tx.find(Product, matching(best?.others), { fields: ['id'], limit: missing, orderBy: keyset.orderBy() }),
+                  );
+            ahead = { ids: [...(best?.scores.keys() ?? []), ...named.map((p) => p.id)], read: 0 };
           } catch (error) {
             rethrowIfModuleDisabled(error);
             if (!isStatementTimeout(error)) throw error;
@@ -2225,8 +2319,7 @@ export class CatalogQueryService {
         }
         const ids = ahead.ids.slice(ahead.read, ahead.read + chunkSize);
         ahead.read += ids.length;
-        const byId = new Map((await em.find(Product, { id: { $in: ids } })).map((p) => [p.id, p]));
-        rows = ids.flatMap((id) => byId.get(id) ?? []);
+        rows = await this.#productsInOrder(em, ids);
         ended = ahead.read >= ahead.ids.length;
         if (ended && ahead.ids.length === STORED_PRICE_READ_AHEAD) bound = true;
       }
@@ -2237,7 +2330,7 @@ export class CatalogQueryService {
         continue;
       }
       const lastRow = rows[rows.length - 1]!;
-      cursor = keyset.of(lastRow, await this.#cursorNames(em, keyset, [lastRow], ctx));
+      cursor = keyset.of(lastRow, await this.#cursorNames(em, keyset, [lastRow], ctx, scores));
 
       const visibleIds = await this.#availableAmong(em, rows, scope.availability, true);
       const passing = await filters.passes(em, rows);
@@ -2281,7 +2374,7 @@ export class CatalogQueryService {
     const page = collected.slice(0, params.limit);
     const last = page[page.length - 1];
     const resumeAt =
-      full && last ? keyset.of(last, await this.#cursorNames(em, keyset, [last], ctx)) : bound ? cursor : null;
+      full && last ? keyset.of(last, await this.#cursorNames(em, keyset, [last], ctx, scores)) : bound ? cursor : null;
     const hasMore = resumeAt !== null;
     const nextCursor = resumeAt === null ? null : walk.cursorOf(resumeAt);
     const cardReads = await this.#listingCardReadsFor(em, page, ctx);
@@ -3756,6 +3849,30 @@ export class CatalogQueryService {
         orderBy: () => [{ [raw((alias: string) => name.sql(alias), name.params)]: direction }, { id: direction }],
       };
     }
+    if (sort === '-rating' && ctx.ratedProducts !== undefined) {
+      return {
+        byName: false,
+        byRating: true,
+        of: (product, scoreOf) => {
+          const rating = scoreOf(product.id);
+          return rating === undefined
+            ? { unratedCreatedAt: product.createdAt.toISOString(), id: product.id }
+            : { rating, id: product.id };
+        },
+        parse: (decoded) => {
+          if (!isRecord(decoded) || !isUuidText(decoded['id'])) return null;
+          const { id, rating, unratedCreatedAt } = decoded;
+          if (typeof rating === 'string' && RATING_CURSOR_RE.test(rating)) return { rating, id };
+          return typeof unratedCreatedAt === 'string' && !Number.isNaN(new Date(unratedCreatedAt).getTime())
+            ? { unratedCreatedAt, id }
+            : null;
+        },
+        // The order of the products without a rating: `#ratedPart` reads the others.
+        after: (cursor) =>
+          'unratedCreatedAt' in cursor ? afterKeysetCursor({ createdAt: cursor.unratedCreatedAt, id: cursor.id }, '$lt') : {},
+        orderBy: () => ({ createdAt: 'desc', id: 'desc' }),
+      };
+    }
     // The default ordering is `createdAt desc, id desc`, in every sort that
     // reaches here.
     return {
@@ -3829,6 +3946,50 @@ export class CatalogQueryService {
   }
 
   /**
+   * Issue #2678 — the rated products of one page or chunk in the rating order, up to `limit`, named by
+   * {@link ratingOrderedPageSql}. A walk that has come to the products without a rating reads none.
+   */
+  async #ratedPart(
+    em: EntityManager,
+    params: Pick<ListProductsParams, 'categorySlug' | 'changedSince'>,
+    ctx: CatalogQueryContext,
+    [availability, ...narrowing]: [AvailabilityCondition, ...ListingCondition[]],
+    filters: ListingFilters,
+    after: ListingKeysetCursor | null,
+    limit: number,
+  ): Promise<RatedPart> {
+    const rated = ctx.ratedProducts!;
+    const others = unratedCondition(rated);
+    if (after !== null && 'unratedCreatedAt' in after) return { scores: new Map(), others };
+    // `#narrowingFor` puts the category right after the availability.
+    const category = params.categorySlug ? narrowing.shift() : undefined;
+    const statement = ratingOrderedPageSql({
+      availability,
+      narrowing: [
+        ...narrowing,
+        ...(filters.conditions.length > 0 && !params.categorySlug ? [this.#channelProducts(ctx)] : []),
+        ...changedSinceCondition(params),
+      ],
+      category,
+      filters: filters.conditions,
+      rated,
+      ...(after !== null && 'rating' in after ? { after } : {}),
+      limit,
+    });
+    const rows = await this.#listingRead(em, (tx) => tx.execute<RatingOrderedRow[]>(statement.sql, statement.params), {
+      compile: false,
+    });
+    return { scores: new Map(rows.map((row) => [row.id, row.rating])), others };
+  }
+
+  /** The products of `ids` in that order, without those deleted since they were named. */
+  async #productsInOrder(em: EntityManager, ids: readonly string[]): Promise<Product[]> {
+    if (ids.length === 0) return [];
+    const byId = new Map((await em.find(Product, { id: { $in: [...ids] } })).map((p) => [p.id, p]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  }
+
+  /**
    * Feature 163 (FR-017 b) — the effective Name a card shows at the request's
    * (channel, language), as SQL: the value the listing searches and sorts on.
    * The same two language chains `toSummary` uses (`#overrideContext` and
@@ -3854,7 +4015,9 @@ export class CatalogQueryService {
     keyset: ListingKeyset,
     products: readonly Product[],
     ctx: CatalogQueryContext,
+    scores?: ReadonlyMap<string, string>,
   ): Promise<(productId: string) => string | undefined> {
+    if (keyset.byRating) return (id) => scores?.get(id);
     if (!keyset.byName || products.length === 0) return () => undefined;
     const name = this.#effectiveNameExpr(ctx);
     const rows = await em.execute<Array<{ id: string; name: string | null }>>(

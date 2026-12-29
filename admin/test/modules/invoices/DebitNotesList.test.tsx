@@ -56,13 +56,13 @@ const KEYS = [
   'invoiceTabs.debitNotes',
 ];
 
-function mount(): void {
+function mount(present = ['invoices', 'returns', 'orders']): void {
   renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/invoices/debit-notes']}>
         <DebitNotesList />
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['invoices', 'returns', 'orders'] }) },
+      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present }) },
     ),
     { ...passthroughBundle('invoices', KEYS), ...passthroughBundle('core', ['invoiceTabs.invoices', 'invoiceTabs.templates']) },
   );
@@ -82,6 +82,13 @@ describe('DebitNotesList (#2787, PR 3)', () => {
     const download = screen.getByRole('link', { name: /debitNotes\.download/ });
     expect(download.getAttribute('href')).toMatch(new RegExp(`/api/v1/admin/debit-notes/${NOTE.id}/pdf$`));
     await expectNoAxeViolations(document.body);
+  });
+
+  it('names the return without a link while the returns module is off', async () => {
+    mount(['invoices', 'orders']);
+    expect(await screen.findByText('RMA-7')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'RMA-7' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'ORD-2787' })).toBeTruthy();
   });
 
   it('says there are no notes yet', async () => {

@@ -1,8 +1,8 @@
 import {
   FORM_LAYOUT_TEXT_LIMITS,
+  LANGUAGE_FALLBACK,
   OPERATOR_KINDS,
   SLOT_OPERATOR_KINDS,
-  SUPPORTED_LANGUAGES,
   type EffectiveText,
   type FieldDeclaration,
   type FieldOverrideKind,
@@ -140,13 +140,13 @@ export function validateOperatorLayout(
       refused.add(kind);
     }
 
-    // Texts (FR-092): every supported language, each within its budget.
+    // Texts (FR-092, issue #2599): the fallback language always, any other as the
+    // operator likes, and each within its budget.
     for (const { kind, input: property } of TEXT_KINDS) {
       const text = input[property];
       if (text === undefined || refused.has(kind)) continue;
-      const missing = SUPPORTED_LANGUAGES.some((language) => (text[language] ?? '').trim().length === 0);
-      if (missing) details.push({ path: at(kind), code: 'language-missing' });
-      else if (SUPPORTED_LANGUAGES.some((language) => [...text[language]!].length > FORM_LAYOUT_TEXT_LIMITS[kind])) details.push({ path: at(kind), code: 'too-long' });
+      if ((text[LANGUAGE_FALLBACK] ?? '').trim().length === 0) details.push({ path: at(kind), code: 'language-missing' });
+      else if (Object.values(text).some((value) => [...value].length > FORM_LAYOUT_TEXT_LIMITS[kind])) details.push({ path: at(kind), code: 'too-long' });
     }
 
     // Position: an anchor on a core key the form shows, else a declared section.

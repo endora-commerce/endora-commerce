@@ -99,6 +99,9 @@ Wycofany element ma w bloku dokumentacji jeden z dwóch tagów:
 @deprecated since 0.113.0; no replacement: <reason>.
 ```
 
+Znacznik może też stać przy jednym parametrze metody portu. Przestań wtedy podawać ten argument, a
+metodę wywołuj dalej: znika tylko parametr, w późniejszym wydaniu.
+
 Wersja to wydanie, w którym wycofanie się ukazało. Edytor przekreśla symbol, build nakładki
 instancji zgłasza każde użycie jako ostrzeżenie, a changeset w informacjach o wydaniu podaje stare
 wywołanie i nowe. Usunięcie przychodzi w późniejszym wydaniu, nigdy w tym samym.

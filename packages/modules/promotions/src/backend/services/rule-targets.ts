@@ -1,3 +1,4 @@
+import { isUuidShape } from '@endora-commerce/contracts';
 import type {
   CatalogCategoryReadPort,
   CustomerGroupReadPort,
@@ -15,7 +16,7 @@ const ORGANIZATION_LIMIT = 200;
 export interface RuleTargetSources {
   readonly salesChannels: Pick<SalesChannelResolutionPort, 'listAll'>;
   readonly customerGroups: Pick<CustomerGroupReadPort, 'listAll'>;
-  readonly organizations: Pick<OrganizationDetailsPort, 'searchByName'>;
+  readonly organizations: Pick<OrganizationDetailsPort, 'searchByName' | 'findByIds'>;
   readonly categories: Pick<CatalogCategoryReadPort, 'listAll'>;
   /** `null` while `payment_methods` is off or not installed: its picker is empty then. */
   readonly paymentMethods: () => Pick<PaymentMethodReadPort, 'listActive'> | null;
@@ -57,16 +58,24 @@ export function createRuleTargets(sources: RuleTargetSources): Required<Promotio
     code: row.code,
     name: labelOf(row.name),
   });
+  /** The live ones among `ids` that the caller reaches; the others are absent, whatever the reason. */
+  const organizationsNamed = async (ids: readonly string[]) => {
+    const reaches = await orgScopeTest(orgConstraintFor());
+    return (await sources.organizations.findByIds(ids.filter((id) => isUuidShape(id)))).filter(
+      (row) => row.deletedAt === null && reaches(row.id),
+    );
+  };
   return {
     salesChannels: async () => (await sources.salesChannels.listAll()).map(named),
     customerGroups: async () =>
       (await sources.customerGroups.listAll()).map(({ id, code, name }) => ({ id, code, name })),
-    organizations: async () =>
-      (
-        await organizationsInReach(
-          (limit) => sources.organizations.searchByName('', limit, { liveOnly: true }),
-          ORGANIZATION_LIMIT,
-        )
+    organizations: async ({ search = '', ids } = {}) =>
+      (ids === undefined
+        ? await organizationsInReach(
+            (limit) => sources.organizations.searchByName(search.trim(), limit, { liveOnly: true }),
+            ORGANIZATION_LIMIT,
+          )
+        : await organizationsNamed(ids)
       ).map(({ id, name, taxId }) => ({ id, name, taxId: taxId ?? null })),
     categories: async () =>
       (await sources.categories.listAll({ liveOnly: true })).map((category) => ({

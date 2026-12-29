@@ -23,7 +23,7 @@
 import { z } from 'zod';
 import { PermissionRequirementSchema, RecordTabDeclarationSchema, type AdminComponentFactory } from './admin-contributions.js';
 import type { ModuleOrigin } from './modules.js';
-import { SUPPORTED_LANGUAGES } from './platform-language.js';
+import { TranslationLanguageSchema } from './platform-language.js';
 
 // ---------------------------------------------------------------------------
 // Identifier patterns
@@ -1500,12 +1500,13 @@ export type FormLayoutOverrideInvalidDetail = z.infer<typeof FormLayoutOverrideI
 export const FORM_LAYOUT_TEXT_LIMITS = { label: 200, help: 280, placeholder: 200 } as const;
 
 /**
- * One operator text: an entry per supported admin language. A language the
- * platform does not ship is refused by the schema; a missing one is the
- * Command's `language-missing`, and a long one its `too-long`, so the screen
- * gets each on its field.
+ * One operator text: an entry per translation language (issue #2599). The
+ * schema checks the form of the code only — a language switched off since keeps
+ * its text, so whether one is enabled refuses nothing. A missing text in
+ * `LANGUAGE_FALLBACK` is the Command's `language-missing`, and a long one in any
+ * language its `too-long`, so the screen gets each on its field.
  */
-const OperatorTextSchema = z.partialRecord(z.enum(SUPPORTED_LANGUAGES), z.string().max(2000));
+const OperatorTextSchema = z.record(TranslationLanguageSchema, z.string().max(2000));
 
 const OperatorPositionSchema = z
   .strictObject({

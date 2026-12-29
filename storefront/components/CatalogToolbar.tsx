@@ -62,6 +62,8 @@ export function CatalogToolbar(props: {
    * ordering rather than at a help page.
    */
   priceControlsActive: boolean;
+  /** Issue #2678 — whether this page may be ordered by rating, as the server answered it. Without it no option is offered. */
+  ratingOrdering?: boolean;
   /** Feature 044 / US2 — mobile Filters trigger rendered at the toolbar start. */
   filtersSlot?: ReactNode;
 }): ReactNode {
@@ -137,7 +139,8 @@ export function CatalogToolbar(props: {
         <select
           className="industria-select"
           name="sort"
-          value={props.sort}
+          // An ordering the page does not offer was not applied: the listing is in its default one.
+          value={props.sort === '-rating' && !props.ratingOrdering ? 'relevance' : props.sort}
           onChange={onSortChange}
           aria-label={t('commerce.listing.sort.label')}
         >
@@ -153,6 +156,11 @@ export function CatalogToolbar(props: {
           {props.priceOrdering ? (
             <option key="-price" value="-price">
               {t('catalog.sort.priceDesc')}
+            </option>
+          ) : null}
+          {props.ratingOrdering ? (
+            <option key="-rating" value="-rating">
+              {t('catalog.sort.ratingDesc')}
             </option>
           ) : null}
         </select>

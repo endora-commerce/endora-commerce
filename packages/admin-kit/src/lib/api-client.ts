@@ -30,10 +30,16 @@ export interface ApiClientOptions {
 export class ApiError extends Error {
   readonly status: number;
   readonly envelope: ErrorEnvelope;
-  constructor(status: number, envelope: ErrorEnvelope) {
+  /**
+   * The refused response's headers (issue #3742) — `Retry-After` on a `429` says when to ask
+   * again. Empty for an error built without a response.
+   */
+  readonly headers: Headers;
+  constructor(status: number, envelope: ErrorEnvelope, headers?: Headers) {
     super(`${envelope.error.code}: ${envelope.error.message}`);
     this.status = status;
     this.envelope = envelope;
+    this.headers = headers ?? new Headers();
     this.name = 'ApiError';
   }
 }
@@ -53,11 +59,13 @@ export interface ApiClient {
 async function apiErrorOf(response: Response): Promise<ApiError> {
   const envelope = (await response.json().catch(() => null)) as ErrorEnvelope | null;
   if (envelope && 'error' in envelope) {
-    return new ApiError(response.status, envelope);
+    return new ApiError(response.status, envelope, response.headers);
   }
-  return new ApiError(response.status, {
-    error: { code: 'INTERNAL', message: `HTTP ${response.status}` },
-  });
+  return new ApiError(
+    response.status,
+    { error: { code: 'INTERNAL', message: `HTTP ${response.status}` } },
+    response.headers,
+  );
 }
 
 export function createApiClient(options: ApiClientOptions): ApiClient {

@@ -479,6 +479,7 @@ quality:
     # is a question about its callers. `CONNECTION_LEVEL_SQL_IN_TRANSACTIONS` is an
     # empty two-way ratchet.
     - pnpm --filter backend run check:transaction-context
+    - pnpm --filter backend run check:query-builder-scope
     # The platform reads TRUSTED_PROXY_HOPS / TRUSTED_PROXY_ADDRESSES when it builds
     # the server; an entry point that passes its own value replaces the operator's.
     - pnpm --filter backend run check:trusted-proxy-entries

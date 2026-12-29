@@ -96,6 +96,9 @@ A deprecated entry carries one of two tags in its doc block:
 @deprecated since 0.113.0; no replacement: <reason>.
 ```
 
+The tag can also stand on one parameter of a port method. Then stop passing that argument and keep
+calling the method: only the parameter goes, in a later release.
+
 The version is the release the deprecation shipped in. Your editor strikes the symbol through, the
 instance overlay build reports every use as a warning, and the changeset in the release notes names
 the old call and the new one. The removal comes in a later release, never in the same one.
