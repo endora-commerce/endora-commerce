@@ -108,8 +108,8 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   detail response lists the offered languages as `editableLanguages`. A language
   with no text of its own opens empty, subject and canvas, with a note that saving
   adds it. It never opens on the text its recipients get until then: English, or for
-  a regional variant such as `de-AT` its primary language's `de-DE`. **Copy from
-  {language}** puts another language's subject and text on the canvas: the button
+  a regional variant such as `de-AT` its primary language's `de-DE`. **Copy from …** (for example
+  **Copy from English (United States)**) puts another language's subject and text on the canvas: the button
   copies from the language a send falls back to, and the menu beside it from any other
   language with text. Nothing is stored until **Save**, and copying over unsaved changes
   asks first. The detail response names the language its text is in as

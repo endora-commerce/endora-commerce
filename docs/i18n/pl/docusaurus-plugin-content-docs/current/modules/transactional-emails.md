@@ -100,7 +100,8 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   `editableLanguages`. Język bez własnego tekstu otwiera się pusty, z pustym tematem i obszarem
   roboczym oraz z informacją, że zapis go doda. Nigdy nie otwiera się z tekstem, który do tego czasu
   dostają jego odbiorcy: angielskim albo, dla wariantu regionalnego takiego jak `de-AT`, tekstem jego
-  języka głównego `de-DE`. **Kopiuj z języka: {język}** wstawia do obszaru roboczego temat i tekst
+  języka głównego `de-DE`. **Kopiuj z języka: …** (na przykład **Kopiuj z języka: angielski (Stany
+  Zjednoczone)**) wstawia do obszaru roboczego temat i tekst
   innego języka: przycisk kopiuje z języka, na który przechodzi wysyłka, a menu obok niego z każdego
   innego języka, który ma tekst. Nic nie jest zapisywane przed **Zapisz**, a kopiowanie na
   niezapisane zmiany najpierw pyta. Odpowiedź ze szczegółami podaje język swojego tekstu jako
