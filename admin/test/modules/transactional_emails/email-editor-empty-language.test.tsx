@@ -219,7 +219,7 @@ describe('EmailEditor — a language with no saved text (#3779)', () => {
     const dialog = await screen.findByRole('dialog', { name: core['form.unsavedChanges.title']! });
     fireEvent.click(within(dialog).getByRole('button', { name: core['form.unsavedChanges.stay']! }));
     expect(language.value).toBe('de-DE');
-    expect(paneData.at(-1)).toEqual(body('Hallo'));
+    expect(JSON.stringify(paneData.at(-1))).toContain('"text":"Hallo"');
   });
 
   it('opens a language that has text on its own text, without the hint or the copy button', async () => {

@@ -6,6 +6,7 @@ import {
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { useParams, useNavigate } from 'react-router-dom';
+import { ChevronDown, Copy } from 'lucide-react';
 import type { Data } from '@puckeditor/core';
 import type {
   SalesChannelListResponse,
@@ -13,7 +14,19 @@ import type {
 } from '@endora-commerce/contracts';
 import { apiClient, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Button, Label, PageHeader, SaveButtonGroup, Select } from '@endora-commerce/admin-kit/ui';
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Label,
+  PageHeader,
+  SaveButtonGroup,
+  Select,
+} from '@endora-commerce/admin-kit/ui';
 import { transactionalEmailsClient } from '../api/transactional-emails-client.js';
 import { channelDisplayName, emailSourceLabels } from '../lib/labels.js';
 import {
@@ -52,6 +65,36 @@ const emptyData: Data = { root: { props: {} }, content: [] };
 function editableLanguagesOf(detail: TransactionalEmailDetail | null, current: string): string[] {
   const offered = detail?.editableLanguages ?? [];
   return current && !offered.includes(current) ? [...offered, current] : offered;
+}
+
+/**
+ * Whether the detail's text is the chosen language's own (issue #3779). The API answers a language
+ * with no text with the text a send falls back to, and says so by naming the language that answered.
+ */
+function hasOwnText(detail: TransactionalEmailDetail): boolean {
+  return detail.effective.language === detail.scope.language;
+}
+
+/**
+ * What the subject and the canvas open with (issue #3779): the language's own text, or nothing —
+ * never another language's text under this language's name. It is also what an edit is measured
+ * against, so an empty language does not read as unsaved.
+ */
+function openingOf(detail: TransactionalEmailDetail): { subject: string; content: Data } {
+  return hasOwnText(detail)
+    ? { subject: detail.effective.subject, content: detail.effective.content as Data }
+    : { subject: '', content: emptyData };
+}
+
+/**
+ * The languages *Copy from* offers for a language with no text (issue #3779): those the e-mail has
+ * text in at this scope, the one a send would fall back to first — the button's default.
+ */
+function copySourcesOf(detail: TransactionalEmailDetail | null): string[] {
+  if (!detail || hasOwnText(detail)) return [];
+  const others = detail.contentLanguages.filter((tag) => tag !== detail.scope.language);
+  const fallback = detail.effective.language;
+  return others.includes(fallback) ? [fallback, ...others.filter((tag) => tag !== fallback)] : others;
 }
 
 /**
@@ -97,6 +140,8 @@ export function EmailEditor(): React.ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [subjectMissing, setSubjectMissing] = useState(false);
+  // Issue #3779 — the canvas takes its document when it mounts, so a copy onto it remounts it.
+  const [canvasGeneration, setCanvasGeneration] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -115,8 +160,9 @@ export function EmailEditor(): React.ReactElement {
         const d = await transactionalEmailsClient.get(code, channelId, lang || undefined);
         setDetail(d);
         setLanguage(d.scope.language);
-        setSubject(d.effective.subject);
-        setContent(d.effective.content as Data);
+        const opening = openingOf(d);
+        setSubject(opening.subject);
+        setContent(opening.content);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -162,18 +208,41 @@ export function EmailEditor(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the subject and canvas against what was loaded.
   // Switching the channel or the language reloads both, so those switches ask
   // first too, not only a link out of the editor.
-  const dirty =
-    detail !== null &&
-    (subject !== detail.effective.subject || !isDraftEqual(content, detail.effective.content));
+  const opening = detail ? openingOf(detail) : null;
+  const dirty = opening !== null && (subject !== opening.subject || !isDraftEqual(content, opening.content));
   const unsavedGuard = useUnsavedChangesGuard({
     dirty,
     onSave: canWrite ? save : undefined,
     onDiscard: () => {
-      if (!detail) return;
-      setSubject(detail.effective.subject);
-      setContent(detail.effective.content as Data);
+      if (!opening) return;
+      setSubject(opening.subject);
+      setContent(opening.content);
     },
   });
+
+  // Issue #3779 — a language with no text of its own opens empty, says so, and takes another
+  // language's subject and body only when the operator asks. Nothing is stored until they save.
+  const unwritten = detail !== null && !hasOwnText(detail);
+  const copySources = copySourcesOf(detail);
+  const copyFrom = async (source: string): Promise<void> => {
+    setError(null);
+    setNotice(null);
+    try {
+      const from = await transactionalEmailsClient.get(code, channelId, source);
+      setSubject(from.effective.subject);
+      setContent(from.effective.content as Data);
+      setCanvasGeneration((n) => n + 1);
+      setNotice(
+        t('editor.copied', {
+          source: contentLanguageName(from.effective.language, adminLanguage),
+          target: contentLanguageName(language, adminLanguage),
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  const requestCopy = (source: string): void => unsavedGuard.confirm(() => void copyFrom(source));
 
   const reset = async (): Promise<void> => {
     const ok = await confirm({ message: t('editor.resetConfirm'), confirmLabel: t('editor.reset'), destructive: true });
@@ -273,6 +342,7 @@ export function EmailEditor(): React.ReactElement {
               <Select
                 id="te-lang"
                 value={language}
+                aria-describedby={unwritten ? 'te-lang-empty' : undefined}
                 onChange={(e) => {
                   const next = e.target.value;
                   unsavedGuard.confirm(() => {
@@ -307,12 +377,44 @@ export function EmailEditor(): React.ReactElement {
                 describedBy="te-error"
               />
             </div>
+            {unwritten ? (
+              <div className="flex basis-full flex-wrap items-center gap-3">
+                {/* The block editor's words for the same state (#3776). */}
+                <p id="te-lang-empty" className="text-sm text-muted-foreground">
+                  {t('editor.languageEmptyHint', { language: contentLanguageName(language, adminLanguage) })}
+                </p>
+                {canWrite && copySources[0] ? (
+                  <div className="flex items-center gap-1">
+                    <Button type="button" variant="outline" size="sm" onClick={() => requestCopy(copySources[0]!)}>
+                      <Copy aria-hidden="true" />
+                      {t('editor.copyFrom', { language: contentLanguageName(copySources[0], adminLanguage) })}
+                    </Button>
+                    {copySources.length > 1 ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button type="button" variant="outline" size="sm" aria-label={t('editor.copyFromOther')}>
+                            <ChevronDown aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          {copySources.slice(1).map((source) => (
+                            <DropdownMenuItem key={source} onSelect={() => requestCopy(source)}>
+                              {t('editor.copyFrom', { language: contentLanguageName(source, adminLanguage) })}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         }
         builderLabel={t('editor.content')}
         builder={
           <EmailEditorPane
-            editorKey={`${code}:${channelId ?? 'global'}:${language}`}
+            editorKey={`${code}:${channelId ?? 'global'}:${language}:${canvasGeneration}`}
             // Issue #3034 — what the canvas completes while it loads is no edit.
             onLoadNormalized={ignoreLoadCompletion}
             data={content}
