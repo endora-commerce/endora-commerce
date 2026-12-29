@@ -21,6 +21,7 @@ import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
 import { AmountDueBeforePaid, AmountDueRows, OverpaidNotice } from '../components/AmountDue.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
+import { CancelSentStockNote } from '../components/CancelSentStockNote.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
 import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
@@ -37,6 +38,7 @@ import {
   type OrderCommentSystemNote,
   type OrderPendingEffect,
   type OrderAmountDue,
+  type OrderStockOnCancel,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
 import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
@@ -127,6 +129,8 @@ interface OrderDetail extends OrderAmounts {
    * Present only when something is outstanding.
    */
   pendingEffects?: OrderPendingEffect[];
+  /** Issue #3841 — what to add back by hand if this sent order is cancelled; absent otherwise. */
+  stockOnCancel?: OrderStockOnCancel;
   /** Issue #1030 — what each external system reported; absent from an older server. */
   externalReferences?: AdminOrderExternalReference[];
 }
@@ -1022,6 +1026,11 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handleStatus}
                       consequence={(): string => t('orderDetail.statusChange.orderConsequence')}
+                      confirmDetails={(to) =>
+                        to === 'cancelled' && order.stockOnCancel ? (
+                          <CancelSentStockNote stockOnCancel={order.stockOnCancel} items={order.items} />
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.statusChange')
                       }
