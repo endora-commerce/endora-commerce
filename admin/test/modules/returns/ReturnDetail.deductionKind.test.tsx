@@ -227,7 +227,7 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
     ];
     stub({ ...RECEIVED, consumerWithdrawal: true }, { ...PREFILL, items });
     render();
-    const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
+    const amount = await screen.findByLabelText('settlement.approvedFor');
     expect(amount).toHaveAccessibleDescription(/earlierComplaintTaken.*maxRefund/);
     expect(amount).not.toHaveAccessibleDescription(/earlierComplaintLower/);
   });
