@@ -20,6 +20,7 @@ const listCountries = vi.fn();
 const listCurrencies = vi.fn();
 const listLanguages = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 const getOrphanAudit = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
@@ -28,6 +29,7 @@ vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => 
     listCurrencies: (...args: unknown[]) => listCurrencies(...args),
     listLanguages: (...args: unknown[]) => listLanguages(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
     getOrphanAudit: (...args: unknown[]) => getOrphanAudit(...args),
   },
 }));
@@ -104,6 +106,7 @@ beforeEach(() => {
   listCurrencies.mockReset().mockResolvedValue({ data: CURRENCIES });
   listLanguages.mockReset().mockResolvedValue({ data: LANGUAGES });
   listTranslations.mockReset().mockImplementation(async (_type: string, code: string) => ({ data: code === 'DE' ? [TRANSLATION] : [] }));
+  listTranslatedLanguages.mockReset().mockResolvedValue({ data: { DE: [TRANSLATION.languageCode] } });
   getOrphanAudit.mockReset().mockResolvedValue({ data: [], meta: { generatedAt: '2026-12-01T10:00:00.000Z', total: 0 } });
 });
 

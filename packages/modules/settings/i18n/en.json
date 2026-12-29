@@ -101,6 +101,7 @@
   "editor.dirty": "Unsaved",
   "editor.perChannelOverrides": "{count} per-channel override(s)",
   "editor.defaultPrefix": "Default:",
+  "editor.emptyValue": "empty",
   "editor.globalPrefix": "Global:",
   "editor.booleanValue.on": "On",
   "editor.booleanValue.off": "Off",
