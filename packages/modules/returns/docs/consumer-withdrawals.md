@@ -29,6 +29,17 @@ in [Returns](./returns.md#consumer-withdrawal).
 
 ## What the shop does {#what-the-shop-does}
 
+### Mark which products can be returned {#returnable-products}
+
+**A product is not returnable until you say so, and a consumer can withdraw only from returnable products.** When an
+order has none, neither the order page nor the confirmation e-mail offers the withdrawal. Before you open the shop to
+consumers:
+
+1. In the product list, select the products and choose **Bulk edit → Returnable → Yes — returnable**.
+2. Leave out only the products from which the law allows no withdrawal, for example goods made to the customer's order.
+
+An order keeps the setting its products had when it was placed. A later change does not reach it.
+
 ### Check a withdrawal sent after the 14 days {#late-withdrawal}
 
 The platform does not know the day of delivery. It counts the 14 days from the day you completed the order, and
@@ -79,6 +90,8 @@ also deletes the consents and the account number recorded for the refund.
   because the platform does not know the day of delivery, and are no promise to the customer.
 - Keep giving customers the statutory instruction on withdrawal and the model withdrawal form, also in the order
   confirmation. The function in the shop does not replace them.
+- Tell the customers where to send the goods back. The platform does not know the address: add it to the e-mail
+  *Withdrawal from the contract received* in **Messaging → Transactional emails**.
 
 ## The instruction and the model form in the order confirmation {#order-confirmation}
 
