@@ -30,7 +30,7 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds'>,
-    private readonly stock: Pick<InventoryStockReadPort, 'listChannelWarehouses'>,
+    private readonly stock: Pick<InventoryStockReadPort, 'listOrderWarehouses'>,
     private readonly settings: SettingsReadPort,
   ) {}
 
@@ -107,7 +107,7 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
    * asks. None means that nothing which tracks stock can be ordered, never "all of them".
    */
   #orderWarehouses(basket: { salesChannelId: string; organizationId: string | null }): Promise<ChannelWarehouse[]> {
-    return this.stock.listChannelWarehouses(basket.salesChannelId);
+    return this.stock.listOrderWarehouses(basket.salesChannelId, basket.organizationId);
   }
 
   /** The channel's value, or the manifest's default when it cannot be read, as the placement does. */

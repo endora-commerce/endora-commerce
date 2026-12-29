@@ -29,6 +29,7 @@ import type {
   CatalogCategoryCommandPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  ChannelWarehouse,
   CustomerAccountReadPort,
   DictionaryValidator,
   EmailMailerPort,
@@ -121,12 +122,8 @@ export interface InventoryModuleOptions {
    * #2474). Required: none of them has an unaudited path.
    */
   commandBus: CommandBus;
-  /**
-   * Feature 026 US4 — when provided, the storefront stock-figure endpoint
-   * intersects its candidate warehouse set with the Organization's assigned
-   * warehouses. Empty / null ⇒ platform defaults apply.
-   */
-  resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
+  /** The warehouses an order of the caller's organization is placed against (issue #3840). */
+  listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
   /**
    * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
    * synchronisation's completion asks which allocations the ERP already holds
@@ -258,9 +255,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       stockLevelService,
       ...(options.channelResolver ? { channelResolver: options.channelResolver } : {}),
       ...(options.settingsService ? { settingsService: options.settingsService } : {}),
-      ...(options.resolveOrganizationWarehouseAllowList
-        ? { resolveOrganizationWarehouseAllowList: options.resolveOrganizationWarehouseAllowList }
-        : {}),
+      listOrderWarehouses: options.listOrderWarehouses,
     });
     if (options.requireAdmin) {
       const warehouseService = new WarehouseService(

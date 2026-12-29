@@ -503,6 +503,7 @@
   "detail.tax.title": "Tax identity",
   "detail.tax.noTaxId": "A personal account has no tax ID.",
   "restrictions.noneConfigured": "None configured.",
+  "restrictions.warehousesLeaveNothing": "Nothing that tracks stock can be ordered on {channels}: none of its warehouses is assigned.",
   "salesReps.unassign": "Unassign {name}",
   "salesReps.column.actions": "Actions",
   "members.add": "Add member",
