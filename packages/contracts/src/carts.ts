@@ -199,6 +199,13 @@ export const cartViewLineSchema = z.object({
   /** The product's SKU, kept on an unavailable line too. */
   productSku: z.string().nullable().optional(),
   /**
+   * Issue #3558 — the variant's own SKU and its label in the response language ("Colour: Red · Size:
+   * M"), as they are now. `null` on a line without a variant, on one whose variant was deleted, and
+   * in the replies that resolve no product name either.
+   */
+  variantSku: z.string().nullable().optional(),
+  variantLabel: z.string().nullable().optional(),
+  /**
    * The picture a listing shows of the product in this basket's sales channel and language, or
    * `null`: it has none, or it is not available there. Answered by `GET /api/v1/cart`
    * (issue #3799); like the name, `null` on the line-mutation replies, which do not resolve it.
@@ -788,6 +795,9 @@ export const orgCartDetailLineSchema = z.object({
   /** The product's name in the response language, the packaging unit appended; `null` when the product is gone. */
   displayName: z.string().nullable(),
   productSku: z.string().nullable(),
+  /** The variant's SKU and label as they are now; `null` without a variant or when it was deleted. */
+  variantSku: z.string().nullable().optional(),
+  variantLabel: z.string().nullable().optional(),
   quantity: z.number().int().positive(),
   unitPrice: moneySchema,
   lineTotal: moneySchema,

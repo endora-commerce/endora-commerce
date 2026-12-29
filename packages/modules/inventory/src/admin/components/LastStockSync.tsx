@@ -1,8 +1,32 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { latestStockSyncResponseSchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { latestStockSyncResponseSchema, type StockSyncSkuList, type StockSyncSummary } from '@endora-commerce/contracts';
 import { apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { Card, CardContent, CardHeader, CardTitle } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+
+/** In the order an operator acts on them: what may have gone off sale first. */
+const VARIANT_LISTS = [
+  'stockLeftElsewhere',
+  'partialProducts',
+  'variantsNotInRun',
+  'ignoredProductQuantities',
+  'switchedToPerVariant',
+] as const;
+
+function SkuDetails({ summary, skus }: { summary: string; skus: readonly string[] }): ReactNode {
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm">{summary}</summary>
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {skus.map((sku) => (
+          <li key={sku} className="b2b-badge font-mono text-xs">
+            {sku}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 /**
  * The last completed stock synchronisation an ERP pushed
@@ -70,21 +94,28 @@ export function LastStockSync(): ReactNode {
           ))}
         </dl>
         {latest.unknownSkus.length > 0 ? (
-          <details>
-            <summary className="cursor-pointer text-sm">
-              {counts.unknown > latest.unknownSkus.length
+          <SkuDetails
+            summary={
+              counts.unknown > latest.unknownSkus.length
                 ? t('stockSync.latest.unknownSkusFirst', { shown: latest.unknownSkus.length, count: counts.unknown })
-                : t('stockSync.latest.unknownSkus', { count: counts.unknown })}
-            </summary>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {latest.unknownSkus.map((sku) => (
-                <li key={sku} className="b2b-badge font-mono text-xs">
-                  {sku}
-                </li>
-              ))}
-            </ul>
-          </details>
+                : t('stockSync.latest.unknownSkus', { count: counts.unknown })
+            }
+            skus={latest.unknownSkus}
+          />
         ) : null}
+        {/* Issue #3558 — what the run did with products it named by the SKUs of their variants. */}
+        {VARIANT_LISTS.map((key) => {
+          const list: StockSyncSkuList | undefined = latest.variantStock?.[key];
+          if (!list || list.count === 0) return null;
+          const text = t(`stockSync.latest.variants.${key}`, { count: list.count });
+          return (
+            <SkuDetails
+              key={key}
+              summary={list.count > list.skus.length ? `${text} ${t('stockSync.latest.variants.first', { shown: list.skus.length })}` : text}
+              skus={list.skus}
+            />
+          );
+        })}
       </CardContent>
     </Card>
   );

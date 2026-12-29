@@ -35,7 +35,6 @@ import {
   quoteLineVariantCodes,
 } from '../services/quote-line-variants.js';
 import { AUTOMATIC_ADMIN_CREATION_NOTE } from '../services/history/constants.js';
-import { variantLabelDirectory } from '../services/history/history-projection.js';
 import { assertLineCurrencies, channelCurrency } from '../services/line-currency.js';
 import type { PartyCandidatesService } from '../services/party-candidates-service.js';
 import { createPayer, payerFreezeRefusal, payerFreezes } from '../services/party-rules.js';
@@ -128,7 +127,7 @@ export interface QuoteRequestAdminCommandDeps {
   readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'canSeeOrganization'>;
   /** The module's visibility setting (`specs/222-quote-request-visibility/`), beside the reach. */
   readonly quoteVisibility: Pick<QuoteVisibility, 'sees'>;
-  readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames' | 'referencePricesFor'>;
+  readonly rfqService: Pick<RfqService, 'generateBusinessId' | 'lineNames' | 'lineVariantLabels' | 'referencePricesFor'>;
   readonly eventService: Pick<RfqEventService, 'append'>;
   readonly revisionService: Pick<RfqRevisionService, 'record' | 'byNumber' | 'diffRevisions'>;
   readonly notificationService: Pick<RfqNotificationService, 'record'>;
@@ -545,8 +544,8 @@ export function makeCompleteLineVariantCommand(
       });
       const before = auditState();
       line.variantId = input.variantId;
-      const variants = await deps.catalogProducts.listVariantsByProductIds([line.productId]);
-      line.variantLabel = variantLabelDirectory(variants).get(input.variantId.toLowerCase())?.slice(0, 255) ?? null;
+      line.variantLabel =
+        (await deps.rfqService.lineVariantLabels([input.variantId], rfq.salesChannelId ?? null, null)).get(input.variantId) ?? null;
       if (input.expiresInDays !== undefined) {
         const next = new Date(now + input.expiresInDays * 86_400_000);
         if (!rfq.expiresAt || next.getTime() <= rfq.expiresAt.getTime()) {
@@ -786,6 +785,11 @@ export function makeModifyQuoteRequestCommand(
         // Feature 163 (FR-017 d, N2) — a line the operator adds is named at the
         // request channel's default language; a stored line keeps its snapshot.
         const lineNames = await deps.rfqService.lineNames([...productById.values()], rfq.salesChannelId ?? null, null);
+        const variantLabels = await deps.rfqService.lineVariantLabels(
+          planned.map((line) => line.variantId),
+          rfq.salesChannelId ?? null,
+          null,
+        );
         for (const [index, lineInput] of body.items.entries()) {
           const product = productById.get(lineInput.productId)!;
           // Feature 159 (research N-33) — a new line split off a stored line of
@@ -801,7 +805,10 @@ export function makeModifyQuoteRequestCommand(
               productName: row?.productName ?? (lineNames.get(product.id) || product.name),
               productSlug: product.slug,
               variantId,
-              variantLabel: row !== null && (row.variantId ?? null) === variantId ? (row.variantLabel ?? null) : null,
+              variantLabel:
+                (row !== null && (row.variantId ?? null) === variantId ? row.variantLabel : null) ??
+                (variantId !== null ? variantLabels.get(variantId) : null) ??
+                null,
               quantity: lineInput.quantity,
               packagingUnitName: row?.packagingUnitName ?? null,
               packagingUnitBaseQuantity: row?.packagingUnitBaseQuantity ?? null,
@@ -1222,20 +1229,29 @@ export function makeCreateOnBehalfCommand(
           })
         : null;
       const capturedAt = new Date();
+      const variantLabels = await deps.rfqService.lineVariantLabels(
+        body.items.map((line, index) => line.variantId ?? derivation?.lines[index]?.variantId),
+        rfq.salesChannelId ?? null,
+        null,
+      );
       for (const [index, lineInput] of body.items.entries()) {
         const product = productById.get(lineInput.productId)!;
         // The base line it was carried from, whose variant, label and packaging the screen never sends.
         const carried = derivation?.lines[index] ?? null;
+        const variantId = lineInput.variantId ?? carried?.variantId ?? null;
         items.push(
           em.create(QuoteRequestItem, {
             quoteRequestId: rfq.id,
             productId: product.id,
             productName: carried?.productName ?? (lineNames.get(product.id) || product.name),
             productSlug: product.slug,
-            variantId: lineInput.variantId ?? carried?.variantId ?? null,
+            variantId,
+            variantLabel:
+              (carried !== null && (carried.variantId ?? null) === variantId ? carried.variantLabel : null) ??
+              (variantId !== null ? variantLabels.get(variantId) : null) ??
+              null,
             ...(carried
               ? {
-                  variantLabel: carried.variantLabel ?? null,
                   packagingUnitId: carried.packagingUnitId ?? null,
                   packagingUnitName: carried.packagingUnitName ?? null,
                   packagingUnitBaseQuantity: carried.packagingUnitBaseQuantity ?? null,
