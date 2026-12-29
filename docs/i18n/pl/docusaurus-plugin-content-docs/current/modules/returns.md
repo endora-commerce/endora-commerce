@@ -1410,7 +1410,14 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 - **W takiej sprawie nikt nie może dodać ani zmienić numeru**, nawet gdy pieniądze są jeszcze
   należne: `409 INVALID_TRANSITION`, kod `customer_erased`. Sprawa pokazuje, że klient usunął konto i
   do kiedy numer jest przechowywany, a dopóki wypłata jest przed nami: *do 30 dni po wypłacie zwrotu*.
-  **Usuń numer i zgodę** nadal działa.
+  **Usuń numer i zgodę** nadal działa. Nadal możesz wykonać przelew i oznaczyć zwrot jako wypłacony bez
+  zapisywania numeru.
+- **Nazwa odbiorcy przelewu** znika razem z danymi klienta. Zamówienie zachowuje swoje adresy po
+  anonimizacji konta, więc nazwą odbiorcy przelewu jest odbiorca podany w zamówieniu, i sprawa o tym
+  mówi. Jeśli rachunek należał do kogoś innego, zapytaj klienta.
+- **Cofnięcie dawnego potwierdzenia wypłaty.** W takiej sprawie, w której numeru już nie ma, **Cofnij potwierdzenie**
+  najpierw pyta i mówi, że numeru nie ma już w sprawie: żeby wysłać zwrot ponownie, poproś klienta o
+  numer.
 - **Klient się o tym dowiaduje.** Gdy klientowi należy się jeszcze zwrot, okno usuwania jego konta
   prosi operatora, żeby powiedział, że numer jest przechowywany do 30 dni po wypłacie. Okno pyta
   `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`
@@ -1421,7 +1428,8 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   na podstawie jego wyniku, albo czeka na usunięcie. Jeśli usunięcie zachowało numer dla rozliczenia,
   które potem go nie potrzebowało, usuwa go następny przebieg cogodzinnego zadania.
 - Numery usunięte przed aktualizacją do tego działania nie wracają. Do przelewu, który jest jeszcze
-  należny w takiej sprawie, poproś klienta o numer rachunku; sprawa go nie przyjmie.
+  należny w takiej sprawie, poproś klienta o numer rachunku; sprawa go nie przyjmie, a przelew można
+  oznaczyć jako wypłacony bez niego.
 
 ## Produkty podlegające zwrotowi
 

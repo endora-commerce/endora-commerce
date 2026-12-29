@@ -1577,7 +1577,14 @@ While the payments module is off, the form asks for both. `GET
 - **On such a case nobody can add or change the number**, even while money is still owed:
   `409 INVALID_TRANSITION`, code `customer_erased`. The case shows that the customer deleted their
   account and until when the number is kept, or *until 30 days after the refund is paid out* while
-  the payout is still to come. **Delete the number and the consent** still works.
+  the payout is still to come. **Delete the number and the consent** still works. You can still make
+  the transfer and mark the refund as paid out without recording a number.
+- **The name for the transfer** goes with the customer's data. The order keeps its addresses when the
+  account is anonymised, so the recipient's name on the order is the name for the transfer, and the
+  case says so. If the account belonged to somebody else, ask the customer.
+- **Taking back an old payout confirmation.** On such a case whose number is already gone, **Take back
+  the confirmation** asks first and says that the number is no longer on the case: to send the refund again, ask
+  the customer for it.
 - **The customer is told.** When a refund is still owed to a customer, the dialog that deletes their
   account tells the operator to say that the number is kept until 30 days after the payout. The
   dialog asks `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`
@@ -1588,7 +1595,8 @@ While the payments module is off, the form asks for both. `GET
   decides on its result, or waits for the erasure. If the erasure kept a number for a settlement
   that then needed none, the next hourly pass clears it.
 - Numbers cleared before the upgrade to this behaviour do not come back. For a transfer still owed
-  on such a case, ask the customer for the account number; the case does not take it.
+  on such a case, ask the customer for the account number; the case does not take it, and the
+  transfer can be marked as paid out without it.
 
 ## Returnable products
 
