@@ -184,5 +184,7 @@ describe('a product sold in variants', () => {
     const html = await serve();
     expect(html).toContain('href="/p/tee?variant=TEE-RED-M"');
     expect(html).not.toContain('Show selection');
+    expect(html).not.toContain('colour');
+    expect(html).not.toContain('Colour');
   });
 });

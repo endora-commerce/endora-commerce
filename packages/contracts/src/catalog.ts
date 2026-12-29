@@ -475,9 +475,13 @@ const setMemberVariantFields = {
         id: uuidSchema,
         sku: z.string(),
         variantAttributeValues: z.record(z.string(), z.unknown()),
+        /** Issue #377 — as `values` of a product's variant. */
+        values: z.record(z.string(), z.string()).optional(),
       }),
     )
     .optional(),
+  /** Issue #377 — what names the values of `variants`, as `variantAxes` of a product. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   /** `price` is the lowest: the variants resolve to different prices. */
   priceVariesByVariant: z.boolean().optional(),
 } as const;

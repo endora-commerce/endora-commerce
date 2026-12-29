@@ -954,10 +954,14 @@ export class CatalogQueryService {
   }
 
   /** Issue #3579 — which of the variants the shop offers, by {@link variantsToOffer}, product by product. */
-  async #variantsToOffer(em: EntityManager, products: readonly Product[], variants: readonly ProductVariant[]): Promise<Set<string>> {
-    if (variants.length === 0) return new Set();
+  async #variantsToOffer(
+    em: EntityManager,
+    products: readonly Product[],
+    variants: readonly ProductVariant[],
+  ): Promise<{ offered: Set<string>; axes: Awaited<ReturnType<typeof variantAxesBySet>> }> {
+    if (variants.length === 0) return { offered: new Set(), axes: new Map() };
     const axes = await variantAxesBySet(em, this.#requireAttributeRead(), products.map((product) => product.attributeSetId));
-    return new Set(
+    const offered = new Set(
       products.flatMap((product) => [
         ...variantsToOffer(
           axes.get(product.attributeSetId ?? '') ?? [],
@@ -965,6 +969,7 @@ export class CatalogQueryService {
         ),
       ]),
     );
+    return { offered, axes };
   }
 
   /**
@@ -3114,9 +3119,11 @@ export class CatalogQueryService {
       configurable.length > 0
         ? await em.find(ProductVariant, { parentProductId: { $in: configurable }, deletedAt: null }, { orderBy: { sku: 'asc' } })
         : [];
-    const offered = await this.#variantsToOffer(em, products, variants);
+    const { offered, axes } = await this.#variantsToOffer(em, products, variants);
     for (const p of products) {
       const price = this.#summaryPrice(resolvedPrices, p.id);
+      const ownAxes = axes.get(p.attributeSetId ?? '') ?? [];
+      const ownVariants = variants.filter((variant) => variant.parentProductId === p.id && offered.has(variant.id));
       result.set(p.id, {
         id: p.id,
         sku: p.sku,
@@ -3132,9 +3139,13 @@ export class CatalogQueryService {
         ...vatRateOf(p),
         ...(p.type === 'configurable'
           ? {
-              variants: variants
-                .filter((variant) => variant.parentProductId === p.id && offered.has(variant.id))
-                .map(({ id, sku, variantAttributeValues }) => ({ id, sku, variantAttributeValues })),
+              variants: ownVariants.map(({ id, sku, variantAttributeValues }) => ({
+                id,
+                sku,
+                variantAttributeValues,
+                values: variantAxisValues(ownAxes, variantAttributeValues),
+              })),
+              variantAxes: variantAxesToChoose(ownAxes, ownVariants, this.#availabilityScope(ctx).languageCode),
               ...(this.#summaryPriceBookFields(resolvedPrices, p.id).priceVariesByVariant ? { priceVariesByVariant: true } : {}),
             }
           : {}),

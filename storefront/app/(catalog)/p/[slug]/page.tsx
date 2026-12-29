@@ -495,6 +495,7 @@ export default async function ProductPage({
                 ...v,
                 price: v.id === selectedVariantId ? selectedVariantPrice : null,
               }))}
+              axes={product.variantAxes}
               selectedSku={selectedVariantSku}
               labels={{
                 heading: t('product.variants.heading'),
@@ -711,7 +712,7 @@ export default async function ProductPage({
         product={productStructuredData(product.structuredDataJsonLd, {
           url: new URL(product.paths.canonical, origin).toString(),
           images: productShareImages(product).map((image) => new URL(image, origin).toString()),
-          stock: productStock,
+          stock,
         })}
         reviews={reviews}
       />
