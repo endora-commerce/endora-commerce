@@ -518,8 +518,11 @@ export type ReturnReimbursement = z.infer<typeof returnReimbursementSchema>;
 /** The deadline as the case shows it. `state` is `null` when the case ended without a refund or is outside the deadline. */
 export const returnReimbursementDetailSchema = returnReimbursementSchema.extend({
   state: reimbursementStateSchema.nullable(),
-  /** When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it. */
-  receivedAt: isoDateTimeSchema,
+  /**
+   * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
+   * `null` on a case an operator marked, once the customer's personal data was erased.
+   */
+  receivedAt: isoDateTimeSchema.nullable(),
   receivedNote: z.string().nullable(),
   /**
    * The consumer withdrew before the order was completed and nothing came back:
@@ -546,6 +549,26 @@ export const reimbursementExclusionRequestSchema = z
   .object({ reason: z.string().trim().min(1).max(2000).nullable() })
   .strict();
 export type ReimbursementExclusionRequest = z.infer<typeof reimbursementExclusionRequestSchema>;
+
+/**
+ * Issue #3722 — `PUT /admin/returns/:id/consumer-withdrawal-mark`: the return is a consumer's
+ * withdrawal whose statement reached the shop outside the storefront, on the day `receivedOn` in
+ * the shop's time zone. Sent again, it corrects the reason and the day; `DELETE` undoes it.
+ */
+export const markConsumerWithdrawalRequestSchema = z
+  .object({ receivedOn: calendarDateSchema, reason: z.string().trim().min(1).max(2000) })
+  .strict();
+export type MarkConsumerWithdrawalRequest = z.infer<typeof markConsumerWithdrawalRequestSchema>;
+
+/** The mark as the case shows it. The day and the reason are `null` once the customer's personal data was erased. */
+export const consumerWithdrawalMarkSchema = z.object({
+  receivedOn: calendarDateSchema.nullable(),
+  reason: z.string().nullable(),
+  markedAt: isoDateTimeSchema,
+  /** `null` for an administrator who no longer exists. */
+  by: z.string().nullable(),
+});
+export type ConsumerWithdrawalMark = z.infer<typeof consumerWithdrawalMarkSchema>;
 
 export const withdrawalScopeSchema = z.enum(['whole_order', 'lines']);
 export type WithdrawalScope = z.infer<typeof withdrawalScopeSchema>;
@@ -622,10 +645,13 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   /**
    * Whether the case is a consumer's withdrawal from a distance contract (issue
    * #905, design §2): a `return` by a personal Organization, filed while the
-   * withdrawal function was available for the order. Fixed when the case is
-   * filed. `null` for a case filed before the classification existed.
+   * withdrawal function was available for the order, or a `return` an operator
+   * marked as one (`withdrawalMark`). `null` for a case filed before the
+   * classification existed.
    */
   consumerWithdrawal: z.boolean().nullable(),
+  /** Issue #3722 — set when an operator marked the return as a consumer's withdrawal. The operator's view only. */
+  withdrawalMark: consumerWithdrawalMarkSchema.optional(),
   /**
    * Issue #2787 — the operator marked the case *Parcel refused — never
    * delivered*: a return whose goods never reached the buyer. Settable until

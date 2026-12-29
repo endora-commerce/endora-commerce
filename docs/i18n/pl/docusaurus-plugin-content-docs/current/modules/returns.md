@@ -52,6 +52,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | administrator (`returns:write`) | Potwierdzenie, że zwrot wysyłany samodzielnie wypłacono (`paidOut: true`), albo cofnięcie potwierdzenia (`false`; zob. *Zwrot wypłacany przez człowieka*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | administrator (`returns:write`) | Wystawienie noty księgowej odszkodowania rozliczonej sprawy, której wystawienie się nie udało albo która czekała na moduł `invoices` (zob. *Opłata albo odszkodowanie potrącone na pozycji zwrotu*) |
+| `PUT\|DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark` | administrator (`returns:write`) | Oznaczenie zwrotu jako odstąpienia konsumenta albo poprawienie oznaczenia / jego cofnięcie (zob. *Oznaczanie zwrotu jako odstąpienia konsumenta*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
@@ -446,7 +447,8 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
 a tracą dane kontaktowe, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
-terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), i
+terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
+i dzień ze zwrotu oznaczonego jako odstąpienie konsumenta, i
 powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
 `returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
@@ -1113,8 +1115,10 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   `0` lub na mniej dni nie może go skrócić.
 - **7 dni karencji.** Operator może zrealizować zamówienie, zanim paczka dotrze, dlatego odstąpienie
   od umowy pozostaje możliwe jeszcze przez 7 dni kalendarzowych po późniejszym z dwóch końców:
-  terminu ustawowego i okresu bezpłatnego zwrotu kanału. Odstąpienie złożone w okresie karencji jest
-  przyjmowane i oznaczane jako złożone po terminie ustawowym, do oceny operatora.
+  terminu ustawowego i okresu bezpłatnego zwrotu kanału. Odstąpienie złożone po terminie
+  ustawowym jest przyjmowane, a panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy
+  skończyło się 14 dni, do oceny operatora (zob. [Odstąpienie konsumenta od umowy: przewodnik dla
+  sklepu](./consumer-withdrawals.md)).
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),
@@ -1141,9 +1145,8 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   zanim zaczęło to zapisywać, decyduje organizacja i chwila jej przekształcenia. Od umowy może odstąpić
   także konto osobiste, które podało przy zamówieniu NIP: panel **Odstąpienie konsumenta od umowy**
   pokazuje ten numer, bo zakup mógł być związany z działalnością gospodarczą, i decyduje operator.
-  Przedsiębiorca na jednoosobowej działalności kupujący przez organizację firmową może mieć
-  to samo prawo (art. 38a); platforma nie potrafi tego rozpoznać, więc taką sprawę operator prowadzi
-  ręcznie.
+  Gdy oświadczenie dotarło do sklepu inaczej, np. w sprawie zamówienia firmy, operator oznacza zwrot
+  (zob. *Oznaczanie zwrotu jako odstąpienia konsumenta*).
 - **Sprawy zgłoszone przed tym wydaniem** nie mają odpowiedzi (`consumerWithdrawal: null`) i są
   traktowane jak zwykłe zwroty. Ich klasyfikacja wymaga danych organizacji, których migracja nie może
   odczytać, dlatego otwarte sprawy klasyfikuje w tle cogodzinne zadanie.
@@ -1176,6 +1179,35 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   odczytu, bez akcji. Czas wyrażenia zgody jest pokazywany w strefie czasowej przeglądarki operatora,
   podanej obok. Sprawa, która nie jest odstąpieniem
   konsumenta, odpowiada `422` (`details.code: 'not_consumer_withdrawal'`).
+
+### Oznaczanie zwrotu jako odstąpienia konsumenta {#withdrawal-mark}
+
+Funkcja odstąpienia nie jest dostępna dla konta firmowego, a oświadczenie może też przyjść e-mailem
+lub listem. Platforma nie może o nim wiedzieć, więc operator z uprawnieniem `returns:write` podaje to
+w sprawie: **Oznacz jako odstąpienie konsumenta** na karcie sprawy pyta o dzień otrzymania
+oświadczenia i o powód (do 2000 znaków). To, czy klient ma prawo odstąpić od umowy, ocenia sklep.
+
+- **Od tej chwili sprawa jest odstąpieniem konsumenta** (`consumerWithdrawal: true`), tak jakby
+  zgłosiła ją funkcja odstąpienia: ma termin zwrotu pieniędzy, jest na liście *Zwroty pieniędzy dla
+  konsumentów*, dzwoni dla niej dzwonek, a zasilenie limitu, wymiana i naprawa wymagają zgody
+  konsumenta. Odstąpienie od umowy dotyczącej całego zamówienia domyślnie zwraca koszt dostawy i
+  dopłatę za płatność, gdy oświadczenie przyszło w terminie na odstąpienie.
+- **Dzień** liczy się w strefie `returns.time_zone` i może być późniejszy niż zgłoszenie zwrotu. Dzień z
+  przyszłości i dzień sprzed złożenia zamówienia są odrzucane (`422`, `details.code`
+  `received_in_future`, `received_before_order`). Od tego dnia liczy się termin. Gdy jest wcześniejszy
+  niż dzień zrealizowania zamówienia, sprawa nie czeka na towar, tak jak przy funkcji odstąpienia.
+  *Ustaw wcześniejszą datę otrzymania* nie jest wtedy dostępne: dzień zmienia się razem z oznaczeniem
+  (`withdrawal_marked`).
+- **Zmień dzień lub powód** poprawia oznaczenie. **Cofnij oznaczenie** przywraca zwykły zwrot i usuwa
+  powód, dzień, zgody i numer rachunku do zwrotu.
+- **Których spraw to dotyczy.** Nie reklamacji (`422`, `mark_not_a_return`) ani sprawy, która już jest
+  odstąpieniem konsumenta (`422`, `already_consumer_withdrawal`). Gdy sprawę rozliczono albo pieniądze
+  już zwrócono, oznaczenia nie można zmienić (`409`, `mark_frozen`, a przy niedokończonym rozliczeniu
+  `RETURN_SETTLEMENT_UNFINISHED`), podobnie w sprawie zamkniętej (`409`, `case_closed`).
+- **Z powodu oznaczenia nie wychodzi żaden e-mail**, a kupujący nie widzi, kto je dodał ani dlaczego.
+- **Sprawa** podaje je jako `withdrawalMark`. Anonimizacja konta klienta usuwa powód i dzień; data, do
+  której trzeba zwrócić pieniądze, zostaje, a takiej sprawy nie można już oznaczyć (`409`,
+  `personal_data_erased`).
 
 ### Funkcja odstąpienia od umowy {#the-withdrawal-function}
 
@@ -1340,7 +1372,9 @@ wypłata zwrotu jest potwierdzona, przed zmianą i po niej, oraz identyfikator z
 bez notatki, a `return_case.reimbursement_exclusion.set`, czy sprawa jest wyłączona z terminu zwrotu
 pieniędzy, bez powodu;
 `return_case.consumer_withdrawal.classify` zapisuje, czy wcześniejszy zwrot okazał się odstąpieniem
-konsumenta. Kwoty
+konsumenta, `return_case.consumer_withdrawal.mark`, że operator oznaczył zwrot, że podano powód i czy
+zmienił się dzień, bez powodu i bez dnia, a `.unmark`, że oznaczenie cofnięto, i nazwy usuniętych z nim
+pól. Kwoty
 są w sprawie i w jej zwrocie pieniędzy. Powód podany przy zmianie statusu trafia do zdarzeń statusu, które
 ta zmiana emituje, i nie jest zapisywany nigdzie indziej. Oznaczenie odmowy przyjęcia przesyłki albo
 jego usunięcie (`return_case.delivery_refused.set`) zapisuje oznaczenie przed zmianą i po niej; żądanie,
@@ -1538,6 +1572,11 @@ Migracja `20261227T193000_returns_reimbursement_deadline.ts` dodaje
 istniejącej sprawy, a dla zwrotów wciąż otwartych uzupełnia na podstawie ich przesyłek, kiedy dotarł
 towar i dowód odesłania (zob. *Termin zwrotu pieniędzy konsumentowi*). Jej wycofanie usuwa cztery
 kolumny wraz z powodami.
+
+Migracja `20261229T001718_returns_withdrawal_mark.ts` dodaje `return_cases.withdrawal_marked_at`,
+`withdrawal_mark_reason` i `withdrawal_marked_by_admin_user_id`, `null` dla każdej istniejącej sprawy
+(zob. *Oznaczanie zwrotu jako odstąpienia konsumenta*). Jej wycofanie usuwa te kolumny: sprawa oznaczona
+wcześniej pozostaje odstąpieniem konsumenta, a oznaczenia nie można już cofnąć.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

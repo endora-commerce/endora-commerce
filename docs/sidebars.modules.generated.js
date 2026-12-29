@@ -520,6 +520,7 @@ const modules = [
     label: 'Returns', key: 'returns',
     link: { type: 'doc', id: 'modules/returns' },
     items: [
+      'modules/consumer-withdrawals',
       'module-reference/returns',
     ],
   },
