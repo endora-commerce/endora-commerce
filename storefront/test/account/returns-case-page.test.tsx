@@ -229,6 +229,16 @@ describe('how a settled return is shown to its buyer (issue #3284)', () => {
     expect(await text()).toContain('Reason: the parcel was not collected.');
   });
 
+  it('says that there is nothing to send back only when the goods never left the shop (#905)', async () => {
+    const { resolutionType: _settled, ...open } = SETTLED;
+    detail = { ...open, resolutionType: null };
+    expect(visibleText(await render())).not.toContain('nothing to send back');
+    detail = { ...open, resolutionType: null, nothingToSendBack: true };
+    expect(visibleText(await render())).toContain('You have nothing to send back, unless the goods have reached you or still do.');
+    locale = 'pl-PL';
+    expect(visibleText(await render())).toContain('Nie musisz nic odsyłać');
+  });
+
   it('shows nothing of a settlement before there is one', async () => {
     detail = { ...OFF };
     expect(await text()).not.toContain('How the case was settled');
@@ -261,6 +271,13 @@ describe('the case page of an order’s return before it is settled (issue #3800
     expect(text).toContain('Expected refund');
     expect(text).toMatch(/20\.00/);
     expect(text).not.toMatch(/(^|\D)0\.00/);
+  });
+
+  it('says that no payment was received, and names no sum to be refunded (#905)', async () => {
+    detail = { ...OPEN, nothingOwed: true, chargeRefunds: { delivery: 15, surcharge: 2.5 } };
+    const text = visibleText(await render());
+    expect(text).toContain('We have not received a payment for this order, so there is nothing to refund.');
+    expect(text).not.toMatch(/20\.00|15\.00|2\.50/);
   });
 
   it('gives no amount for a case that ended without a settlement', async () => {

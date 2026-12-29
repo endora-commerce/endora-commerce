@@ -72,7 +72,8 @@ function inFormOf(axis: VariantAxis | undefined, value: unknown): unknown {
   return axis?.valueType === 'string' && typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
 }
 
-const textOf = (value: unknown): string =>
+/** A value as one text: what the shop's address and form name it by. */
+export const textOf = (value: unknown): string =>
   Array.isArray(value) ? value.map(String).sort().join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
 /** The values as one text, equal for two variants a buyer cannot tell apart; `null` for an incomplete variant. */

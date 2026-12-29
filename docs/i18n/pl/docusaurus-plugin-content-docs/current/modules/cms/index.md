@@ -421,6 +421,19 @@ nawigacji w storefroncie, link kanoniczny, `og:url` i mapa witryny używają
 ścieżki, a link Page Buildera do strony prowadzi pod jej ścieżkę w kanale
 żądania.
 
+### Płótno w każdym języku
+
+Strona, blok i szablon mają osobne płótno dla każdego języka, przełączane
+zakładkami języków nad płótnem. Zmiany należą do języka, w którym powstały.
+**Zapisz** zapisuje każdy zmieniony język zaznaczony w polu *Języki*. Jeśli
+odznaczysz język z niezapisanymi zmianami, nie zostaną one zapisane ani
+przeniesione do innego języka. Czekają do wyjścia z edytora i wracają, gdy
+zaznaczysz ten język ponownie.
+
+Dopóki strona, blok lub szablon się nie wczyta, płótno pokazuje wczytywanie,
+a niczego nie można edytować ani zapisać. Gdy odczyt się nie uda, widać
+powód, a w miejscu płótna przycisk **Ponów**.
+
 ### Nazwa, slug i opis w każdym języku
 
 Karta *Metadane strony* edytuje język widoczny na płótnie, przełączany

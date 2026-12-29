@@ -8,7 +8,8 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { withModuleOff } from '../../helpers/off-state.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #3377 — a return of an order bought on a credit limit first lowers what
@@ -87,7 +88,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     return id;
   }
 
-  const settle = (caseId: string, body: object) => admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, { lines: [], ...body });
+  const settle = (caseId: string, body: object) => settleAsPreviewed(h, caseId, { lines: [], ...body });
   const credit = { resolutionType: 'credit' };
   const refundTo = (refundPaymentMethodId: string) => ({ resolutionType: 'refund', refundPaymentMethodId });
 
@@ -243,7 +244,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   });
 
   // Issue #3395 — the same for every way of refunding.
-  const transfer = refundTo(crypto.randomUUID());
+  const transfer = refundTo(SEED_PAYMENT_METHOD_ID);
   const owe = (orderId: string, amount: string) =>
     inScope(() => h.em().fork().nativeUpdate(CreditLimitReservation, { orderId }, { amount }));
   const payouts = () => vi.spyOn(h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort'), 'refund');
@@ -405,9 +406,10 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     const { orderId, orderItemId } = await orderOnCredit();
     const caseId = await received(orderId, orderItemId);
     const refund = payouts();
-    // A replaced port that does not compare what was expected.
+    // A replaced port that does not compare what was expected, so no preview knows its answer.
     vi.spyOn(creditPort(), 'lowerDebtFromReturn').mockResolvedValueOnce({ lowered: '0.00', remainder: '100.00' });
-    expect((await settle(caseId, { resolutionType: 'refund' })).statusCode).toBe(200);
+    const settled = await admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, { lines: [], resolutionType: 'refund' });
+    expect(settled.statusCode, settled.body).toBe(200);
     expect(refund).not.toHaveBeenCalled();
     expect(await refundOf(caseId)).toMatchObject({ state: 'pending_manual', amount: '100.00' });
   });

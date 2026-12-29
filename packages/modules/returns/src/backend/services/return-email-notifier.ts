@@ -4,7 +4,7 @@ import type { ReturnCase } from '../entities/return-case.entity.js';
 import type { ReturnNotifier } from './return-transition-service.js';
 import { buildReturnAuthorizedEmail } from '../email-templates/return-authorized.js';
 import { buildReturnRejectedEmail } from '../email-templates/return-rejected.js';
-import { goodsNotExpected } from '../domain/reimbursement-deadline.js';
+import { nothingComesBack } from '../domain/reimbursement-deadline.js';
 import { caseReference } from '../domain/case-reference.js';
 import type { CaseLanguageResolver } from './notification-context.js';
 import { customerMessageFor, type AccountMessageCode } from './notifications/customer-message.js';
@@ -139,8 +139,8 @@ export class ReturnEmailNotifier implements ReturnNotifier {
             rmaNumber,
             returnCaseId: rc.id,
             ...kindVariables(rc),
-            goodsExpected: goodsNotExpected(rc) ? '' : 'yes',
-            goodsNotExpected: goodsNotExpected(rc) ? 'yes' : '',
+            goodsExpected: nothingComesBack(rc) ? '' : 'yes',
+            goodsNotExpected: nothingComesBack(rc) ? 'yes' : '',
           },
           meta: { returnCaseId: rc.id, kind },
         });
@@ -148,7 +148,7 @@ export class ReturnEmailNotifier implements ReturnNotifier {
         return { sent: true };
       }
       const outcome = await this.mailer.send(
-        buildReturnAuthorizedEmail({ to, rmaNumber, returnCaseId: rc.id, kind: rc.kind, goodsNotExpected: goodsNotExpected(rc) }),
+        buildReturnAuthorizedEmail({ to, rmaNumber, returnCaseId: rc.id, kind: rc.kind, goodsNotExpected: nothingComesBack(rc) }),
       );
       if (outcome.status !== 'sent') return this.notSent(rc, kind, outcome.status);
       return { sent: true };

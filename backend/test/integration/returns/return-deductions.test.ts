@@ -10,7 +10,8 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, settleAsPreviewed } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const CHANNEL = 'ret-deduct';
 
@@ -156,9 +157,9 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
 
   /** Settle the Gadget's return at 15.00 of its 24.60, withholding 9.60 as `deduction`. */
   const settle = (caseId: string, itemId: string, deduction: Deduction, extra: Record<string, unknown> = {}) =>
-    admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+    settleAsPreviewed(h, caseId, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       lines: [
         {
           returnCaseItemId: itemId,
@@ -479,7 +480,7 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     const gadgetItem = detail.items.find((it) => it.orderItemId === gadget)!.id;
     const res = await admin('POST', `/api/v1/admin/returns/${detail.id}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       // Issue #3757 — said for the partly paid order; a paid one ignores it.
       paymentNotRecorded: 'payment_received',
       lines: [

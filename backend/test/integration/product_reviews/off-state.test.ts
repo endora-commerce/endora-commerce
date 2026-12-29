@@ -109,7 +109,11 @@ describe('product_reviews off-state (Constitution XVII)', () => {
 
   it('is off until an operator switches it on', () => {
     const registered = REGISTERED_MANIFESTS.find((entry) => entry.manifest.id === 'product_reviews');
-    expect(registered?.manifest.activation).toEqual({ settingCode: 'product_reviews.enabled', default: false });
+    expect(registered?.manifest.activation).toEqual({
+      settingCode: 'product_reviews.enabled',
+      default: false,
+      keepsPersonalDataWhileOff: true,
+    });
   });
 
   it('a fresh install has no stored activation: absent, every route 503, until switched on', async () => {

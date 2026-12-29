@@ -25,6 +25,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { SMALL_PDF, allowOffPlatform, complaintReasonId, file, noOrderBody, upload } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, trackComment, trackUpload } from './guest-fixtures.js';
 import { makeMember, makeOrganization, orderPlacedBy, releaseMembers, submitCase, type ReturnsFixtureMember } from './organization-fixtures.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * The audit-state rule for `returns` (`specs/conventions/audit-state.md` §6, D-288,
@@ -253,7 +254,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: LINE_AMOUNT }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       }),
     );
@@ -319,7 +320,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       await ok(
         admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
           resolutionType: 'refund',
-          refundPaymentMethodId: randomUUID(),
+          refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
           createCorrectiveInvoice: false,
           lines: [
             { returnCaseItemId: items[0]!.id, approvedRefundAmount: 100, deductionKind: 'damages', deductionReason: S.damagesReason },
@@ -422,7 +423,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
       admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: prefill.items[0]!.defaultRefundAmount }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: false,
       }),
     );
@@ -504,7 +505,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([member.id], { action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expectCaseEntriesClean(entries, [organizationId, member.id, member.email]);
-    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'alternativeConsentNote'] });
+    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote'] });
   });
 
   it('an Organization merge — the cases and files moved, by id', async () => {

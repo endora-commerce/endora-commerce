@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Order, Refund, ReturnCase } from '../../helpers/package-entities.js';
@@ -8,6 +7,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { captureReturnsNotificationJobs, processReturnsNotification, type CapturedReturnsJob } from './notification-jobs.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const CHANNEL = 'ret-buyer-settled';
 const ACTOR = { actorAdminUserId: '00000000-0000-0000-0000-000000000000' };
@@ -74,7 +74,7 @@ describe('returns — the buyer sees how the case was settled', () => {
     }
     const settled = await admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       lines: [
         {
           returnCaseItemId: items[0]!.id,
@@ -170,6 +170,31 @@ describe('returns — the buyer sees how the case was settled', () => {
     expect((await caseAsBuyer(caseId)).data.creditDebt).toBeUndefined();
     const amount = await settledOn0117(false);
     expect((await caseAsBuyer(caseId)).data.creditDebt).toEqual({ lowered: 0, rest: amount, restOutstanding: true });
+  });
+
+  it('lists only what was given back when the refund lowered a debt too (issue #905)', async () => {
+    const { caseId } = await settledReturn();
+    const debtLoweredBy = (rest: number) =>
+      withSystemScope('test: a refund that met a credit limit', async () => {
+        const em = h.em().fork();
+        const refund = await em.findOneOrFail(Refund, { returnCaseId: caseId });
+        refund.creditDebtLowered = (Number(refund.amount) - rest).toFixed(2);
+        await em.flush();
+        return Number(refund.creditDebtLowered);
+      });
+    const listed = async () => {
+      const buyers = await h.app.inject({ method: 'GET', url: '/api/v1/returns', cookies: CUSTOMER_COOKIE });
+      const operators = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns?pageSize=200', cookies: ADMIN_COOKIE });
+      type Row = { id: string; refundLowered?: object };
+      return [(buyers.json() as { data: Row[] }).data, (operators.json() as { data: { rows: Row[] } }).data.rows].map(
+        (rows) => rows.find((row) => row.id === caseId)!,
+      );
+    };
+    for (const row of await listed()) expect(row).not.toHaveProperty('refundLowered');
+    for (const rest of [1, 0]) {
+      const amount = await debtLoweredBy(rest);
+      for (const row of await listed()) expect(row.refundLowered).toEqual({ amount, what: 'debt', givenBack: rest });
+    }
   });
 
   it('mails neither document while the setting is off', async () => {

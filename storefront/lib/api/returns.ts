@@ -48,6 +48,10 @@ export interface ReturnCaseSummary {
   resolutionType?: ContractReturnCaseDetail['resolutionType'];
   /** Issue #3800 — on an open case, what it is expected to refund; absent when that is nothing. */
   expectedRefundAmount?: number;
+  /** Issue #905 — nothing was received for the order, so nothing is due yet. */
+  nothingOwed?: true;
+  /** Issue #905 — what the settlement lowered instead of giving it back. */
+  refundLowered?: ContractReturnCaseDetail['refundLowered'];
   currency: string;
   submittedAt: string;
 }
@@ -76,6 +80,8 @@ export interface ReturnCaseComment {
 }
 
 export interface ReturnCaseDetail extends ReturnCaseSummary {
+  /** Issue #905 — an open withdrawal from goods that never left the shop. */
+  nothingToSendBack?: true;
   resolutionType: 'refund' | 'credit' | 'replacement' | 'repair' | 'settled_outside' | null;
   rejectionReason: string | null;
   freeReturnEligible: boolean;

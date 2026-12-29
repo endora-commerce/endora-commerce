@@ -161,12 +161,17 @@ export function taxIdSharedAcrossTreesRefusal(taxIds: readonly string[]): HttpEr
 }
 
 /** The node, with `parentOutOfReach` in place of the id of a parent the reader does not reach. */
-function hideUnreachedParent(
-  node: OrganizationTreeNode,
+export function hideUnreachedParent<T extends { readonly parentId: string | null }>(
+  node: T,
   reaches: (organizationId: string) => boolean,
-): OrganizationReachedNode {
+): T | (T & { readonly parentId: null; readonly parentOutOfReach: true }) {
   if (node.parentId === null || reaches(node.parentId)) return node;
   return { ...node, parentId: null, parentOutOfReach: true };
+}
+
+/** The tree path of `own`, holding only the organizations above it that `reaches` answers yes for. */
+export function reachablePath(path: string, own: string, reaches: (organizationId: string) => boolean): string {
+  return `/${pathSegments(path).filter((id) => id === own || reaches(id)).join('/')}/`;
 }
 
 /**

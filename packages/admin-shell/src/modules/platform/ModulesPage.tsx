@@ -30,6 +30,7 @@ import { RecentActivityVisibilityControl } from './RecentActivityVisibilityContr
 import { listModules, listRecentActivityVisibility } from './api.js';
 import {
   activationKindOf,
+  blockedReasonOf,
   filterModuleRows,
   groupModuleRows,
   isPlatformAvailable,
@@ -192,6 +193,7 @@ export function ModulesPage(): ReactNode {
     [activityVisibility, items, presenceOf],
   );
 
+  const rowsById = useMemo(() => new Map(rows.map((row) => [row.item.id, row])), [rows]);
   const sections = useMemo(() => moduleSectionsOf(registry, NAV_SECTION_HEADINGS), [registry]);
   const counts = useMemo(() => statusFilterCounts(rows), [rows]);
   const shown = useMemo(() => filterModuleRows(rows, query, statuses), [query, rows, statuses]);
@@ -349,6 +351,7 @@ export function ModulesPage(): ReactNode {
                   t={t}
                   showDashboard={showDashboard}
                   canActivate={canActivate}
+                  blockedReason={blockedReasonOf(row.presence, rowsById, t)}
                   columnCount={columnCount}
                   expanded={expanded.has(row.item.id)}
                   onToggleExpanded={toggleExpanded}
@@ -389,6 +392,7 @@ function ModuleTableRows({
   t,
   showDashboard,
   canActivate,
+  blockedReason,
   columnCount,
   expanded,
   onToggleExpanded,
@@ -399,6 +403,7 @@ function ModuleTableRows({
   t: Translate;
   showDashboard: boolean;
   canActivate: boolean;
+  blockedReason: string | null;
   columnCount: number;
   expanded: boolean;
   onToggleExpanded: (moduleId: string) => void;
@@ -460,6 +465,7 @@ function ModuleTableRows({
             available={available}
             lockedReason={lockedReason}
             canActivate={canActivate}
+            blockedReason={blockedReason}
             t={t}
             onError={onError}
           />
@@ -557,6 +563,7 @@ function ActivationCell({
   available,
   lockedReason,
   canActivate,
+  blockedReason,
   t,
   onError,
 }: {
@@ -565,6 +572,7 @@ function ActivationCell({
   available: boolean;
   lockedReason: string | null;
   canActivate: boolean;
+  blockedReason: string | null;
   t: Translate;
   onError: (message: string) => void;
 }): ReactNode {
@@ -598,13 +606,25 @@ function ActivationCell({
     );
   }
   return (
-    <ModuleActivationControl
-      moduleId={item.id}
-      moduleName={item.name}
-      presence={presence}
-      t={t}
-      onError={onError}
-      disabledReason={canActivate ? undefined : t('platform.modules.activation.noPermission')}
-    />
+    <>
+      <ModuleActivationControl
+        moduleId={item.id}
+        moduleName={item.name}
+        presence={presence}
+        t={t}
+        onError={onError}
+        disabledReason={
+          canActivate ? (blockedReason ?? undefined) : t('platform.modules.activation.noPermission')
+        }
+        keepsPersonalDataWhileOff={item.keepsPersonalDataWhileOff === true}
+      />
+      {/* Said beside the switch as well as by it: the switch's own description is
+          for a screen reader and a tooltip, and a touch screen has neither. */}
+      {canActivate && blockedReason !== null ? (
+        <span aria-hidden="true" className="mt-1 block max-w-64 text-xs text-muted-foreground">
+          {blockedReason}
+        </span>
+      ) : null}
+    </>
   );
 }

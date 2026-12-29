@@ -20,6 +20,7 @@ import {
   closedCaseRefundStatementRequestSchema,
   refundPayoutRequestSchema,
   markConsumerWithdrawalRequestSchema,
+  goodsNotExpectedRequestSchema,
   reimbursementExclusionRequestSchema,
   withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
@@ -444,6 +445,17 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // Issue #3859 — what the settlement would come to. It writes nothing, and asks for the settlement's
+  // permission because it takes the settlement's body.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/settlement/preview',
+    { preHandler: requireAdmin('returns:write'), schema: { body: settlementRequestSchema } },
+    async (request) => {
+      const data = await settlementService.preview(request.params.id, settlementRequestSchema.parse(request.body));
+      return { data };
+    },
+  );
+
   // Issue #3419 — a refund nothing confirms, on a case that has ended since: what
   // is known of it, and the operator's one statement of its outcome. The write is
   // `payments`' Command, `payment.refund_stated_made` or `…_not_made`.
@@ -545,6 +557,15 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
     async (request) => {
       await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/goods-not-expected',
+    { preHandler: requireAdmin('returns:write'), schema: { body: goodsNotExpectedRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setGoodsNotExpected(request.params.id, goodsNotExpectedRequestSchema.parse(request.body).reason);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

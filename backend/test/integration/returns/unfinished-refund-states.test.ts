@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PaymentRefundInput, PaymentRefundResult, ReceivePaymentPort, SettlementPrefill } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -7,7 +6,8 @@ import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'unfinished_refund_gateway';
@@ -122,7 +122,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
     const died = await admin('POST', `/${id}/settlement`, {
       resolutionType: 'refund',
       lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: 100 }],
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
     });
     expect(died.statusCode, died.body).toBe(500);
 
@@ -166,7 +166,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
   async function finish(id: string, statement: object = {}): Promise<Outcome | string> {
     const decision = (await prefillOf(id)).decision!;
     return outcomeOf(
-      await admin('POST', `/${id}/settlement`, {
+      await settleAsPreviewed(h, id, {
         resolutionType: decision.resolutionType,
         lines: decision.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.approvedRefundAmount })),
         refundPaymentMethodId: decision.refundPaymentMethodId,
@@ -178,7 +178,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
     );
   }
   const asCredit = async (id: string, invoices: string) =>
-    admin('POST', `/${id}/settlement`, {
+    settleAsPreviewed(h, id, {
       resolutionType: 'credit',
       lines: (await prefillOf(id)).items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: 100 })),
       createCorrectiveInvoice: invoices === 'on',

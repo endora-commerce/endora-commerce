@@ -90,8 +90,8 @@ export default async function ReturnDetailPage({
   const isTerminal = ['rejected', 'closed', 'cancelled'].includes(detail.statusCode);
   const isColleaguesCase = filedByColleague(detail.customerAccountId, me?.customerAccount.id);
   const t = tForLocale(locale);
-  // Of a case closed without a settlement, nothing is refunded.
-  const charges = detail.resolutionType || !isTerminal ? detail.chargeRefunds : undefined;
+  // Of a case closed without a settlement, or of an order nothing was received for, nothing is refunded.
+  const charges = detail.resolutionType || (!isTerminal && !detail.nothingOwed) ? detail.chargeRefunds : undefined;
   const money = (amount: number): string => formatMoney(amount, detail.currency, locale);
   const offPlatform = detail.offPlatform === true;
   const attachments = detail.attachments ?? [];
@@ -172,6 +172,9 @@ export default async function ReturnDetailPage({
         <p className="b2b-auth__notice">{format(t('account.return.rejectionReason'), { reason: detail.rejectionReason })}</p>
       ) : null}
 
+      {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
+      {detail.nothingOwed ? <p className="b2b-auth__notice">{t('returns.case.nothingOwed')}</p> : null}
+
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>
       {offPlatform ? (
@@ -200,7 +203,7 @@ export default async function ReturnDetailPage({
                 </td>
                 <td>{it.quantity}</td>
                 <td className="text-right">
-                  {!detail.resolutionType && (isTerminal || it.approvedRefundAmount === 0) ? (
+                  {!detail.resolutionType && (isTerminal || detail.nothingOwed || it.approvedRefundAmount === 0) ? (
                     // Issue #3800 — not decided yet, or closed without a settlement: no amount to give.
                     <NoAmount words={t('returns.list.noAmount')} />
                   ) : (

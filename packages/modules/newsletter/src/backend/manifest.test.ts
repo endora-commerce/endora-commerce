@@ -43,7 +43,11 @@ describe('newsletter manifest — engagement tracking switches', () => {
   });
 
   it('keeps the activation control as it was', () => {
-    expect(manifest.activation).toEqual({ settingCode: 'newsletter.enabled', default: true });
+    expect(manifest.activation).toEqual({
+      settingCode: 'newsletter.enabled',
+      default: true,
+      keepsPersonalDataWhileOff: true,
+    });
   });
 });
 

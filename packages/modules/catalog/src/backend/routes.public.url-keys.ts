@@ -75,6 +75,7 @@ export async function registerCatalogUrlKeyPublicRoutes(
    */
   app.get<{ Params: { key: string }; Querystring: Record<string, unknown> }>(
     '/api/v1/catalog/categories/resolve/:key',
+    { config: { request: { query: categoryResolveQuerySchema } } },
     async (request) => {
       const ctx = await readContext(request);
       const query = categoryResolveQuerySchema.safeParse(request.query ?? {});

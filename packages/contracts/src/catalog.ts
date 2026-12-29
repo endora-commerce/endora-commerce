@@ -373,8 +373,29 @@ export const productVariantSchema = z.object({
    * product's variant attributes, or the same values as another. It can still be ordered by its SKU.
    */
   offered: z.boolean(),
+  /** Issue #377 — its value on each axis of `variantAxes` it has one on, as the `value` of an option there. */
+  values: z.record(z.string(), z.string()).optional(),
+  /**
+   * Issue #377 — what this viewer pays for one piece, net: the price of the basket. `null` when
+   * nothing prices it or the viewer is shown no prices. On the product page's own read only.
+   */
+  price: z.object({ amount: z.string(), currency: z.string().length(3) }).nullable().optional(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+
+/**
+ * Issue #377 — one attribute a buyer chooses a variant by, in the order of the product's attribute
+ * set. `options` holds the values the offered variants have. `label` is in the request's language;
+ * it is `null` for a value that is no option of a list (a number, a date, yes or no, a text), which
+ * the reader formats by `valueType`.
+ */
+export const productVariantAxisSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  valueType: z.string(),
+  options: z.array(z.object({ value: z.string(), label: z.string().nullable() })),
+});
+export type ProductVariantAxis = z.infer<typeof productVariantAxisSchema>;
 
 // --- Product detail (PDP response) ------------------------------------------
 
@@ -395,7 +416,14 @@ export type SeoMeta = z.infer<typeof seoMetaSchema>;
  * this `*Inline` alias exists only to avoid a circular import.
  */
 /** One language's Page Builder document. Opaque beyond being a JSON object. */
-const pageBuilderTreeSchema = z.record(z.string(), z.unknown());
+const pageBuilderTreeSchema = z
+  .record(z.string(), z.unknown())
+  .describe('The Page Builder document of one language, as the Page Builder writes it.');
+
+/** The attribute values a write sends: by attribute key, judged against the attributes on write. */
+const attributeValuesInputSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Attribute values by attribute key, each of the type its attribute states.');
 
 /**
  * Feature 172 — one content attribute as the product page renders it: the
@@ -454,9 +482,13 @@ const setMemberVariantFields = {
         id: uuidSchema,
         sku: z.string(),
         variantAttributeValues: z.record(z.string(), z.unknown()),
+        /** Issue #377 — as `values` of a product's variant. */
+        values: z.record(z.string(), z.string()).optional(),
       }),
     )
     .optional(),
+  /** Issue #377 — what names the values of `variants`, as `variantAxes` of a product. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   /** `price` is the lowest: the variants resolve to different prices. */
   priceVariesByVariant: z.boolean().optional(),
 } as const;
@@ -466,6 +498,8 @@ export const productDetailSchema = productSummarySchema.extend({
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   assets: z.array(productAssetSchema),
   variants: z.array(productVariantSchema),
+  /** Issue #377 — what a variant is chosen by; empty for a product not sold in variants. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   categories: z.array(
     z.object({
       id: uuidSchema,
@@ -830,7 +864,7 @@ const baseProductRequestObject = z.object({
   /** Feature 174 (FR-014) — the Global description; `null` = none. */
   description: z.string().max(PRODUCT_DESCRIPTION_MAX).nullable(),
   categoryIds: z.array(uuidSchema),
-  attributeValues: z.record(z.string(), z.unknown()),
+  attributeValues: attributeValuesInputSchema,
   stockMode: stockModeSchema.optional(),
   visibility: productVisibilitySchema,
   // Feature 022 — accepted by the single-product PATCH and the bulk
@@ -1124,7 +1158,7 @@ const bulkUpdateFieldsObject = z.object({
   // Feature 022 — assign (or clear, with null) the Attribute Set on every
   // selected product.
   attributeSetId: uuidSchema.nullable().optional(),
-  attributeValues: z.record(z.string(), z.unknown()).optional(),
+  attributeValues: attributeValuesInputSchema.optional(),
   /** Feature 155 — set (or unset) the returnable flag on every selected product. */
   returnable: z.boolean().optional(),
   /**
@@ -1391,7 +1425,7 @@ export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsRe
 
 export const createVariantRequestSchema = z.object({
   sku: z.string().min(1).max(255),
-  variantAttributeValues: z.record(z.string(), z.unknown()),
+  variantAttributeValues: attributeValuesInputSchema,
   stockLevel: z.number().int().nonnegative().optional(),
 });
 export type CreateVariantRequest = z.infer<typeof createVariantRequestSchema>;
@@ -1701,7 +1735,7 @@ export const updateCategoryRequestSchema = z
     /** Feature 013 / US5 — Library Asset rendered as the category's main image. */
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
-    customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    customFieldValues: customFieldValuesSchema.optional(),
     /**
      * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
      * no key row changes; listed entries are applied, the others are left as they are.

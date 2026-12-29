@@ -179,6 +179,7 @@ export async function registerReturnsCustomerRoutes(
       const data = await caseService.withdrawalAvailability(
         request.params.orderId,
         customerContextOf(request, resolveCustomerAccountId),
+        await request.responseLanguage(),
       );
       return { data };
     },

@@ -141,7 +141,7 @@ const daysField = (): HTMLInputElement => screen.getByLabelText(quote('validity.
 const saveButton = (): HTMLElement => screen.getByRole('button', { name: core('rfqCreate.submit') });
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: quote('create.share') });
 const priceInput = (): HTMLInputElement =>
-  screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
+  screen.getByRole('textbox', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
 const creates = (): Array<Record<string, unknown>> =>
   postSpy.mock.calls.filter(([path]) => path === CREATE).map(([, body]) => body as Record<string, unknown>);
 const shares = (): unknown[][] => postSpy.mock.calls.filter(([path]) => path === SHARE);
@@ -151,7 +151,7 @@ async function addLine(): Promise<void> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await screen.findByText('Widget', { selector: '[data-line-name]' });
-  if (resolvedPrice !== null) await waitFor(() => expect(priceInput()).toHaveValue(Number(resolvedPrice)));
+  if (resolvedPrice !== null) await waitFor(() => expect(priceInput()).toHaveValue(Number(resolvedPrice).toFixed(2)));
 }
 
 async function ready(): Promise<void> {
@@ -429,7 +429,7 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
     await addLine();
     await waitFor(() => expect(saveButton()).toBeEnabled());
 
-    expect(priceInput()).toHaveValue(null);
+    expect(priceInput()).toHaveValue('');
     expect(priceInput()).not.toHaveAttribute('aria-invalid');
     expect(shareButton()).toBeDisabled();
     expect(shareButton()).toHaveAccessibleDescription(quote('create.gate.prices'));
@@ -444,9 +444,10 @@ describe('RfqCreatePage — Save without sharing and Create and share (T042, FR-
     await ready();
     await userEvent.clear(priceInput());
     await userEvent.type(priceInput(), '-1');
+    await userEvent.tab();
 
     expect(priceInput()).toHaveAttribute('aria-invalid', 'true');
-    expect(priceInput()).toHaveAccessibleDescription(quote('create.line.priceInvalid'));
+    expect(priceInput()).toHaveAccessibleDescription('Write 0 or more.');
     expect(saveButton()).toBeDisabled();
     expect(shareButton()).toBeDisabled();
   });

@@ -75,7 +75,11 @@ export async function registerPaymentsRoutes(
     { preHandler: deps.requireAdmin('payments:read') },
     async (request) => {
       const payments = await deps.paymentService.listForOrder(request.params.id);
-      return { data: payments.map(serializePayment) };
+      const order = await deps.paymentService.orderPaymentState(request.params.id);
+      return {
+        data: payments.map(serializePayment),
+        order: { paymentStatus: order.paymentStatus, changedAt: order.changedAt?.toISOString() ?? null },
+      };
     },
   );
 }

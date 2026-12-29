@@ -19,7 +19,11 @@ export default async function WithdrawPage({ params }: { params: Promise<{ id: s
   const { availability, draft } = await withdrawalPage(id);
   const { locale, ctx } = await getServerContext();
   if (!availability) return <WithdrawalNotYours locale={locale} />;
-  const shop = availability.reason === 'not_consumer' ? await getShopInfo(ctx) : null;
+  const asksShop =
+    availability.reason === 'not_consumer' ||
+    availability.reason === 'period_ended' ||
+    (availability.reason === 'nothing_to_withdraw' && availability.lines.some((line) => line.underComplaintQty));
+  const shop = asksShop ? await getShopInfo(ctx) : null;
   return (
     <div className="b2b-auth b2b-stacked max-w-[720px]">
       <h1>{tForLocale(locale)('account.withdraw.heading')}</h1>

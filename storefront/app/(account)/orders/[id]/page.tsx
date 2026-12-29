@@ -28,7 +28,9 @@ import { tForLocale } from '../../../../lib/i18n/messages';
 import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
+import { OrderDeliveryAndPayment } from '../../../../components/orders/OrderDeliveryAndPayment';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
+import { SentWithdrawals } from '../../../../components/returns/SentWithdrawals';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
@@ -202,6 +204,8 @@ export default async function OrderConfirmationPage({
   // Issue #905 — the consumer's right to withdraw, whatever their role: the backend answers it to
   // the account that placed the order and to nobody else.
   let withdrawal: WithdrawalAvailability | null = null;
+  // What they already withdrew from, also once nothing more can be.
+  let sentWithdrawals: WithdrawalAvailability | null = null;
   if (modules.isPresent('returns')) {
     const [returnable, availability] = await Promise.all([
       getReturnable(session, id).catch(() => null),
@@ -209,6 +213,7 @@ export default async function OrderConfirmationPage({
     ]);
     returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
     withdrawal = availability?.available ? availability : null;
+    sentWithdrawals = availability;
   }
 
   // Issue #904 — the totals on the side the shop shows this buyer prices on,
@@ -293,6 +298,8 @@ export default async function OrderConfirmationPage({
         </div>
       ) : null}
 
+      <SentWithdrawals availability={sentWithdrawals} locale={locale} />
+
       {withdrawal ? (
         <div className="mb-6">
           <p className="b2b-auth__hint">
@@ -365,6 +372,8 @@ export default async function OrderConfirmationPage({
           </tbody>
         </table>
       </TableScroll>
+
+      <OrderDeliveryAndPayment order={order} locale={locale} />
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={order} locale={locale} side={side} />

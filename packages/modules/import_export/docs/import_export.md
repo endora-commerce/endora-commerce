@@ -34,7 +34,7 @@ code they hold.
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Global, Channel and Channel × language columns; the import needs a profile and applies one product at a time; product `type` is immutable post-create |
 | `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Rows matched by `id`, else by `slug`; URL keys per sales channel and language; parents resolved by `parent_slug`; rows must list parents before children |
-| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only. A `variant_id` gives that variant its own stock, and the product then counts stock per variant (see *Stock of a product with variants* in the inventory module's documentation); the report names each product this happened to. Every row that can be stored is; a row with an unknown SKU, a wrong `variant_id` or an unreadable quantity is reported and the others stay stored. The export holds the quantities that count: the product's own while its variants share the stock, the variants' once each has its own. The other quantities are left out, not lost |
+| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operators only edit `on_hand`; reservations are read-only. A `variant_id` gives that variant its own stock, and the product then counts stock per variant (see *Stock of a product with variants* in the inventory module's documentation); the report names each product this happened to. Every row that can be stored is; a row with an unknown SKU, a wrong `variant_id`, an unreadable quantity or a warehouse that cannot take it is reported and the others stay stored ([below](#the-stock-file)). The export holds the quantities that count: the product's own while its variants share the stock, the variants' once each has its own. The other quantities are left out, not lost |
 | `customers` | ✓ | — | `customers:read` | — | Import is intentionally unsupported — bulk account provisioning needs a password story that doesn't fit a CSV upload |
 | `orders` | ✓ | — | `orders:read` | — | Orders are produced by the checkout flow; importing historical orders would bypass stock, payment, and credit-limit lifecycles |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Offered while `url_redirects` is on; checked first, and a refused row does not stop the others (below) |
@@ -57,6 +57,37 @@ The customers sheet has the columns `email`, `organization_name`, `first_name`, 
 English label for the predefined *Administrator* and *Member* roles, a custom role's own name).
 `organization_role_kind` is `administrator`, `member` or `custom`. They replace the `role` column
 (`organization_admin` / `regular_user`) of earlier releases.
+
+### The stock file
+
+The export has the columns `product_sku`, `variant_id`, `on_hand`, `reserved` and
+`warehouse_code`, one row per product or variant and warehouse. `warehouse_code` is the
+warehouse's code, the default warehouse's included, so the file read back puts every quantity
+where it came from: it changes nothing, sends no low-stock or back-in-stock message and adds no
+entry to the audit log. `warehouse_code` was added last, so a reader of the first four columns
+by position still finds them.
+
+The import requires `product_sku`, `variant_id` and `on_hand`; `reserved` is ignored. Each row is
+checked on its own and the rows that pass are stored:
+
+- `warehouse_code` names the row's warehouse. A code no warehouse has is refused
+  (`unknown_warehouse`). An empty cell means the default warehouse.
+- A row for a switched-off warehouse is accepted when its quantity is the one stored there, and
+  changes nothing; any other quantity is refused (`inactive_warehouse`). Where the warehouse holds
+  no stock of the product or variant, 0 is accepted and no stock is added; any other quantity is
+  refused. To change the stock of a switched-off warehouse, switch it on first.
+- A file **without** the `warehouse_code` column keeps the meaning it always had: every row goes
+  to the default warehouse.
+- Two rows for the same product, variant and warehouse are both refused, since only the file's
+  author knows which one is meant. In a file without `warehouse_code` the report says so
+  (`repeated_stock_row_no_warehouse`): add the column, or keep one row. Until issue #3792 the
+  later row replaced the earlier one.
+- A file exported before the column existed names no warehouse, so its rows still go to the
+  default warehouse, whichever warehouse they were exported from. Export the stock again rather
+  than read such a file back.
+- A row without `variant_id` for a product that counts stock per variant is refused
+  (`stock_kept_per_variant`): the product's own quantity counts in no total. Give each variant's
+  quantity instead.
 
 ## Opening an exported file in a spreadsheet {#open-in-a-spreadsheet}
 

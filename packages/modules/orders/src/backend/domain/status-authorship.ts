@@ -163,3 +163,20 @@ export function currentStatusAuthors(
   }
   return authors;
 }
+
+/**
+ * Whether nobody at the shop has worked on an order (issue #905): it stands in
+ * the graph's initial status, or its payment put it where it is and every other
+ * move only took it back to the initial status. A history that is missing, or
+ * does not describe the current status, is not known to be untouched: `false`.
+ */
+export function movedOnlyByPayment(
+  records: readonly StatusTransitionRecord[],
+  order: { readonly status: string; readonly initialStatus: string },
+): boolean {
+  if (order.status === order.initialStatus) return true;
+  return (
+    authorOfCurrentStatus(records, order.status) !== 'unknown' &&
+    records.every((record) => record.statusAfter === order.initialStatus || callerCodeOf(record) === SETTLEMENT_SOURCE)
+  );
+}

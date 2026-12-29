@@ -138,7 +138,7 @@ export async function registerJoinRequestRoutes(app: FastifyInstance, deps: Join
 
   app.get(
     '/api/v1/organizations/mine/join-requests',
-    { preHandler: administrator },
+    { preHandler: administrator, config: { request: { query: companyJoinRequestListQuerySchema } } },
     async (request, reply): Promise<CompanyJoinRequestListResponse> => {
       noStore(reply);
       const query = companyJoinRequestListQuerySchema.parse(request.query ?? {});
@@ -164,7 +164,7 @@ export async function registerJoinRequestRoutes(app: FastifyInstance, deps: Join
 
   app.get(
     '/api/v1/organizations/mine/join-requests/:id/placements',
-    { preHandler: administrator },
+    { preHandler: administrator, config: { request: { query: joinRequestPlacementsQuerySchema } } },
     async (request, reply): Promise<{ data: JoinRequestPlacementList }> => {
       noStore(reply);
       const row = await companyRequest(request);

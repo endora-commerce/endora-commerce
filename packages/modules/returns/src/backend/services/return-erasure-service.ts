@@ -22,6 +22,7 @@ export const ERASED_FIELDS = [
   'withdrawalReceivedNote',
   'withdrawalMarkReason',
   'reimbursementExcludedReason',
+  'goodsNotExpectedReason',
   'alternativeConsentNote',
 ] as const;
 
@@ -248,6 +249,7 @@ export function eraseReturnPersonalDataCommand(
             withdrawalReceivedNote: null,
             withdrawalMarkReason: null,
             reimbursementExcludedReason: null,
+            goodsNotExpectedReason: null,
             alternativeConsentNote: null,
           },
         );

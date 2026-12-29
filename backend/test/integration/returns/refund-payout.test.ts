@@ -11,6 +11,7 @@ import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ADAPTER = 'refund_payout_gateway';
 
@@ -65,7 +66,7 @@ describe('returns — the payout of a refund that a person sends (#905)', () => 
     expect((await admin('POST', `/api/v1/admin/returns/${id}/transition`, { to: 'received' })).statusCode).toBe(200);
     const res = await admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       createCorrectiveInvoice: false,
       lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: 100 }],
     });

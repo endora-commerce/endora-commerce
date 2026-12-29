@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Filter, Save, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import type { DisplayMode } from '@endora-commerce/contracts';
-import { ApiError, apiClient, normalize, useAuth, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, normalize, useAuth, useScopeRead, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ListToolbar, ListToolbarSearch } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   AlertDescription,
+  AlertTitle,
   Button,
   Card,
   CardContent,
@@ -101,7 +102,6 @@ export function DisplayModeOverridesPage(): ReactNode {
   };
   const [scope, setScope] = useState<Scope>('organization');
   const [overrides, setOverrides] = useState<DisplayModeOverrideRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -114,24 +114,15 @@ export function DisplayModeOverridesPage(): ReactNode {
   const [products, setProducts] = useState<Record<string, ProductRow>>({});
   const localizedName = useLocalizedName();
 
-  const refresh = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiClient.get<{ data: { items: DisplayModeOverrideRow[] } }>(
+  // Issue #3839 — each tab lists its own overrides, whatever order the answers come in.
+  const read = useScopeRead(
+    scope,
+    () =>
+      apiClient.get<{ data: { items: DisplayModeOverrideRow[] } }>(
         `/api/v1/admin/pricing/display-mode-overrides?scope=${scope}`,
-      );
-      setOverrides(res.data.items);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.envelope.error.message : t('priceLists.displayModes.error.load'));
-    } finally {
-      setLoading(false);
-    }
-  }, [scope, t]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+      ),
+    (res) => setOverrides(res.data.items),
+  );
 
   // Eagerly load name dictionaries the first time the page is opened so the
   // table can render labels instead of bare UUIDs. Each lookup endpoint is
@@ -195,7 +186,7 @@ export function DisplayModeOverridesPage(): ReactNode {
         { mode },
       );
       setInfo(mode === 'inherit' ? t('priceLists.displayModes.info.removed') : t('priceLists.displayModes.info.saved'));
-      await refresh();
+      read.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('priceLists.displayModes.error.save'));
     }
@@ -216,6 +207,17 @@ export function DisplayModeOverridesPage(): ReactNode {
           <Banner kind="info" message={info} onDismiss={(): void => setInfo(null)} />
         ) : null}
       </div>
+      {read.error !== null ? (
+        <Alert variant="destructive">
+          <AlertTitle>{t('priceLists.displayModes.error.load')}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{read.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={read.retry}>
+              {t('common.action.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {error ? (
         <Banner kind="error" message={error} onDismiss={(): void => setError(null)} />
       ) : null}
@@ -260,7 +262,7 @@ export function DisplayModeOverridesPage(): ReactNode {
               }
             />
 
-            {loading ? (
+            {read.state === 'failed' ? null : read.state === 'loading' ? (
               <p role="status" className="p-8 text-sm text-muted-foreground">
                 {t('priceLists.loading')}
               </p>

@@ -577,6 +577,8 @@ import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora
 import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T104500ReturnsGoodsNotExpected } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T131500ReturnsNothingOwed } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -1177,6 +1179,8 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
   migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
   migration('returns', Migration20261229T094500ReturnsRefundPaymentStatedReceived),
+  migration('returns', Migration20261229T104500ReturnsGoodsNotExpected),
+  migration('returns', Migration20261229T131500ReturnsNothingOwed),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

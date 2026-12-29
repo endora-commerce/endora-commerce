@@ -6,20 +6,14 @@
  * a new line, and at a comma followed by a space.
  */
 
+import { readNumber } from '../../lib/decimal.js';
+
+export { readNumber };
+
 /** How the values of a condition are entered. */
 export type ValueShape = 'none' | 'one' | 'two' | 'list';
 
-const NUMBER = /^-?(\d+([.,]\d*)?|[.,]\d+)$/;
-/** Thousands set apart by a space, as Polish writes them: `1 500,50`. */
-const SPACED_THOUSANDS = /^-?\d{1,3}(\s\d{3})+([.,]\d+)?$/;
 const SEPARATOR = /;|\r?\n|,\s+/;
-
-/** The number a text says, or `null` when it is not one. Nothing is cut to make it one. */
-export function readNumber(text: string): number | null {
-  const typed = text.trim();
-  if (!NUMBER.test(typed) && !SPACED_THOUSANDS.test(typed)) return null;
-  return Number(typed.replace(/\s/g, '').replace(',', '.'));
-}
 
 /** Whether a stored value is a number as the builder stores one; a decimal comma is only ever typed. */
 export function isStoredNumber(value: string | number | boolean): boolean {

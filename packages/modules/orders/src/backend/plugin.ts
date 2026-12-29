@@ -702,6 +702,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.customFieldValues,
       options.productVisibility,
       options.log,
+      options.orderPageUrl,
     );
 
     if (options.exposeOrderService) options.exposeOrderService(orderService);

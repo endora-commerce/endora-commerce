@@ -55,6 +55,7 @@ import { ReturnClauseService } from './services/return-clause-service.js';
 import { dayIn } from './services/case-lines.js';
 import { RETURN_ATTACHMENT_LIMITS } from '@endora-commerce/contracts';
 import { ReturnsSeeder } from './services/returns-seeder.js';
+import type { RefundMethodConsent } from './services/refund-method-consent.js';
 import { ReturnListService } from './services/return-list-service.js';
 import { ReturnListViewService } from './services/return-list-view-service.js';
 import { ReturnExportService } from './services/return-export-service.js';
@@ -64,6 +65,7 @@ import type { ReturnsNotificationJob } from './services/notifications/dispatch.j
 import { newCaseRecipientHealth } from './services/notifications/health.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createRmaNumberGenerator } from './services/rma-number-generator.js';
+import type { GoodsExpectationDeps } from './services/goods-expectation.js';
 import { registerReturnsCustomerRoutes } from './routes.customer.js';
 import { registerReturnsAdminRoutes } from './routes.admin.js';
 import { registerReturnsGuestRoutes } from './routes.guest.js';
@@ -82,6 +84,8 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  /** Issue #905 — whether the goods of a withdrawal never left the shop. */
+  goods: GoodsExpectationDeps;
   orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
@@ -112,6 +116,8 @@ export interface ReturnsModuleOptions {
   commandBus: Pick<CommandBus, 'run'>;
   /** Settlement ports (US5). Money refunds, corrective invoices, credit top-up. */
   paymentRefund: PaymentRefundPort;
+  /** Issue #905 — by which payment method a consumer withdrawal may be refunded. */
+  refundMethods: RefundMethodConsent;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /** Issue #2903 — what an unfinished settlement left behind. */
@@ -278,6 +284,7 @@ export function returnsModule(
     graphService,
     transitions,
     orderContext,
+    goods: options.goods,
     orderRead: options.orderReadPort,
     scope: caseScope,
     attachments: attachmentService,
@@ -320,6 +327,7 @@ export function returnsModule(
     graphService,
     transitions,
     adminUsers: options.adminUsers,
+    resolveTimeZone,
     parties: { customers: options.customers, organizations: options.organizationDetails },
   });
   const listViewService = new ReturnListViewService(emFactory, options.log);
@@ -345,6 +353,7 @@ export function returnsModule(
     transitions,
     graphService,
     paymentRefund: options.paymentRefund,
+    refundMethods: options.refundMethods,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
     attempts: options.attempts,
@@ -382,6 +391,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     graphService,
     orderContext,
+    goods: options.goods,
     resolveTimeZone,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });

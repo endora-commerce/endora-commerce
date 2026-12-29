@@ -47,6 +47,8 @@ import { Migration20261228T120000ReturnsWithdrawalStatementSends } from './20261
 import { Migration20261229T001718ReturnsWithdrawalMark } from './20261229T001718_returns_withdrawal_mark.js';
 import { Migration20261229T031041ReturnsRefundAmountDueLowered } from './20261229T031041_returns_refund_amount_due_lowered.js';
 import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from './20261229T094500_returns_refund_payment_stated_received.js';
+import { Migration20261229T104500ReturnsGoodsNotExpected } from './20261229T104500_returns_goods_not_expected.js';
+import { Migration20261229T131500ReturnsNothingOwed } from './20261229T131500_returns_nothing_owed.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -74,6 +76,8 @@ export const migrations = [
   Migration20261229T001718ReturnsWithdrawalMark,
   Migration20261229T031041ReturnsRefundAmountDueLowered,
   Migration20261229T094500ReturnsRefundPaymentStatedReceived,
+  Migration20261229T104500ReturnsGoodsNotExpected,
+  Migration20261229T131500ReturnsNothingOwed,
 ];
 
 export {
@@ -102,4 +106,6 @@ export {
   Migration20261229T001718ReturnsWithdrawalMark,
   Migration20261229T031041ReturnsRefundAmountDueLowered,
   Migration20261229T094500ReturnsRefundPaymentStatedReceived,
+  Migration20261229T104500ReturnsGoodsNotExpected,
+  Migration20261229T131500ReturnsNothingOwed,
 };

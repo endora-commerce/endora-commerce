@@ -113,7 +113,7 @@ describe('order placement carries the sales channel', () => {
   });
 
   it('placeOneClickOrder sends X-Sales-Channel', async () => {
-    await placeOneClickOrder('session', { productId: 'product' }, ON_CHANNEL_B);
+    await placeOneClickOrder('session', { productId: 'product', quantity: 1 }, ON_CHANNEL_B);
 
     const request = requestTo('/api/v1/quick-order/one-click');
     expect(request.method).toBe('POST');
