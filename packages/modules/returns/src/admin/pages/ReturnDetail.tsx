@@ -713,7 +713,10 @@ export function ReturnDetail(): ReactNode {
             {rc.amountDueLowered !== undefined && (
               <>
                 <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
-                <dd>{tr('detail.paymentMissing.done', { amount: formatMoney(rc.amountDueLowered, rc.currency) })}</dd>
+                <dd>
+                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency)}</span>
+                  <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
+                </dd>
               </>
             )}
             {rc.resolutionType === 'settled_outside' && (
@@ -818,6 +821,16 @@ export function ReturnDetail(): ReactNode {
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
           onRefundNotMade={() => setSettlingAnew(true)}
+          onSettleAnew={() => {
+            // From the decided amounts: a corrective invoice may have been issued at them.
+            const { items, deliveryRefundAmount, surchargeRefundAmount } = prefill.decision!;
+            setApproved(Object.fromEntries(items.map((it) => [it.returnCaseItemId, it.approvedRefundAmount])));
+            setApprovedCharges({
+              ...(prefill.charges?.delivery ? { delivery: deliveryRefundAmount } : {}),
+              ...(prefill.charges?.surcharge ? { surcharge: surchargeRefundAmount } : {}),
+            });
+            setSettlingAnew(true);
+          }}
           onTakenBack={async () => {
             setError(null);
             await refresh();
@@ -1203,16 +1216,16 @@ export function ReturnDetail(): ReactNode {
                 ) : (
                   <NotMadeRefused prefill={prefill} />
                 )}
-                {settlingAnew && (
-                  <Button size="sm" variant="outline" onClick={() => setSettlingAnew(false)}>
-                    {tr('detail.refundUnconfirmed.back')}
-                  </Button>
-                )}
               </div>
+            )}
+            {settlingAnew && (
+              <Button size="sm" variant="outline" className="mr-2" onClick={() => setSettlingAnew(false)}>
+                {tr('detail.refundUnconfirmed.back')}
+              </Button>
             )}
             <Button
               size="sm"
-              disabled={settlingAnew && !refundNotMade}
+              disabled={settlingAnew && !refundNotMade && !prefill.decision?.lowersAmountDue}
               onClick={() =>
                 void (async () => {
                   setError(null);

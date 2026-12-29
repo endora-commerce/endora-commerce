@@ -39,9 +39,8 @@ const BUNDLE = {
     ...passthroughBundle('core', ['returns.detail.settlement.title', METHOD, 'returns.detail.settlement.maxPaid', 'returns.detail.resolution.refund', 'returns.detail.resolution.credit', SETTLE, 'returns.detail.settlement.done', 'returns.detail.actionFailed']).core,
   },
   returns: {
-    ...passthroughBundle('returns', ['warning', 'legend', 'amount_due_lowered', 'payment_received', 'payment_received.hint', 'onlyRefund', 'choose', 'max', 'label', 'unfinished'].map((key) => `detail.paymentMissing.${key}`)).returns,
+    ...passthroughBundle('returns', ['warning', 'legend', 'amount_due_lowered', 'payment_received', 'payment_received.hint', 'onlyRefund', 'choose', 'max', 'label', 'done', 'unfinished', 'anew', 'anew.hint'].map((key) => `detail.paymentMissing.${key}`)).returns,
     'detail.paymentMissing.amount_due_lowered.hint': 'lower by {amount}',
-    'detail.paymentMissing.done': 'done {amount}',
     'detail.paymentMissing.owed': 'paid {paid}, owed {owed}',
   },
 };
@@ -189,16 +188,25 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
       moneyState: 'moved',
       lowersAmountDue: true,
     };
-    stub(RECEIVED, { ...PREFILL, decision });
+    stub(RECEIVED, { ...UNPAID, decision });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
     expect(await screen.findByText('detail.paymentMissing.unfinished')).toBeInTheDocument();
-    expect(await text(/done .*12[.,]30/)).toBeInTheDocument();
+    expect(screen.getByText('detail.paymentMissing.done')).toBeInTheDocument();
+
+    // No money has moved, so the operator may still say that it did arrive.
+    await userEvent.click(screen.getByRole('button', { name: 'detail.paymentMissing.anew' }));
+    await userEvent.click(screen.getByRole('radio', { name: ARRIVED }));
+    await settle();
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ paymentNotRecorded: 'payment_received', refundPaymentMethodId: TRANSFER });
   });
 
   it('shows on the settled case what was lowered, and what is owed after a payment of the full total', async () => {
     stub({ ...RECEIVED, statusCode: 'resolved', resolutionType: 'refund', amountDueLowered: 12.3, owedAfterPayment: { paid: 100, owed: 12.3 } }, PREFILL);
     render();
-    expect(await text(/done .*12[.,]30/)).toBeInTheDocument();
+    const label = await screen.findByText('detail.paymentMissing.label');
+    expect(label.nextElementSibling).toHaveTextContent(/^12[.,]30/);
     expect(await text(/paid .*100[.,]00.*owed .*12[.,]30/)).toBeInTheDocument();
   });
 });

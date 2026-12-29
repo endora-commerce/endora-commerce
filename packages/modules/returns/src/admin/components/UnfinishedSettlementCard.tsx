@@ -36,6 +36,7 @@ export function UnfinishedSettlementCard({
   onFinished,
   onFailed,
   onRefundNotMade,
+  onSettleAnew,
   onTakenBack,
   onReread,
 }: {
@@ -49,6 +50,8 @@ export function UnfinishedSettlementCard({
   onFailed: (message: string, err: unknown) => Promise<void>;
   /** The operator states that the unconfirmed refund was not made: the case is settled anew. */
   onRefundNotMade: () => void;
+  /** Issue #3757 — it pays nothing out, so the case can be settled with other choices. */
+  onSettleAnew: () => void;
   /** The settlement was taken back with that statement, and the case stays open (issue #3342). */
   onTakenBack: () => Promise<void>;
   /** Taking it back was refused, so what is known has moved. */
@@ -142,7 +145,10 @@ export function UnfinishedSettlementCard({
           {decision.lowersAmountDue && (
             <>
               <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
-              <dd>{tr('detail.paymentMissing.done', { amount: money(decision.totalRefundAmount) })}</dd>
+              <dd>
+                <span className="tabular-nums">{money(decision.totalRefundAmount)}</span>
+                <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
+              </dd>
             </>
           )}
           {decision.creditDebt && (
@@ -194,6 +200,14 @@ export function UnfinishedSettlementCard({
         <Button size="sm" disabled={busy} aria-busy={busy} onClick={() => void finish()}>
           {tr('detail.unfinishedSettlement.finish')}
         </Button>
+        {decision.lowersAmountDue && (
+          <div className="space-y-2 border-t pt-3">
+            <p id="settleAnewHint" className="text-sm">{tr('detail.paymentMissing.anew.hint')}</p>
+            <Button size="sm" variant="outline" disabled={busy} aria-describedby="settleAnewHint" onClick={onSettleAnew}>
+              {tr('detail.paymentMissing.anew')}
+            </Button>
+          </div>
+        )}
         <FinishWithoutCorrection
           prefill={prefill}
           decision={decision}

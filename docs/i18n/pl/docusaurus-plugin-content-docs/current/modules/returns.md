@@ -834,7 +834,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   wysłany zwrot nie jest wysyłany ponownie, wystawiona faktura korygująca i nota zostają takie, jakie
   są, a powstaje to, czego brakuje. Każdy inny wybór — środki zamiast zwrotu pieniędzy, inna metoda
   płatności, inna kwota, brak faktury korygującej — jest odrzucany z `409 RETURN_SETTLEMENT_DECIDED`.
-  Powód potrącenia nie jest porównywany; używany jest zapisany.
+  Powód potrącenia nie jest porównywany; używany jest zapisany. Wyjątkiem jest rozliczenie, które
+  [niczego nie wypłaca](#order-not-paid): żadne pieniądze nie zostały przekazane, więc zastępują je
+  inne ustawienia. Faktura korygująca, którą już wystawiło, zachowuje swoje kwoty, a zwrot jest
+  rozliczany na te kwoty.
 - **Co strona mówi o pieniądzach.** Że zostały wysłane; że zwrot nie jest odnotowany, więc
   dokończenie może wysłać go przez bramkę; albo — gdy odpowiedź
   bramki nie jest znana — że zwrot mógł już zostać wysłany.
@@ -999,6 +1002,11 @@ zmieniają się.
 - **Odszkodowania** nie można potrącić, gdy nic nie jest wypłacane, bo nota obciążeniowa mówi, że
   potrącono je ze zwrotu. Rozlicz sprawę niższą kwotą uznaną albo opłatą, jeśli to właściwe; w
   przeciwnym razie najpierw zapisz wpłatę za zamówienie.
+- **Rozpoczęte, ale nieukończone.** Strona sprawy pokazuje obok *Dokończ rozliczenie* przycisk
+  *Rozlicz ponownie z innymi ustawieniami*, na przykład gdy pieniądze jednak wpłynęły.
+- **Co liczy się jako zapłacone.** Faktura i kwoty przy oznaczeniu zamówienia jako *zwrócone* nigdy
+  nie liczą tego rozliczenia jako zwrotu pieniędzy. Dla zamówienia oznaczonego jako opłacone, bez
+  zaksięgowanej płatności, liczą sumę zamówienia pomniejszoną o obniżenie.
 - **Opłacone w międzyczasie.** Gdy zamówienie zostanie oznaczone jako opłacone między otwarciem
   formularza a końcem rozliczenia, nic nie jest rozliczane: `409 RETURN_PAYMENT_RECORDED`, a operator
   rozlicza sprawę ponownie jak przy opłaconym zamówieniu. Sprawa już rozliczona zachowuje swój wynik,

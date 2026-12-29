@@ -1531,6 +1531,10 @@ w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPayme
 (`@endora-commerce/mod-orders/ports`). Ten port zostaje: `applyPaymentStatus` to zmiana operatora,
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
 
+`orderPaymentStatusLockPort`, obok niego, odpowiada, czy zamówienie ma zapisaną wpłatę, i blokuje
+wiersz zamówienia do końca transakcji wywołującego. Pyta go `returns`, gdy kończy zwrot, który niczego
+nie wypłaca.
+
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
 
 ## Akcja z zaczepami `order.place` {#order-place-hookable-action}

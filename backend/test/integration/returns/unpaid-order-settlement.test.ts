@@ -193,14 +193,106 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     corrections().mockRejectedValueOnce(new Error('test: the process ended'));
     expect((await settle(caseId, lowered)).statusCode).toBe(500);
     expect((await prefillOf(caseId)).decision).toMatchObject({ lowersAmountDue: true });
-    const other = await settle(caseId, arrived);
-    expect(other.statusCode, other.body).toBe(409);
     const refund = payouts();
     // A repeat need not say the choice again.
     const res = await settle(caseId, { resolutionType: 'refund' });
     expect(res.statusCode, res.body).toBe(200);
     expect(refund).not.toHaveBeenCalled();
     expect(await rowOf(caseId)).toMatchObject({ amountDueLowered: '100.00' });
+  });
+
+  it('settles an interrupted one anew when the operator chooses otherwise: no money has moved', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    expect((await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' })).statusCode).toBe(201);
+    const caseId = await received(orderId, orderItemId);
+    corrections().mockRejectedValueOnce(new Error('test: the process ended'));
+    expect((await settle(caseId, lowered)).statusCode).toBe(500);
+    const refund = payouts();
+    const res = await settle(caseId, arrived);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amount: 100 }));
+    expect((await rowOf(caseId))!.amountDueLowered ?? null).toBeNull();
+    expect(await amountDue(orderId)).toBeUndefined();
+    const audit = await inScope(() => h.em().fork().find(AuditLogEntry, { objectId: caseId }));
+    expect(audit.some((entry) => JSON.stringify(entry).includes('"cause":"settled_anew"'))).toBe(true);
+  });
+
+  it('pays it out once the order was paid meanwhile, without asking for the choice', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    expect((await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' })).statusCode).toBe(201);
+    const caseId = await received(orderId, orderItemId);
+    corrections().mockRejectedValueOnce(new Error('test: the process ended'));
+    expect((await settle(caseId, lowered)).statusCode).toBe(500);
+    await markPaid(orderId);
+    const { paymentNotRecorded: _, ...asPaid } = arrived;
+    expect((await settle(caseId, asPaid)).statusCode).toBe(200);
+    expect(await amountDue(orderId)).toBeUndefined();
+  });
+
+  /** Runs `work` around the last look at the payment, inside the transaction that finishes the case. */
+  const atLastLook = (work: (look: () => Promise<boolean | null>) => Promise<boolean | null>) => {
+    const port = h.container.resolve<{ lockPaymentRecorded: (...args: unknown[]) => Promise<boolean | null> }>('orderPaymentStatusLockPort');
+    const real = port.lockPaymentRecorded.bind(port);
+    vi.spyOn(port, 'lockPaymentRecorded').mockImplementationOnce((...args) => work(() => real(...args)));
+  };
+
+  it('settles nothing when the payment is recorded just before the case is finished', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    const caseId = await received(orderId, orderItemId);
+    atLastLook(async (look) => {
+      await markPaid(orderId);
+      return look();
+    });
+    const res = await settle(caseId, lowered);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({ error: { code: 'RETURN_PAYMENT_RECORDED' } });
+    expect(await rowOf(caseId)).toBeNull();
+    expect((await prefillOf(caseId)).decision).toBeUndefined();
+    expect((await detailOf(caseId)).statusCode).toBe('received');
+  });
+
+  it('makes a payment recorded after that look wait until the case is finished', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    const caseId = await received(orderId, orderItemId);
+    let paid: Promise<unknown> = Promise.resolve();
+    let paidFirst = false;
+    atLastLook(async (look) => {
+      const answer = await look();
+      paid = markPaid(orderId).then(() => {
+        paidFirst = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(paidFirst).toBe(false);
+      return answer;
+    });
+    expect((await settle(caseId, lowered)).statusCode).toBe(200);
+    await paid;
+    expect(await amountDue(orderId)).toEqual({ lowered: 100, due: 200 });
+  });
+
+  it('takes a transfer of the lowered amount, and holds no more as received', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    expect((await settle(await received(orderId, orderItemId), lowered)).statusCode).toBe(200);
+    await attempt(orderId, 'awaiting_payment');
+    const payment = await inScope(() => h.em().fork().findOneOrFail(Payment, { orderId }));
+    const report = (amount: number) =>
+      h.container
+        .resolve<{ receive: (input: object) => Promise<{ status: string; settlementMismatch?: unknown }> }>('receivePaymentPort')
+        .receive({ paymentId: payment.id, outcome: 'success', amount, currency: 'PLN' });
+    expect((await report(250)).settlementMismatch).toMatchObject({ expectedAmount: '200.00' });
+    expect(await report(200)).toMatchObject({ status: 'paid' });
+    expect(await amountDue(orderId)).toEqual({ lowered: 100, due: 200 });
+    const figures = await admin('GET', `/api/v1/admin/orders/${orderId}/refund-mark`);
+    expect(figures.json()).toMatchObject({ data: { received: '200.00', refunded: '0.00', markAdds: '200.00' } });
+  });
+
+  it('states paid on a VAT invoice issued afterwards what the customer transferred', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    expect((await settle(await received(orderId, orderItemId), lowered)).statusCode).toBe(200);
+    await markPaid(orderId);
+    const issued = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+    expect(issued.statusCode, issued.body).toBe(201);
+    expect((issued.json() as { data: { paidTotal: number } }).data).toMatchObject({ paidTotal: 200 });
   });
 
   it('pays a later return out once the order is paid, and leaves the earlier one', async () => {

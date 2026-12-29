@@ -244,6 +244,8 @@ export function isSameSettlement(
   if (input.resolutionType !== decision.resolutionType) return false;
   // Issue #3757 — a repeat may leave the choice out: it is on record.
   if (input.paymentNotRecorded !== undefined && (input.paymentNotRecorded === 'amount_due_lowered') !== decision.lowersAmountDue) return false;
+  // One that names a method and no choice asks for a payout, as the form does once the order is paid.
+  if (decision.lowersAmountDue && input.paymentNotRecorded === undefined && input.refundPaymentMethodId) return false;
   if (input.resolutionType === 'refund' && !decision.lowersAmountDue && (input.refundPaymentMethodId ?? null) !== decision.refundPaymentMethodId) return false;
   if (context.createCorrection !== decision.createCorrection) return false;
 

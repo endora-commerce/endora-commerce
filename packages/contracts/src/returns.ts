@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
-import { moneySum } from './money-decimal.js';
+import { compareDecimals, moneyDifference, moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
@@ -1680,7 +1680,8 @@ export const settlementRequestSchema = z.object({
    * `amount_due_lowered` is for a refund only: it takes no payment method, pays nothing out, and is
    * refused with damages withheld. When the order has been paid since, it is refused `409
    * RETURN_PAYMENT_RECORDED`. `payment_received` settles as on a paid order, and does not mark the
-   * order as paid. Ignored on an order whose payment is recorded or that is owed on a credit limit.
+   * order as paid; it is ignored when the order's payment is recorded. An order owed on a credit limit
+   * ignores both.
    */
   paymentNotRecorded: paymentNotRecordedChoiceSchema.optional(),
   /**
@@ -2241,19 +2242,34 @@ export interface OrderReturnRefund {
  * gateway. A gateway order's money refund is already on its payment, and one
  * still waiting for a person has not happened. The invoice and the figures of
  * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ * One that only lowered the amount to pay gave nothing back (issue #3757).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
     refunds
       .filter(
         (refund) =>
-          refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+          refund.settlementState === 'issued' &&
+          refund.amountDueLowered === undefined &&
+          (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
       .map((refund) => refund.amount),
   );
+}
+
+/**
+ * Issue #3757 — an order's total less what its settled returns lowered the amount to pay by, never
+ * below 0. An order marked as paid with no captured payment received this much.
+ */
+export function totalLessLowered(
+  total: string | number,
+  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered'>[],
+): string {
+  const left = moneyDifference(total, moneySum(refunds.map((refund) => refund.amountDueLowered ?? '0.00')));
+  return compareDecimals(left, 0) > 0 ? left : '0.00';
 }
 
 /**

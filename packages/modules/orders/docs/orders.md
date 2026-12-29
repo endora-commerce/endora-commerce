@@ -1635,6 +1635,10 @@ payment row, through `orderPaymentStatusApplyPort` (`@endora-commerce/mod-orders
 That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
 
+`orderPaymentStatusLockPort`, beside it, answers whether a payment is recorded for an order and keeps
+the order's row locked until the caller's transaction ends. `returns` asks it as it finishes a return
+that pays nothing out.
+
 `orders` cannot be switched off, so the port is always available.
 
 ## The `order.place` hookable action {#order-place-hookable-action}

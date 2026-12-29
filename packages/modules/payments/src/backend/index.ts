@@ -421,6 +421,7 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<OrderPaymentSettlementEffectsPort>(ctx, 'orderPaymentSettlementEffectsPort'),
             ctx.log,
             eventBus as PaymentEventBus,
+            lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           ),
       )
       .singleton(),

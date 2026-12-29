@@ -1,3 +1,4 @@
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -347,6 +348,7 @@ export function registerModule(ctx: ModuleContext): void {
           // The `lazyPort` proxy resolves per call, so the gate still answers at
           // the settlement it is about rather than at composition.
           orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          orderPaymentLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
           orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           // `specs/170-organization-roles/` OR-11 (research R-41). `orders`'
           // customer-scoped reader judges the order a return is started from,

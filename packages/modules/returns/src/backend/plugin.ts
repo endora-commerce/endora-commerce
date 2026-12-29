@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
@@ -80,6 +81,7 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
   /**
@@ -340,6 +342,7 @@ export function returnsModule(
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
+    orderPaymentLock: options.orderPaymentLock,
     isConsumersOrder,
     resolveTimeZone,
     commandBus: options.commandBus,

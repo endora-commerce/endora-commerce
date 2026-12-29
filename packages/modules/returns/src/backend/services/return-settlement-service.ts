@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { LockMode } from '@mikro-orm/core';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -90,6 +91,9 @@ import {
 /** `payments`' refusal of a refund above what is left of the payment, before the gateway is asked. */
 const REFUND_EXCEEDS_REMAINING = 'PAYMENT_REFUND_EXCEEDS_REMAINING';
 
+/** Issue #3757 — a payment was recorded while a case that pays nothing out was being finished; rolls that back. */
+class PaidMeanwhile extends Error {}
+
 /**
  * Whether an attempt an older version made at `rc` can still be waiting to be
  * finished (issue #2903). A case closed another way is not finished any more.
@@ -127,6 +131,8 @@ export interface ReturnSettlementServiceDeps {
    * proposes and is compared with (issue #905, design D1).
    */
   orderContext: OrderReturnContextPort;
+  /** Issue #3757 — the order's payment status, read and locked on the transaction that finishes the case. */
+  orderPaymentLock: OrderPaymentStatusLockPort;
   /**
    * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
    * consumer's withdrawal that completes the order refunds the delivery and the
@@ -687,6 +693,12 @@ export class ReturnSettlementService {
     // decided: nothing is recomputed, so the amounts, the dates and the way the
     // money goes are the first attempt's.
     const stored = readSettlementDecision(rc);
+    // Issue #3757 — one that pays nothing out has moved nothing, so other choices replace it. A
+    // corrective invoice it issued keeps its amounts, which the new settlement has to repeat.
+    if (stored?.lowersAmountDue && !input.withoutCorrectiveInvoice && !(await this.#asksAgain(rc, items, stored, input)).same) {
+      await this.#takeBackDecision(rc, null, 'settled_anew');
+      return this.#settle(id, adminUserId, input, refundStatedNotMade);
+    }
     // Issue #3412 — a case nothing was started for is settled with its correction.
     if (input.withoutCorrectiveInvoice && !stored) throw correctionWaiverRefused(rc, 'not_started');
     const made = input.refundMade && (await this.#checkRefundMade(rc, input, input.refundMade)) ? input.refundMade : null;
@@ -752,17 +764,22 @@ export class ReturnSettlementService {
     decision: SettlementDecision,
     input: SettlementRequest,
   ): Promise<SettlementPlan> {
-    const rule = await this.#correctionRule(rc);
+    const { plan, same, rule } = await this.#asksAgain(rc, items, decision, input);
     if (rule.correctiveInvoiceBasis === 'platform_invoice' && input.createCorrectiveInvoice === false) {
       throw correctiveInvoiceRequired();
     }
+    if (!same) throw settlementAlreadyDecided(rc.currency, decision);
+    return plan;
+  }
+
+  async #asksAgain(rc: ReturnCase, items: readonly ReturnCaseItem[], decision: SettlementDecision, input: SettlementRequest) {
+    const rule = await this.#correctionRule(rc);
     const plan = { ...decision, createCorrection: decision.createCorrection || rule.correctiveInvoiceRequired };
     const same = isSameSettlement(plan, input, {
       createCorrection: (input.createCorrectiveInvoice ?? true) || rule.correctiveInvoiceRequired,
       storedAmountOf: (itemId) => items.find((it) => it.id === itemId)?.approvedRefundAmount,
     });
-    if (!same) throw settlementAlreadyDecided(rc.currency, decision);
-    return plan;
+    return { plan, same, rule };
   }
 
   /**
@@ -1045,7 +1062,10 @@ export class ReturnSettlementService {
   async #stillUnpaid(rc: ReturnCase, plan: SettlementPlan): Promise<void> {
     if (!plan.lowersAmountDue) return;
     const context = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
-    if (context && paymentMissing(context)) return;
+    if (!context || !paymentMissing(context)) await this.#paidSince(rc);
+  }
+
+  async #paidSince(rc: ReturnCase): Promise<never> {
     await this.#dropDecision(rc, null, 'refused_before_payment');
     throw paymentRecordedSince(rc);
   }
@@ -1318,7 +1338,7 @@ export class ReturnSettlementService {
     rc: ReturnCase,
     /** What may have lowered a debt, which is given back first; `null`: nothing was. */
     decision: SettlementDecision | null,
-    cause: 'gateway_failed' | 'refused_before_payment' | 'refund_stated_not_made',
+    cause: 'gateway_failed' | 'refused_before_payment' | 'refund_stated_not_made' | 'settled_anew',
   ): Promise<void> {
     if (decision?.lowersDebt) await this.#restoreDebt(rc);
     await this.deps.commandBus.run<void>({
@@ -1619,6 +1639,10 @@ export class ReturnSettlementService {
       {
         finishesSettlement: true,
         mutate: async (target, tx) => {
+          // Issue #3757 — the last look, under the order's lock: a payment recorded from now on waits for this commit.
+          if (plan.lowersAmountDue && (await this.deps.orderPaymentLock.lockPaymentRecorded(tx, orderIdOf(rc))) !== false) {
+            throw new PaidMeanwhile();
+          }
           // Issue #2903 — finished: the case itself holds the outcome now.
           target.settlementDecision = null;
           target.settlementDecidedAt = null;
@@ -1699,6 +1723,9 @@ export class ReturnSettlementService {
       ...(debitNoteOutcome
         ? { debitNote: debitNoteOutcome.outcome, ...(debitNoteOutcome.id ? { debitNoteId: debitNoteOutcome.id } : {}) }
         : {}),
+    }).catch((error: unknown) => {
+      if (error instanceof PaidMeanwhile) return this.#paidSince(rc);
+      throw error;
     });
 
     // Step 5 — after commit.

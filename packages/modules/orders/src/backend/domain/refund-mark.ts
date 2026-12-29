@@ -3,6 +3,7 @@ import {
   moneyDifference,
   moneySum,
   refundsOutsidePayments,
+  totalLessLowered,
   type OrderRefundMark,
   type OrderReturnRefund,
   type OrderReturnedQuantity,
@@ -52,7 +53,7 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
     captured.length > 0
       ? moneySum(captured.map((payment) => payment.amount))
       : input.order.paymentStatus === 'paid' || input.order.paymentStatus === 'refunded'
-        ? moneySum([input.order.total])
+        ? totalLessLowered(input.order.total, input.refunds)
         : '0.00';
   const refunded = moneySum([
     ...captured.map((payment) => payment.refundedAmount),

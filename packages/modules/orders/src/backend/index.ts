@@ -103,7 +103,7 @@ import {
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { OrderPaymentStatusApplyPort } from '../ports/index.js';
+import type { OrderPaymentStatusApplyPort, OrderPaymentStatusLockPort } from '../ports/index.js';
 import { commerceModule, type OrdersModuleOptions } from './plugin.js';
 import { OrderAmountDueService } from './services/order-amount-due-service.js';
 import type { OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
@@ -113,6 +113,7 @@ import { CheckoutDraftStore } from './services/checkout-draft-store.js';
 import { registerCheckoutDraftRoutes } from './routes.checkout-draft.js';
 import { emitOrderStatusAfter } from './events/order-status-events.js';
 import { OrderPaymentStatusApplyService } from './services/order-payment-status-apply-port.js';
+import { OrderPaymentStatusLockService } from './services/order-payment-status-lock-port.js';
 import { orderEmailLanguage } from './services/order-email-language.js';
 import { OrderReadService } from './services/order-read-port.js';
 import { PaidOrderReadService } from './services/paid-order-read-port.js';
@@ -1186,6 +1187,12 @@ export function registerModule(ctx: ModuleContext): void {
           new OrderPaymentStatusApplyService(orderTransitionEffectService),
       )
       .singleton(),
+  );
+
+  /** Issue #3757 — a return settled without a payout reads the payment status on its own transaction. */
+  ctx.di.providePort<OrderPaymentStatusLockPort>(
+    'orderPaymentStatusLockPort',
+    ctx.asFunction(() => new OrderPaymentStatusLockService()).singleton(),
   );
 
   /**

@@ -132,6 +132,10 @@ amount and currency. The amount is compared exactly and **never rounded**: a
 reported `100.004` does not match `100.00`, while `100` and `100.00` are the same
 amount. The currency code is compared without regard to case.
 
+When returns lowered the [amount to pay](orders.md#the-amount-to-pay-after-a-return), a settlement of that
+amount matches too, and the attempt then holds it, so no more than that can be refunded. A settlement of the attempt's first amount is
+still applied, because a payment opened before the return takes it.
+
 A settlement whose amount or currency differs is not applied. The payment stays
 pending, the order keeps its payment status and its status, no
 `payment.received.v1` is emitted and no "paid" e-mail is sent. The difference is

@@ -34,6 +34,14 @@ describe('refundMarkOf (issue #2904)', () => {
     });
   });
 
+  it.each(['bank_transfer', 'gateway'])('counts a return that lowered the amount to pay as less received, on an order of %s (#3757)', (paymentKind) => {
+    const refunds = [{ resolutionType: 'refund', amount: '30.00', settlementState: 'issued', amountDueLowered: '30.00' }] as const;
+    expect(mark({ order: { paymentKind }, refunds })).toMatchObject({ received: '70.00', refunded: '0.00', markAdds: '70.00' });
+    // A captured payment is what was captured, so what was paid above the amount due shows.
+    const payments = [{ status: 'paid', amount: '100.00', refundedAmount: '0.00' }] as const;
+    expect(mark({ order: { paymentKind }, refunds, payments })).toMatchObject({ received: '100.00', refunded: '0.00', markAdds: '100.00' });
+  });
+
   it('adds fees over the returned lines', () => {
     const row = { orderItemId: 'other', quantity: 1, discount: '0.00' };
     expect(mark({ returned: [{ ...row, retained: '5.10' }, { ...row, retained: '0.20', deliveryRefused: true }, row] }).keptFees).toBe('5.30');

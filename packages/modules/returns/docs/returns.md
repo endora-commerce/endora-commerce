@@ -941,7 +941,9 @@ issued, and the day. Closing the case clears it.
   what is missing is made. Any other choice — store credit instead of the refund,
   another payment method, another amount, no corrective invoice — is refused with
   `409 RETURN_SETTLEMENT_DECIDED`. The reason of a deduction is not compared; the
-  stored one is used.
+  stored one is used. A settlement that [pays nothing out](#order-not-paid) is the exception:
+  no money has moved, so other choices replace it. A corrective invoice it already issued keeps its
+  amounts, and the return is settled at them.
 - **What the page says of the money.** That it went out; that no refund is
   recorded, so finishing may send it through the gateway; or, when the gateway's answer is not known, that the refund may
   already have gone out.
@@ -1128,6 +1130,11 @@ changed.
 - **Damages** cannot be withheld when nothing is paid out, because the debit note says that they
   were deducted from the refund. Settle with a lower approved amount or a fee if that is correct;
   otherwise record the payment of the order first.
+- **Started and not finished.** The case page offers *Settle again with other choices* beside
+  *Finish the settlement*, for example when the money did arrive after all.
+- **What counts as paid.** An invoice and the figures of the order's *refunded* mark never count this
+  settlement as a refund. For an order marked as paid with no captured payment they count its total
+  less the amount it was lowered by.
 - **Paid meanwhile.** When the order is marked as paid between opening the form and the end of the
   settlement, nothing is settled: `409 RETURN_PAYMENT_RECORDED`, and the operator settles again as
   for a paid order. A case already settled keeps its result, and a later return of the same order is

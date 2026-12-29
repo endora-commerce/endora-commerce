@@ -1,4 +1,4 @@
-import { compareDecimals, moneyDifference, moneySum, type OrderAmountDue, type OrderReturnRefund, type PaymentRecord } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, totalLessLowered, type OrderAmountDue, type OrderReturnRefund, type PaymentRecord } from '@endora-commerce/contracts';
 import { CAPTURED } from './refund-mark.js';
 
 const positive = (amount: string): boolean => compareDecimals(amount, 0) > 0;
@@ -15,8 +15,7 @@ export function amountDueOf(input: {
 }): OrderAmountDue | null {
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
   if (!positive(lowered)) return null;
-  const left = moneyDifference(input.total, lowered);
-  const due = positive(left) ? left : '0.00';
+  const due = totalLessLowered(input.total, input.refunds);
 
   const captured = input.payments.filter((payment) => CAPTURED.has(payment.status));
   const paid = moneySum(captured.map((payment) => payment.amount));
