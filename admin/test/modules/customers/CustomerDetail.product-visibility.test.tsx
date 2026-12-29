@@ -114,7 +114,7 @@ function renderDetail(options: { restricted: boolean; language?: 'en' | 'pl' }):
       </MemoryRouter>,
       {
         session: session(options.restricted),
-        presence: modulePresence({ present: ['customers'] }),
+        presence: modulePresence({ present: ['customers', 'mfa'] }),
         contributions: [],
       },
     ),

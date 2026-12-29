@@ -84,7 +84,7 @@ function renderDetail(withPayments: boolean): void {
       </MemoryRouter>,
       {
         session: adminSession({ permissions: ['*'] }),
-        presence: modulePresence({ present: ['orders', 'payments'] }),
+        presence: modulePresence({ present: ['orders', 'payments', 'shipments'] }),
         contributions: withPayments ? [{ moduleId: 'payments', contributions: payments.contributions }] : [],
       },
     ),

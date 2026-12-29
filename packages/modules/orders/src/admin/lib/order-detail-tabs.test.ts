@@ -29,26 +29,33 @@ describe('the order.detail.tabs host declaration', () => {
 
 /** `?tab=` → the selected tab (RT12, FR-013, FR-014): an own tab, a visible contributed one, else Overview. */
 describe('orderTabOf', () => {
+  const both = { payment: true, delivery: true };
+  const neither = { payment: false, delivery: false };
+
   it('opens Overview for the bare address and an own tab for its id', () => {
-    expect(orderTabOf(null, true)).toBe('overview');
-    expect(orderTabOf('overview', true)).toBe('overview');
-    expect(orderTabOf('payment', true)).toBe('payment');
-    expect(orderTabOf('delivery', false)).toBe('delivery');
-    expect(orderTabOf('comments', false)).toBe('comments');
+    expect(orderTabOf(null, both)).toBe('overview');
+    expect(orderTabOf('overview', both)).toBe('overview');
+    expect(orderTabOf('payment', both)).toBe('payment');
+    expect(orderTabOf('delivery', both)).toBe('delivery');
+    expect(orderTabOf('comments', neither)).toBe('comments');
   });
 
   it('opens Overview for Payment while nothing fills it (Z15)', () => {
-    expect(orderTabOf('payment', false)).toBe('overview');
+    expect(orderTabOf('payment', neither)).toBe('overview');
+  });
+
+  it('opens Overview for Delivery without the shipments module (#3845)', () => {
+    expect(orderTabOf('delivery', { payment: true, delivery: false })).toBe('overview');
   });
 
   it('opens a contributed tab the address names while that tab is visible', () => {
-    expect(orderTabOf('complaints.claims', true, ['complaints.claims'])).toBe('complaints.claims');
+    expect(orderTabOf('complaints.claims', both, ['complaints.claims'])).toBe('complaints.claims');
   });
 
   it('opens Overview for an unknown id, or a contributed one nobody may see now', () => {
-    expect(orderTabOf('history', true)).toBe('overview');
-    expect(orderTabOf('complaints.claims', true)).toBe('overview');
-    expect(orderTabOf('complaints.claims', true, [])).toBe('overview');
-    expect(orderTabOf('', true, ['complaints.claims'])).toBe('overview');
+    expect(orderTabOf('history', both)).toBe('overview');
+    expect(orderTabOf('complaints.claims', both)).toBe('overview');
+    expect(orderTabOf('complaints.claims', both, [])).toBe('overview');
+    expect(orderTabOf('', both, ['complaints.claims'])).toBe('overview');
   });
 });
