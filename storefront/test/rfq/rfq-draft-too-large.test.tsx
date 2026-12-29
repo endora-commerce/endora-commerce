@@ -16,7 +16,7 @@ const pushed: string[] = [];
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: (to: string) => void pushed.push(to) }) }));
 vi.mock('../../app/(commerce)/quote-request/actions', () => ({
-  readDraftMinimums: async () => ({}),
+  readDraftProducts: async () => ({ minimums: {}, variantNames: {} }),
   submitQuoteRequest: async () => ({ ok: false, reason: 'error', message: SENTENCE }),
 }));
 

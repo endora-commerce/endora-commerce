@@ -27,6 +27,7 @@ import {
   refusedFieldPath,
   useAdminName,
   useAuth,
+  useModulePresence,
   INERT_SAVE_SESSION,
   SaveSessionProvider,
   useSaveSession,
@@ -262,6 +263,8 @@ function ScopedProductEditor({
     [setSearchParamsAndDropState],
   );
   const { hasPermission } = useAuth();
+  const { isPresent, isLoading: presenceLoading } = useModulePresence();
+  const inventoryPresent = isPresent('inventory');
   const canWrite = hasPermission('catalog:write');
   const readOnly = !canWrite;
   const session = useSaveSession();
@@ -1190,6 +1193,7 @@ function ScopedProductEditor({
     if (id === 'composite') return type === 'grouped' || type === 'bundle';
     if (id === 'channels') return channelContributions.length > 0;
     if (id === 'seo') return seoContributions.length > 0;
+    if (id === 'inventory') return inventoryPresent;
     // D-300.81: with both of its keys hidden the Media section is not laid out, and the tab goes.
     if (id === 'media') return declared.sections.some((section) => section.key === 'media');
     return true;
@@ -1449,6 +1453,30 @@ function ScopedProductEditor({
   const seoErrors: Record<string, string> = {};
   for (const [path, message] of Object.entries(state.errors)) if (path.startsWith('seo:')) seoErrors[path.slice(4)] = message;
 
+  // How the product is ordered (#3845): the catalog's own sections, on the Inventory tab beside the
+  // stock while `inventory` is on, at the end of Details while it is off and that tab is gone.
+  const orderingSections = (
+    <>
+      <ProductOrderRulesCard productType={type ?? 'simple'} />
+      {type === 'simple' || type === 'configurable' ? (
+        <PackagingUnitsEditor
+          productId={productId}
+          canWrite={canWrite}
+          atGlobal={atGlobal}
+          onChanged={(): Promise<void> => refreshFamily('packagingUnits')}
+          renderName={(unit): ReactNode => (
+            <EditorField<string>
+              fieldPath={`packagingUnit:${unit.id}:name`}
+              label={t('packagingUnits.nameFor', { quantity: String(unit.baseQuantity) })}
+              textField
+              render={(p): ReactNode => <TextControl {...p} maxLength={160} />}
+            />
+          )}
+        />
+      ) : null}
+    </>
+  );
+
   const panel = (): ReactNode => {
     if (!data && loadError) {
       return (
@@ -1480,13 +1508,16 @@ function ScopedProductEditor({
     switch (activeTab) {
       case 'details':
         return (
-          <DetailsTab
-            attributeSets={attributeSets}
-            categories={categories}
-            categoriesLoading={categoriesLoading}
-            referenceError={referenceError}
-            onRetryReference={loadReference}
-          />
+          <div className="space-y-(--section-gap)">
+            <DetailsTab
+              attributeSets={attributeSets}
+              categories={categories}
+              categoriesLoading={categoriesLoading}
+              referenceError={referenceError}
+              onRetryReference={loadReference}
+            />
+            {inventoryPresent || presenceLoading ? null : orderingSections}
+          </div>
         );
       case 'attributes':
         return (
@@ -1560,23 +1591,7 @@ function ScopedProductEditor({
             ) : (
               <ProductInventoryTab productId={productId} />
             )}
-            <ProductOrderRulesCard productType={type ?? 'simple'} />
-            {type === 'simple' || type === 'configurable' ? (
-              <PackagingUnitsEditor
-                productId={productId}
-                canWrite={canWrite}
-                atGlobal={atGlobal}
-                onChanged={(): Promise<void> => refreshFamily('packagingUnits')}
-                renderName={(unit): ReactNode => (
-                  <EditorField<string>
-                    fieldPath={`packagingUnit:${unit.id}:name`}
-                    label={t('packagingUnits.nameFor', { quantity: String(unit.baseQuantity) })}
-                    textField
-                    render={(p): ReactNode => <TextControl {...p} maxLength={160} />}
-                  />
-                )}
-              />
-            ) : null}
+            {orderingSections}
           </div>
         );
       case 'links':

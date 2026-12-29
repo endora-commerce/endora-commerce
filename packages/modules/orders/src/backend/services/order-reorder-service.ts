@@ -198,7 +198,7 @@ export class OrderReorderService {
         reason:
           line.reason === 'composite'
             ? 'composite_product'
-            : line.reason === 'variant_required' || line.reason === 'variant_unavailable'
+            : line.reason === 'variant_required' || line.reason === 'variant_unavailable' || line.reason === 'out_of_stock'
               ? line.reason
               : 'no_price',
       });

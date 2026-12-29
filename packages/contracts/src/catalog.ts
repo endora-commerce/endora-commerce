@@ -3884,7 +3884,7 @@ export interface CatalogAttributeOptionLabels {
   labelDefault: string;
 }
 
-/** Which of the three quick-search predicates a hit satisfied. */
+/** Which of the three quick-search predicates a hit satisfied; `sku` is the product's SKU or one of its variants'. */
 export type CatalogQuickSearchField = 'sku' | 'name' | 'attribute';
 
 export interface CatalogQuickSearchParams {
@@ -3930,7 +3930,17 @@ export interface CatalogQuickSearchHit {
   /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
   type: ProductType;
   matchedOn: CatalogQuickSearchField[];
+  /**
+   * Issue #3855 — the variants of a `configurable` product whose SKU matched, in SKU order, at most
+   * {@link CATALOG_QUICK_SEARCH_VARIANTS_MAX}. A variant is named only when its SKU says more than
+   * the product's: a needle the product's own SKU contains names none, unless it is the variant's
+   * whole SKU. Absent when none is named.
+   */
+  matchedVariants?: Array<{ variantId: string; sku: string }>;
 }
+
+/** The most variants of one product a quick-search hit names. */
+export const CATALOG_QUICK_SEARCH_VARIANTS_MAX = 10;
 
 /**
  * Container name: `catalogQuickSearchPort`. Owner: `catalog`.

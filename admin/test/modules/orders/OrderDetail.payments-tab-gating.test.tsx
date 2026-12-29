@@ -47,7 +47,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
 
 /** The codes the operator holds, and the modules the projection reports, per case. */
 let permissions: readonly string[] = [];
-let presentModules: readonly string[] = ['orders', 'payments'];
+let presentModules: readonly string[] = ['orders', 'payments', 'shipments'];
 
 
 
@@ -148,7 +148,7 @@ beforeEach(() => {
   cleanup();
   getSpy.mockReset();
   permissions = [];
-  presentModules = ['orders', 'payments'];
+  presentModules = ['orders', 'payments', 'shipments'];
   registry = REGISTRY;
 });
 

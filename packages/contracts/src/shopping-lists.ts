@@ -165,6 +165,8 @@ export const conversionSkipSchema = z.object({
     'composite_product',
     /** Issue #3558 — saved without a variant: the buyer chooses one on the product page. */
     'variant_required',
+    /** Not one piece of it can be ordered now. */
+    'out_of_stock',
   ]),
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum: z.number().int().positive().optional(),
@@ -181,7 +183,7 @@ export interface ShoppingListDroppedLine {
   productId: string;
   /** The id: a skip carries no name, and the storefront resolves it. */
   productName: string;
-  reason: 'below_minimum' | 'composite_product' | 'variant_required' | 'variant_unavailable' | 'not_purchasable';
+  reason: 'below_minimum' | 'composite_product' | 'variant_required' | 'variant_unavailable' | 'out_of_stock' | 'not_purchasable';
   minimum?: number;
 }
 
@@ -189,7 +191,7 @@ export interface ShoppingListDroppedLine {
  * Feature 155 (FR-011, US4 #3) — a list conversion's skipped items as the carts
  * bridge's `droppedLines`, the uniform shape of the three conversions into a
  * cart. A line below a minimum says so, with the minimum it missed, and a set says
- * that it is one. A line whose variant is missing or gone says which; every other skip is `not_purchasable`. Pure.
+ * that it is one. A line whose variant is missing or gone, or that is sold out, says which; every other skip is `not_purchasable`. Pure.
  */
 export function toCartDroppedLines(
   skipped: ReadonlyArray<Pick<ConversionSkip, 'productId' | 'minimum'> & { reason: string }>,
@@ -208,7 +210,8 @@ export function toCartDroppedLines(
           reason:
             skip.reason === 'composite_product' ||
             skip.reason === 'variant_required' ||
-            skip.reason === 'variant_unavailable'
+            skip.reason === 'variant_unavailable' ||
+            skip.reason === 'out_of_stock'
               ? skip.reason
               : 'not_purchasable',
         },

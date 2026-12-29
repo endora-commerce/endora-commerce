@@ -117,35 +117,64 @@ export interface OrderableStock {
   ofVariant: Map<string, number>;
 }
 
+/** What an order can still take of one stock in one warehouse. */
+export interface OrderableStockRow {
+  productId: string;
+  /** `null` while the variants share the product's stock. */
+  variantId: string | null;
+  warehouseId: string;
+  /** On hand less everything reserved there; below zero in a warehouse that owes pieces. */
+  available: number;
+}
+
 /**
- * The pieces an order can still take: in each warehouse what `lockStockForPlacement` answers as
- * `available`, on hand less everything reserved there, and never less than nothing, because a
- * warehouse that owes pieces takes none from another. Over `warehouseIds`, or over all.
+ * What `lockStockForPlacement` answers as `available`, for many products in one read and without its
+ * locks. Over `warehouseIds`, or over all; a stock without a row has none and is absent.
+ */
+export async function orderableStockRows(
+  em: EntityManager,
+  productIds: readonly string[],
+  warehouseIds?: readonly string[],
+): Promise<OrderableStockRow[]> {
+  if (productIds.length === 0) return [];
+  const rows = (await em.execute(
+    `select sl.product_id, sl.warehouse_id,
+            case when pv.product_id is null then null else sl.variant_id end as stock_variant_id,
+            case when bool_or(${countedRows('sl')})
+                 then sum(case when ${countedRows('sl')} then sl.on_hand else 0 end) - sum(sl.reserved)
+                 else 0 end as available
+       from stock_levels sl
+       left join inventory_per_variant_products pv on pv.product_id = sl.product_id
+      where sl.product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)
+        and (pv.product_id is null or ${countedRows('sl')})
+        ${warehouseIds ? 'and sl.warehouse_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)' : ''}
+      group by 1, 2, 3`,
+    [JSON.stringify([...new Set(productIds)]), ...(warehouseIds ? [JSON.stringify(warehouseIds)] : [])],
+  )) as Array<{ product_id: string; warehouse_id: string; stock_variant_id: string | null; available: string }>;
+  return rows.map((row) => ({
+    productId: row.product_id,
+    variantId: row.stock_variant_id,
+    warehouseId: row.warehouse_id,
+    available: Number(row.available),
+  }));
+}
+
+/**
+ * The pieces of one product an order can still take, added up over {@link orderableStockRows}: never
+ * less than nothing in a warehouse, because one that owes pieces takes none from another.
  */
 export async function orderableStock(
   em: EntityManager,
   productId: string,
   warehouseIds?: readonly string[],
 ): Promise<OrderableStock> {
-  const rows = (await em.execute(
-    `select stock_variant_id, sum(greatest(available, 0)) as orderable
-       from (select case when pv.product_id is null then null else sl.variant_id end as stock_variant_id,
-                    case when bool_or(${countedRows('sl')})
-                         then sum(case when ${countedRows('sl')} then sl.on_hand else 0 end) - sum(sl.reserved)
-                         else 0 end as available
-               from stock_levels sl
-               left join inventory_per_variant_products pv on pv.product_id = sl.product_id
-              where sl.product_id = ?
-                and (pv.product_id is null or ${countedRows('sl')})
-                ${warehouseIds ? 'and sl.warehouse_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)' : ''}
-              group by 1, sl.warehouse_id) w
-      group by stock_variant_id`,
-    [productId, ...(warehouseIds ? [JSON.stringify(warehouseIds)] : [])],
-  )) as Array<{ stock_variant_id: string | null; orderable: string }>;
-  return {
-    total: rows.reduce((total, row) => total + Number(row.orderable), 0),
-    ofVariant: new Map(rows.flatMap((row) => (row.stock_variant_id ? [[row.stock_variant_id, Number(row.orderable)]] : []))),
-  };
+  const stock: OrderableStock = { total: 0, ofVariant: new Map() };
+  for (const { variantId, available } of await orderableStockRows(em, [productId], warehouseIds)) {
+    const pieces = Math.max(available, 0);
+    stock.total += pieces;
+    if (variantId) stock.ofVariant.set(variantId, (stock.ofVariant.get(variantId) ?? 0) + pieces);
+  }
+  return stock;
 }
 
 /** A product went back to shared stock while a variant's quantity waited for its lock; nothing is written. */
