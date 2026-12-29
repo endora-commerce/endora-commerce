@@ -73,7 +73,7 @@
     "ioredis": "^6.2.0",
     "meilisearch": "^0.64.2",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12",
+    "vitest": "^5.1.2",
     "zod": "^4.6.7"
   }
 }
