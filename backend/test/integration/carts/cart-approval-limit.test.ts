@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import type { CartApprovalLimitService } from '../../../../packages/modules/carts/src/backend/services/cart-approval-limit-service.js';
 import type { CartPlacementApplyPort } from '../../../../packages/modules/carts/src/ports/index.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
@@ -434,6 +435,69 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       });
       expect(await stored(id)).toEqual({ status: 'active', approval: 'pending' });
       expect(asked(id)).toBe(2);
+    });
+  });
+
+  describe('the value of a cart against the limit', () => {
+    const limits = () =>
+      (h.container.cradle as unknown as { cartApprovalLimitService: CartApprovalLimitService }).cartApprovalLimitService;
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    async function approvedWithExpiredCoupon(): Promise<{ id: string; net: number }> {
+      const { id, grandTotal } = await basket();
+      await ok(call('member', 'POST', '/api/v1/cart/coupon', { code: CODE }));
+      expect((await submit()).statusCode).toBe(200);
+      await approve(id);
+      await expireCoupon();
+      return { id, net: grandTotal.amount };
+    }
+
+    it('is worked out again for a cart that changed after it was valued', async () => {
+      const { id, net } = await approvedWithExpiredCoupon();
+      await setLimit(net);
+      const service = limits();
+      const valuationOf = service.valuationOf.bind(service);
+      const valued = vi.spyOn(service, 'valuationOf').mockImplementationOnce(async (...args) => {
+        const valuation = await valuationOf(...args);
+        expect(valuation.automatic).toMatchObject({ amount: net.toFixed(2) });
+        await sql(`update "cart_items" set "quantity" = 2 where "cart_id" = ?`, [id]);
+        return valuation;
+      });
+      // Two pieces are above the limit, whatever one piece was.
+      expect(await readCart()).toMatchObject({ approvalStatus: 'pending', couponDroppedThisRead: { code: CODE } });
+      expect(valued).toHaveBeenCalledTimes(2);
+      expect(await history(id, 'approval_policy_reset')).toEqual([]);
+      expect(await history(id, 'approval_resubmission_required')).toHaveLength(1);
+      expect(asked(id)).toBe(2);
+    });
+
+    it('that cannot be worked out changes no cart and asks no approver', async () => {
+      const { id, net } = await approvedWithExpiredCoupon();
+      await setLimit(net);
+      const failing = vi.spyOn(limits(), 'approvalWithin').mockRejectedValue(new Error('taxes do not answer'));
+      expect(await readCart()).toMatchObject({ approvalStatus: 'approved', couponDroppedThisRead: null });
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'approved' });
+      expect(asked(id)).toBe(1);
+
+      failing.mockRestore();
+      expect(await readCart()).toMatchObject({
+        approvalStatus: 'not_required',
+        primaryCta: 'checkout',
+        couponDroppedThisRead: { code: CODE },
+      });
+      expect(asked(id)).toBe(1);
+    });
+
+    it('that cannot be worked out sends no cart for approval', async () => {
+      const { id, grandTotal } = await basket();
+      await setLimit(grandTotal.amount);
+      vi.spyOn(limits(), 'approvalWithin').mockRejectedValue(new Error('taxes do not answer'));
+      // The cart is still read.
+      expect(await readCart()).toMatchObject({ primaryCta: 'submit_for_approval' });
+      expect((await submit()).statusCode).toBeGreaterThanOrEqual(500);
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'not_required' });
+      expect(asked(id)).toBe(0);
     });
   });
 
