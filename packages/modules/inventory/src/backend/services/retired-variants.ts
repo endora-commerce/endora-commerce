@@ -88,9 +88,9 @@ async function retireIn(
  * no longer has (issue #3793). Nobody is told: the request shows as cancelled, as one closed for a
  * deleted product does.
  *
- * One conditional statement, so it never overwrites a request a restock is telling at the same
- * moment: the restock holds that row locked while it sends (`AvailabilityWorker`), this statement
- * waits for it, and then finds the request no longer queued.
+ * One conditional statement, so it never overwrites a request already told. A request whose
+ * message is being sent at the same moment may be cancelled here; the restock then records it
+ * notified, because the message did go out (`AvailabilityWorker`).
  */
 export async function cancelRequestsOfDeletedVariants(
   em: EntityManager,

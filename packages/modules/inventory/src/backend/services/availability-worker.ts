@@ -11,7 +11,6 @@ import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
 import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { LockMode } from '@mikro-orm/core';
 import { countedRows, productStockMode } from './stock-scope.js';
 import { cancelRequestsOfDeletedVariants } from './retired-variants.js';
 
@@ -47,9 +46,11 @@ export interface AdjustedPayload {
  *      (issue #1291).
  *
  * A request for a variant the product no longer has is cancelled, without a message (issue
- * #3793). Each request is sent under a lock of its row, and only while it is still queued, so a
- * request the clean-up of a deleted variant cancelled meanwhile is never sent, and one being sent
- * is not cancelled under it.
+ * #3793). Each request is read again right before its message and sent only while it is still
+ * queued, so a request the clean-up of a deleted variant cancelled before that is never sent. No
+ * transaction is open while the mail server answers; a request cancelled during the send is then
+ * recorded notified, because its message did go out. Two workers telling the same product at once
+ * may still both send, as before.
  *
  * Production composition can swap synchronous dispatch for a BullMQ job
  * by binding a queue producer to the same method signature.
@@ -166,50 +167,46 @@ export class AvailabilityWorker {
       // (anonymous path). Prefer that; otherwise fall back to the
       // customer-account email.
       const to = sub.email ?? (sub.customerAccountId ? emailById.get(sub.customerAccountId) : null);
-      // Issue #3589 — each request in a transaction of its own, stored at once: whoever comes later
-      // may fail, and another try tells only them. Issue #3793 — read again under its lock: a request
-      // cancelled meanwhile is passed over.
-      const sent = await em.transactional(async (tx) => {
-        const row = await tx.findOne(
+      // Issue #3793 — read again right before the send: a request cancelled meanwhile is passed over.
+      const stillQueued = await em.count(AvailabilityNotification, { id: sub.id, status: 'queued', notifiedAt: null });
+      if (stillQueued === 0) continue;
+      if (!to) {
+        // Customer was deleted; close it so we stop retrying, as the fan-out does (#1291).
+        await em.nativeUpdate(
           AvailabilityNotification,
           { id: sub.id, status: 'queued', notifiedAt: null },
-          { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
+          { status: 'cancelled', notifiedAt: now },
         );
-        if (!row) return false;
-        if (!to) {
-          // Customer was deleted; close it so we stop retrying, as the fan-out does (#1291).
-          row.status = 'cancelled';
-          row.notifiedAt = now;
-          return false;
-        }
-        try {
-          await sendBackInStockEmail(
-            { templateEmail: this.templateEmail, mailer: this.mailer },
-            {
+        continue;
+      }
+      // Sent with no transaction open: nothing waits for the mail server.
+      try {
+        await sendBackInStockEmail(
+          { templateEmail: this.templateEmail, mailer: this.mailer },
+          {
+            notificationId: sub.id,
+            to,
+            productName,
+            salesChannelId: sub.salesChannelId ?? null,
+            languageCode: sub.languageCode ?? null,
+            meta: {
+              productId: input.productId,
+              variantId: sub.variantId ?? null,
               notificationId: sub.id,
-              to,
-              productName,
-              salesChannelId: sub.salesChannelId ?? null,
-              languageCode: sub.languageCode ?? null,
-              meta: {
-                productId: input.productId,
-                variantId: sub.variantId ?? null,
-                notificationId: sub.id,
-              },
             },
-          );
-        } catch (err) {
-          failures.push(err);
-          return false;
-        }
-        // Issue #1291 — consumed is `notified`, whether a mail left or the operator switched the
-        // e-mail off (`sendBackInStockEmail` returns either way); `notifiedAt` alone left the row
-        // reading `queued` in the admin list and its status filter.
-        row.status = 'notified';
-        row.notifiedAt = now;
-        return true;
-      });
-      if (sent) notified += 1;
+          },
+        );
+      } catch (err) {
+        failures.push(err);
+        continue;
+      }
+      // Issue #1291 — consumed is `notified`, whether a mail left or the operator switched the
+      // e-mail off (`sendBackInStockEmail` returns either way); `notifiedAt` alone left the row
+      // reading `queued` in the admin list and its status filter. Issue #3589 — stored at once, in
+      // one statement: whoever comes later may fail, and another try tells only them. Issue #3793 —
+      // also over a cancellation made during the send, because the message did go out.
+      await em.nativeUpdate(AvailabilityNotification, { id: sub.id }, { status: 'notified', notifiedAt: now });
+      notified += 1;
     }
     if (failures.length > 0) throw failures[0];
     return { notified };
