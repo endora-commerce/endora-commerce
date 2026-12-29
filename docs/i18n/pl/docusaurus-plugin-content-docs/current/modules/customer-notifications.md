@@ -110,7 +110,9 @@ wyłączone:
   jest niedostępny;
 - moduły, które zapisałyby wpis, pomijają go — *Zapytania ofertowe* na
   przykład zapisują doręczenie jako pominięte, bo moduł jest wyłączony;
-- zadanie usuwania się nie uruchamia.
+- zadanie usuwania się nie uruchamia, więc wpisy kont usuniętych lub
+  zanonimizowanych w tym czasie zostają do ponownego włączenia modułu (zob.
+  sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia modułu*).
 
 Nic nie jest usuwane. Wpisy zapisane przed wyłączeniem modułu zostają
 zachowane i pojawiają się ponownie po jego ponownym włączeniu.
