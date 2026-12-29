@@ -65,6 +65,7 @@ import type { ReturnsNotificationJob } from './services/notifications/dispatch.j
 import { newCaseRecipientHealth } from './services/notifications/health.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createRmaNumberGenerator } from './services/rma-number-generator.js';
+import type { GoodsExpectationDeps } from './services/goods-expectation.js';
 import { registerReturnsCustomerRoutes } from './routes.customer.js';
 import { registerReturnsAdminRoutes } from './routes.admin.js';
 import { registerReturnsGuestRoutes } from './routes.guest.js';
@@ -83,6 +84,8 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  /** Issue #905 — whether the goods of a withdrawal never left the shop. */
+  goods: GoodsExpectationDeps;
   orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
@@ -281,6 +284,7 @@ export function returnsModule(
     graphService,
     transitions,
     orderContext,
+    goods: options.goods,
     orderRead: options.orderReadPort,
     scope: caseScope,
     attachments: attachmentService,
@@ -380,6 +384,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     graphService,
     orderContext,
+    goods: options.goods,
     resolveTimeZone,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });

@@ -253,6 +253,18 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'shipments',
+      name: 'shipmentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'whether the goods of a consumer’s withdrawal had left the shop is judged by the order’s status alone; ' +
+        'an operator can correct it on the case',
+      reason:
+        'Issue #905 — a consumer who withdrew has goods to send back unless they never left the shop, and an order ' +
+        "with a shipment has. Asked when a withdrawal is filed or marked, after `effectiveState.isPresent('shipments')`. " +
+        'A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
       // `specs/180-off-platform-complaints/` FR-A03, FR-A04, research R-3.
       moduleId: 'admin_notifications',
       name: 'adminNotificationRecordPort',
@@ -461,7 +473,7 @@ export const manifest = defineModuleManifest({
         variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
         variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
         variable('goodsExpected', 'The goods are to be sent back ("yes" or empty)', 'yes'),
-        variable('goodsNotExpected', 'The customer withdrew before the order was completed ("yes" or empty)', ''),
+        variable('goodsNotExpected', 'The customer has nothing to send back ("yes" or empty)', ''),
       ],
     },
     {

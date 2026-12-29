@@ -10,7 +10,7 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { dueSoonUntil, goodsNotExpected, reimbursementDueAt, reimbursementState } from '../domain/reimbursement-deadline.js';
+import { dueSoonUntil, nothingComesBack, reimbursementDueAt, reimbursementState } from '../domain/reimbursement-deadline.js';
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { adminNameOf } from './authorizer-names.js';
@@ -78,6 +78,25 @@ export class ReturnReimbursementService {
     });
   }
 
+  /**
+   * Say that no goods come back, so that the refund no longer waits for them, or
+   * (`reason: null`) that they do. The shop cannot always know; the operator can.
+   */
+  async setGoodsNotExpected(id: string, reason: string | null): Promise<void> {
+    await this.#onWithdrawal(id, 'return_case.goods_not_expected.set', async (rc, adminUserId) => {
+      if (reason !== null && (rc.goodsReceivedAt || rc.returnProofAt)) {
+        throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'Goods of this return came back or are on their way.', { code: 'goods_on_record' });
+      }
+      const before = { goodsNotExpected: rc.goodsNotExpected, hasReason: rc.goodsNotExpectedReason != null };
+      if (reason === null ? !rc.goodsNotExpected : rc.goodsNotExpected && reason === rc.goodsNotExpectedReason) return null;
+      rc.goodsNotExpected = reason !== null;
+      rc.goodsNotExpectedReason = reason;
+      rc.goodsStatedAt = this.deps.now ? this.deps.now() : new Date();
+      rc.goodsStatedByAdminUserId = adminUserId;
+      return { before, after: { goodsNotExpected: rc.goodsNotExpected, hasReason: reason !== null } };
+    });
+  }
+
   /** One audited write on a consumer withdrawal; `null` from `write` changes nothing and records nothing. */
   async #onWithdrawal(
     id: string,
@@ -139,7 +158,15 @@ export async function reimbursementDetailOf(
     // Lost on a marked case whose customer's data was erased before issue #3778.
     receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
     receivedNote: rc.withdrawalReceivedNote ?? null,
-    goodsNotExpected: goodsNotExpected(rc),
+    goodsNotExpected: nothingComesBack(rc),
+    goodsStatement: rc.goodsStatedAt
+      ? {
+          at: rc.goodsStatedAt.toISOString(),
+          notExpected: rc.goodsNotExpected,
+          reason: rc.goodsNotExpectedReason ?? '',
+          by: await adminNameOf(adminUsers, rc.goodsStatedByAdminUserId),
+        }
+      : null,
     excluded: rc.reimbursementExcludedAt
       ? {
           at: rc.reimbursementExcludedAt.toISOString(),
@@ -156,7 +183,7 @@ const caseFacts = (rc: ReturnCase) => ({
   reimbursementExcludedAt: rc.reimbursementExcludedAt ?? null,
   goodsReceivedAt: rc.goodsReceivedAt ?? null,
   returnProofAt: rc.returnProofAt ?? null,
-  withdrawnBeforeCompletion: rc.withdrawnBeforeCompletion,
+  goodsNotExpected: rc.goodsNotExpected,
   resolutionType: rc.resolutionType ?? null,
   settlementDecidedAt: rc.settlementDecidedAt ?? null,
 });
@@ -181,10 +208,10 @@ export async function reimbursementWhere(
   at: { terminalCodes: string[]; now: Date },
 ): Promise<FilterQuery<ReturnCase>> {
   const unsettled = { resolutionType: null, settlementDecidedAt: null, statusCode: { $nin: at.terminalCodes } };
-  const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }, { withdrawnBeforeCompletion: true }] };
+  const goodsIn = { $or: [{ goodsReceivedAt: { $ne: null } }, { returnProofAt: { $ne: null } }, { goodsNotExpected: true }] };
   const soon = dueSoonUntil(at.now);
   const conditions: Record<ReimbursementFilter, () => FilterQuery<ReturnCase> | Promise<FilterQuery<ReturnCase>>> = {
-    awaiting_goods: () => ({ ...unsettled, goodsReceivedAt: null, returnProofAt: null, withdrawnBeforeCompletion: false }),
+    awaiting_goods: () => ({ ...unsettled, goodsReceivedAt: null, returnProofAt: null, goodsNotExpected: false }),
     on_track: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gt: soon } }] }),
     due_soon: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $gte: at.now, $lte: soon } }] }),
     overdue: () => ({ $and: [unsettled, goodsIn, { reimbursementDueAt: { $lt: at.now } }] }),

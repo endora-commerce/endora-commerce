@@ -37,7 +37,7 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
   });
 
   it('waits for nothing when the consumer withdrew before the order was completed', () => {
-    const early = { goodsReceivedAt: null, withdrawnBeforeCompletion: true };
+    const early = { goodsReceivedAt: null, goodsNotExpected: true };
     expect(stateOf(early)).toBe('on_track');
     expect(stateOf({ ...early, reimbursementDueAt: inDays(2) })).toBe('due_soon');
     expect(stateOf({ ...early, reimbursementDueAt: inDays(-1) })).toBe('overdue');
@@ -67,11 +67,19 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
   });
 
   it('says that it is due soon and that it has passed, and nothing while the refund may wait', () => {
-    expect(reimbursementAlert('due_soon', false)).toBe('due_soon');
-    for (const state of ['overdue', 'payout_pending', 'settlement_unfinished'] as const) expect(reimbursementAlert(state, true)).toBe('overdue');
+    const alert = (state: Parameters<typeof reimbursementAlert>[0], pastDue: boolean) => reimbursementAlert(state, { pastDue, goodsAskable: false });
+    expect(alert('due_soon', false)).toBe('due_soon');
+    for (const state of ['overdue', 'payout_pending', 'settlement_unfinished'] as const) expect(alert(state, true)).toBe('overdue');
     for (const state of ['on_track', 'payout_pending', 'settlement_unfinished', 'awaiting_goods', 'reimbursed', null] as const) {
-      expect(reimbursementAlert(state, false)).toBeNull();
+      expect(alert(state, false)).toBeNull();
     }
-    expect(reimbursementAlert('awaiting_goods', true)).toBeNull();
+    expect(alert('awaiting_goods', true)).toBeNull();
+  });
+
+  it('asks whether goods come back only while they are awaited', () => {
+    for (const pastDue of [false, true]) {
+      expect(reimbursementAlert('awaiting_goods', { pastDue, goodsAskable: true })).toBe('goods_unknown');
+      expect(reimbursementAlert('on_track', { pastDue: false, goodsAskable: true })).toBeNull();
+    }
   });
 });

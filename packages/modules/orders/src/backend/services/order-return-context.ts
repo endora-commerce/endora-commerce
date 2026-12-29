@@ -3,6 +3,10 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
 import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
+import { movedOnlyByPayment } from '../domain/status-authorship.js';
+import { ORDER_STATUS_TRANSITION_ACTION } from '../commands/order-status-transition.command.js';
+import type { OrderStatusGraphService } from './order-status-graph-service.js';
+import { statusTransitionRecordOf, type OrderTransitionHistoryReader } from './order-transition-history.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import { orderDiscountNet, type DiscountedLine } from './order-money.js';
 import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
@@ -32,7 +36,14 @@ export function paymentIsRecorded(paymentStatus: Order['paymentStatus']): boolea
 }
 
 export class OrderReturnContextProvider implements OrderReturnContextPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /** What says whether the shop has worked on the order (issue #905). */
+    private readonly lifecycle: {
+      readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
+      readonly history: OrderTransitionHistoryReader;
+    },
+  ) {}
 
   async getReturnContext(orderId: string): Promise<OrderReturnContext | null> {
     const em = this.emFactory();
@@ -42,7 +53,21 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
     // Feature 159 — the lines in the order's display order.
     const items = (await loadArrangedOrderLines(em, orderId)).lines;
 
-    return returnContextFrom(order, items);
+    return { ...returnContextFrom(order, items), notStartedByShop: await this.#notStarted(order) };
+  }
+
+  async #notStarted(order: Order): Promise<boolean> {
+    if (order.status === ORDER_STATUS_COMPLETED) return false;
+    const initialStatus = (await this.lifecycle.graph().loadGraph()).initialCode();
+    const entries =
+      order.status === initialStatus
+        ? []
+        : await this.lifecycle.history.findByObjectIds({
+            action: ORDER_STATUS_TRANSITION_ACTION,
+            objectType: 'order',
+            objectIds: [order.id],
+          });
+    return movedOnlyByPayment(entries.map(statusTransitionRecordOf), { status: order.status, initialStatus });
   }
 }
 

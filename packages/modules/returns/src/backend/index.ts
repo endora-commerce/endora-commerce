@@ -39,6 +39,7 @@ import type {
   PaymentRefundRecordReadPort,
   PaymentMethodReadPort,
   PaymentRefundRouteReadPort,
+  ShipmentReadPort,
   WithdrawalFunctionReadPort,
   CatalogReturnableReadPort,
   PersonalOrganizationReadPort,
@@ -352,6 +353,10 @@ export function registerModule(ctx: ModuleContext): void {
           // The `lazyPort` proxy resolves per call, so the gate still answers at
           // the settlement it is about rather than at composition.
           orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          goods: {
+            isPresent: () => effectiveState.isPresent('shipments'),
+            shipments: lazyPort<ShipmentReadPort>(ctx, 'shipmentReadPort'),
+          },
           orderPaymentLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
           orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           // `specs/170-organization-roles/` OR-11 (research R-41). `orders`'

@@ -56,7 +56,8 @@ import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
-import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
@@ -94,6 +95,8 @@ export interface ReturnCaseServiceDeps {
   graphService: ReturnStatusGraphService;
   transitions: ReturnTransitionService;
   orderContext: OrderReturnContextPort;
+  /** Whether the goods of a withdrawal never left the shop (issue #905). */
+  goods: GoodsExpectationDeps;
   /**
    * `orders`' customer-scoped order reader (`specs/170-organization-roles/`
    * FR-054, Q-R1 = A): whether the buyer may start a return from an order is
@@ -771,7 +774,7 @@ export class ReturnCaseService {
           consumerWithdrawal,
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
-          withdrawnBeforeCompletion: consumerWithdrawal && ctx.completingStatusEnteredAt === null,
+          goodsNotExpected: consumerWithdrawal && (await goodsNeverSent(this.deps.goods, input.orderId, ctx)),
           reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
@@ -1556,6 +1559,10 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      // Issue #905 — the same fact the operator's deadline goes by, also after they changed it.
+      ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
+        ? { nothingToSendBack: true as const }
+        : {}),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
