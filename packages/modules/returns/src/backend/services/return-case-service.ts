@@ -481,6 +481,21 @@ export class ReturnCaseService {
     }
   }
 
+  /**
+   * Issue #905 (owner ruling of 2026-12-29) — whether `input` repeats a statement this account
+   * already filed for this order, with the same content: what the replay below answers with that
+   * statement. A cancelled one is not, nor one whose digest was cleared with the customer's data.
+   * Asked by the confirmation's rate limit, so it answers and never refuses.
+   */
+  async isOwnRepeatedWithdrawal(orderId: string, input: SubmitWithdrawalRequest, customerAccountId: string): Promise<boolean> {
+    if (!isUuidShape(orderId) || !isUuidShape(customerAccountId)) return false;
+    const em = this.deps.emFactory();
+    const rc = await em.findOne(ReturnCase, { customerAccountId, submissionKey: input.submissionId, orderId });
+    if (!rc || rc.statusCode === RETURN_STATUS_CANCELLED) return false;
+    const statement = await em.findOne(ReturnWithdrawalStatement, { returnCaseId: rc.id });
+    return statement !== null && statement.submissionDigest != null && statement.submissionDigest === submissionDigest(input);
+  }
+
   private async withdrawalFiledWith(
     orderId: string,
     submissionId: string,
