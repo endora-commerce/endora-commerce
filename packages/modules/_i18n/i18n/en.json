@@ -1641,6 +1641,7 @@
   "organizations.detail.hierarchyAncestors": "Parent chain",
   "organizations.detail.hierarchyCard": "Organization hierarchy",
   "organizations.detail.hierarchyError": "Could not update the organization parent.",
+  "organizations.detail.hierarchyNameOnly": "Organizations above this one that you have no access to are shown by name only.",
   "organizations.detail.hierarchyNoChildren": "This organization has no sub-organizations.",
   "organizations.detail.hierarchyParentHint": "Leave empty for a top-level organization.",
   "organizations.detail.hierarchyParentLabel": "Parent organization",

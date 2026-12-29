@@ -1643,6 +1643,7 @@
   "organizations.detail.hierarchyAncestors": "Łańcuch nadrzędny",
   "organizations.detail.hierarchyCard": "Hierarchia organizacji",
   "organizations.detail.hierarchyError": "Nie udało się zaktualizować organizacji nadrzędnej.",
+  "organizations.detail.hierarchyNameOnly": "Organizacje nadrzędne, do których nie masz dostępu, są pokazane tylko z nazwy.",
   "organizations.detail.hierarchyNoChildren": "Ta organizacja nie ma organizacji podrzędnych.",
   "organizations.detail.hierarchyParentHint": "Puste pole oznacza organizację najwyższego poziomu.",
   "organizations.detail.hierarchyParentLabel": "Organizacja nadrzędna",
