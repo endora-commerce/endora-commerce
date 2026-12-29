@@ -1032,6 +1032,34 @@ export const quoteRequestSummarySchema = z.object({
 });
 export type QuoteRequestSummary = z.infer<typeof quoteRequestSummarySchema>;
 
+/**
+ * `specs/225-quote-decline-reasons/` (FR-038, FR-040, DR-12, DR-13, R-12) — the two sections of the
+ * customer's quote list, `GET /api/v1/quote-requests?section=current|closed`. *Closed* holds exactly
+ * these statuses; *current* is every other one, written as "not closed", so a status added later is
+ * shown first rather than hidden. Without `section` the list answers every visible quote, as before.
+ */
+export const CUSTOMER_QUOTE_REQUEST_SECTIONS = ['current', 'closed'] as const;
+export type CustomerQuoteRequestSection = (typeof CUSTOMER_QUOTE_REQUEST_SECTIONS)[number];
+export const CLOSED_SECTION_QUOTE_REQUEST_STATUSES: readonly QuoteRequestStatus[] = ['Canceled', 'Expired', 'Superseded'];
+/** Not strict: a query parameter the list does not know is ignored, as it was before `section`. */
+export const customerQuoteRequestListQuerySchema = z.object({
+  section: z.enum(CUSTOMER_QUOTE_REQUEST_SECTIONS).optional(),
+});
+export type CustomerQuoteRequestListQuery = z.infer<typeof customerQuoteRequestListQuerySchema>;
+/** How many quotes each section holds, under the visibility condition of the rows (FR-038). */
+export const customerQuoteRequestSectionCountsSchema = z.object({
+  current: z.number().int().nonnegative(),
+  closed: z.number().int().nonnegative(),
+});
+export type CustomerQuoteRequestSectionCounts = z.infer<typeof customerQuoteRequestSectionCountsSchema>;
+/** The list's reply; `counts` is present exactly when the request named a `section`. */
+export const customerQuoteRequestListResponseSchema = z.object({
+  data: z.array(quoteRequestSummarySchema),
+  pagination: z.object({ limit: z.literal(50), nextCursor: z.null(), hasMore: z.literal(false) }),
+  counts: customerQuoteRequestSectionCountsSchema.optional(),
+});
+export type CustomerQuoteRequestListResponse = z.infer<typeof customerQuoteRequestListResponseSchema>;
+
 // ---------------------------------------------------------------------------
 // Admin list query and envelope (issue #317)
 // ---------------------------------------------------------------------------
