@@ -122,6 +122,7 @@ export function makeSaveEmailContentCommand(
           content: row.content as PuckDataTree,
           source: scope.salesChannelId ? 'channel' : 'global',
           version: row.version,
+          language: row.language,
         },
         before: null,
         after: { scope: { salesChannelId: scope.salesChannelId, language: scope.language } },

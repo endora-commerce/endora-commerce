@@ -106,8 +106,7 @@ beforeEach(() => {
     if (/\/transactional-emails\/(blocks|templates)\/fragment-1$/.test(path)) {
       return Promise.resolve({ data: fragment } as never);
     }
-    const { content: _content, description: _description, salesChannelIds: _ids, editableLanguages: _offered, ...summary } = fragment;
-    return Promise.resolve({ data: { items: [summary] } } as never);
+    return Promise.resolve({ data: { items: [] } } as never);
   });
   put = vi.spyOn(apiClient, 'put').mockImplementation((path: string) => {
     const language = path.split('/').pop()!;
@@ -187,11 +186,13 @@ describe.each(['block', 'template'] as const)('EmailFragmentEditor (%s) — its 
 });
 
 describe.each([
-  ['block', EmailBlocksPage, 'blocks.create', '/api/v1/admin/transactional-emails/blocks'],
-  ['template', EmailTemplatesPage, 'templates.create', '/api/v1/admin/transactional-emails/templates'],
-] as const)('a new e-mail %s (#3776)', (_kind, Page, createKey, endpoint) => {
+  ['block', EmailBlocksPage, 'blocks.create', 'blocks.empty', '/api/v1/admin/transactional-emails/blocks'],
+  ['template', EmailTemplatesPage, 'templates.create', 'templates.empty', '/api/v1/admin/transactional-emails/templates'],
+] as const)('a new e-mail %s (#3776)', (_kind, Page, createKey, emptyKey, endpoint) => {
   it('leaves its languages to the server', async () => {
     renderAt('/', '/', <Page />);
+    // The empty list's own Create button: the header's, drawn while the list loads, goes when it is empty.
+    await screen.findByText(copy(emptyKey));
     fireEvent.click(await screen.findByRole('button', { name: copy(createKey) }));
     const dialog = await screen.findByRole('dialog', { name: copy(createKey) });
     fireEvent.change(within(dialog).getByRole('textbox', { name: copy('create.field.code') }), {
