@@ -17,6 +17,7 @@ import type { PlatformInputControlId } from '@endora-commerce/contracts';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { ColorPicker } from '../../ui/color-picker.js';
 import { DateInput } from '../../ui/date-input.js';
+import { DecimalInput } from '../../ui/decimal-input.js';
 import type { FormFieldControlProps } from '../../ui/form-field.js';
 import { Input } from '../../ui/input.js';
 import { MultiSelect } from '../../ui/multi-select.js';
@@ -67,12 +68,24 @@ function TextControl({ type, ...props }: DeclaredControlProps & { readonly type:
 }
 
 function NumberControl({ step, ...props }: DeclaredControlProps & { readonly step: 'any' | '1' }): ReactNode {
+  if (step === 'any') {
+    return (
+      <DecimalInput
+        {...props.control}
+        value={typeof props.value === 'number' || typeof props.value === 'string' ? props.value : null}
+        readOnly={props.readOnly}
+        {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}
+        // Text that is no number goes on as it is, for the form's rules and the server to refuse.
+        onValueChange={(text, readable): void => props.onChange(text === '' ? undefined : readable ? Number(text) : text)}
+      />
+    );
+  }
   return (
     <Input
       {...props.control}
       type="number"
       step={step}
-      inputMode={step === '1' ? 'numeric' : 'decimal'}
+      inputMode="numeric"
       value={typeof props.value === 'number' || typeof props.value === 'string' ? String(props.value) : ''}
       readOnly={props.readOnly}
       {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}

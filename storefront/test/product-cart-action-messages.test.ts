@@ -94,10 +94,10 @@ describe('the cart page submit-for-approval action', () => {
   it('words its fallback in the request\'s language', () => {
     const failure = new TypeError('fetch failed');
     expect(cartActionFailure(failure, 'en-US', 'cart.submitForApprovalFailed')).toBe(
-      'Could not submit the cart for approval.',
+      'Could not submit the cart for approval. Please try again in a moment.',
     );
     expect(cartActionFailure(failure, 'pl-PL', 'cart.submitForApprovalFailed')).toBe(
-      'Nie udało się wysłać koszyka do akceptacji.',
+      'Nie udało się wysłać koszyka do akceptacji. Spróbuj ponownie za chwilę.',
     );
   });
 

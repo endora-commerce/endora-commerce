@@ -71,6 +71,7 @@ export const core = defineMessages({
     // Feature 155, U4 — the buy controls, the quick-order page and the shopping-list quantity.
     'common.quantity': 'Quantity',
     'product.buy.unit': 'Packaging unit',
+    'product.buy.quantityCorrected': 'The quantity you entered cannot be ordered, so it was changed to {count}. Check it and order again.',
     'product.quote.add': 'Add to quote',
     'product.quote.added': 'Added ✓',
     'product.cartPopup.added': 'Product added to the cart.',
@@ -182,7 +183,7 @@ export const core = defineMessages({
     'checkout.quotePayer.heading': 'The payer from the quote',
     'checkout.quotePayer.blocked': 'The payer named on the quote cannot pay for this order now.',
     'batchReport.more': '+{count} more',
-    'cart.submitForApprovalFailed': 'Could not submit the cart for approval.',
+    'cart.submitForApprovalFailed': 'Could not submit the cart for approval. Please try again in a moment.',
     'cart.buyingFor.failed': 'Could not change who pays for this cart.',
     'cart.dropped.belowMinimum': 'below the minimum order quantity (minimum {minimum})',
     'cart.dropped.belowMinimumBare': 'below the minimum order quantity',
@@ -430,7 +431,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Our sales team will review your request and prepare a quote with prices and terms. You will be notified when the offer is ready.',
     'quoteRequest.success.viewRequest': 'View quote request',
-    'quoteRequest.success.allRequests': 'All quote requests',
+    'quoteRequest.success.allRequests': 'Quote requests',
     'quoteRequest.success.continueShopping': 'Continue shopping',
     // Feature 159 — a document's line groups, read-only, and the comparison's
     // notice that the arrangement changed.
@@ -727,6 +728,7 @@ export const core = defineMessages({
     'product.minimum.addToCart': 'Dodaj {count} szt. do koszyka',
     'common.quantity': 'Ilość',
     'product.buy.unit': 'Jednostka',
+    'product.buy.quantityCorrected': 'Podanej ilości nie można zamówić, więc zmieniono ją na {count}. Sprawdź ją i zamów ponownie.',
     'product.quote.add': 'Dodaj do zapytania',
     'product.quote.added': 'Dodano ✓',
     'product.cartPopup.added': 'Produkt został dodany do koszyka.',
@@ -837,7 +839,7 @@ export const core = defineMessages({
     'checkout.quotePayer.heading': 'Płatnik z oferty',
     'checkout.quotePayer.blocked': 'Płatnik wskazany w ofercie nie może teraz zapłacić za to zamówienie.',
     'batchReport.more': '+{count} więcej',
-    'cart.submitForApprovalFailed': 'Nie udało się wysłać koszyka do akceptacji.',
+    'cart.submitForApprovalFailed': 'Nie udało się wysłać koszyka do akceptacji. Spróbuj ponownie za chwilę.',
     'cart.buyingFor.failed': 'Nie udało się zmienić, kto płaci za ten koszyk.',
     'cart.dropped.belowMinimum': 'poniżej minimalnej ilości zamówienia (minimum {minimum})',
     'cart.dropped.belowMinimumBare': 'poniżej minimalnej ilości zamówienia',
@@ -1057,7 +1059,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Dział sprzedaży przeanalizuje zapytanie i przygotuje ofertę z cenami oraz warunkami. Powiadomimy Cię, gdy oferta będzie gotowa.',
     'quoteRequest.success.viewRequest': 'Zobacz zapytanie ofertowe',
-    'quoteRequest.success.allRequests': 'Wszystkie zapytania ofertowe',
+    'quoteRequest.success.allRequests': 'Zapytania ofertowe',
     'quoteRequest.success.continueShopping': 'Kontynuuj zakupy',
     'quoteRequest.diff.grouping': 'Zmieniono układ pozycji.',
     'lineGroups.otherItems': 'Pozostałe pozycje',

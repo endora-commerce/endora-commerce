@@ -79,6 +79,9 @@ const bundle = passthroughBundle('core', [
 // resolving to themselves: the assertion below is that the ids reach the
 // sentence, which a passthrough key cannot show.
 bundle['core']!['platform.modules.error.dependentsPresent'] = 'blocked: {name} needs {modules}';
+bundle['core']!['platform.modules.activation.neededBy'] = 'needed by {modules}';
+bundle['core']!['platform.modules.activation.neededByLocked'] = 'needed by locked {modules}';
+bundle['core']!['platform.modules.activation.needsAbsent'] = 'needs {modules}';
 bundle['core']!['platform.modules.error.dependenciesAbsent'] = 'missing: {name} wants {modules}';
 bundle['core']!['platform.modules.error.pimConnectorAlreadyActive'] =
   'pim blocked: {name} vs {activeModuleId}';
@@ -216,6 +219,43 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
       expect(dialog).toHaveTextContent('platform.modules.action.confirmDisable');
       expect(dialog).not.toHaveTextContent('platform.modules.action.confirmDisableKeepsPersonalData');
     }
+  });
+
+  it('does not offer a switch the server would refuse, and says which modules need it', async () => {
+    listed = [
+      moduleItem({ id: 'promotions', name: 'Promotions' }),
+      moduleItem({ id: 'carts', name: 'Carts' }),
+      moduleItem({ id: 'quote_requests', name: 'Quote requests' }),
+      moduleItem({ id: 'customers', name: 'Customers' }),
+      moduleItem({ id: 'autopay', name: 'Autopay' }),
+    ];
+    presence = [
+      presenceItem({ id: 'promotions', activationBlockedBy: ['carts'] }),
+      presenceItem({ id: 'carts' }),
+      presenceItem({ id: 'quote_requests', activationBlockedBy: ['carts', 'customers'] }),
+      presenceItem({ id: 'customers', deactivatable: false, nonDeactivatableReason: 'core' }),
+      presenceItem({ id: 'autopay', present: false, activated: false, activationBlockedBy: ['promotions', 'gone'] }),
+    ];
+    await renderPage();
+
+    const reasons = {
+      promotions: 'needed by {modules}'.replace('{modules}', 'Carts'),
+      // The one with no switch of its own is the one that decides it.
+      quote_requests: 'needed by locked {modules}'.replace('{modules}', 'Customers'),
+      autopay: 'needs {modules}'.replace('{modules}', 'Promotions, gone'),
+    };
+    for (const [id, reason] of Object.entries(reasons)) {
+      const control = within(row(id)).getByRole('switch');
+      expect(control).toHaveAttribute('aria-disabled', 'true');
+      expect(control).toHaveAccessibleDescription(reason);
+      // Visible beside the switch too, not only to a screen reader.
+      expect(within(row(id)).getAllByText(reason).some((el) => el.getAttribute('aria-hidden') === 'true')).toBe(true);
+      await userEvent.click(control);
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(setModuleActivation).not.toHaveBeenCalled();
+    // A module nothing blocks keeps its switch.
+    expect(within(row('carts')).getByRole('switch')).not.toHaveAttribute('aria-disabled');
   });
 
   it('offers no control for a module the deployment does not install', async () => {

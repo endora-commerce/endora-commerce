@@ -82,7 +82,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
-| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
+| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. Opcjonalnie `section=current\|closed` — zob. [Aktualne i zamknięte zapytania](#customer-sections). |
 | `GET /api/v1/quote-requests/:id` | klient | Szczegóły, z opcjonalnym blokiem `comparisonAgainstLastSeen`, gdy zapytanie czeka na akceptację. |
 | `POST /api/v1/quote-requests` | klient | Utworzenie i wysłanie w jednym wywołaniu. Wymaga `quote_requests.create`. |
 | `PATCH /api/v1/quote-requests/:id` | klient | Edycja zapytania w statusie Pending, którego strona wewnętrzna jeszcze nie zmieniła — zob. *Edycja szkicu przez klienta*. |
@@ -1317,6 +1317,23 @@ wewnętrzna akceptacja zapytań ofertowych, ta widoczność przejdzie na osobne 
 `RfqCustomerPort.listForCustomer` — z którego `customers` czyta własną listę kupującego i listę
 jednego klienta w panelu administracyjnym — zawsze zwraca zapytania wysłane przez to konto, bez
 względu na jego rolę, i nigdy oferty nieudostępnionej.
+
+### Aktualne i zamknięte zapytania {#customer-sections}
+
+Lista zapytań ofertowych w sklepie ma dwie sekcje, każdą pod własnym adresem i z liczbą zapytań:
+*Aktualne* pod `/quote-requests`, od których lista się otwiera, i *Zamknięte* pod
+`/quote-requests/closed`. *Zamknięte* obejmują każde zapytanie *Anulowane*, *Wygasłe* i *Zastąpione*,
+które klient może zobaczyć, zamknięte przed aktualizacją lub po niej; każdy inny status, także
+*Zrealizowane*, jest aktualny. To, kto może otworzyć zamknięte zapytanie i wysłać je ponownie, się nie
+zmienia, a każdy link do niego nadal działa.
+
+`GET /api/v1/quote-requests?section=current` lub `?section=closed` zwraca zapytania tej sekcji w
+kolejności listy oraz `counts: { current, closed }`, liczone według tej samej reguły co wiersze. Bez
+`section` odpowiedź jest taka jak dotąd: każde widoczne zapytanie, także zamknięte, bez `counts`. Każda
+inna wartość daje `400 VALIDATION_FAILED`.
+
+**Aktualizacja.** Po aktualizacji lista zapytań w sklepie zyskuje sekcję *Zamknięte*, a zapytania
+zamknięte wcześniej od razu do niej trafiają. Nie trzeba niczego uruchamiać.
 
 ## Uprawnienia organizacyjne
 

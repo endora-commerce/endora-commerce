@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n/messages';
 import { can, isAdministrator, type OrganizationPermissionSession } from '../organization-permissions';
 
 /**
@@ -47,6 +48,21 @@ export function isCompanyOrganization(organization: OrganizationKind): boolean {
 /** Whether the customer's Organization is a personal (B2C) one. */
 export function isPersonalOrganization(organization: OrganizationKind): boolean {
   return organization?.isPersonal === true;
+}
+
+/**
+ * Issue #3803 — the message key of a button that places an order: a private customer reads that
+ * ordering obliges them to pay, a company keeps the button's own text. The order records the buyer
+ * by the same fact, `isPersonal` of the account's organization. Whoever is not known to be a
+ * company (no organization, an unread account) reads the private wording.
+ */
+export function placeOrderLabelKey(organization: OrganizationKind | undefined, companyKey: MessageKey): MessageKey {
+  return isKnownCompany(organization) ? companyKey : 'commerce.order.withDutyToPay';
+}
+
+/** Whether the buyer is known to be a company; `false` also where the page cannot tell. */
+export function isKnownCompany(organization: OrganizationKind | undefined): boolean {
+  return organization?.isPersonal === false;
 }
 
 export function organizationAreaAccess(me: OrganizationAreaSession, area: OrganizationArea): OrganizationAreaAccess {

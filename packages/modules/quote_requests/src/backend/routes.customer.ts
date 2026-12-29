@@ -6,6 +6,7 @@ import type {} from '@fastify/rate-limit';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
   createQuoteRequestSchema,
+  customerQuoteRequestListQuerySchema,
   patchQuoteRequestSchema,
   acceptRevisionSchema,
   rejectRevisionSchema,
@@ -144,15 +145,20 @@ export async function registerQuoteRequestsCustomerRoutes(
     }
   };
 
-  // GET /api/v1/quote-requests — list visible Quote Requests for the caller
-  app.get('/api/v1/quote-requests', { preHandler: requireCustomer }, async (request) => {
-    const ctx = await resolveCustomerContext(request);
-    const data = await rfqService.listVisibleForCustomer(ctx);
-    return {
-      data,
-      pagination: { limit: 50, nextCursor: null, hasMore: false },
-    };
-  });
+  // GET /api/v1/quote-requests — list visible Quote Requests for the caller. `specs/225-quote-decline-reasons/`
+  // (R-12): `?section=current|closed` narrows it to one section and adds `counts`; without it, as before.
+  app.get(
+    '/api/v1/quote-requests',
+    { preHandler: requireCustomer, schema: { querystring: customerQuoteRequestListQuerySchema } },
+    async (request) => {
+      const ctx = await resolveCustomerContext(request);
+      const pagination = { limit: 50, nextCursor: null, hasMore: false } as const;
+      const { section } = customerQuoteRequestListQuerySchema.parse(request.query);
+      if (section === undefined) return { data: await rfqService.listVisibleForCustomer(ctx), pagination };
+      const { data, counts } = await rfqService.listSectionForCustomer(ctx, section);
+      return { data, pagination, counts };
+    },
+  );
 
   // GET /api/v1/quote-requests/:id — detail
   app.get<{ Params: { id: string } }>(

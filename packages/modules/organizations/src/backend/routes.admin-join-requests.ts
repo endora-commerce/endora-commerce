@@ -78,7 +78,7 @@ export async function registerAdminJoinRequestRoutes(app: FastifyInstance, deps:
 
   const run = (command: Command<JoinRequestOutcome>): Promise<JoinRequestOutcome> => deps.commandBus().run(command);
 
-  app.get(BASE, read, async (request): Promise<AdminJoinRequestListResponse> => {
+  app.get(BASE, { ...read, config: { request: { query: adminJoinRequestListQuerySchema } } }, async (request): Promise<AdminJoinRequestListResponse> => {
     const query = adminJoinRequestListQuerySchema.parse(request.query ?? {});
     const state =
       query.state === 'all' ? {} : query.state === 'decided' ? { state: { $in: [...DECIDED_STATES] } } : { state: query.state };
@@ -103,7 +103,7 @@ export async function registerAdminJoinRequestRoutes(app: FastifyInstance, deps:
     return { data: view! };
   });
 
-  app.get(`${BASE}/:id/placements`, decide, async (request, reply): Promise<{ data: JoinRequestPlacementList }> => {
+  app.get(`${BASE}/:id/placements`, { ...decide, config: { request: { query: joinRequestPlacementsQuerySchema } } }, async (request, reply): Promise<{ data: JoinRequestPlacementList }> => {
     reply.header('cache-control', 'no-store');
     const row = await reached(request);
     const query = joinRequestPlacementsQuerySchema.parse(request.query ?? {});
