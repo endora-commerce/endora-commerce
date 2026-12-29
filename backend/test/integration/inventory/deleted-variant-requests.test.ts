@@ -193,7 +193,7 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
       expect(await statusOf(red)).toEqual({ status: 'cancelled', told: true });
     });
 
-    it('lets a message that is being sent finish, and the clean-up then leaves its request notified', async () => {
+    it('lets a message that is being sent finish, and records its request notified though the clean-up cancelled it meanwhile', async () => {
       const shirt = await createShirt();
       const red = await request(shirt, shirt.red);
       const { templateEmail } = ports();
@@ -210,20 +210,21 @@ describe('back-in-stock requests for a deleted variant (issue #3793) [integratio
       await stop.reached;
       await deleteUnheard(shirt.red);
       const cleaning = cleanUp(shirt);
-      // The clean-up waits for the request the restock holds.
-      await vi.waitFor(
-        async () => {
-          const [waiting] = await sql<{ n: number }>(
-            `select count(*)::int as n from pg_locks where locktype = 'transactionid' and not granted`,
-          );
-          expect(waiting!.n).toBeGreaterThan(0);
-        },
-        { timeout: 10_000, interval: 25 },
-      );
-      stop.open();
+      try {
+        // No transaction is open while the mail server answers, so the clean-up waits for nothing:
+        // it cancels the request while its message is being sent.
+        await vi.waitFor(async () => expect(await statusOf(red)).toEqual({ status: 'cancelled', told: true }), {
+          timeout: 5_000,
+          interval: 25,
+        });
+      } finally {
+        stop.open();
+        // Settled either way, so nothing this case sends reaches the next one.
+        await Promise.allSettled([restock, cleaning]);
+      }
 
+      // The message did go out, so `notified` wins over the cancellation.
       expect(await restock).toEqual({ notified: 1 });
-      await cleaning;
       expect(mailedTo()).toEqual([red]);
       expect(await statusOf(red)).toEqual({ status: 'notified', told: true });
     });
