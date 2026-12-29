@@ -1721,7 +1721,7 @@
   "organizations.restrictions.success.save": "Ograniczenia zapisane.",
   "organizations.restrictions.title": "Dozwolone metody płatności / dostawy / magazyny",
   "organizations.restrictions.warehouses.title": "Przypisane Magazyny",
-  "organizations.restrictions.warehousesEmptyHint": "Pusta lista ⇒ obowiązują domyślne Magazyny platformy (brak ograniczeń per-Organizacja).",
+  "organizations.restrictions.warehousesEmptyHint": "Pusta lista ⇒ zamówienia biorą towar z Magazynów kanału sprzedaży.",
   "organizations.salesReps.assign": "Przypisz",
   "organizations.salesReps.assignLabel": "Przypisz nowego handlowca",
   "organizations.salesReps.column.assignedAt": "Przypisano",

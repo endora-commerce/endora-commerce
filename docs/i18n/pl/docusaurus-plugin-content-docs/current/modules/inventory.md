@@ -214,6 +214,22 @@ zamówienia oddaje ten stan: zwolnienie dla każdej alokacji zmniejsza `stock_le
 i zapisuje `released_at`. Co je uruchamia i co się dzieje, gdy nie może się zakończyć, opisuje
 następna sekcja.
 
+## Z których magazynów zamówienie bierze towar
+
+Jedno pytanie, na które odpowiada jedno miejsce: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. Aktywne magazyny przypisane do kanału sprzedaży zamówienia albo magazyn domyślny, gdy kanał nie ma żadnego.
+2. Z nich te, które są przypisane do organizacji zamówienia, jeśli ma ona jakieś przypisane.
+
+Gdy po kroku 2 nic nie zostaje, nie da się zamówić niczego, co ma stan magazynowy: składanie zamówienia
+odpowiada `409 STOCK_UNAVAILABLE` i podaje produkt. Administrator, który składa zamówienie, dostaje w
+`error.details.code` wartość `no_warehouse_for_organization` i komunikat, że powodem są przypisane magazyny;
+kupujący czyta komunikat taki, jak przy każdym braku towaru.
+
+O tę metodę pytają składanie zamówienia i odpowiedź o stanie dla sklepu. Moduł, który mówi kupującemu, ile może
+objąć zamówienie, też o nią pyta, a pustą odpowiedź czyta jako *nic*, nigdy jako *bez ograniczeń*.
+`listChannelWarehouses` odpowiada tylko na krok 1.
+
 ## Rezerwacja i zwolnienie
 
 `OrderService.placeOrder` w transakcji składania zamówienia blokuje wiersze stanów całego koszyka

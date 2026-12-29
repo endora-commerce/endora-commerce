@@ -11,6 +11,7 @@
   "actions.importStock.label": "Import stock",
   "actions.importStock.description": "Update stock levels from a CSV file",
   "errors.STOCK_UNAVAILABLE": "\"{productName}\" ({sku}) is not available in the quantity ordered ({requestedQuantity}). Reduce the quantity or remove the product from the order.",
+  "errors.STOCK_UNAVAILABLE.no_warehouse_for_organization": "\"{productName}\" ({sku}) cannot be ordered: none of this sales channel's warehouses is assigned to the organization. Change the assigned warehouses on the organization's page.",
   "errors.WAREHOUSE_NOT_FOUND": "Warehouse not found.",
   "errors.WAREHOUSE_CODE_TAKEN": "A warehouse with this code already exists. Choose a different code.",
   "errors.WAREHOUSE_INVALID_CODE": "The warehouse code is invalid.",

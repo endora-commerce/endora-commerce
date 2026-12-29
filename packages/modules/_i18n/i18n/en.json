@@ -1719,7 +1719,7 @@
   "organizations.restrictions.success.save": "Restrictions saved.",
   "organizations.restrictions.title": "Allowed payment / delivery / warehouses",
   "organizations.restrictions.warehouses.title": "Assigned warehouses",
-  "organizations.restrictions.warehousesEmptyHint": "Empty list ⇒ platform default warehouses apply (no per-org stock scoping).",
+  "organizations.restrictions.warehousesEmptyHint": "Empty list ⇒ orders take stock from the sales channel's warehouses.",
   "organizations.salesReps.assign": "Assign",
   "organizations.salesReps.assignLabel": "Assign new sales rep",
   "organizations.salesReps.column.assignedAt": "Assigned at",
