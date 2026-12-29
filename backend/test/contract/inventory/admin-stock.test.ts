@@ -123,6 +123,8 @@ describe('Admin inventory stock-level routes (feature 010 US2)', () => {
     let red = '';
     let warehouse = '';
     let restricted: { cookies: { b2b_session: string }; undo: () => void };
+    /** Every order and line id the fixtures made: none may reach an HTTP answer. */
+    const internalIds: string[] = [];
 
     const sql = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
       (await h.em().getConnection().execute(text, params)) as T[];
@@ -148,6 +150,7 @@ describe('Admin inventory stock-level routes (feature 010 US2)', () => {
         lineTotal: '10.00',
       });
       await em.persist(item).flush();
+      internalIds.push(order.id, item.id);
       await sql(
         `insert into stock_allocations (id, order_item_id, warehouse_id, stock_level_id, variant_id, quantity, is_backorder, created_at)
          values (?, ?, ?, ?, ?, ?, false, now())`,
@@ -250,6 +253,14 @@ describe('Admin inventory stock-level routes (feature 010 US2)', () => {
       const variant = data.variants.find((v) => v.variantId === red)!;
       expect(variant.sentByWarehouse).toEqual([{ warehouseId: warehouse, quantity: 2 }]);
       expect(variant.levels).toEqual([]);
+    });
+
+    it('answers figures only: no order id and no line id is in either answer', async () => {
+      for (const url of [`/api/v1/admin/inventory/levels?productId=${product}`, `/api/v1/admin/inventory/products/${product}/variant-levels`]) {
+        const res = await h.app.inject({ method: 'GET', url, cookies: ADMIN });
+        expect(res.statusCode, res.body).toBe(200);
+        for (const id of internalIds) expect(res.body.toLowerCase()).not.toContain(id.toLowerCase());
+      }
     });
 
     it('never counts more sent than reserved when a counter was corrected by hand', async () => {
