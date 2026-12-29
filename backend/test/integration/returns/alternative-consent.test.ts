@@ -281,7 +281,7 @@ describe('returns — consumer withdrawal: classification and recorded consent (
         adapter: kind,
         status: 'active',
       });
-      await em.persistAndFlush(method);
+      await em.persist(method).flush();
       const order = await em.findOneOrFail(Order, { id: own.orderId }, { filters: false });
       order.paymentMethodId = method.id;
       order.paymentMethodSnapshot = { code: method.code, name: 'Own', kind };

@@ -9,6 +9,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const INVOICES_MODULE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../packages/modules/invoices');
 
@@ -89,7 +90,7 @@ describe('returns — a settlement retried with other damages after a failed com
    * Approve `approved` of the 100.00 line, withholding the rest as damages, as
    * a fee, or — at the full 100.00 — nothing.
    */
-  const refundPaymentMethodId = randomUUID();
+  const refundPaymentMethodId = SEED_PAYMENT_METHOD_ID;
   const settle = (caseId: string, itemId: string, approved: number, kind: 'damages' | 'fee' = 'damages') =>
     admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
       resolutionType: 'refund',
