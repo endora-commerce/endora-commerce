@@ -181,6 +181,21 @@ export const manifest = defineModuleManifest({
         'there is no settings write to validate, and the reader still holds a stored value to the range.',
     },
   ],
+  /**
+   * `specs/225-asset-qr-codes/` — the openings of a file are counted per day of the reporting time
+   * zone, as every other daily report is (issue #474).
+   */
+  nonBindingDependencies: [
+    {
+      moduleId: 'analytics',
+      name: 'reportingTimeZonePort',
+      kind: 'degrades-without',
+      whenAbsent: 'The openings of a file are counted by days in UTC instead of the reporting time zone.',
+      reason:
+        'The one call into this owner is `reporting-time-zone.ts`, which asks the presence of `analytics` ' +
+        'in front of the gate and answers `UTC` without it. No table of that owner is referenced.',
+    },
+  ],
   settings,
   /**
    * The module's landing action under ⌘K (Constitution XVI) — "Assets library",
@@ -204,6 +219,7 @@ export const manifest = defineModuleManifest({
         'files',
         'images',
         'permalink',
+        'QR code',
         'multimedia',
       ],
       keywordsKey: 'actions.openLibrary.keywords',
@@ -238,12 +254,13 @@ export const manifest = defineModuleManifest({
       'do not want files" is not a business decision.',
   },
   /**
-   * The twenty-two error codes this module owns — fifteen from feature 090
+   * The error codes this module owns — fifteen from feature 090
    * Phase 3 (`specs/090-module-owned-error-codes/contracts/error-code-declaration.md`
-   * §1.1) and seven minted by feature 156 (`specs/156-asset-stable-url/`).
+   * §1.1), seven minted by feature 156 (`specs/156-asset-stable-url/`) and three by
+   * `specs/225-asset-qr-codes/`.
    * This is where each sentence is looked up from: `errors.<CODE>` in this
-   * module's own `i18n/{en,pl}.json`, which holds all twenty-two in both
-   * languages and no twenty-third.
+   * module's own `i18n/{en,pl}.json`, which holds each of them in both languages
+   * and no other.
    *
    * The fifteen are answer-preserving, not a judgement (§6.2 and §6.5): they are
    * exactly what the prefix chain that used to route error codes sent here,
@@ -332,6 +349,10 @@ export const manifest = defineModuleManifest({
       code: 'ASSET_PERMALINK_INVALID',
       tokens: ['empty', 'too_long', 'invalid_characters', 'invalid_segment', 'uuid_shaped'],
     },
+    // `specs/225-asset-qr-codes/`.
+    { code: 'ASSET_QR_CODE_NOT_PUBLIC' },
+    { code: 'ASSET_QR_CODE_NOT_FOUND' },
+    { code: 'ASSET_QR_CODE_NO_SHOP_ADDRESS' },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

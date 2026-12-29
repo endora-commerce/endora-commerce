@@ -184,6 +184,12 @@ A deprecated stable entry carries a `@deprecated` tag in exactly one of two form
 - **Removal in the same release as the deprecation is refused by construction**: the release the
   change is measured against did not carry the marker yet.
 - **Removing a marker** (un-deprecating) is compatible.
+- **A parameter of a port method** is retired by a marker on the parameter itself, in the same two
+  forms (issue #2539). It licenses that parameter alone: a later release may take it out or change its
+  type, while every other parameter, the return type and the method are held as before. A marker on
+  the method would tell every caller to leave the method. A parameter a caller could leave out stays
+  one it can leave out. A method with a rest parameter gets no such licence, and a marker on a
+  *property* of a record or input type is not read: that property is retired through a ruled break.
 - **On a frozen or additive-only entry** a marker informs the reader and licenses nothing.
 - A deprecation is consumer-facing: its changeset names the old call and the new one
   (`release-intent.md`), and the instance overlay build (`specs/190-overlay-full-modules/`) shows
@@ -230,7 +236,7 @@ upgrade note still describes what the entry now does.
 
 `check:release-intent --since` (its row in `check-inventory.md`): the surface at `HEAD` against
 the nearest `v*` release tag reachable from it (`git describe`) — run in the `release-changeset` job — with the
-deprecation-release rule, the grammar, the extensible-set licence and the sanctioned-break ledger
+deprecation-release rule for entries and for the parameters of a port method, the grammar, the extensible-set licence and the sanctioned-break ledger
 above, derived for the rows
 `specs/186-aggregate-ports/` owns (ports, their interfaces and methods, hookable action ids, their
 phases, hook and outbox data, the 186 manifest fields, the extensible host table) and the five admin
