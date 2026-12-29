@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAlreadyGone } from './return-erasure-service.js';
+import { ERASED_FIELDS, isAlreadyGone } from './return-erasure-service.js';
 
 /**
  * `specs/180-off-platform-complaints/` FR-B43 — an erasure re-run after a rollback meets
@@ -19,5 +19,12 @@ describe('isAlreadyGone', () => {
     expect(isAlreadyGone({ cause: { code: 'EACCES' } })).toBe(false);
     expect(isAlreadyGone({ cause: { statusCode: 503 } })).toBe(false);
     expect(isAlreadyGone(undefined)).toBe(false);
+  });
+});
+
+/** Issue #905 (owner ruling of 2026-12-29) — the comment sent with a withdrawal is erased like the other free text. */
+describe('what the erasure of an account names', () => {
+  it('names the comment sent with a withdrawal', () => {
+    expect(ERASED_FIELDS).toContain('withdrawalComment');
   });
 });
