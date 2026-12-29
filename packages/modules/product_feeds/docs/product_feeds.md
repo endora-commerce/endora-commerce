@@ -98,6 +98,10 @@ the whole subtree. An amount takes a comma or a dot as its decimal sign, *betwee
 a list is separated with semicolons; when you leave a field, the line below it says how the value was
 read. A feed uses only the first value of *is*, *is not*, *contains* and *starts with*, so these take one.
 
+*More than*, *less than*, *from*, *up to* and *between* on an attribute compare numbers as numbers and dates
+(`YYYY-MM-DD`) as dates; both ends of *between* count. A product whose value is neither, or has no
+value, does not match, and a condition whose bound is empty or a word matches nothing.
+
 The panel shows a **live match count** as you edit. That number is computed from the same prices and
 the same channel scoping the next run will use, so it is the number of items the run will consider —
 not an estimate.
