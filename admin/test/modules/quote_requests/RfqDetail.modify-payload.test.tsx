@@ -49,7 +49,7 @@ async function openModify(item: ItemOverrides, probe: ProbeAnswer | (() => unkno
   installGet(getSpy, item, probe, postSpy);
   renderRfqDetail(RfqDetail);
   await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-  return (await screen.findByRole('spinbutton', {
+  return (await screen.findByRole('textbox', {
     name: 'rfq.detail.modify.agreedUnitPrice',
   })) as HTMLInputElement;
 }
@@ -113,7 +113,7 @@ describe('RfqDetail Modify — reference, proposal, live difference, payload', (
     installGet(getSpy, {}, 'reject', postSpy);
     renderRfqDetail(RfqDetail, 'pl');
     await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-    const input = (await screen.findByRole('spinbutton', {
+    const input = (await screen.findByRole('textbox', {
       name: 'rfq.detail.modify.agreedUnitPrice',
     })) as HTMLInputElement;
     const line = modifyLine(input);

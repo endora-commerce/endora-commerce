@@ -56,6 +56,7 @@ import {
   TableHeader,
   TableRow,
   useInlineStatus,
+  focusInvalidDecimal,
 } from '@endora-commerce/admin-kit/ui';
 import {
   DeclaredFormProvider,
@@ -856,7 +857,7 @@ function ScopedProductEditor({
     async (confirmTakeover?: string[]): Promise<boolean> => {
       const s = stateRef.current;
       const current = sessionRef.current;
-      if (!s.data) return false;
+      if (!s.data || focusInvalidDecimal(document)) return false;
       const host = hostPart(s, confirmTakeover);
       if (host === null && current.dirtyCount === 0) return false;
       const total = (host?.count ?? 0) + current.dirtyCount;

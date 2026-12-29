@@ -113,7 +113,7 @@ describe('credit_limits contributes the organization detail zone (issue #1544)',
     expect(link).toHaveAttribute('href', DEEP_LINK);
     // Read-only: nothing in the panel edits, so nothing joins the page's Save.
     expect(within(section).queryByRole('textbox')).toBeNull();
-    expect(within(section).queryByRole('spinbutton')).toBeNull();
+    expect(within(section).queryByRole('textbox')).toBeNull();
     expect(api.get.mock.calls.map(([path]) => path)).toEqual([OWN_URL]);
   });
 

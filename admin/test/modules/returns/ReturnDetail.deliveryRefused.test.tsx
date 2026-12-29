@@ -209,7 +209,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     ];
     stub({ ...OPEN, deliveryRefused: true }, false, items);
     render();
-    const [amount] = await screen.findAllByRole('spinbutton');
+    const [amount] = await screen.findAllByRole('textbox', { name: /approvedFor/ });
     if (!amount) throw new Error('no amount input');
     expect(screen.queryByText('detail.settlement.deductionKind.refusedDamagesOnly')).not.toBeInTheDocument();
     await userEvent.clear(amount);
@@ -225,7 +225,7 @@ describe('ReturnDetail — Parcel refused, never delivered (#2787)', () => {
     stub({ ...OPEN, deliveryRefused: true }, false, items);
     api.post.mockRejectedValue(withheldRefusal());
     render();
-    await screen.findAllByRole('spinbutton');
+    await screen.findAllByRole('textbox', { name: /approvedFor/ });
     await userEvent.click(await screen.findByRole('button', { name: 'returns.detail.settlement.settle' }));
     expect(await screen.findAllByText(WITHHELD)).not.toHaveLength(0);
     expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
