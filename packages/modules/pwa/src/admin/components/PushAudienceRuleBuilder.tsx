@@ -15,6 +15,7 @@ import type {
   PushAudienceGroupNode,
 } from '@endora-commerce/contracts';
 import { apiClient, ApiError, cn, normalize, useAdminName } from '@endora-commerce/admin-kit/lib';
+import { useLookupOptions, type LookupOptions, type LookupRequest } from '@endora-commerce/admin-kit/components';
 import { Button, Checkbox, Input, Select } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { criterionTypeLabels, groupOperatorLabels } from '../lib/labels.js';
@@ -36,6 +37,11 @@ interface PickerCache {
   loaded?: boolean;
   options: PickerOption[];
   error: string | null;
+  /** Values whose name is still on its way, or did not arrive. */
+  unresolved?: ReadonlySet<string>;
+  /** Searches a list longer than the options here. */
+  search?: (query: string) => void;
+  searchState?: LookupOptions<LoadedOption>['searchState'];
 }
 
 /** An option as loaded: the stored per-language name, named in the admin's language when drawn. */
@@ -72,12 +78,23 @@ export function PushAudienceRuleBuilder(props: {
 }): ReactNode {
   const { value, onChange, disabled } = props;
   const t = useTranslation('pwa');
-  const [loaded, setPickers] = useState<Record<PushAudienceCriterionType, LoadedCache>>(() => ({
+  const [loaded, setPickers] = useState<Record<FixedPickerType, LoadedCache>>(() => ({
     salesChannel: { loading: false, options: [], error: null },
     customerGroup: { loading: false, options: [], error: null },
-    organization: { loading: false, options: [], error: null },
-    customer: { loading: false, options: [], error: null },
   }));
+  // Organizations and customers can be more than one answer holds: searched on the server, and the
+  // chosen ones named by id (issue #3754).
+  const [opened, setOpened] = useState<ReadonlySet<PushAudienceCriterionType>>(() => new Set());
+  const organizations = useLookupOptions({
+    load: loadOrganizations,
+    chosen: useMemo(() => valuesOf(value, 'organization'), [value]),
+    enabled: opened.has('organization'),
+  });
+  const customers = useLookupOptions({
+    load: loadCustomers,
+    chosen: useMemo(() => valuesOf(value, 'customer'), [value]),
+    enabled: opened.has('customer'),
+  });
 
   // Issue #2602 — a channel's, group's or organization's name in the admin's language.
   const adminName = useAdminName();
@@ -86,13 +103,24 @@ export function PushAudienceRuleBuilder(props: {
       ...cache,
       options: cache.options.map(({ name, fallback, ...option }) => ({ ...option, label: adminName(name, fallback) })),
     });
+    const searched = (type: 'organization' | 'customer', lookup: LookupOptions<LoadedOption>): PickerCache => ({
+      ...named({
+        loading: opened.has(type) && !lookup.loaded && lookup.error === null,
+        loaded: lookup.loaded,
+        options: [...lookup.options],
+        error: lookup.error === null ? null : messageOf(lookup.error, t),
+      }),
+      unresolved: lookup.unresolved,
+      search: lookup.search,
+      searchState: lookup.searchState,
+    });
     return {
       salesChannel: named(loaded.salesChannel),
       customerGroup: named(loaded.customerGroup),
-      organization: named(loaded.organization),
-      customer: named(loaded.customer),
+      organization: searched('organization', organizations),
+      customer: searched('customer', customers),
     };
-  }, [loaded, adminName]);
+  }, [loaded, adminName, opened, organizations, customers, t]);
 
   const attemptedRef = useRef<Set<PushAudienceCriterionType>>(new Set());
   // `ensurePicker` is stable for the builder's life; it reads the current translator.
@@ -104,12 +132,16 @@ export function PushAudienceRuleBuilder(props: {
   const ensurePicker = useCallback(async (type: PushAudienceCriterionType): Promise<void> => {
     if (attemptedRef.current.has(type)) return;
     attemptedRef.current.add(type);
+    if (type === 'organization' || type === 'customer') {
+      setOpened((prev) => new Set(prev).add(type));
+      return;
+    }
     setPickers((prev) => ({ ...prev, [type]: { ...prev[type], loading: true } }));
     try {
       const options = await loadPicker(type);
       setPickers((prev) => ({ ...prev, [type]: { loading: false, loaded: true, options, error: null } }));
     } catch (err) {
-      const message = err instanceof ApiError ? err.envelope.error.message : tRef.current('audience.loadError');
+      const message = messageOf(err, tRef.current);
       setPickers((prev) => ({ ...prev, [type]: { ...prev[type], loading: false, error: message } }));
     }
   }, []);
@@ -377,9 +409,9 @@ function CriterionView(props: {
     for (const opt of cache.options) m.set(opt.value, opt.label);
     return m;
   }, [cache.options]);
-  /** A stored value the loaded list does not hold is named as such; before the list is here, its value stands. */
+  /** A stored value the loaded list does not hold is named as such; before the answer is here, its value stands. */
   const labelOf = (value: string): string =>
-    labelMap.get(value) ?? (cache.loaded ? t('audience.unlisted') : value);
+    labelMap.get(value) ?? (cache.loaded && !cache.unresolved?.has(value) ? t('audience.unlisted') : value);
 
   return (
     <div className="rounded-md border bg-card p-2">
@@ -469,14 +501,9 @@ function ValuePicker(props: {
     });
   };
 
-  // The values this panel opened with that the list does not hold: they stay in
-  // the criterion, and can be taken off like any other.
-  const listed = new Set(cache.options.map((opt) => opt.value));
-  const unlisted = cache.loaded
-    ? values
-        .filter((value) => !listed.has(value))
-        .map((value): PickerOption => ({ value, label: t('audience.unlisted'), hint: value }))
-    : [];
+  const { search: searchList, searchState = 'idle' } = cache;
+  // The panel's end is the search's end.
+  useEffect(() => (searchList ? (): void => searchList('') : undefined), [searchList]);
 
   const matching = cache.options.filter((opt) => {
     const q = normalize(search);
@@ -484,8 +511,23 @@ function ValuePicker(props: {
     return normalize(opt.label).includes(q) || normalize(opt.value).includes(q);
   });
 
-  // They come first and outside the 200 drawn, so a long list cannot hide them.
-  const filtered = [...(normalize(search) === '' ? unlisted : []), ...matching.slice(0, 200)];
+  // The values this panel opened with that are not among the 200 drawn come first, so a long list
+  // cannot hide them. One the list does not hold stays in the criterion too, and can be taken off.
+  const drawn = matching.slice(0, 200);
+  const isDrawn = new Set(drawn.map((opt) => opt.value));
+  const pinned =
+    cache.loaded && normalize(search) === ''
+      ? values
+          .filter((value) => !isDrawn.has(value))
+          .map(
+            (value): PickerOption =>
+              cache.options.find((opt) => opt.value === value) ??
+              (cache.unresolved?.has(value)
+                ? { value, label: value }
+                : { value, label: t('audience.unlisted'), hint: value }),
+          )
+      : [];
+  const filtered = [...pinned, ...drawn];
 
   const apply = (): void => {
     onChange(Array.from(draft));
@@ -506,20 +548,28 @@ function ValuePicker(props: {
           aria-label={t('audience.search')}
           placeholder={t('audience.search')}
           value={search}
-          onChange={(e): void => setSearch(e.target.value)}
+          onChange={(e): void => {
+            setSearch(e.target.value);
+            searchList?.(e.target.value);
+          }}
         />
       </div>
       {/* Mounted before it has text, so "Loading…" and the result are announced (WCAG 4.1.3). */}
       <div role="status" className="empty:hidden">
-        {!cache.error && cache.loading ? (
+        {!cache.error && (cache.loading || searchState === 'searching') ? (
           <p className="text-xs text-muted-foreground">{t('audience.loading')}</p>
         ) : null}
       </div>
+      {cache.error === null && searchState === 'failed' ? (
+        <p role="alert" className="text-xs text-destructive">
+          {tc('common.multiSelect.searchFailed')}
+        </p>
+      ) : null}
       {cache.error ? (
         <p role="alert" className="text-xs text-destructive">
           {cache.error}
         </p>
-      ) : cache.loading ? null : filtered.length === 0 ? (
+      ) : cache.loading || (searchState === 'searching' && filtered.length === 0) ? null : filtered.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('audience.noOptions')}</p>
       ) : (
         // Each option is a labelled kit checkbox: reachable by Tab, toggled by Space, and the
@@ -554,7 +604,10 @@ function emptyCriterion(): PushAudienceCriterionNode {
 
 type LocalisedName = string | Record<string, string>;
 
-async function loadPicker(type: PushAudienceCriterionType): Promise<LoadedOption[]> {
+/** The short lists, which one answer holds whole. */
+type FixedPickerType = Exclude<PushAudienceCriterionType, 'organization' | 'customer'>;
+
+async function loadPicker(type: FixedPickerType): Promise<LoadedOption[]> {
   switch (type) {
     case 'salesChannel': {
       const res = await apiClient.get<{ data: { items: { id: string; code: string; name: LocalisedName }[] } }>(
@@ -568,22 +621,37 @@ async function loadPicker(type: PushAudienceCriterionType): Promise<LoadedOption
       );
       return res.data.items.map((i) => ({ value: i.id, name: i.name, fallback: i.code, hint: i.code }));
     }
-    case 'organization': {
-      const res = await apiClient.get<{ data: { items: { id: string; name: LocalisedName; taxId: string | null }[] } }>(
-        '/api/v1/admin/pwa/rule-targets/organizations?limit=200',
-      );
-      return res.data.items.map((i) => ({
-        value: i.id,
-        name: i.name,
-        fallback: i.taxId ?? i.id,
-        ...(i.taxId ? { hint: i.taxId } : {}),
-      }));
-    }
-    case 'customer': {
-      const res = await apiClient.get<{ data: { items: { id: string; email: string }[] } }>(
-        '/api/v1/admin/pwa/rule-targets/customers?limit=200',
-      );
-      return res.data.items.map((i) => ({ value: i.id, name: i.email, fallback: i.email }));
-    }
   }
+}
+
+const messageOf = (error: unknown, t: (key: string) => string): string =>
+  error instanceof ApiError ? error.envelope.error.message : t('audience.loadError');
+
+/** The values a rule holds in its criteria of `type`. */
+function valuesOf(rule: PushAudienceRule, type: PushAudienceCriterionType): string[] {
+  if (rule.kind === 'group') return rule.children.flatMap((child) => valuesOf(child, type));
+  return rule.kind === 'criterion' && rule.type === type ? rule.values : [];
+}
+
+/** The query of a request: the first 200, the matches of a search, or the records with these ids. */
+const lookupQuery = ({ search, ids }: LookupRequest): string =>
+  new URLSearchParams(ids ? { ids: ids.join(',') } : { limit: '200', ...(search ? { search } : {}) }).toString();
+
+async function loadOrganizations(request: LookupRequest): Promise<LoadedOption[]> {
+  const res = await apiClient.get<{ data: { items: { id: string; name: LocalisedName; taxId: string | null }[] } }>(
+    `/api/v1/admin/pwa/rule-targets/organizations?${lookupQuery(request)}`,
+  );
+  return res.data.items.map((i) => ({
+    value: i.id,
+    name: i.name,
+    fallback: i.taxId ?? i.id,
+    ...(i.taxId ? { hint: i.taxId } : {}),
+  }));
+}
+
+async function loadCustomers(request: LookupRequest): Promise<LoadedOption[]> {
+  const res = await apiClient.get<{ data: { items: { id: string; email: string }[] } }>(
+    `/api/v1/admin/pwa/rule-targets/customers?${lookupQuery(request)}`,
+  );
+  return res.data.items.map((i) => ({ value: i.id, name: i.email, fallback: i.email }));
 }

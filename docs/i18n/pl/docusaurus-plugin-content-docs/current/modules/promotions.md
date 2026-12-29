@@ -21,7 +21,8 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   bezpośrednio w promocji albo odwołać się do biblioteki **nazwanych reguł** (`promotion_rules`).
   Zapisana wartość, której nie ma na liście wyboru, na przykład organizacja, do której nie masz
   dostępu albo która już nie istnieje, jest pokazana jako *Spoza listy* i zostaje w warunku, dopóki
-  jej nie usuniesz.
+  jej nie usuniesz. Biblioteka ma te same listy wyboru co reguła promocji. Lista organizacji
+  pokazuje pierwsze 200 według nazwy; wpisz część nazwy, aby znaleźć każdą inną.
 - **Akcja** — jeden skonfigurowany skutek z rejestru. Wbudowane: `free_delivery`,
   `percentage_off_cart`, `amount_off_cart`, `buy_x_get_y_free` (gratis najtańszy albo najdroższy
   produkt), `spend_x_percent_off`, `spend_x_amount_off`, `every_nth_product_percent_off`,
@@ -137,7 +138,7 @@ Gdy ostatnie użycie straci kupon z własnego koszyka klienta, `orders` odpowiad
 | `GET /api/v1/admin/promotions?page=&pageSize=` | Jedna strona promocji według nazwy, z `meta: { page, pageSize, total }`; bez `pageSize` cała lista (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Katalog akcji dla edytora |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Atrybuty, których można używać w promocjach |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. `organizations` zwraca pierwsze 200 według nazwy; `?search=` znajduje inne po części nazwy, a `?ids=` (najwyżej 100, rozdzielone przecinkami) podaje nazwy tych, które są w regule. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
 | `POST /api/v1/admin/promotions/preview` | Podgląd zastosowania dla `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Zarządzanie pojedynczymi kuponami |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Aktywowanie lub dezaktywowanie wielu kuponów naraz |

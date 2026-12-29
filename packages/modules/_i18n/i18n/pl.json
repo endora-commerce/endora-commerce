@@ -383,6 +383,8 @@
   "common.multiSelect.search": "Szukaj…",
   "common.multiSelect.searchLabel": "Szukaj opcji",
   "common.multiSelect.noMatches": "Brak dopasowań",
+  "common.multiSelect.searching": "Szukam…",
+  "common.multiSelect.searchFailed": "Wyszukiwanie nie powiodło się. Spróbuj ponownie.",
   "common.listToolbar.moreFilters": "Więcej filtrów",
   "common.listToolbar.moreFiltersCount": "Więcej filtrów ({count})",
   "common.listToolbar.fewerFilters": "Mniej filtrów",

@@ -12,6 +12,9 @@ export interface MultiSelectOption {
   description?: string;
 }
 
+/** Where a search beyond the listed options stands. */
+export type MultiSelectSearchState = 'idle' | 'searching' | 'failed';
+
 export interface MultiSelectProps {
   options: MultiSelectOption[];
   selected: string[];
@@ -45,6 +48,13 @@ export interface MultiSelectProps {
    * be taken off. Omitted, only the options are listed and the next pick drops it.
    */
   unlistedLabel?: string;
+  /**
+   * What the reader types into the search box, for a list longer than `options`: the caller searches
+   * and adds what it finds to `options`. An empty string when the panel closes.
+   */
+  onSearchChange?: (query: string) => void;
+  /** Where that search stands; it is said in the panel. */
+  searchState?: MultiSelectSearchState;
 }
 
 /**
@@ -70,6 +80,8 @@ export function MultiSelect({
   searchable = false,
   searchPlaceholder,
   unlistedLabel,
+  onSearchChange,
+  searchState = 'idle',
 }: MultiSelectProps): ReactNode {
   const t = useTranslation('core');
   const reactId = useId();
@@ -92,9 +104,16 @@ export function MultiSelect({
     return (): void => document.removeEventListener('pointerdown', handler);
   }, [open]);
 
+  const onSearchChangeRef = useRef(onSearchChange);
+  useEffect(() => {
+    onSearchChangeRef.current = onSearchChange;
+  }, [onSearchChange]);
+
   // Reset the search box each time the panel closes.
   useEffect(() => {
-    if (!open) setQuery('');
+    if (open) return;
+    setQuery('');
+    onSearchChangeRef.current?.('');
   }, [open]);
 
   const listed = new Set(options.map((o) => o.value));
@@ -168,7 +187,10 @@ export function MultiSelect({
               type="text"
               autoFocus
               value={query}
-              onChange={(e): void => setQuery(e.target.value)}
+              onChange={(e): void => {
+                setQuery(e.target.value);
+                onSearchChange?.(e.target.value);
+              }}
               placeholder={searchPlaceholder ?? t('common.multiSelect.search')}
               aria-label={searchPlaceholder ?? t('common.multiSelect.searchLabel')}
               className={cn(
@@ -177,8 +199,18 @@ export function MultiSelect({
               )}
             />
           ) : null}
+          {/* Mounted before it has text, so the search is announced (WCAG 4.1.3). */}
+          {onSearchChange ? (
+            <p role="status" className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden">
+              {searchState === 'searching'
+                ? t('common.multiSelect.searching')
+                : searchState === 'failed'
+                  ? t('common.multiSelect.searchFailed')
+                  : null}
+            </p>
+          ) : null}
           <div className="overflow-auto">
-          {visibleOptions.length === 0 ? (
+          {visibleOptions.length === 0 && searchState !== 'idle' ? null : visibleOptions.length === 0 ? (
             <p className="px-2 py-1.5 text-sm text-muted-foreground">
               {offered.length === 0 ? '—' : t('common.multiSelect.noMatches')}
             </p>

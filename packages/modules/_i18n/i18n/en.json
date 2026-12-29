@@ -383,6 +383,8 @@
   "common.multiSelect.search": "Search…",
   "common.multiSelect.searchLabel": "Search options",
   "common.multiSelect.noMatches": "No matches",
+  "common.multiSelect.searching": "Searching…",
+  "common.multiSelect.searchFailed": "The search failed. Try again.",
   "common.listToolbar.moreFilters": "More filters",
   "common.listToolbar.moreFiltersCount": "More filters ({count})",
   "common.listToolbar.fewerFilters": "Fewer filters",
