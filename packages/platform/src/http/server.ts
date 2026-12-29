@@ -195,8 +195,10 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     // `Content-Language` carries the language the error envelope answered in
     // (feature 083, D-139 § 8.2). Without it here, a cross-origin storefront or
     // admin build cannot read the header at all, which is the whole point of
-    // echoing it.
-    exposedHeaders: ['X-Request-Id', 'ETag', 'Content-Language'],
+    // echoing it. `Retry-After` is the pause a `429` or a `503 MODULE_DISABLED`
+    // asks for (issue #3742): not CORS-safelisted, so a cross-origin client that
+    // retries could only guess it.
+    exposedHeaders: ['X-Request-Id', 'ETag', 'Content-Language', 'Retry-After'],
   });
   await app.register(cookie, { secret: options.sessionCookieSecret });
   // A state-changing request that carries cookies is answered only from this

@@ -62,7 +62,9 @@ const serverFault = (): ApiError => new ApiError(503, envelope('INTERNAL'));
 const refused = (): ApiError => new ApiError(400, envelope('VALIDATION_FAILED'));
 
 /** Let every settled promise's continuations run, without moving the clock. */
-const flush = (): Promise<void> => vi.advanceTimersByTimeAsync(0);
+const flush = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0);
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
