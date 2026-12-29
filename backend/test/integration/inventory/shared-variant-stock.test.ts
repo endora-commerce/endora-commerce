@@ -547,7 +547,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       });
     });
 
-    // The page alone: order placement does not look at the organization's list yet.
+    // The page alone: order placement does not look at the organization's list yet (#3840).
     it("counts only the organization's own warehouses, and nothing when the channel has none of them (#377)", async () => {
       const { warehouse, shirt } = await shelf(4);
       const other = await createWarehouse();
