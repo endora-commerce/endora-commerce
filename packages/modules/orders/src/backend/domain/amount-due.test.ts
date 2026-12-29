@@ -40,10 +40,13 @@ describe('amountDueOf', () => {
   });
 
   it('counts all that a payment gave back when a person sends the money of a later return (#3765)', () => {
-    const byHand = { ...paidOut('50.00'), sentByHand: true as const };
+    const byHand = { ...paidOut('50.00'), payout: 'paid_out' as const };
     expect(of([lowered('100.00'), byHand], [paid('300.00', '100.00', 'partially_refunded')])?.overpaid).toBeUndefined();
     expect(of([lowered('100.00'), byHand], [paid('300.00', '60.00', 'partially_refunded')])?.overpaid).toEqual({ paid: 300, owed: 40 });
-    const waiting = { ...paidOut('50.00', 'pending_manual'), sentByHand: true as const };
+    // The provider reported it too: 50.00 of the 100.00 is that refund (#3819).
+    const reported = { ...(paid('300.00', '100.00', 'partially_refunded') as object), reportedOfPaidByHand: '50.00' } as never;
+    expect(of([lowered('100.00'), byHand], [reported])?.overpaid).toEqual({ paid: 300, owed: 50 });
+    const waiting = { ...paidOut('50.00', 'pending_manual'), payout: 'due' as const };
     expect(of([lowered('100.00'), waiting], [paid('300.00')])?.overpaid).toEqual({ paid: 300, owed: 100 });
   });
 

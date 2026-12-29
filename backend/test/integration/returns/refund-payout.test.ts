@@ -5,7 +5,7 @@ import type { Migration } from '@mikro-orm/migrations';
 import type { PaymentRefundResult, ReturnCaseDetail, ReturnRefundPayout } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import { Order, Payment, PaymentRefundRecord, Refund } from '../../helpers/package-entities.js';
+import { Order, Payment, PaymentRefundRecord, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -94,7 +94,6 @@ describe('returns — the payout of a refund that a person sends (#905)', () => 
     const payout = payoutIn(confirmed);
     expect(payout).toMatchObject({ amount: 100, paidOutAt: expect.any(String) as string, by: expect.any(String) as string });
     expect(await payoutOf(id)).toEqual(payout);
-    // The invoices read what was paid from the settlement state, which stays.
     expect(await rowOf(id)).toMatchObject({ settlementState: 'issued', payoutDue: true });
     // The buyer is not shown the operator's record.
     const buyer = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: CUSTOMER_COOKIE });
@@ -141,6 +140,36 @@ describe('returns — the payout of a refund that a person sends (#905)', () => 
     expect((await record(id, false)).statusCode).toBe(200);
     expect(await recorded(id)).toMatchObject([{ state: 'issued' }]);
     expect((await record(id, true)).statusCode).toBe(200);
+  });
+
+  /** What the order's page says was given back, and what a proforma states paid. */
+  async function counted(id: string, reportedByProvider?: string): Promise<[string, number]> {
+    const orderId = await withSystemScope('test: the order of the case', async () => {
+      const em = h.em().fork();
+      const rc = await em.findOneOrFail(ReturnCase, { id });
+      if (reportedByProvider) await em.nativeUpdate(Payment, { orderId: rc.orderId! }, { status: 'partially_refunded', refundedAmount: reportedByProvider });
+      return rc.orderId!;
+    });
+    const mark = await admin('GET', `/api/v1/admin/orders/${orderId}/refund-mark`);
+    expect(mark.statusCode, mark.body).toBe(200);
+    const proforma = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'proforma' });
+    expect(proforma.statusCode, proforma.body).toBe(201);
+    return [(mark.json() as { data: { refunded: string } }).data.refunded, (proforma.json() as { data: { paidTotal: number } }).data.paidTotal];
+  }
+
+  it.each([true, false])('counts the refund from the confirmation on, on the order and on a document (#3819), through a gateway: %s', async (gateway) => {
+    answer = { state: 'pending_manual', failureReason: 'manual' };
+    const id = await settled(gateway);
+    expect(await counted(id)).toEqual(['0.00', 300]);
+    await record(id, true);
+    expect(await counted(id)).toEqual(['100.00', 200]);
+    await record(id, false);
+    expect(await counted(id)).toEqual(['0.00', 300]);
+    await record(id, true);
+    if (!gateway) return;
+    // The provider reports the same money, then more: a refund made in its panel.
+    expect(await counted(id, '100.00')).toEqual(['100.00', 200]);
+    expect(await counted(id, '120.00')).toEqual(['120.00', 180]);
   });
 
   it('is not confirmed while a gateway may have made the refund', async () => {

@@ -325,6 +325,7 @@ export function registerModule(ctx: ModuleContext): void {
               return {
                 captured: moneySum(captured.map((p) => p.amount)),
                 refunded: moneySum(captured.map((p) => p.refundedAmount)),
+                reportedOfPaidByHand: moneySum(captured.map((p) => p.reportedOfPaidByHand ?? '0.00')),
                 returnedOutside: moneySum([amountDue?.overpaymentReturned ?? 0]),
               };
             },

@@ -1182,7 +1182,10 @@ a credit that raised no credit limit are sent by a person, later. The case page 
   (`statePaidByHand`), so no gateway is asked for it later and it counts against what the
   payment can still refund. Taking the confirmation back leaves that as it is: the money is
   still to be sent by hand. While `payments` is switched off, such a refund cannot be confirmed.
-- The settlement state, the case's status and the documents do not change, no e-mail is sent,
+- The refund counts as given back from the confirmation on: on an invoice or a proforma issued
+  later, and in the figures of the order's *refunded* mark. Until then the shop owes it. When the
+  payment provider reports the same money too, it counts once.
+- The settlement state, the case's status and the documents already issued do not change, no e-mail is sent,
   and the buyer is not shown any of it.
 - Of the refunds settled before this was recorded, only those left as `pending_manual` ask for
   a confirmation. Nothing on the others says who sent them.

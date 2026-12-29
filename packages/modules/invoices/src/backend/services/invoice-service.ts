@@ -87,8 +87,11 @@ export interface IssueInvoiceOptions {
  * (issue #417, review of PR #423).
  */
 export interface CapturedPaymentsLookup {
-  /** `returnedOutside`: what an operator gave back of a payment above the lowered amount (issue #3765). */
-  capturedFor(orderId: string): Promise<{ captured: string; refunded: string; returnedOutside?: string } | null>;
+  /**
+   * `reportedOfPaidByHand`: `PaymentRecord`'s, summed (issue #3819). `returnedOutside`: what an operator
+   * gave back of a payment above the lowered amount (issue #3765).
+   */
+  capturedFor(orderId: string): Promise<{ captured: string; refunded: string; reportedOfPaidByHand?: string; returnedOutside?: string } | null>;
 }
 
 /**
