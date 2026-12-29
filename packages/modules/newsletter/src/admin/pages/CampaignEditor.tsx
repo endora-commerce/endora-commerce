@@ -28,13 +28,13 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import {
-  EmailEditorPane,
   EmailSubjectWithVariables,
   EmailVariablesProvider,
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
 import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
@@ -640,13 +640,12 @@ export function CampaignEditor(): React.ReactElement {
 
       <EmailVariablesProvider variables={variables}>
         <EditorSection chrome="card" title={t('campaign.content.title')}>
-          <EmailEditorPane
+          <NewsletterEmailEditorPane
             editorKey={`campaign:${id ?? 'new'}:${language}`}
             // Issue #3034 — what the canvas completes while it loads is no edit.
             onLoadNormalized={ignoreLoadCompletion}
             data={content}
             onChange={setContent}
-            builderContext="newsletter"
             previewLanguage={language}
             // Issue #3238 — a reader's canvas reports nothing, so the campaign is never changed.
             readOnly={!canWrite}

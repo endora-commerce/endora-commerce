@@ -128,7 +128,7 @@ describe('CustomerDetail — account actions ask first (#1471)', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Block Ewa Nowak?' });
     expect(dialog).toHaveTextContent('signed out');
-    expect(within(dialog).getAllByRole('button')[0]).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getAllByRole('button')[0]).toHaveFocus());
     await answerConfirm(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(postSpy).not.toHaveBeenCalled();
@@ -179,7 +179,8 @@ describe('CustomerDetail — account actions ask first (#1471)', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('This customer is the last administrator.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(confirmButton).toBeEnabled();
+    expect(confirmButton).not.toHaveAttribute('aria-disabled');
+    expect(confirmButton).toHaveFocus();
     expect(deleteSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -190,7 +191,7 @@ describe('CustomerDetail — account actions ask first (#1471)', () => {
     const dialog = await screen.findByRole('dialog');
     const confirmButton = within(dialog).getByRole('button', { name: 'Delete customer' });
     await userEvent.click(confirmButton);
-    await waitFor(() => expect(confirmButton).toBeDisabled());
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
     await userEvent.click(confirmButton);
     expect(deleteSpy).toHaveBeenCalledTimes(1);

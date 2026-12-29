@@ -85,11 +85,17 @@ const COMMERCE_API_ERROR_KEYS = {
   // Issue #628 — a promotion's last use went between the cart and placement. One sentence with
   // or without a coupon: the backend's `with_coupon` names the code, which a URL never carries.
   PROMOTION_USAGE_LIMIT_REACHED: 'commerce.error.PROMOTION_USAGE_LIMIT_REACHED',
+  // Issue #3638 — the coupon came off the cart; the failure page adds its code, the reason and the new total.
+  ORDER_COUPON_REMOVED: 'commerce.error.ORDER_COUPON_REMOVED',
+  // Issue #3654 — worded on the checkout itself, with the new total.
+  ORDER_TOTAL_INCREASED: 'commerce.error.ORDER_TOTAL_INCREASED',
   // Issue #641 — one-click buy refused by the setting or the buyer's defaults; the token is the reason.
   ONE_CLICK_UNAVAILABLE: 'commerce.error.ONE_CLICK_UNAVAILABLE',
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',
   'ONE_CLICK_UNAVAILABLE.missing_defaults': 'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults',
   'VALIDATION_FAILED.too_many_items': 'commerce.error.VALIDATION_FAILED.too_many_items',
+  // Issue #943 — a quote request past its size limit: shorten the notes or split the quote.
+  QUOTE_REQUEST_TOO_LARGE: 'commerce.error.QUOTE_REQUEST_TOO_LARGE',
   // A quick-order import refused before the file is read; the token names the limit it is over.
   QUICK_ORDER_IMPORT_TOO_LARGE: 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE',
   'QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes',

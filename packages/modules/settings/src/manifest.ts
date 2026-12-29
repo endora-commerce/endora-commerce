@@ -479,6 +479,9 @@ writes each in the current format, bound to where it is stored. A value in an ea
 re-encrypted even under the current key. Idempotent: a value already in the current format
 under the current key is left alone.
 
+The values other modules keep under the same key and register here are re-encrypted after the
+settings, each with a report of its own.
+
   --dry-run         count what would be re-encrypted and write nothing
   --batch-size=<n>  rows per batch (default 500)
 

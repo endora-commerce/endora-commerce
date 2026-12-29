@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type ChannelMemberEntityType } from '@endora-commerce/contracts';
 import { normalizeEmailAddress } from '@endora-commerce/contracts';
@@ -28,6 +29,8 @@ import type {
   MfaEnrolmentStatePort,
   MfaLoginPort,
   OrganizationRoleReadPort,
+  OrderReadPort,
+  SecretReencryptionRegistryPort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type {
@@ -44,6 +47,7 @@ import {
   lazyPort,
   type EntityExtensionReads,
   deferRequireAdmin,
+  parseEncryptionKeyList,
 } from '@endora-commerce/platform/kernel';
 import { registerCustomerAccountAuditReferences } from './services/audit-references.js';
 import { effectiveState } from '@endora-commerce/platform/kernel';
@@ -52,6 +56,7 @@ import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-comme
 import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import { CustomerAccount } from './entities/customer-account.entity.js';
 import { CustomerCommunicationConsent } from './entities/customer-communication-consent.entity.js';
+import { CustomerCommunicationConsentProof } from './entities/customer-communication-consent-proof.entity.js';
 import { CustomerAccountValueChange } from './entities/customer-account-value-change.entity.js';
 import { CustomerAccountValueChangeReadService } from './services/customer-account-value-store.js';
 import { CustomerGroup } from './entities/customer-group.entity.js';
@@ -90,6 +95,12 @@ import {
   type ConsentLinkSeal,
   type ConsentWithdrawalLinks,
 } from './services/consent-withdrawal-links.js';
+import { ConsentProofAddressCodec } from './services/consent-proof-address-codec.js';
+import { createConsentProofReencryptionStore } from './services/consent-proof-reencryption.js';
+import { ConsentProofService } from './services/consent-proof-service.js';
+import { EXPIRE_CONSENT_PROOF_ACTION } from './commands/consent-proof.commands.js';
+import { registerConsentProofAdminRoutes } from './routes.admin.consent-proofs.js';
+import { startConsentProofExpiry } from './workers/consent-proof-expiry-worker.js';
 import { registerCommunicationConsentRoutes } from './routes.communication-consents.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
 import type { MembershipPort } from '@endora-commerce/contracts';
@@ -202,6 +213,10 @@ export interface CustomerAccountsCradle {
   readonly communicationConsentPurposeRegistry: CommunicationConsentPurposeRegistry;
   readonly communicationConsentSenders: CommunicationConsentSenders;
   readonly communicationConsentPort: CommunicationConsentService;
+  readonly consentProofService: ConsentProofService;
+  /** Whether this process consumes queues, and the connection to build one on. */
+  readonly processRunsWorkers: boolean;
+  readonly moduleQueueRedis: Redis | undefined;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -325,6 +340,13 @@ export function registerModule(ctx: ModuleContext): void {
   // closed over by the scrub's factory below and never registered in the
   // container: the bus runs `customer_account.anonymized` only with it.
   const anonymization = ctx.erasureGrant('customer_account.anonymized');
+  // Issue #3020 — the address in the proof of a consent, under the key of the secret settings. Read per use:
+  // a key that is set and cannot be used refuses there, and does not keep the platform from starting.
+  const proofAddressCodec = (): ConsentProofAddressCodec | null =>
+    ConsentProofAddressCodec.from(
+      process.env['SETTINGS_SECRET_ENCRYPTION_KEY'],
+      parseEncryptionKeyList(process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS']),
+    );
   // Issue #3585 — and the rules version the retention sweep records with each
   // history redaction, declared in the manifest's `erasureActions`: a
   // catch-all `admit` that let the scrub through must not hold the account's
@@ -363,6 +385,7 @@ export function registerModule(ctx: ModuleContext): void {
           sessions: lazyPort<AuthSessionPort>(ctx, 'authSessionPort'),
           afterCommit: (fn) => ctx.cradle<CustomerAccountsCradle>().eventBus.afterScope(fn),
           anonymization,
+          proofAddressCodec,
           historyRedaction,
           buyerSelfServiceGrants,
           buyerSelfServiceCallChecks,
@@ -968,6 +991,53 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
 
+  // The proof archive (issue #3020, `specs/215-product-reviews/contracts/consent-proofs.md`): what an
+  // anonymised account's consents become. Only the search below, the daily deletion and the re-encryption read
+  // it, so nothing can send an e-mail or withdraw a consent from it.
+  const proofExpiry = ctx.erasureGrant(EXPIRE_CONSENT_PROOF_ACTION);
+  ctx.di.register({
+    consentProofService: ctx
+      .asFunction(
+        ({ emFactory }: CustomerAccountsCradle) =>
+          new ConsentProofService({
+            emFactory,
+            commandBus: () => ctx.cradle<CustomerAccountsCradle>().commandBus,
+            codec: proofAddressCodec,
+            // `orders` depends on this module, so the edge is not binding; asked before the port is resolved.
+            orders: () => (effectiveState.isPresent('orders') ? lazyPort<OrderReadPort>(ctx, 'orderReadPort') : null),
+            namesOf: (proof, language) =>
+              ctx.cradle<CustomerAccountsCradle>().communicationConsentPort.namesOf(proof, language),
+            expiry: proofExpiry,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.onBoot(() => {
+    lazyPort<SecretReencryptionRegistryPort>(ctx, 'secretReencryptionRegistry').register(
+      createConsentProofReencryptionStore({
+        emFactory: () => ctx.cradle<CustomerAccountsCradle>().emFactory(),
+        codec: proofAddressCodec,
+      }),
+    );
+  });
+  ctx.routes(async (app) => {
+    const proofs = () => ctx.cradle<CustomerAccountsCradle>().consentProofService;
+    await registerConsentProofAdminRoutes(app, {
+      proofs,
+      requireAdmin: deferRequireAdmin(() => ctx.cradle<CustomerAccountsCradle>().requireAdmin),
+    });
+    await startConsentProofExpiry({
+      processRunsWorkers: ctx.cradle<CustomerAccountsCradle>().processRunsWorkers,
+      moduleQueueRedis: ctx.cradle<CustomerAccountsCradle>().moduleQueueRedis,
+      proofs,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+  });
+
   /**
    * What an audit row calls a customer — one who acted for themselves, or one an
    * admin impersonated — and where the admin app shows it (feature 075, D-87
@@ -1059,7 +1129,14 @@ export function registerModule(ctx: ModuleContext): void {
  * module became a package, so the registered set is the same list in the same
  * sequence.
  */
-export const entities = [CustomerAccount, CustomerGroup, PasswordResetToken, CustomerCommunicationConsent, CustomerAccountValueChange];
+export const entities = [
+  CustomerAccount,
+  CustomerGroup,
+  PasswordResetToken,
+  CustomerCommunicationConsent,
+  CustomerCommunicationConsentProof,
+  CustomerAccountValueChange,
+];
 
 /**
  * The sales-channel membership bridge this module owns (feature 120, FR-015).

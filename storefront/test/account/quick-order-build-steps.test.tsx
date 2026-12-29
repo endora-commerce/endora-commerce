@@ -143,10 +143,13 @@ async function step(): Promise<string> {
 
 const STEP_EN = 'Add the next 200 to cart';
 const STEP_PL = 'Dodaj kolejne pozycje do koszyka (200)';
-const NOTICE_EN =
-  'This list has 450 lines that can be added. Add them to the cart 200 at a time. A quote request takes up to 200 lines: remove lines, or split the file, to send one.';
-const NOTICE_PL =
-  'Ta lista zawiera pozycje do dodania: 450. Dodawaj je do koszyka partiami po 200. Zapytanie ofertowe może zawierać najwyżej 200 pozycji: usuń część pozycji albo podziel plik, aby je wysłać.';
+const NOTICE_EN = 'This list has 450 lines that can be added. Add them to the cart 200 at a time.';
+const NOTICE_PL = 'Ta lista zawiera pozycje do dodania: 450. Dodawaj je do koszyka partiami po 200.';
+/** Issue #943 — past 1,000 lines the quote request waits too, and the notice says why. */
+const NOTICE_OVER_QUOTE_EN =
+  'This list has 1200 lines that can be added. Add them to the cart 200 at a time. A quote request takes up to 1000 lines: remove lines, or split the file, to send one.';
+const NOTICE_OVER_QUOTE_PL =
+  'Ta lista zawiera pozycje do dodania: 1200. Dodawaj je do koszyka partiami po 200. Zapytanie ofertowe może zawierać najwyżej 1000 pozycji: usuń część pozycji albo podziel plik, aby je wysłać.';
 
 beforeEach(() => {
   locale = 'en-US';
@@ -190,7 +193,7 @@ describe('quick order — lines added to an approved cart (issue #3633)', () => 
 });
 
 describe('quick order — a large preview is added to the cart in steps (issue #943)', () => {
-  it('past 200 lines: the step is offered, Add all is not, and the quote request waits with its notice', async () => {
+  it('past 200 lines: the step is offered, Add all is not, and the whole list may go as one quote request', async () => {
     stored = previewOf(450, 3);
     const host = dom(await html());
     const notice = [...host.querySelectorAll('[id]')].find((node) => node.textContent === NOTICE_EN);
@@ -206,9 +209,24 @@ describe('quick order — a large preview is added to the cart in steps (issue #
     // The mobile bar offers the same step.
     expect(host.querySelector('.m-actionbar button')?.textContent).toBe(STEP_EN);
 
+    // Issue #943 — a quote request takes up to 1,000 lines, so it is not held back here.
+    const [quote] = buttonsNamed(host, 'Send as quote request');
+    expect(quote!.disabled).toBe(false);
+    expect(quote!.hasAttribute('aria-describedby')).toBe(false);
+  });
+
+  it('past 1,000 lines: the step is still offered, and the quote request waits with its notice', async () => {
+    stored = previewOf(1200);
+    const host = dom(await html());
+    const notice = [...host.querySelectorAll('[id]')].find((node) => node.textContent === NOTICE_OVER_QUOTE_EN);
+    expect(notice, 'the notice').toBeDefined();
+    expect(buttonsNamed(host, STEP_EN).length).toBeGreaterThanOrEqual(1);
     const [quote] = buttonsNamed(host, 'Send as quote request');
     expect(quote!.disabled).toBe(true);
     expect(quote!.getAttribute('aria-describedby')?.split(' ')).toContain(notice!.id);
+
+    locale = 'pl-PL';
+    expect(await html()).toContain(NOTICE_OVER_QUOTE_PL);
   });
 
   it('a step sends the first 200 lines in preview order and keeps the rest, the import’s rejected rows included', async () => {
@@ -287,12 +305,14 @@ describe('quick order — a large preview is added to the cart in steps (issue #
     expect(after).toContain('Pozycje pozostałe na liście: 250.');
   });
 
-  it('a member who may only request quotes is not offered the step, and reads the PR #942 notice', async () => {
+  it('a member who may only request quotes is not offered the step, and sends the list as one quote request', async () => {
     permissions = ['quote_requests.create'];
     stored = previewOf(450);
     const markup = await html();
     expect(markup).not.toContain(STEP_EN);
-    expect(markup).toContain('This list has 450 lines that can be added. Up to 200 can be added');
+    expect(markup).not.toContain('lines that can be added');
+    const [quote] = buttonsNamed(dom(markup), 'Send as quote request');
+    expect(quote!.disabled).toBe(false);
   });
 
   it('a step posted for a list of 200 or fewer lines builds it whole', async () => {

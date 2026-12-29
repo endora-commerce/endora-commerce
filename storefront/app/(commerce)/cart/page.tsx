@@ -25,6 +25,7 @@ import {
   getSessionCookie,
   setAnonCartCookie,
 } from '../../../lib/session';
+import { couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
@@ -326,6 +327,10 @@ export default async function CartPage({
           }}
         />
       ) : null}
+      {/* `specs/225-cart-approval-limit/` — up to what amount this buyer orders without asking. */}
+      {cart.approvalLimit ? (
+        <p className="mt-0 mb-3 text-[13px] text-muted">{strings.approvalLimit(cart.approvalLimit)}</p>
+      ) : null}
 
       {/* Conversion-redirect banners */}
       {params.qrCreated ? (
@@ -457,7 +462,8 @@ export default async function CartPage({
                           | 'wrong_channel'
                           | 'wrong_customer_group'
                           | 'wrong_organization'
-                          | 'coupon_format_invalid',
+                          | 'coupon_format_invalid'
+                          | 'usage_limit_reached',
                         // Issue #791 — read only when both are in shape; otherwise the bare refusal.
                         ...(couponShortfall ? { shortfall: couponShortfall } : {}),
                       }
@@ -792,6 +798,7 @@ function STRINGS(locale: string): {
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
   approvedAndEditable: string;
   approvalReturned: (why: CartApprovalReturn) => string;
+  approvalLimit: (limit: { amount: number; currency: string }) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
   previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
@@ -868,7 +875,7 @@ function STRINGS(locale: string): {
       applyButton: t('checkout.coupon.apply'),
       clearButton: t('commerce.common.remove'),
       activeCode: () => t('commerce.cart.coupon.active'),
-      autoDropped: (code: string) => format(t('commerce.cart.coupon.autoDropped'), { code }),
+      autoDropped: (code: string, reason: string) => couponRemovedText({ code, reason }, t),
       rejectedReason: (reason: string, shortfall?: { amount: number; currency: string }) => {
         const labels: Record<string, string> = {
           invalid_code: t('commerce.cart.coupon.rejected.invalidCode'),
@@ -882,6 +889,7 @@ function STRINGS(locale: string): {
           wrong_customer_group: t('commerce.cart.coupon.rejected.wrongCustomerGroup'),
           wrong_organization: t('commerce.cart.coupon.rejected.wrongOrganization'),
           coupon_format_invalid: t('commerce.cart.coupon.rejected.formatInvalid'),
+          usage_limit_reached: t('commerce.cart.coupon.rejected.usageLimitReached'),
         };
         // `?couponError=` is the buyer's to edit: only a reason this page names is read (issue #745).
         return Object.hasOwn(labels, reason) ? labels[reason]! : t('commerce.cart.coupon.rejected.generic');
@@ -918,6 +926,8 @@ function STRINGS(locale: string): {
       why.cause === 'coupon_dropped'
         ? format(t('commerce.cart.approval.couponDropped'), { code: why.code })
         : t(APPROVAL_RETURN_KEYS[why.cause]),
+    approvalLimit: (limit) =>
+      format(t('commerce.cart.approval.limit'), { amount: formatMoney(limit.amount, limit.currency, locale) }),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason

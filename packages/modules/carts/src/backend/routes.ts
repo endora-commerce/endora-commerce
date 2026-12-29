@@ -234,13 +234,17 @@ export interface CartsDeps {
    * `carts.order_without_approval` (`CartApprovalService.submissionRequired`).
    * The cart answers read it to emit `primaryCta: 'submit_for_approval'`; it
    * was hard-wired to `false`, so the storefront never offered the submit and
-   * offered checkout instead.
+   * offered checkout instead. `limit` is the Organization's approval limit, which
+   * the cart names to a buyer whose role needs approval.
    */
-  cartApprovalPolicy: (buyer: {
-    customerAccountId: string;
-    organizationId: string;
-    organizationRoleId?: string | null;
-  }) => Promise<boolean>;
+  cartApprovalPolicy: (
+    cartId: string,
+    buyer: {
+      customerAccountId: string;
+      organizationId: string;
+      organizationRoleId?: string | null;
+    },
+  ) => Promise<{ required: boolean; limit: CartFullPayload['approvalLimit'] }>;
 }
 
 /**
@@ -358,17 +362,23 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
     payload: CartFullPayload,
   ): Promise<{ data: CartFullPayload }> => {
     const customer = actor.customer;
-    let primaryCta = payload.primaryCta;
-    if (primaryCta === 'checkout' && payload.approvalStatus === 'not_required' && customer?.organizationId) {
-      const requiresApproval = await deps.cartApprovalPolicy({
+    let { primaryCta, approvalLimit } = payload;
+    if (
+      primaryCta === 'checkout' &&
+      payload.approvalStatus === 'not_required' &&
+      payload.id &&
+      customer?.organizationId
+    ) {
+      const { required, limit } = await deps.cartApprovalPolicy(payload.id, {
         customerAccountId: customer.customerAccountId,
         organizationId: customer.organizationId,
         organizationRoleId: customer.organizationRoleId ?? null,
       });
+      approvalLimit = limit;
       primaryCta = derivePrimaryCta({
         status: payload.status,
         approvalStatus: payload.approvalStatus,
-        requiresApproval,
+        requiresApproval: required,
       });
     }
     const inApproval = payload.approvalStatus === 'pending' || primaryCta === 'submit_for_approval';
@@ -390,6 +400,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
           skippedLines: await withDroppedLineMessages(request, previousOrganization.skippedLines),
         },
         approvalReturn,
+        approvalLimit,
       },
     };
   };
@@ -1133,6 +1144,7 @@ function emptyCart(): CartFullPayload {
     previousRejection: null,
     previousOrganization: null,
     approvalReturn: null,
+    approvalLimit: null,
     vat: null,
     buyingFor: null,
     buyingForReset: null,
@@ -1334,6 +1346,8 @@ function serializeCart(
     previousRejection: null,
     previousOrganization: null,
     approvalReturn: null,
+    // Read with the approval policy, by `answer()`.
+    approvalLimit: null,
     vat: vat
       ? {
           currency,

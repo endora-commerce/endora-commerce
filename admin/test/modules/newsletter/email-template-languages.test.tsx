@@ -30,6 +30,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (props: {
     previewLanguage?: string | null;
     onSaveAsTemplate?: (meta: { name: string; code: string }, data: Data) => Promise<void>;

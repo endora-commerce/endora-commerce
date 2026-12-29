@@ -24,6 +24,8 @@ vi.mock('@endora-commerce/admin-kit/components', async () => ({
   useChannelLanguages: () => ({ languages: ['en-US', 'pl-PL'] }),
 }));
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (): ReactNode => <div />,
   EmailSubjectWithVariables: ({ value }: { value: string }): ReactNode => <input aria-label="subject" value={value} readOnly />,
   EmailVariablesProvider: ({ children }: { children: ReactNode }): ReactNode => <>{children}</>,

@@ -81,6 +81,8 @@ vi.mock('../../../lib/server-context', () => ({
     locale,
     ctx: { locale },
     modules: { isPresent: () => true, presentIds: [], absentIds: [] },
+    config: { currencies: [{ code: 'PLN' }] },
+    defaultCurrency: 'PLN',
     // Issue #652 — the account page's e-mail-language row reads the channel's languages.
     urlState: { languages: [], aliases: [], current: locale },
   }),
@@ -165,6 +167,7 @@ vi.mock('../../../lib/api/organization', () => ({
   removeMember: async () => undefined,
   revokeInvitation: async () => undefined,
 }));
+vi.mock('../../../lib/api/cart-approval-limit', () => ({ getCartApprovalLimit: async () => null }));
 vi.mock('../../../lib/api/cart', () => ({
   listOrganizationCarts: async () => ({
     data: [
@@ -486,12 +489,12 @@ describe('organization pages — the shop language (issue #85)', () => {
       Page({ searchParams: Promise.resolve({ status: 'invited', email: 'ola@example.com' }) }),
     );
     expect(en).toContain('Invitation sent.');
-    expect(en).toContain('Name Email Role Actions');
+    expect(en).toContain('Person Role Actions');
     expect(en).toContain('Pending invitations');
     expect(en).toContain('Send invitation');
     expect(en).not.toMatch(POLISH_DIACRITIC);
     expect(pl).toContain('Zaproszenie zostało wysłane.');
-    expect(pl).toContain('Imię i nazwisko E-mail Rola Działania');
+    expect(pl).toContain('Osoba Rola Działania');
     expect(pl).toContain('Członek');
     expect(pl).toContain('Oczekujące zaproszenia');
     expect(pl).toContain('Wyślij zaproszenie');

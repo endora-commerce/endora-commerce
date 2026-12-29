@@ -204,6 +204,33 @@ można przyznać, jest egzekwowany — a także pokrycie etykietami i deklaracje
 odpowiada na pytanie, na które przegląd dwukierunkowy z natury nie może odpowiedzieć: czy kod
 zadeklarowany przez akcję palety poleceń to ten sam kod, który jest egzekwowany na trasie tej akcji.
 
+## Powiadomienie dla administratorów z danym uprawnieniem
+
+Wpis pod dzwonkiem powiadomień w panelu może być przeznaczony dla administratorów z danym
+uprawnieniem, na przykład dla wszystkich, którzy mogą otwierać zwroty:
+
+```ts
+await notifications.record({
+  audience: 'all_admins',
+  requiredPermission: 'returns:read',
+  sourceModuleId: 'returns',
+  kind: 'returns.refund_due',
+  title: 'A refund is due',
+  linkPath: '/returns',
+});
+```
+
+O tym, kto widzi wpis, decyduje każdy odczyt dzwonka, a nie chwila zapisu. Administrator, który dostanie
+uprawnienie później, zobaczy wpis, a ten, który je straci, przestanie go widzieć; licznik
+nieprzeczytanych i *Oznacz wszystkie jako przeczytane* stosują tę samą regułę. Wpis widzi też rola ze
+wszystkimi uprawnieniami (`*`). `sourceModuleId` jest wymagane, więc wyłączony moduł nikogo nie
+powiadamia.
+
+Podaj kod, który otwiera ekran z `linkPath`. Nie jest on porównywany z zadeklarowanymi uprawnieniami:
+kod, którego nikt nie deklaruje, dociera tylko do ról ze wszystkimi uprawnieniami. Wpis `all_admins`
+bez `requiredPermission` widzi każdy, kto ma `admin:read`, a wpis `admin_user` jeden wskazany w nim
+administrator.
+
 ## Uprawnienia organizacji
 
 Uprawnienie organizacji mówi, co **członek organizacji klienta** może zrobić w sklepie: zapełnić

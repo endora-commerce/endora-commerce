@@ -2037,6 +2037,22 @@
         }
       }
     },
+    "/api/v1/admin/cms/footer-pages/{salesChannelId}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/cms/hooks": {
       "get": {
         "responses": {
@@ -2321,6 +2337,24 @@
         }
       }
     },
+    "/api/v1/admin/communication-consent-proofs/lookup": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/communication-consent-proofs/search-options": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/comparisons": {
       "get": {
         "responses": {
@@ -2424,6 +2458,33 @@
       }
     },
     "/api/v1/admin/crm/analytics/rep-effectiveness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stall-outcomes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stall-trend": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stalled-now": {
       "get": {
         "responses": {
           "200": {
@@ -6011,6 +6072,22 @@
         }
       }
     },
+    "/api/v1/admin/organizations/{id}/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/organizations/{id}/change-tax-id": {
       "post": {
         "responses": {
@@ -8931,6 +9008,22 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/consumer-withdrawal-mark": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/corrective-invoice": {
       "post": {
         "responses": {
@@ -11833,6 +11926,22 @@
         }
       },
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/organization/cart-approval-limit": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
         "responses": {
           "200": {
             "description": "OK"

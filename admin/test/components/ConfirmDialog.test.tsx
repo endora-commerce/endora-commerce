@@ -160,16 +160,35 @@ describe('ConfirmDialog (#313) — controlled, with a request in flight', () => 
     );
   }
 
-  it('makes both buttons and Escape inert while busy, and marks the confirm button busy', async () => {
+  it('makes both buttons, Escape and the scrim inert while busy, and marks the confirm button busy', async () => {
     const onConfirm = vi.fn();
     renderWithI18n(<Controlled onConfirm={onConfirm} busy />, CORE);
     const dialog = screen.getByRole('dialog', { name: 'Disable the module?' });
     const confirmButton = within(dialog).getByRole('button', { name: 'Disable' });
-    expect(confirmButton).toBeDisabled();
+    const cancelButton = within(dialog).getByRole('button', { name: 'common.action.cancel' });
+    // Issue #2996 — inert, not `disabled`: a `disabled` button drops the focus it holds to the page.
+    expect(confirmButton).toHaveAttribute('aria-disabled', 'true');
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
-    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toBeDisabled();
+    expect(cancelButton).toHaveAttribute('aria-disabled', 'true');
+    expect(confirmButton).not.toBeDisabled();
+    expect(cancelButton).not.toBeDisabled();
+
+    await userEvent.click(confirmButton);
+    await userEvent.click(cancelButton);
     await userEvent.keyboard('{Escape}');
+    await userEvent.pointer({ keys: '[MouseLeft]', target: dialog.parentElement as HTMLElement });
+    expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('keeps focus on the button pressed while busy', async () => {
+    renderWithI18n(<Controlled onConfirm={vi.fn()} busy />, CORE);
+    const dialog = screen.getByRole('dialog');
+    const cancelButton = within(dialog).getByRole('button', { name: 'common.action.cancel' });
+    await userEvent.click(cancelButton);
+    expect(cancelButton).toHaveFocus();
+    await userEvent.tab();
+    expect(within(dialog).getByRole('button', { name: 'Disable' })).toHaveFocus();
   });
 
   it('shows the error inside the dialog as an alert', () => {
@@ -199,9 +218,9 @@ describe('useConfirmDialog — an action run inside the dialog (#1464)', () => {
     await userEvent.click(confirmButton);
 
     expect(action).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(confirmButton).toBeDisabled());
+    await waitFor(() => expect(confirmButton).toHaveAttribute('aria-disabled', 'true'));
     expect(confirmButton).toHaveAttribute('aria-busy', 'true');
-    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(onResult).not.toHaveBeenCalled();
@@ -221,12 +240,82 @@ describe('useConfirmDialog — an action run inside the dialog (#1464)', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not delete: boom');
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Could not delete: boom'));
-    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-busy');
     expect(onResult).not.toHaveBeenCalled();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
     expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * Issue #2996 — while the action runs the buttons stay focusable (`aria-disabled`, `aria-busy`)
+   * rather than `disabled`, which dropped the focus of the button just pressed to the page; the
+   * press, Escape and the scrim are refused by the dialog itself.
+   */
+  it('runs the action once for a double press, and keeps focus on the pressed button', async () => {
+    const pending = deferred();
+    const action = vi.fn(() => pending.promise);
+    renderHook({ message: 'Delete it?', confirmLabel: 'Delete', action, describeError: () => 'x' });
+    const { dialog } = await open();
+    const confirmButton = within(dialog).getByRole('button', { name: 'Delete' });
+    expect(confirmButton).toHaveFocus();
+
+    await userEvent.dblClick(confirmButton);
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(confirmButton).toHaveFocus();
+    expect(confirmButton).not.toBeDisabled();
+    expect(confirmButton).toHaveAttribute('aria-disabled', 'true');
+    expect(confirmButton).toHaveAttribute('aria-busy', 'true');
+    await act(async () => pending.resolve());
+  });
+
+  it('keeps keyboard focus inside the dialog through a refused action', async () => {
+    const pending = deferred();
+    const action = vi.fn(() => pending.promise);
+    renderHook({ message: 'Delete it?', confirmLabel: 'Delete', action, describeError: () => 'Refused.' });
+    const { dialog } = await open();
+    const confirmButton = within(dialog).getByRole('button', { name: 'Delete' });
+    await userEvent.keyboard('{Enter}');
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(confirmButton).not.toBeDisabled();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    await act(async () => pending.reject(new Error('refused')));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Refused.');
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    expect(confirmButton).toHaveFocus();
+    expect(confirmButton).not.toHaveAttribute('aria-disabled');
+
+    // From where it is, the keyboard reaches Cancel without leaving the dialog.
+    await userEvent.tab();
+    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveFocus();
+  });
+
+  it('ignores Escape, the scrim and Cancel while the action runs', async () => {
+    const pending = deferred();
+    const action = vi.fn(() => pending.promise);
+    const { onResult } = renderHook({ message: 'Delete it?', confirmLabel: 'Delete', destructive: true, action, describeError: () => 'x' });
+    const { dialog } = await open();
+    const confirmButton = within(dialog).getByRole('button', { name: 'Delete' });
+    await userEvent.click(confirmButton);
+    expect(action).toHaveBeenCalledTimes(1);
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.pointer({ keys: '[MouseLeft]', target: dialog.parentElement as HTMLElement });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'common.action.cancel' }));
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(onResult).not.toHaveBeenCalled();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+    await act(async () => pending.resolve());
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith(true));
   });
 
   it('resolves false on Cancel after a failure, without running the action again', async () => {
@@ -325,7 +414,7 @@ describe('useConfirmDialog — focus after a confirmed answer (returnFocusTo)', 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus());
   });
 
   it('returns focus to the opener on Cancel, without resolving the target', async () => {

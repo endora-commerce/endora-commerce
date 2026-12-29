@@ -47,6 +47,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `carts:approval_limit:write` | Set the amount up to which an organization's carts need no approval | `customers:read` |
 | `carts:read` | View customer carts | — |
 | `carts:reject` | Reject a cart pending organization approval | — |
 
@@ -55,6 +56,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | Akcja | Otwiera | Uprawnienie |
 | --- | --- | --- |
 | `open-carts` | `/carts` | `carts:read` |
+| `set-cart-approval-limit` | `/organizations` | `carts:approval_limit:write` |
 
 ## Ustawienia
 

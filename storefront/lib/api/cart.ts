@@ -147,6 +147,8 @@ export interface CartSummary {
   previousRejection?: CartPreviousRejection | null;
   /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
   approvalReturn?: CartApprovalReturn | null;
+  /** The Organization's approval limit, for a buyer whose role needs approval and a cart in none. */
+  approvalLimit?: { amount: number; currency: string } | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
    * the buyer changes it.
@@ -392,7 +394,8 @@ export interface ApplyCouponRejected {
     | 'wrong_channel'
     | 'wrong_customer_group'
     | 'wrong_organization'
-    | 'coupon_format_invalid';
+    | 'coupon_format_invalid'
+    | 'usage_limit_reached';
   shortfall?: { amount: number; currency: string };
 }
 

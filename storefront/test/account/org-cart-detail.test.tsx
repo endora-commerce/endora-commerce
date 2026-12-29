@@ -116,6 +116,14 @@ describe('organization cart detail — issue #650', () => {
     expect(html).toContain('href="/organization/carts"');
   });
 
+  it('keeps a long owner e-mail inside the card on a phone (issue #3386)', async () => {
+    detail = pendingCart({ ownerDisplayName: 'Ewa Example', ownerEmail: 'procurement.department.north@a-long-company-name.example' });
+    const html = await render();
+    // The value column may shrink below the address's width, and the address may break to fit it.
+    expect(html).toMatch(/<dl class="[^"]*grid-cols-\[max-content_minmax\(0,1fr\)\]/);
+    expect(html).toMatch(/<small class="[^"]*\[overflow-wrap:anywhere\][^"]*">procurement\.department\.north@/);
+  });
+
   it('offers approve and a reject form whose reason is required, for a pending cart', async () => {
     const html = await render();
     expect(html).toContain('Approve cart');

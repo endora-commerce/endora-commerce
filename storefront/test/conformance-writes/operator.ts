@@ -270,6 +270,54 @@ export async function createProduct(
   return data;
 }
 
+const REVIEWS = '/api/v1/admin/product-reviews';
+
+/** Switch a module on through its activation control; `restorations` switches one that was off back off. */
+export async function switchModuleOn(admin: AdminApi, restorations: Restorations, moduleId: string): Promise<void> {
+  const setting = await admin.ok<{ defaultValue: unknown; globalValue: unknown }>('GET', `/api/v1/admin/settings/${moduleId}.enabled`, undefined, 200);
+  if ((setting.globalValue ?? setting.defaultValue) === true) return;
+  const activation = `/api/v1/admin/modules/${moduleId}/activation`;
+  restorations.add(`switch ${moduleId} back off`, async () => {
+    await admin.ok('POST', activation, { active: false }, 200);
+  });
+  await admin.ok('POST', activation, { active: true }, 200);
+}
+
+/** A signed-in buyer's review of a product; its deletion is recorded in `restorations`. */
+export async function submitReview(
+  admin: AdminApi,
+  restorations: Restorations,
+  buyer: Buyer,
+  review: { productId: string; rating: number; title: string; body: string; displayName: string },
+): Promise<string> {
+  const response = await fetch(`${BACKEND_URL}/api/v1/product-reviews`, {
+    method: 'POST',
+    headers: { cookie: buyer.cookie, 'content-type': 'application/json' },
+    body: JSON.stringify(review),
+  });
+  const body = (await response.json()) as { data?: { id: string } };
+  expect(response.status, `the review: ${JSON.stringify(body)}`).toBe(201);
+  const id = body.data!.id;
+  restorations.add(`delete review ${id}`, async () => {
+    const answer = await admin.call('DELETE', `${REVIEWS}/${id}`);
+    if (answer.status !== 204 && answer.status !== 404) throw new Error(`DELETE review answered ${answer.status}: ${JSON.stringify(answer.body)}`);
+  });
+  return id;
+}
+
+/** Publish a waiting review as the operator does, at the version read. */
+export async function approveReview(admin: AdminApi, id: string): Promise<void> {
+  const { data } = await admin.ok<{ data: { version: number } }>('GET', `${REVIEWS}/${id}`, undefined, 200);
+  await admin.ok('POST', `${REVIEWS}/${id}/approve`, { expectedVersion: data.version }, 200);
+}
+
+/** The whole page, as a crawler receives it; `null` for any answer but 200. */
+export async function servedHtml(path: string): Promise<string | null> {
+  const response = await fetch(`${STOREFRONT_URL}${path}`, { redirect: 'manual' });
+  const html = await response.text();
+  return response.status === 200 ? html : null;
+}
+
 const ENABLED_SETTING = '/api/v1/admin/settings/url_redirects.enabled';
 const ACTIVATION = '/api/v1/admin/modules/url_redirects/activation';
 
