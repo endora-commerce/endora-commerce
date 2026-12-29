@@ -110,7 +110,6 @@ export class PaymentEmailNotifier {
   async notify(
     orderId: string,
     status: 'paid' | 'failed',
-    failureReason: string | null,
   ): Promise<PaymentEmailResult> {
     const sender = this.deps.getTransactionalEmailSender();
     if (!sender) return this.notSent(orderId, 'no_sender');
@@ -127,13 +126,14 @@ export class PaymentEmailNotifier {
         order.placedByCustomerAccountId,
       );
       const language = await this.deps.emailLanguage.languageOf(order);
-      const statusLabel = await this.deps.translator.translate(
-        'payments',
-        `email.paymentStatus.${status}`,
-        messageLanguageOf(language),
-        undefined,
-        { channel: order.salesChannelId },
-      );
+      const words = (key: string): Promise<string> =>
+        this.deps.translator.translate('payments', key, messageLanguageOf(language), undefined, {
+          channel: order.salesChannelId,
+        });
+      const statusLabel = await words(`email.paymentStatus.${status}`);
+      // What the gateway reported is a code or a sentence for the shop, kept on the payment for the
+      // operator. The customer reads our own words, in a template the shop saved itself too.
+      const failureReason = status === 'failed' ? await words('email.paymentFailureReason') : '';
       const message = {
         code: 'payment_status_changed',
         salesChannelId: order.salesChannelId,
@@ -141,7 +141,7 @@ export class PaymentEmailNotifier {
         messageId: `payment_status_changed:${order.id}:${status}`,
         variables: {
           order: { businessId: order.businessId },
-          payment: { status, statusLabel, failureReason: failureReason ?? '' },
+          payment: { status, statusLabel, failureReason },
         },
         meta: { orderId: order.id, kind: 'payment_status_changed', status },
       };

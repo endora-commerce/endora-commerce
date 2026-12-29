@@ -208,6 +208,9 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
     const tree = { head: '', branch: '', shop: '', office: '' };
     /** another representative's top → own part → own room; and top → another representative's sister. */
     const line = { top: '', part: '', room: '', sister: '' };
+    // Its own mark, so that a search for the first tree does not find it.
+    const lineMark = mark.replace('tree', 'line');
+    const named = (label: string): string => `${label in line ? lineMark : mark} ${label}`;
 
     beforeAll(async () => {
       await withSystemScope('a tree two representatives share', async () => {
@@ -216,7 +219,7 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
           const id = randomUUID();
           const organization = fork.create(Organization, {
             id,
-            name: `${mark} ${label}`,
+            name: named(label),
             taxId: `PL${id.slice(0, 8).toUpperCase()}`,
             status: 'active',
             vatStatus: 'vat_payer',
@@ -273,12 +276,12 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
     };
     const node = (label: string, id: string, parentId: string | null, depth: number) => ({
       id,
-      name: `${mark} ${label}`,
+      name: named(label),
       parentId,
       depth,
       status: 'active',
     });
-    const nameOnly = (label: string) => ({ name: `${mark} ${label}`, outOfReach: true });
+    const nameOnly = (label: string) => ({ name: named(label), outOfReach: true });
 
     it('GET /:id/ancestors gives an Organization above that is out of reach by its name alone', async () => {
       expect(await items(line.part, 'ancestors', REP)).toEqual([nameOnly('top')]);
@@ -310,11 +313,60 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
       ]);
     });
 
+    /** What an answer about one Organization says of the ones above it. */
+    const above = ({ parentId, parentOutOfReach, path }: { parentId: string | null; parentOutOfReach?: true; path: string }) => ({
+      parentId,
+      ...(parentOutOfReach === undefined ? {} : { parentOutOfReach }),
+      path,
+    });
+    const detail = async (id: string, session: string) => {
+      const res = await get(base(id), session);
+      expect(res.statusCode, res.body).toBe(200);
+      return above((res.json() as { data: Parameters<typeof above>[0] }).data);
+    };
+    const listed = async (session: string) => {
+      const found = await Promise.all(
+        [mark, lineMark].map(async (q) => {
+          const res = await get(`/api/v1/admin/organizations?q=${encodeURIComponent(q)}&pageSize=50`, session);
+          expect(res.statusCode, res.body).toBe(200);
+          return (res.json() as { data: Array<{ id: string } & Parameters<typeof above>[0]> }).data;
+        }),
+      );
+      return Object.fromEntries(found.flat().map((organization) => [organization.id, above(organization)]));
+    };
+
+    it('the list, the detail and a write give the id of the Organizations above that are in reach alone', async () => {
+      const part = { parentId: null, parentOutOfReach: true, path: `/${line.part}/` };
+      const expected = {
+        [tree.head]: { parentId: null, path: `/${tree.head}/` },
+        [tree.office]: { parentId: tree.head, path: `/${tree.head}/${tree.office}/` },
+        // Its parent is out of reach and the head office is not.
+        [tree.shop]: { parentId: null, parentOutOfReach: true, path: `/${tree.head}/${tree.shop}/` },
+        [line.part]: part,
+        [line.room]: { parentId: line.part, path: `/${line.part}/${line.room}/` },
+      };
+      expect(await listed(REP)).toEqual(expected);
+      for (const [id, answer] of Object.entries(expected)) expect(await detail(id, REP)).toEqual(answer);
+
+      const patched = await send('PATCH', base(line.part), { orderConfirmationEmails: [] });
+      expect(patched.statusCode, patched.body).toBe(200);
+      expect(above((patched.json() as { data: Parameters<typeof above>[0] }).data)).toEqual(part);
+      expect(patched.body).not.toContain(line.top);
+    });
+
+    it('the list and the detail give a platform administrator the whole path', async () => {
+      const room = { parentId: line.part, path: `/${line.top}/${line.part}/${line.room}/` };
+      const shop = { parentId: tree.branch, path: `/${tree.head}/${tree.branch}/${tree.shop}/` };
+      expect(await listed(PLATFORM)).toMatchObject({ [line.room]: room, [tree.shop]: shop });
+      expect(await detail(line.room, PLATFORM)).toEqual(room);
+      expect(await detail(tree.shop, PLATFORM)).toEqual(shop);
+    });
+
     it('neither names an Organization out of reach that is not above the one asked about', async () => {
       for (const id of [line.part, line.room]) {
         for (const suffix of ['ancestors', 'subtree'] as const) {
           const body = JSON.stringify(await items(id, suffix, REP));
-          expect(body).not.toContain(`${mark} sister`);
+          expect(body).not.toContain(named('sister'));
           expect(body).not.toContain(line.sister);
           expect(body).not.toContain(line.top);
         }

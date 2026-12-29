@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { Hook } from '../../../components/Hook';
 import { RegisterForm } from '../../../components/auth/RegisterForm';
+import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
 import { getRegistrationCustomFields } from '../../../lib/api/custom-field-input';
 import { getRegistrationOptions } from '../../../lib/api/registry-lookup';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
@@ -42,7 +43,7 @@ export default async function RegisterPage({
   searchParams: Promise<{ status?: string; error?: string; payerInvitation?: string }>;
 }): Promise<ReactNode> {
   const params = await searchParams;
-  const { locale } = await getServerContext();
+  const { locale, ctx, anonymousAccess } = await getServerContext();
   const t = tForLocale(locale);
 
   // One acknowledgement after every registration: the backend answers every
@@ -70,10 +71,12 @@ export default async function RegisterPage({
     );
   }
 
-  const [options, customFields, invitation] = await Promise.all([
+  const [options, customFields, invitation, individual] = await Promise.all([
     getRegistrationOptions(),
     getRegistrationCustomFields({ locale }),
     params.payerInvitation ? lookupPayerInvitation(params.payerInvitation, { locale }) : null,
+    // A store closed to visitors does not offer it at all.
+    anonymousAccess ? getCustomerRegistrationOptions(ctx) : null,
   ]);
   const initialState = invitation
     ? { ...INITIAL_REGISTER_FORM_STATE, values: { ...INITIAL_REGISTER_FORM_STATE.values, taxId: invitation.taxId } }
@@ -98,6 +101,12 @@ export default async function RegisterPage({
           {t('auth.common.haveAccountPrompt')}{' '}
           <LocalizedLink href="/login">{t('nav.login')}</LocalizedLink>.
         </p>
+        {individual?.allowRegistrationWithoutOrganization ? (
+          <p className="b2b-auth__hint">
+            {t('auth.registerCustomer.linkPrompt')}{' '}
+            <LocalizedLink href="/register-customer">{t('auth.registerCustomer.link')}</LocalizedLink>.
+          </p>
+        ) : null}
       </div>
       <Hook code="register.bottom" />
     </>

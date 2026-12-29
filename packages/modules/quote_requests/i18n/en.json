@@ -390,7 +390,6 @@
   "create.confirm.title": "Create this quote and share it with the customer?",
   "share.confirm.validityDefault": "Its validity follows the store's default, counted from now.",
   "create.gate.prices": "Every line needs a price before sharing. Save without sharing to finish it later.",
-  "create.line.priceInvalid": "Enter an agreed unit price of 0 or more.",
   "create.gate.pricesFailed": "Some prices could not be loaded. Try again on those lines or enter the prices before sharing.",
   "create.line.priceFailed": "The price could not be loaded.",
   "create.line.priceRetry": "Try again",

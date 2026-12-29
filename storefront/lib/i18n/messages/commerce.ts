@@ -161,7 +161,7 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Checkout',
     'commerce.checkout.empty': 'Your cart is empty — add a product before checking out.',
     'commerce.checkout.note': 'Note for the seller (optional)',
-    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit. Choose another payment method, reduce the cart, or contact support to raise your limit.',
+    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit, so you cannot pay for it with your credit limit. To do so, reduce the cart or contact support to raise your limit.',
     'commerce.checkout.review': 'Review',
     // Issue #904 — an order's summary; `{rate}` arrives with its own space, or empty.
     'order.totals.products': 'Products',
@@ -634,7 +634,7 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Kasa',
     'commerce.checkout.empty': 'Twój koszyk jest pusty — dodaj produkt, zanim przejdziesz do kasy.',
     'commerce.checkout.note': 'Uwagi dla sprzedawcy (opcjonalnie)',
-    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy. Wybierz inną metodę płatności, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
+    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy, więc nie zapłacisz za niego z limitu. Aby to zrobić, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
     'commerce.checkout.review': 'Przegląd zamówienia',
     'order.totals.products': 'Produkty',
     'order.totals.discountNetWithCode': 'Rabat netto ({code}, {amount} brutto)',

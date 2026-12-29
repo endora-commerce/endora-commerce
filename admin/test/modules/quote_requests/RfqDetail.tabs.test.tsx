@@ -88,13 +88,13 @@ describe('RfqDetail — the sections are the kit RecordTabs (issue #1445)', () =
     expect(modify).toHaveFocus();
     expect(modify).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'rfq-detail-tab-modify');
-    expect(await screen.findByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' })).toBeInTheDocument();
 
     await user.keyboard('{End}');
     expect(screen.getByRole('tab', { name: 'rfq.detail.tabs.history' })).toHaveFocus();
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'rfq-detail-tab-history');
     // The draft is kept, hidden, not exposed on another tab.
-    expect(screen.queryByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' })).toBeNull();
 
     await user.keyboard('{Home}');
     expect(screen.getByRole('tab', { name: 'rfq.detail.tabs.overview' })).toHaveFocus();

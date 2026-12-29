@@ -37,7 +37,7 @@ describe('order confirmation of a long order (#3670)', () => {
   });
 
   /** Places the seeded one-line cart with its line repeated until there are `lines`. */
-  async function place(lines: number): Promise<{ id: string; mail: EmailMailerSendInput }> {
+  async function place(lines: number, returnable = true): Promise<{ id: string; mail: EmailMailerSendInput }> {
     mailer.sent.length = 0;
     await seedCartForStubCustomer(h.em());
     const [seeded] = await sql<{ id: string; cart_id: string; product_id: string }>(
@@ -47,6 +47,8 @@ describe('order confirmation of a long order (#3670)', () => {
     );
     const { id: lineId, cart_id: cartId, product_id: productId } = seeded!;
     await topUpStock(h.em(), [productId]);
+    // A product cannot be returned until the shop says so, and the button stands only where one can be.
+    await sql(`update products set returnable = ? where id = ?`, [returnable, productId]);
     await sql(`update cart_items set quantity = 1 where id = ?`, [lineId]);
     const columns = (
       await sql<{ column_name: string }>(
@@ -100,5 +102,14 @@ describe('order confirmation of a long order (#3670)', () => {
     expect(parts).toHaveLength(2);
     expect(htmlRows({ ...mail, html: parts[0]! })).toBe(0);
     expect(`${mail.html} ${mail.text}`).not.toMatch(/more line|whole order/);
+  });
+
+  it('has neither the link nor an empty button when no line of it can be returned', async () => {
+    await personal(true);
+    const { id, mail } = await place(101, false);
+    expect(htmlRows(mail)).toBe(101);
+    expect(mail.html).toContain('Total gross');
+    expect(`${mail.html} ${mail.text}`).not.toContain(`/orders/${id}/withdraw`);
+    expect(`${mail.html} ${mail.text}`).not.toMatch(/withdraw from contract|href=""/i);
   });
 });

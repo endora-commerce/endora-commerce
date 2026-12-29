@@ -26,7 +26,10 @@ export function useFocusFirstInvalid<T extends HTMLElement>(container?: RefObjec
 
   useEffect(() => {
     if (refusals === 0) return;
-    containerRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+    const field = containerRef.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-incomplete]');
+    field?.focus();
+    // An unfinished field nobody has been to yet marks itself on this event, as on a refused native submit.
+    if (field?.hasAttribute('data-incomplete')) field.dispatchEvent(new Event('invalid', { cancelable: true }));
   }, [refusals, containerRef]);
 
   const refuse = useCallback((): void => setRefusals((count) => count + 1), []);

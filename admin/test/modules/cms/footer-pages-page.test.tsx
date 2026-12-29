@@ -81,15 +81,20 @@ async function mount(permissions: readonly string[] = ['cms.read', 'cms.write'])
     { cms: en, core },
   );
   await chooseChannel(/Web store/);
-  await screen.findByText(copy('footerPages.legal.fixed'));
-  // StrictMode runs the effects of what just appeared twice, and the page picker's cleanup drops a
-  // pending search. A click before that would open a picker that never loads, so let them run first.
-  await act(async () => {});
+  expect(screen.getByText(copy('footerPages.legal.fixed'))).toBeTruthy();
 }
 
 async function chooseChannel(name: RegExp): Promise<void> {
   fireEvent.click(screen.getByRole('combobox', { name: copy('footerPages.channel') }));
-  fireEvent.click(await screen.findByRole('option', { name }));
+  const option = await screen.findByRole('option', { name });
+  // The channel's read answers after the click. Inside `act` the lists it brings are committed and
+  // their effects have run, StrictMode's second run included, before the test goes on. Outside it
+  // they run in a later scheduler task, and a click that comes first is undone by that second run:
+  // the page picker's cleanup drops the search the click started, and the list's focus effect
+  // takes the pending Remove before the row is gone (issue #3811).
+  await act(async () => {
+    fireEvent.click(option);
+  });
 }
 
 const mode = (name: 'default' | 'chosen'): HTMLInputElement =>

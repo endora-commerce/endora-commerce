@@ -93,7 +93,9 @@ const NOTICE = 120;
 
 const NOTICES: readonly { bundle: string; key: string }[] = [
   { bundle: '_i18n', key: 'orderDetail.shipments.carrierNotContacted.body' },
-  { bundle: 'returns', key: 'settlement.refundMethodDiffers' },
+  { bundle: 'returns', key: 'settlement.refundMethodNeedsConsent' },
+  { bundle: 'returns', key: 'settlement.refundMethodConsented' },
+  { bundle: 'returns', key: 'settlement.refundInCash' },
 ];
 
 const modulesRoot = resolve(process.cwd(), '../packages/modules');

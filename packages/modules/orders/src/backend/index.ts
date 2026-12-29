@@ -1227,7 +1227,11 @@ export function registerModule(ctx: ModuleContext): void {
     'orderReturnContextPort',
     ctx
       .asFunction(
-        ({ emFactory }: OrdersCradle) => new OrderReturnContextProvider(emFactory),
+        ({ emFactory, auditLogService }: OrdersCradle) =>
+          new OrderReturnContextProvider(emFactory, {
+            graph: () => requireExposed(exposed.orderStatusGraphService, 'the order status graph'),
+            history: auditLogService,
+          }),
       )
       .singleton(),
   );

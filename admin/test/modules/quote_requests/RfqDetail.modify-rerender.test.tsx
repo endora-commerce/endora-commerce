@@ -137,10 +137,10 @@ describe.each([
   it('typing in one line’s agreed price re-renders that line and no other', async () => {
     await openedForm(shape(rfqPayloadWithLines(lines())));
     const user = userEvent.setup();
-    const agreed = within(row(12)).getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
+    const agreed = within(row(12)).getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' });
     await user.type(agreed, '5');
     // The field opens with the stored 9.5 as `9.50` (four places at most, at least two).
-    expect(agreed).toHaveValue(9.505);
+    expect(agreed).toHaveValue('9.505');
     expect(otherRowsRendered(12)).toEqual([]);
   });
 

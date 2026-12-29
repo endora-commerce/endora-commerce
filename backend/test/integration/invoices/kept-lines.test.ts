@@ -14,6 +14,7 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 interface IssuedInvoice {
   grossTotal: number;
@@ -238,7 +239,7 @@ describe('invoices — an invoice issued after a return is at full value, and co
           })),
           movesMoney,
         ),
-        ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);

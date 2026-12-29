@@ -212,6 +212,8 @@ export const returnCaseItemSchema = z.object({
   productName: z.string(),
   quantity: z.number().int().positive(),
   reasonId: uuidSchema.nullable(),
+  /** Issue #3800 — the reason in the buyer's language, one switched off since included. The buyer's view only. */
+  reasonLabel: z.string().optional(),
   description: z.string().nullable(),
   inspectionOutcome: inspectionOutcomeSchema.nullable(),
   defaultRefundAmount: z.number().finite(),
@@ -263,7 +265,15 @@ export const returnCaseSummarySchema = z.object({
   orderId: uuidSchema.nullable(),
   statusCode: returnStatusCodeSchema,
   statusLabel: z.string(),
+  /** What the settlement refunded or credited. 0 until `resolutionType` is set, and then not an amount to show. */
   totalRefundAmount: z.number().finite(),
+  /** Issue #3800 — how the case was settled; `null` until it is. Optional on the wire, so an older producer still parses. */
+  resolutionType: resolutionTypeSchema.nullable().optional(),
+  /**
+   * Issue #3800 — on an open case that is not settled: what its lines, and the order's delivery and surcharge,
+   * are expected to refund. Absent when that is nothing. The settlement decides the amount.
+   */
+  expectedRefundAmount: z.number().finite().positive().optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema,
   /**
@@ -525,10 +535,18 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   receivedAt: isoDateTimeSchema.nullable(),
   receivedNote: z.string().nullable(),
   /**
-   * The consumer withdrew before the order was completed and nothing came back:
-   * the goods may never have been sent, so the deadline does not wait for them.
+   * No goods come back, so the deadline does not wait for them: nothing of the order had been
+   * started when the withdrawal was received, or an operator said so; and nothing came back since.
    */
   goodsNotExpected: z.boolean(),
+  /**
+   * What an operator said about it last, or `null` while nobody has: that no goods come back, with
+   * the reason, or that they do. `by` is `null` for an administrator who no longer exists; `reason`
+   * is empty once the customer's personal data was erased.
+   */
+  goodsStatement: z
+    .object({ at: isoDateTimeSchema, notExpected: z.boolean(), reason: z.string(), by: z.string().nullable() })
+    .nullable(),
   /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
   // `reason` is empty once the customer's personal data was erased.
   excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
@@ -549,6 +567,12 @@ export const reimbursementExclusionRequestSchema = z
   .object({ reason: z.string().trim().min(1).max(2000).nullable() })
   .strict();
 export type ReimbursementExclusionRequest = z.infer<typeof reimbursementExclusionRequestSchema>;
+
+/** `PUT /admin/returns/:id/goods-not-expected`: a reason says that no goods come back, `null` that they do. */
+export const goodsNotExpectedRequestSchema = z
+  .object({ reason: z.string().trim().min(1).max(2000).nullable() })
+  .strict();
+export type GoodsNotExpectedRequest = z.infer<typeof goodsNotExpectedRequestSchema>;
 
 /**
  * Issue #3722 — `PUT /admin/returns/:id/consumer-withdrawal-mark`: the return is a consumer's
@@ -629,6 +653,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   refundPayout: returnRefundPayoutSchema.optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal. The operator's view only. */
   reimbursement: returnReimbursementDetailSchema.optional(),
+  /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
+  nothingToSendBack: z.literal(true).optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -793,6 +819,16 @@ export type ReturnableResponse = z.infer<typeof returnableResponseSchema>;
 export const refundDetailsAskedSchema = z.enum(['none', 'account', 'account_and_consent']);
 export type RefundDetailsAsked = z.infer<typeof refundDetailsAskedSchema>;
 
+/** A withdrawal the consumer already sent for the order, as the page of the order names it (issue #905). */
+export const sentWithdrawalSchema = z.object({
+  returnCaseId: uuidSchema,
+  reference: z.string(),
+  /** In the language of the request. */
+  statusLabel: z.string(),
+  submittedAt: isoDateTimeSchema,
+});
+export type SentWithdrawal = z.infer<typeof sentWithdrawalSchema>;
+
 /**
  * `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2) — whether the account that
  * placed the order may withdraw from the contract now (Directive 2011/83 art. 11a). Anyone else
@@ -815,6 +851,8 @@ export const withdrawalAvailabilitySchema = z.object({
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(returnableLineSchema),
+  /** What the account already withdrew from, the newest first; a cancelled one too. */
+  sent: z.array(sentWithdrawalSchema).optional(),
 });
 export type WithdrawalAvailability = z.infer<typeof withdrawalAvailabilitySchema>;
 
@@ -1562,6 +1600,13 @@ export const settlementPrefillSchema = z.object({
    * read.
    */
   defaultRefundPaymentMethodId: uuidSchema.nullable(),
+  /**
+   * Issue #905 — present on an open consumer withdrawal while the customer's consent to another
+   * way of refunding is not on record: the payment methods a refund may go by without it — the
+   * order's own and, for an order paid by bank transfer, every bank transfer. Any other is refused
+   * (`RETURN_REFUND_METHOD_CONSENT_REQUIRED`). Left out: no consent is needed.
+   */
+  refundMethodsWithoutConsent: z.array(uuidSchema).optional(),
   items: z.array(
     z.object({
       returnCaseItemId: uuidSchema,
@@ -2689,6 +2734,11 @@ export interface OrderReturnContext {
   currency: string;
   /** When the order entered its fulfilment-completing status; null if it has not. */
   completingStatusEnteredAt: Date | null;
+  /**
+   * Issue #905 — nobody at the shop has worked on the order: it is in the initial status, or only
+   * its payment has moved it. Left out, or `false`: somebody has, or it is not known.
+   */
+  notStartedByShop?: boolean;
   /**
    * When the order was placed (`specs/177-tax-id-scope/`, FR-040): an
    * organization converted from personal to company keeps a consumer's

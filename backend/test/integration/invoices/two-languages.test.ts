@@ -9,6 +9,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
 import { invoiceRenderInput } from '../../../../packages/modules/invoices/src/backend/document/render-invoice.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #2556 — an order placed in English is invoiced in Polish with English beside it. A line's
@@ -154,7 +155,7 @@ describe('invoices — two languages (#2556)', () => {
           approvedRefundAmount: it.defaultRefundAmount - (damages ? 2 : 0),
           ...(damages ? { deductionKind: 'damages', deductionReason: damages.reason } : {}),
         })),
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       },
       ADMIN_COOKIE,
     );

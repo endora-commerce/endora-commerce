@@ -44,6 +44,21 @@ const LINE: CartLineViewModel = {
 };
 
 describe('CartLine — SSR rendering', () => {
+  // Issue #3799 — every line drew the placeholder.
+  it("shows the product's picture, and the placeholder only without one", () => {
+    const media = (thumbnailUrl?: string | null) =>
+      renderToString(
+        <CartLine line={{ ...LINE, ...(thumbnailUrl === undefined ? {} : { thumbnailUrl }) }} updateAction={noopAction} removeAction={noopAction} saveToListAction={noopAction} locale="pl-PL" strings={STRINGS} />,
+      );
+    const placeholder = 'M8 6V4h8v2';
+    expect(media('https://cdn.test/widget.jpg')).toMatch(/<img src="https:\/\/cdn\.test\/widget\.jpg" alt=""/);
+    expect(media('https://cdn.test/widget.jpg')).not.toContain(placeholder);
+    for (const none of [null, undefined]) {
+      expect(media(none)).toContain(placeholder);
+      expect(media(none)).not.toContain('<img');
+    }
+  });
+
   it('renders the product name, quantity, unit and line totals', () => {
     const html = renderToString(
       <CartLine

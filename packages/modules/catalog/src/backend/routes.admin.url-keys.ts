@@ -39,7 +39,7 @@ export async function registerCatalogUrlKeyAdminRoutes(
 
   app.put<{ Params: { id: string } }>(
     '/api/v1/admin/catalog/products/:id/url-keys',
-    { preHandler: requireAdmin('catalog:write') },
+    { preHandler: requireAdmin('catalog:write'), config: { request: { body: putProductUrlKeysRequestSchema } } },
     async (request) => {
       const body = putProductUrlKeysRequestSchema.parse(request.body);
       await requestVisibility.refuseHiddenProduct(request, request.params.id);

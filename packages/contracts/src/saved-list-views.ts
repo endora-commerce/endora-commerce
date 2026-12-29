@@ -63,7 +63,7 @@ export const savedListViewFiltersSchema = z.record(z.string(), z.unknown()).refi
     return utf8ByteLength(json) <= SAVED_LIST_VIEW_FILTERS_MAX_BYTES;
   },
   { message: `Filters must not exceed ${SAVED_LIST_VIEW_FILTERS_MAX_BYTES} bytes` },
-);
+).describe('The filters of the list as its screen keeps them; stored and answered back unread.');
 
 export const savedListViewColumnsSchema = z
   .array(z.string().min(1).max(SAVED_LIST_VIEW_TOKEN_MAX))

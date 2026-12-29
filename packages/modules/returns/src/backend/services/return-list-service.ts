@@ -93,7 +93,7 @@ export class ReturnListService {
       // FR-053): the account that filed the case.
       customerAccountId: rc.customerAccountId ?? null,
       reference: caseReference(rc),
-      ...summaryExtras(rc, lines.get(rc.id)),
+      ...summaryExtras(rc, lines.get(rc.id), graph.isTerminal(rc.statusCode)),
       // `specs/181-guest-complaints/` (admin-api.md A1) — a guest has no account to name,
       // so the column names the contact as given, until the data is erased.
       customerName: rc.customerAccountId == null ? (rc.contact?.name ?? null) : (parties.get(rc.id)?.customer?.name ?? null),

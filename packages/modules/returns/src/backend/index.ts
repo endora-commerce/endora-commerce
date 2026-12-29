@@ -37,7 +37,9 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentMethodReadPort,
   PaymentRefundRouteReadPort,
+  ShipmentReadPort,
   WithdrawalFunctionReadPort,
   CatalogReturnableReadPort,
   PersonalOrganizationReadPort,
@@ -156,6 +158,7 @@ import {
 import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
 import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { RefundMethodConsent } from './services/refund-method-consent.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
@@ -350,6 +353,10 @@ export function registerModule(ctx: ModuleContext): void {
           // The `lazyPort` proxy resolves per call, so the gate still answers at
           // the settlement it is about rather than at composition.
           orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          goods: {
+            isPresent: () => effectiveState.isPresent('shipments'),
+            shipments: lazyPort<ShipmentReadPort>(ctx, 'shipmentReadPort'),
+          },
           orderPaymentLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
           orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           // `specs/170-organization-roles/` OR-11 (research R-41). `orders`'
@@ -369,6 +376,11 @@ export function registerModule(ctx: ModuleContext): void {
           },
           commandBus,
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
+          refundMethods: new RefundMethodConsent({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+          }),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
           // Issue #2903 — what an unfinished settlement left behind, each

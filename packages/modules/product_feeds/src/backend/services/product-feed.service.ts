@@ -26,6 +26,7 @@ import {
   type StoredFeedSelection,
 } from '../product-visibility-refusal.js';
 import { cronExpressionProblem, isValidTimezone } from './cron-expression.js';
+import { assertSelectionRuleValues } from './rule-values-refusal.js';
 import { scheduleInvalidError } from './schedule-refusal.js';
 import { decryptFeedToken } from './token-secret-codec.js';
 import {
@@ -275,6 +276,7 @@ export class ProductFeedService {
 
   async create(request: CreateProductFeedRequest): Promise<CreatedFeed> {
     const values = toWriteValues(request);
+    assertSelectionRuleValues(values.selectionRule);
     await this.validateBindings(values);
     return this.deps.commandBus.run(
       makeCreateFeedCommand(values, this.deps.tokenEncryptionKey),
@@ -295,6 +297,7 @@ export class ProductFeedService {
   ): Promise<ProductFeed> {
     const current = await this.getOrFail(feedId);
     const patch = toPartialWriteValues(request);
+    if (patch.selectionRule !== undefined) assertSelectionRuleValues(patch.selectionRule, current.selectionRule);
     await this.validateBindings(patch, current);
     const selectionWrite = options.selectionWrite ?? null;
     return this.deps.commandBus.run(

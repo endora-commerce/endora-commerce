@@ -115,7 +115,7 @@ The product passport (#1238); a code for a product or a page; colours and a logo
 ## Success Criteria
 
 - **SC-001**: A code made today opens the current file after a replacement, a rename, a changed permalink and a change of storage.
-- **SC-002**: A printed 2 cm code is read by the camera apps of an iPhone and an Android phone.
+- **SC-002**: A printed 2 cm code is read by the camera apps of an iPhone and an Android phone. *Confirmed on 2026-12-29 with a printed test sheet: every code was read by both, on Android (Samsung Galaxy S25) the 1.5 cm ones too.*
 - **SC-003**: With counting on, the 95th percentile of `GET /assets/file/…` moves by less than 1 ms, and with the table locked no request waits.
 - **SC-004**: The database holds nothing from which a person could be found among the openings.
 

@@ -9,8 +9,8 @@ Platforma udostępnia jedno, udokumentowane API HTTP, projektowane zgodnie z pod
 
 1. **Dokument OpenAPI na żywo** pod `GET /api/v1/_openapi.json`
    (interaktywna dokumentacja pod `GET /api/v1/_docs`). To **źródło prawdy** o działającym
-   API — jest generowany przy starcie ze schematów Zod w `@endora-commerce/contracts`, którymi
-   Fastify sam waliduje żądania, więc nie może różnić się od działającego serwera.
+   API: wymienia każdą trasę działającego serwera, z parametrami i treścią żądania wziętymi ze
+   schematów Zod, którymi trasa sprawdza żądanie.
 2. **Opisy kontraktów dla poszczególnych domen**, wymienione w sekcji
    [Opisy kontraktów](#opisy-kontraktów) poniżej — opisują zwykłym językiem *zamierzone* działanie
    każdego obszaru API (kody statusu, struktura błędów, ograniczenia cyklu życia) i powstały przed
@@ -44,9 +44,37 @@ curl -H "Authorization: Bearer sk_live_…" http://localhost:3001/api/v1/_openap
 Strona dokumentacji wczytuje Swagger UI z jsDelivr w dokładnie przypiętej wersji
 `swagger-ui-dist`, z sumą kontrolną Subresource Integrity dla obu plików.
 
-Każda trasa Fastify jest przy starcie automatycznie dodawana do dokumentu przez hook
-`onRoute` w `packages/platform/src/http/openapi.ts`; moduły mogą uzupełnić schemat dowolnej trasy, wywołując bezpośrednio
-`openApiRegistry.registerPath({...})`.
+### Co dokument mówi o trasie
+
+| Część | W dokumencie |
+| --- | --- |
+| Adres i metoda | Każda trasa działającego serwera |
+| Parametry ścieżki | Każda trasa |
+| Parametry zapytania i treść żądania | Tam, gdzie trasa sprawdza je schematem: z typami, ograniczeniami i informacją, które są wymagane |
+| Wartości domyślne i przykłady | Nigdy, bo wartość domyślna może pochodzić ze środowiska serwera; pole, które ją ma, jest opcjonalne |
+| Nagłówki i odpowiedzi | Nieopisane, poza odmową zamkniętego kanału sprzedaży; co API odpowiada, mówią [opisy kontraktów](#opisy-kontraktów) i strony integracji |
+
+Trasa oznaczona `x-request-described: false` **może przyjmować więcej, niż wymienia dokument**, na
+przykład parametr, który serwer czyta bez schematu. Brak parametru przy takiej trasie nie znaczy, że
+on nie istnieje. Każda trasa [API partnerskiego](../integrations/api-access.md) jest opisana i nie ma
+tego oznaczenia.
+
+### Jak opisać trasę swojego modułu
+
+Trasa pojawia się w dokumencie sama. To, co przyjmuje, jest brane ze `schema`, którym waliduje
+Fastify. Gdy handler sam parsuje żądanie, podaj ten sam schemat w `config` trasy; dokument go
+publikuje, a nic nie jest nim walidowane:
+
+```ts
+app.get('/api/v1/admin/tickets', { config: { request: { query: ticketListQuerySchema } } }, async (request) => {
+  const query = ticketListQuerySchema.parse(request.query);
+  // …
+});
+```
+
+`config: { request: {} }` mówi, że trasa nie przyjmuje niczego poza ścieżką. W tym repozytorium
+`check:route-requests` pilnuje, żeby podany schemat był tym, którym parsuje handler. Jeśli chcesz
+podać własny pełny opis, wywołaj `openApiRegistry.registerPath({...})`.
 
 ## Opisy kontraktów
 
@@ -60,7 +88,7 @@ Każda trasa Fastify jest przy starcie automatycznie dodawana do dokumentu przez
 
 Opisy kontraktów wyjaśniają *dlaczego* — co oznacza błąd, jak wyglądają statusy i przejścia, co
 uznaje się za zmianę niezgodną wstecz. Korzystaj z nich, gdy chcesz zrozumieć reguły danego obszaru
-API; z OpenAPI na żywo — gdy potrzebujesz dokładnej postaci żądań i odpowiedzi w obecnym buildzie.
+API; z OpenAPI na żywo — gdy potrzebujesz dokładnej postaci żądań, które przyjmuje obecny build.
 
 ## Struktura błędu
 
