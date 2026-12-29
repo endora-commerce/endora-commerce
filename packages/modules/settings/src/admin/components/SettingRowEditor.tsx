@@ -11,6 +11,7 @@ import {
   Input,
   Switch,
   type FormFieldControlProps,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import { cn } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -542,10 +543,13 @@ function renderInput(
       />
     );
   }
+  if (valueType === 'number') {
+    return <DecimalInput {...control} value={value} onValueChange={(text): void => setValue(text)} readOnly={readOnly} />;
+  }
   return (
     <Input
       {...control}
-      type={valueType === 'number' ? 'number' : 'text'}
+      type="text"
       value={value}
       onChange={(e) => setValue(e.target.value)}
       readOnly={readOnly}
@@ -642,7 +646,8 @@ export function parseValue(valueType: SettingDto['valueType'], text: string): un
     case 'credential_ref':
       return text;
     case 'number':
-      return Number(text);
+      // Text that is no number is sent as it is, for the server to refuse, not as an empty value.
+      return Number.isNaN(Number(text)) ? text : Number(text);
     case 'boolean':
       return text === 'true';
     case 'string_list':

@@ -335,8 +335,18 @@ zamówienia, już po zapisaniu pozycji (stan magazynowy, organizacja, metoda pł
 ponownie usuwa koszyk roboczy.
 
 Obowiązują te same warunki co przy zwykłym zamówieniu (aktywna organizacja, wartość minimalna, limit
-kredytowy, stan magazynowy, minimalna ilość zamówienia). Dla produktu `simple` lub `configurable` z
-minimalną ilością zamówienia jedno kliknięcie zamawia to minimum zamiast 1.
+kredytowy, stan magazynowy, minimalna ilość zamówienia).
+
+**Ilość** pochodzi z pola na stronie produktu, w wybranym tam opakowaniu i z wybranym wariantem
+(zgłoszenie #3810). Ilość pusta albo taka, której nie można zamówić, nie jest zamawiana: strona
+poprawia pole, mówi o tym i czeka na kolejne naciśnięcie. `POST /api/v1/quick-order/one-click`
+przyjmuje `quantity` i `packagingUnitId` tak jak `POST /api/v1/cart/items`. Bez `quantity` zamawia
+jedno opakowanie albo minimalną ilość zamówienia produktu `simple` lub `configurable`, albo 1.
+
+**Klienci prywatni.** Dla nich przycisk ma treść *Zamawiam z obowiązkiem zapłaty*, a zdanie pod nim
+mówi, że zamówienie składa się od razu. Klient prywatny nie widzi kosztu dostawy przed zamówieniem
+jednym kliknięciem, dlatego sklep, który sprzedaje konsumentom, powinien zostawić
+`quick_order.one_click_buy_enabled` wyłączone.
 
 **Kto może kupić jednym kliknięciem.** Zakup jednym kliknięciem to uprawnienie organizacji
 `quick_order.one_click`, deklarowane przez ten moduł i domyślne dla członka. Wymaga też

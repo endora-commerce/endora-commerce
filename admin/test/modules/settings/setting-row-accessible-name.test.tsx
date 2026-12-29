@@ -123,7 +123,7 @@ describe('SettingRowEditor — every control is named by the setting', () => {
     ['json', { valueType: 'json', defaultValue: {} }, 'textbox'],
     ['multi-line string', { multiline: true }, 'textbox'],
     ['string list', { valueType: 'string_list', defaultValue: [] }, 'textbox'],
-    ['number', { valueType: 'number', defaultValue: 3 }, 'spinbutton'],
+    ['number', { valueType: 'number', defaultValue: 3 }, 'textbox'],
     ['string', {}, 'textbox'],
   ] as const)('%s', (_kind, overrides, role) => {
     renderRow(setting(overrides as Partial<SettingDto>));

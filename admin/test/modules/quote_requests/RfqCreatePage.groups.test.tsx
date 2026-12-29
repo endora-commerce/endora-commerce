@@ -152,7 +152,7 @@ async function quickAdd(name: string): Promise<void> {
   await userEvent.type(quick, name.slice(0, 3));
   await userEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: `rfqCreate.field.agreedUnitPrice ${name}` })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: `rfqCreate.field.agreedUnitPrice ${name}` })).toHaveValue('10.00'),
   );
 }
 
@@ -176,7 +176,7 @@ describe('RfqCreatePage — groups (T032)', () => {
     await waitFor(() => expect(within(rowgroup('Hall A')).getByText('Sprocket')).toBeInTheDocument());
     expect(within(rowgroup('Ungrouped')).getByText('Widget')).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Sprocket' })).toHaveValue(10),
+      expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Sprocket' })).toHaveValue('10.00'),
     );
     // The section summary: two lines, 20.00 net, in the channel's currency (issue #2001).
     expect(rowgroup('Hall A')).toHaveTextContent('2 items · Net 20.00 PLN');
@@ -207,7 +207,7 @@ describe('RfqCreatePage — groups (T032)', () => {
     expect(option).not.toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(option);
     await waitFor(() =>
-      expect(screen.getAllByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveLength(2),
+      expect(screen.getAllByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveLength(2),
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add group' }));
