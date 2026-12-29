@@ -9069,6 +9069,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/goods-not-expected": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/guest/erase": {
       "post": {
         "responses": {
