@@ -1077,7 +1077,13 @@ export function ReturnDetail(): ReactNode {
                                 </Link>
                               </p>
                             ))}
-                            <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                            <p>
+                              {rc.consumerWithdrawal === true
+                                ? tr('detail.settlement.earlierComplaintTaken')
+                                : tr('detail.settlement.earlierComplaintLower')}
+                              {it.maxRefundAmount !== undefined &&
+                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency) })}`}
+                            </p>
                           </div>
                         </div>
                       )}

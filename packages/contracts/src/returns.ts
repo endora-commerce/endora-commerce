@@ -837,7 +837,14 @@ export const withdrawalAvailabilitySchema = z.object({
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
-  lines: z.array(returnableLineSchema),
+  lines: z.array(
+    returnableLineSchema.extend({
+      /** Units in a complaint that is not settled yet: the shop has to be asked about them. */
+      underComplaintQty: z.number().int().positive().optional(),
+      /** Units whose whole price a complaint already gave back. */
+      refundedQty: z.number().int().positive().optional(),
+    }),
+  ),
   /** What the account already withdrew from, the newest first; a cancelled one too. */
   sent: z.array(sentWithdrawalSchema).optional(),
 });
@@ -1602,6 +1609,11 @@ export const settlementPrefillSchema = z.object({
       productName: z.string(),
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
+      /**
+       * Issue #905 — the most that may be approved, where it is more than the default: a consumer
+       * withdraws from units whose price was reduced, and the default leaves the reduction out.
+       */
+      maxRefundAmount: z.number().finite().optional(),
       approvedRefundAmount: z.number().finite(),
       /**
        * Issue #921 — on an open return: the complaints of the same order line that

@@ -73,6 +73,25 @@ wysłany. Uważaj w dwóch przypadkach:
 Zwrot zgłoszony przez współpracownika klienta albo przez obsługę sklepu w sesji wsparcia jest traktowany jak odstąpienie,
 gdy konsument mógł w tym dniu odstąpić od umowy. Ma ten sam termin zwrotu pieniędzy.
 
+### Rozlicza odstąpienie po reklamacji {#complaints}
+
+Reklamacja nie odbiera prawa do odstąpienia od umowy, dopóki biegnie 14 dni:
+
+| Co stało się z reklamacją | Odstąpienie w sklepie | Zwrot za sztukę |
+| --- | --- | --- |
+| Odrzucona lub anulowana | Tak | Zapłacona cena |
+| Rozliczona wymianą lub naprawą | Tak | Zapłacona cena |
+| Rozliczona obniżką ceny, w pieniądzu lub jako środki w sklepie | Tak | Zapłacona cena pomniejszona o obniżkę |
+| Rozliczona zwrotem całej ceny | Nie, pieniądze już zwrócono | Brak. Dostawa i dopłata nadal wracają, gdy klient odstąpi od reszty zamówienia |
+| Jeszcze nierozliczona | Nie. Formularz wymienia produkt i prosi klienta o kontakt ze sklepem | Decydujesz razem z reklamacją |
+
+- Wymiana ani naprawa nie rozpoczynają 14 dni od nowa.
+- Obniżka za kilka sztuk dzieli się po równo. Spośród sztuk jednego produktu najpierw liczą się te bez obniżki.
+- Formularz rozliczenia proponuje kwotę. Możesz ją zmienić, najwyżej do kwoty, którą tam widać.
+- Gdy klient napisał do Ciebie w terminie, a reklamacja była jeszcze otwarta, liczy się data tego oświadczenia. Zgłoś
+  zwrot, gdy reklamacja zostanie rozliczona, i [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) z dniem, w którym
+  sklep otrzymał oświadczenie.
+
 ### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
 
 Formularz nie jest dostępny dla kont firmowych, więc oświadczenie w sprawie zamówienia firmy przyjdzie e-mailem lub

@@ -74,6 +74,25 @@ care in two cases:
 A return filed by a colleague of the customer, or by your staff in a support session, is treated as a withdrawal when the
 consumer could withdraw on that day. It has the same refund deadline.
 
+### Withdrawals and complaints {#complaints}
+
+A complaint does not take away the right to withdraw while the 14 days run:
+
+| What became of the complaint | Withdrawal in the shop | Refund for the unit |
+| --- | --- | --- |
+| Rejected or cancelled | Yes | What was paid |
+| Settled by a replacement or a repair | Yes | What was paid |
+| Settled by a price reduction, in money or as store credit | Yes | What was paid, less the reduction |
+| Settled with the whole price | No, the money was given back | None. Delivery and the surcharge still go back when the rest of the order is withdrawn |
+| Not settled yet | No. The form names the product and asks the customer to contact you | You decide with the complaint |
+
+- A replacement or a repair does not start the 14 days again.
+- A reduction for several units is shared evenly. Of the units of one product, those without a reduction count first.
+- The settlement form proposes the amount. You can change it up to the amount shown there.
+- When a customer wrote to you in time while the complaint was open, the date of that statement counts. File the return
+  when the complaint is settled, and [mark it as a consumer withdrawal](#withdrawal-mark) with the day you received the
+  statement.
+
 ### Mark a withdrawal that came by e-mail or letter {#withdrawal-mark}
 
 The form is not offered to company accounts, so a statement about a company's order reaches you by e-mail or letter.

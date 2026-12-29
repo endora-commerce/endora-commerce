@@ -397,6 +397,8 @@
   "detail.settlement.correctiveInvoiceRequiredRefused": "Nie rozliczono: do zamówienia wystawiono już na platformie fakturę VAT, więc faktura korygująca jest wymagana. Rozlicz ponownie z fakturą korygującą.",
   "detail.settlement.earlierComplaint": "Reklamację {reference} rozliczono już kwotą {amount} za tę pozycję.",
   "detail.settlement.earlierComplaintLower": "Jeśli wraca sztuka, której dotyczyła reklamacja, obniż zatwierdzoną kwotę.",
+  "detail.settlement.earlierComplaintTaken": "Kwota nie obejmuje już obniżek ceny za wracające sztuki.",
+  "detail.settlement.maxRefund": "Możesz zatwierdzić najwyżej {amount}.",
   "detail.settlement.opensInNewTab": "(otwiera się w nowej karcie)",
   "detail.purchaseCard": "Zakup",
   "detail.purchaseDate": "Data zakupu",

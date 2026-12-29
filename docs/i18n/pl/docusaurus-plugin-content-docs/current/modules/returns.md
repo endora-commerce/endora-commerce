@@ -511,6 +511,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `returns.rma_number_suffix`, nadawana przy autoryzacji, unikalna i nigdy nieużywana ponownie.
 - **Zwroty częściowe i wielokrotne** — ilość w każdej pozycji jest ograniczona do pozostałej ilości
   możliwej do zwrotu, bez ilości objętych już sprawami, które nie zostały odrzucone ani anulowane.
+  Odstąpienie konsumenta może objąć także sztuki, które po reklamacji zostały u klienta: zobacz
+  [Rozlicza odstąpienie po reklamacji](./consumer-withdrawals.md#complaints).
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
@@ -609,6 +611,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   nie wie, która sztuka wróciła, dlatego formularz rozliczenia zwrotu wymienia pod produktem każdą
   wcześniejszą reklamację, w której zwrócono pieniądze za tę samą pozycję, z kwotą i linkiem: jeśli
   wraca właśnie wadliwa sztuka, za którą zrekompensowano reklamację, obniż kwotę ręcznie.
+  Przy odstąpieniu konsumenta proponowana kwota nie obejmuje już obniżek ceny.
 - **Odstąpienie konsumenta od umowy zwraca koszt dostawy i dopłatę za płatność**
   (art. 13 ust. 1 dyrektywy 2011/83/UE, art. 32 ust. 1 ustawy o prawach konsumenta).
   Sprawa, z którą wraca ostatnia zwracana sztuka zamówienia B2C (organizacja zamówienia jest
@@ -617,7 +620,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   - sprawa jest zwrotem, a nie reklamacją;
   - z tą sprawą wróciła każda sztuka każdej pozycji zamówienia, w zwrotach rozliczonych zwrotem
     pieniędzy albo zasileniem limitu. Zamówienia z pozycją, której nie można było zwrócić, nie da
-    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat;
+    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat. Przy odstąpieniu konsumenta sztuka,
+    za którą reklamacja zwróciła całą cenę, liczy się jako zwrócona;
   - sprawa jest rozliczana zwrotem pieniędzy albo zasileniem limitu. Wymiana i naprawa nie zwracają
     żadnej z opłat, a kwota wyższa niż 0 wysłana dla nich jest odrzucana.
 

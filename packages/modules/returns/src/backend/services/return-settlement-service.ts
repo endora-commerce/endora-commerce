@@ -185,6 +185,8 @@ interface LineDefault {
   discount: string;
   /** What may be refunded: the default, bounded by the line ceiling. */
   effective: string;
+  /** What the form proposes: `effective`, less the price reductions of the units withdrawn from (issue #905). */
+  proposed: string;
   /** Whether the line was returnable when bought — a non-returnable complaint line's 0 is an amount. */
   returnable: boolean;
 }
@@ -338,9 +340,10 @@ export class ReturnSettlementService {
           returnCaseItemId: it.id,
           productName: it.productName,
           quantity: it.quantity,
-          // The most the operator may approve.
-          defaultRefundAmount: Number(d.effective),
-          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
+          // What is proposed, and the most the operator may approve where that is more.
+          defaultRefundAmount: Number(d.proposed),
+          ...(compareDecimals(d.effective, d.proposed) > 0 ? { maxRefundAmount: Number(d.effective) } : {}),
+          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.proposed),
           ...kinds,
           ...(earlierComplaints ? { earlierComplaints } : {}),
         };
@@ -545,6 +548,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
       isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
@@ -581,6 +585,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
     });
     const returnable = new Map(context.lines.map((l) => [l.orderItemId, isLineReturnable(l.returnableAtPurchase)]));
@@ -589,7 +594,13 @@ export class ReturnSettlementService {
         const c = computed[i]!;
         return [
           it.id,
-          { refund: c.refund, discount: c.discount, effective: c.effective, returnable: returnable.get(orderItemIdOf(it)) ?? true },
+          {
+            refund: c.refund,
+            discount: c.discount,
+            effective: c.effective,
+            proposed: c.proposed,
+            returnable: returnable.get(orderItemIdOf(it)) ?? true,
+          },
         ] as const;
       }),
     );
@@ -597,8 +608,10 @@ export class ReturnSettlementService {
 
   /** What `requested` settles at on line `it`, against its recomputed default ({@link settlementApproved}). */
   #approved(rc: ReturnCase, it: ReturnCaseItem, d: LineDefault, requested: string | number) {
+    // The amount proposed when the withdrawal was filed is the proposal, whatever it comes to now.
+    const proposalKept = rc.consumerWithdrawal === true && compareDecimals(approvedAmount(requested), it.approvedRefundAmount) === 0;
     return settlementApproved({
-      requested,
+      requested: proposalKept ? d.proposed : requested,
       previousDefault: it.defaultRefundAmount,
       recomputedDefault: d.refund,
       effectiveDefault: d.effective,
@@ -856,6 +869,7 @@ export class ReturnSettlementService {
         refund: roundHalfUp(it.defaultRefundAmount),
         discount: roundHalfUp(it.defaultDiscountAmount),
         effective: roundHalfUp(it.defaultRefundAmount),
+        proposed: roundHalfUp(it.defaultRefundAmount),
         returnable: true,
       };
     // What this settlement refunds, over **every** line of the case: a line the
@@ -871,7 +885,7 @@ export class ReturnSettlementService {
       ? this.#correctedAmounts(rc, items, attempt, input, {
           declared: declaredByItemId,
           discountOf: (it) => returnedLineDiscount(defaultOf(it).discount),
-          effectiveOf: (it) => defaultOf(it).effective,
+          effectiveOf: (it) => defaultOf(it).proposed,
         })
       : null;
     for (const it of items) {
@@ -904,7 +918,7 @@ export class ReturnSettlementService {
     // operator declared it as, judged against the effective default
     // recomputed under the lock. Refused before any money moves.
     const deductions = this.#deductions(rc, items, input.resolutionType, declaredByItemId, (it) =>
-      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).effective, approvedOf(it)),
+      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).proposed, approvedOf(it)),
     );
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's

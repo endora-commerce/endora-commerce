@@ -397,6 +397,8 @@
   "detail.settlement.correctiveInvoiceRequiredRefused": "Not settled: the order now has a VAT invoice issued by the platform, so the corrective invoice is required. Settle again with the corrective invoice.",
   "detail.settlement.earlierComplaint": "Complaint {reference} was already settled with {amount} on this line.",
   "detail.settlement.earlierComplaintLower": "If the unit coming back is the one a complaint was about, lower the approved amount.",
+  "detail.settlement.earlierComplaintTaken": "The amount already leaves out the price reductions of the units coming back.",
+  "detail.settlement.maxRefund": "You may approve up to {amount}.",
   "detail.settlement.opensInNewTab": "(opens in a new tab)",
   "detail.purchaseCard": "Purchase",
   "detail.purchaseDate": "Purchase date",

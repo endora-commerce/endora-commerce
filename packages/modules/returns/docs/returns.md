@@ -555,7 +555,9 @@ from it only the files that no row of `return_case_attachments` still names.
   authorization, unique and never reused.
 - **Partial / repeat returns** — per-line quantity up to the remaining
   returnable amount, excluding quantities already covered by non-rejected /
-  non-cancelled cases.
+  non-cancelled cases. A consumer's withdrawal may also name units a complaint
+  left with the customer: see
+  [Withdrawals and complaints](./consumer-withdrawals.md#complaints).
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what
@@ -671,7 +673,8 @@ from it only the files that no row of `return_case_attachments` still names.
   back, so the settlement form of a return names, under the product, each earlier
   complaint that paid money back on the same line, with the amount and a link: if the
   defective unit the complaint compensated is the one coming back, lower the
-  amount by hand.
+  amount by hand. On a consumer's withdrawal the proposed amount already leaves
+  the price reductions out.
 - **A consumer's withdrawal refunds the delivery and the payment surcharge**
   (Directive 2011/83/EU art. 13(1), Polish Consumer Rights Act art. 32 ust. 1).
   The case that brings back the last returned unit of a B2C order (the order's
@@ -680,7 +683,8 @@ from it only the files that no row of `return_case_attachments` still names.
   - the case is a return, not a complaint;
   - with this case, every unit of every order line has come back in a return
     settled with a refund or a credit. An order with a line that could not be
-    returned can never be withdrawn in full, so it never refunds them;
+    returned can never be withdrawn in full, so it never refunds them. On a
+    consumer's withdrawal a unit a complaint refunded in full counts as back;
   - the case is settled as a refund or a credit. A replacement or a repair
     refunds neither charge, and an amount above 0 sent for one is refused.
 

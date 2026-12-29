@@ -64,7 +64,15 @@ import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier
 import { isWithinStatutoryPeriod, longerShopPeriodEnd, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
 import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
-import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
+import {
+  caseCharges,
+  caseDefaults,
+  liveItems,
+  loadOrderCases,
+  takenFromWithdrawal,
+  withdrawalUnits,
+  type OrderCaseItem,
+} from './default-refund-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { ReturnTransitionService } from './return-transition-service.js';
 import { WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, type ReturnCaseScope, type ReturnCustomerContext } from './return-case-scope.js';
@@ -392,13 +400,21 @@ export class ReturnCaseService {
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, consumed, refundDetails, account] = await Promise.all([
+    const [facts, history, refundDetails, account] = await Promise.all([
       this.withdrawalFacts(order, ctx),
-      this.consumedQuantities(order.id),
+      loadOrderCases(this.deps.emFactory(), order.id),
       this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
     ]);
-    const lines = returnableLines(ctx, consumed);
+    const units = withdrawalUnits(ctx, history);
+    const lines = returnableLines(ctx, takenFromWithdrawal(ctx, units)).map((line) => {
+      const { underComplaint, refundedInFull } = units.get(line.orderItemId)!;
+      return {
+        ...line,
+        ...(underComplaint > 0 ? { underComplaintQty: underComplaint } : {}),
+        ...(refundedInFull > 0 ? { refundedQty: refundedInFull } : {}),
+      };
+    });
     const reason = withdrawalRefusal(facts, this.now()) ?? (wholeOrderLines(lines).length === 0 ? 'nothing_to_withdraw' : null);
     return {
       available: reason === null,
@@ -638,11 +654,15 @@ export class ReturnCaseService {
         // transaction-scoped advisory lock keyed by the order, read once.
         await em.execute('select pg_advisory_xact_lock(hashtext(?))', [returnCaseOrderLockKey(input.orderId)]);
         const history = await loadOrderCases(em, input.orderId);
-        const consumed = consumedFrom(liveItems(history));
         const now = this.now();
-        const lines = returnableLines(ctx, consumed);
         // Issue #905 (design §2) — fixed now, when the law fixes it.
         const consumerWithdrawal = isConsumerWithdrawal(input.kind, facts, now);
+        // A withdrawal may name again a unit whose complaint ended with a refusal, a replacement, a
+        // repair or a price reduction; for any other case a unit of a live case is taken.
+        const units = consumerWithdrawal || input.withdrawal ? withdrawalUnits(ctx, history) : null;
+        const consumed = units ? takenFromWithdrawal(ctx, units) : consumedFrom(liveItems(history));
+        const lines = returnableLines(ctx, consumed);
+        const complaintOpen = units !== null && [...units.values()].some((u) => u.underComplaint > 0);
         const stated = consumerWithdrawal ? statedBy : null;
         let notIncluded: ReturnType<typeof notIncludedLines> = [];
         if (input.withdrawal) {
@@ -746,6 +766,7 @@ export class ReturnCaseService {
           history,
           basis: 'provisional',
           kind: input.kind,
+          consumerWithdrawal,
           current,
           isPersonal: (await this.deps.isConsumersOrder?.(ctx)) ?? false,
           withinWindow: isWithinWithdrawalWindow({
@@ -797,20 +818,21 @@ export class ReturnCaseService {
           history,
           basis: 'provisional',
           kind: input.kind,
+          consumerWithdrawal,
           current,
         });
         // In request order: an attachment's `line` indexes into it.
         const itemIds: string[] = [];
         for (const [index, line] of input.lines.entries()) {
           const ctxLine = byOrderItem.get(line.orderItemId)!;
-          const { refund: defaultRefund, discount: defaultDiscount, effective } = defaults[index]!;
+          const { refund: defaultRefund, discount: defaultDiscount, proposed } = defaults[index]!;
           // Owner ruling R1 (feature 155, FR-020) — a complaint may name a line that
           // was not returnable at purchase, but nothing refunds it by default: its
           // approved amount starts at 0 for the operator to set. Otherwise the
           // figure shown is the effective default, bounded by the line ceiling
           // (architect's ruling on PR #937); the stored default stays the goods'
           // value, the next case's telescoping `earlier`.
-          const approvedRefund = isLineReturnable(ctxLine.returnableAtPurchase) ? effective : '0.00';
+          const approvedRefund = isLineReturnable(ctxLine.returnableAtPurchase) ? proposed : '0.00';
           const item = em.create(ReturnCaseItem, {
             returnCaseId: rc.id,
             orderItemId: line.orderItemId,
@@ -849,8 +871,8 @@ export class ReturnCaseService {
                 consumerName: stated.consumerName,
                 confirmationEmail: stated.confirmationEmail,
                 orderNumber: order.businessId,
-                // A whole order of which something cannot be returned is the lines that can.
-                scope: (notIncluded.length > 0 ? 'lines' : input.withdrawal?.scope) ?? scopeOf(input.lines, lines),
+                // A whole order of which something cannot be returned, or is in an open complaint, is the lines named.
+                scope: (notIncluded.length > 0 || complaintOpen ? 'lines' : input.withdrawal?.scope) ?? scopeOf(input.lines, lines),
                 lines: input.lines.map((line) => ({
                   orderItemId: line.orderItemId,
                   productName: byOrderItem.get(line.orderItemId)!.name,
