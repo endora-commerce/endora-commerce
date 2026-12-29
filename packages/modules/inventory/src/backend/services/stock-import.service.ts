@@ -13,7 +13,7 @@ import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { importedProducts, type ImportedProduct, type ImportedQuantity, type StockImportNotifier } from './stock-import-notices.js';
 import { lockStockLevels } from './stock-level-locks.js';
-import { productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
+import { lockProductsForReading, perVariantProducts, productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
@@ -30,11 +30,15 @@ import { productLockBucket, switchToPerVariant, withStableStockMode } from './st
  * into a function body; a duplicated constant is a coupling `check:module-boundary`
  * is structurally unable to report, since it reads import specifiers.
  *
- * The row carries no warehouse, which is the pre-existing contract of the CSV
- * path rather than a simplification taken here: foundation 001's sheet has no
- * warehouse column, so every row lands in the default warehouse. The
- * warehouse-scoped importer is `CsvStockImporter`, reached from this module's
- * own admin route.
+ * A row names its warehouse by code (issue #3792), and a row that names none
+ * lands in the default warehouse, as every row did while the sheet had no
+ * warehouse column. The warehouse-scoped importer is `CsvStockImporter`,
+ * reached from this module's own admin route.
+ *
+ * Nothing is reported as stored that changes no stock (issue #3792): two rows
+ * for the same level are both refused, because nobody can tell which one the
+ * file means, and a row without a variant for a product that counts per variant
+ * is refused, because the product's own quantity counts in no total.
  */
 export class InventoryStockImportService implements InventoryStockImportPort {
   constructor(
@@ -91,7 +95,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       } else if (variantId !== null && productByVariant.get(variantId) !== productId) {
         errors.push({ index, reason: `unknown variant_id for ${row.productSku}: ${row.variantId}` });
       } else {
-        const resolved = { index, productId, variantId, warehouseCode: row.warehouseCode || null, onHand: row.onHand };
+        const resolved = { index, sku: row.productSku, productId, variantId, warehouseCode: row.warehouseCode || null, onHand: row.onHand };
         const known = rowsByProduct.get(productId);
         if (known) known.push(resolved);
         else rowsByProduct.set(productId, [resolved]);
@@ -155,6 +159,8 @@ const PRODUCTS_PER_SWITCH = 25;
 /** One row of the call whose product and variant are known. */
 interface ResolvedRow {
   index: number;
+  /** As the file wrote it, for the reason of a refused row. */
+  sku: string;
   productId: string;
   variantId: string | null;
   warehouseCode: string | null;
@@ -173,15 +179,47 @@ function makeStockLevelsImportCommand(
     run: async ({ em }) => {
       const codes = [...new Set(rows.flatMap((row) => (row.warehouseCode === null ? [] : [row.warehouseCode])))];
       const warehouses = codes.length === 0 ? [] : await em.find(Warehouse, { code: { $in: codes } });
-      const idByCode = new Map(warehouses.map((warehouse) => [warehouse.code, warehouse.id]));
+      const byCode = new Map(warehouses.map((warehouse) => [warehouse.code, warehouse]));
 
       const errors: BulkImportRowError[] = [];
-      const stored: Array<ResolvedRow & { warehouseId: string }> = [];
+      const placed: Array<ResolvedRow & { warehouseId: string }> = [];
       for (const row of rows) {
-        const warehouseId = row.warehouseCode === null ? DEFAULT_WAREHOUSE_ID : idByCode.get(row.warehouseCode);
-        if (warehouseId === undefined) errors.push({ index: row.index, reason: `unknown warehouse_code: ${row.warehouseCode}` });
-        else stored.push({ ...row, warehouseId });
+        const warehouse = row.warehouseCode === null ? null : byCode.get(row.warehouseCode);
+        if (warehouse === undefined) {
+          errors.push({ index: row.index, code: 'unknown_warehouse', reason: `unknown warehouse_code: ${row.warehouseCode}` });
+        } else if (warehouse !== null && !warehouse.active) {
+          errors.push({ index: row.index, code: 'inactive_warehouse', reason: `warehouse switched off: ${row.warehouseCode}` });
+        } else {
+          placed.push({ ...row, warehouseId: warehouse?.id ?? DEFAULT_WAREHOUSE_ID });
+        }
       }
+
+      // Two rows for one level: neither is stored, since only the file's author knows which one counts.
+      const rowsOfLevel = new Map<string, number>();
+      for (const row of placed) {
+        const key = levelKey(row.productId, row.variantId, row.warehouseId);
+        rowsOfLevel.set(key, (rowsOfLevel.get(key) ?? 0) + 1);
+      }
+      const once = placed.filter((row) => {
+        if (rowsOfLevel.get(levelKey(row.productId, row.variantId, row.warehouseId)) === 1) return true;
+        errors.push(
+          row.warehouseCode === null
+            ? { index: row.index, code: 'repeated_stock_row_no_warehouse', reason: REPEATED_WITHOUT_WAREHOUSE }
+            : { index: row.index, code: 'repeated_stock_row', reason: `another row sets the same stock in warehouse ${row.warehouseCode}` },
+        );
+        return false;
+      });
+
+      // A product with a variant row counts per variant once this runs; the others are asked under their lock.
+      const withVariantRows = new Set(once.flatMap((row) => (row.variantId === null ? [] : [row.productId])));
+      const plainProducts = [...new Set(once.flatMap((row) => (row.variantId === null && !withVariantRows.has(row.productId) ? [row.productId] : [])))];
+      await lockProductsForReading(em, plainProducts);
+      const perVariant = await perVariantProducts(em, plainProducts);
+      const stored = once.filter((row) => {
+        if (row.variantId !== null || (!withVariantRows.has(row.productId) && !perVariant.has(row.productId))) return true;
+        errors.push({ index: row.index, code: 'stock_kept_per_variant', reason: `${row.sku} counts stock per variant: name the variant in variant_id` });
+        return false;
+      });
       if (stored.length === 0) return { result: { imported: 0, errors, switched: [], changed: [] }, skipAudit: true };
 
       const warehouseIds = [...new Set(stored.map((row) => row.warehouseId))];
@@ -198,36 +236,36 @@ function makeStockLevelsImportCommand(
         levels.map((level) => [levelKey(level.productId, level.variantId ?? null, level.warehouseId), level]),
       );
 
-      const quantities = new Map<string, ImportedQuantity>();
+      const quantities: ImportedQuantity[] = [];
+      let created = 0;
       for (const { productId, variantId, warehouseId, onHand } of stored) {
-        const key = levelKey(productId, variantId, warehouseId);
-        const existing = byKey.get(key);
-        // A later row for the same level replaces an earlier one, so what was there before stays the first.
-        quantities.set(key, { productId, variantId, before: quantities.get(key)?.before ?? existing?.onHand ?? 0, after: onHand });
+        const existing = byKey.get(levelKey(productId, variantId, warehouseId));
+        quantities.push({ productId, variantId, before: existing?.onHand ?? 0, after: onHand });
         if (existing) {
           existing.onHand = onHand;
           continue;
         }
-        const created = em.create(StockLevel, {
+        em.create(StockLevel, {
           productId,
           ...(variantId !== null ? { variantId } : {}),
           warehouseId,
           onHand,
         });
-        // A second row for the same product and variant updates what the first
-        // one created, rather than inserting a duplicate the partial-unique
-        // index would refuse at flush.
-        byKey.set(key, created);
+        created += 1;
       }
       await em.flush();
 
+      const result = {
+        imported: stored.length,
+        errors,
+        switched: switched.map((product) => product.productId),
+        changed: await importedProducts(em, quantities, switched),
+      };
+      // A file read back changes nothing, and an entry would record a change that was none.
+      const unchanged = created === 0 && switched.length === 0 && quantities.every((quantity) => quantity.before === quantity.after);
+      if (unchanged) return { result, skipAudit: true };
       return {
-        result: {
-          imported: stored.length,
-          errors,
-          switched: switched.map((product) => product.productId),
-          changed: await importedProducts(em, [...quantities.values()], switched),
-        },
+        result,
         after: {
           rows: stored.length,
           ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),
@@ -238,6 +276,10 @@ function makeStockLevelsImportCommand(
     },
   };
 }
+
+/** The reason of a repeated row of a file that names no warehouse: what the file lacks. */
+export const REPEATED_WITHOUT_WAREHOUSE =
+  'another row sets the same stock, and the file has no warehouse_code column: add one naming each row\'s warehouse, or keep one row';
 
 /** `(productId, variantId, warehouseId)` as one map key. */
 function levelKey(productId: string, variantId: string | null, warehouseId: string): string {
