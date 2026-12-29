@@ -320,11 +320,29 @@ export function opportunityHref(
   return `${OPPORTUNITIES_PATH}/${encodeURIComponent(opportunity.id)}${query === '' ? '' : `?${query}`}`;
 }
 
+/** `crm`'s translator, as far as this file needs it. */
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
 /**
  * The words a link to the Opportunity reads, or the plain text shown in its place: a quote's
- * Opportunity in the mode is named by the quote's number (FR-032), every other one by `fallback`
- * (its own number or title, as the caller shows it today).
+ * Opportunity in the mode is named by the quote and its number ("Quote #2", FR-032), every other
+ * one by `fallback` (its own number or title, as the caller shows it today).
  */
-export function opportunityLinkText(opportunity: OpportunityAddressee, fallback: string): string {
-  return opportunity.quoteRequest?.businessId ?? fallback;
+export function opportunityLinkText(opportunity: OpportunityAddressee, fallback: string, t: Translate): string {
+  return opportunity.quoteRequest === undefined
+    ? fallback
+    : t('quoteLed.quoteName', { number: opportunity.quoteRequest.businessId });
+}
+
+/**
+ * The title to show beside {@link opportunityLinkText}. CRM titles a quote's Opportunity
+ * "<quote number> — <Organization>"; next to the quote's name that number would be there twice, so
+ * only the rest is answered. Any other title is answered as it is.
+ */
+export function opportunityTitleBesideLink(opportunity: OpportunityAddressee & { readonly title: string }): string {
+  const { quoteRequest, title } = opportunity;
+  if (quoteRequest === undefined) return title;
+  if (title === quoteRequest.businessId) return '';
+  const prefix = `${quoteRequest.businessId} — `;
+  return title.startsWith(prefix) ? title.slice(prefix.length) : title;
 }

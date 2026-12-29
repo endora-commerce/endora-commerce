@@ -2617,7 +2617,10 @@ uprawnienia wymaganego przez panel — strefa nie renderuje niczego, a ekran jes
 bez niej.
 
 Strefa panelu administracyjnego `quote_request.detail.sidebar` jest osadzona raz, w karcie panelu
-bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`. Każdy wkład jest
+bocznego obok zakładek, i przekazuje wkładowi ten sam `{ quoteRequestId }`,
+a także `baseQuoteRequestId` dla oferty opartej na innej, którą czytający może otworzyć, oraz
+`quoteRequestVersion`: wersję zapytania widoczną na ekranie, która rośnie przy każdym jego zapisie,
+więc wkład wie, kiedy ponownie odczytać to, co z zapytania wynika. Każdy wkład jest
 sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy, gdy coś go wypełnia, więc gdy
 nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez strefy. Moduły CRM, Projekty
 i Zadania wnoszą tu szansę, z którą zapytanie ofertowe jest powiązane, jego projekt i zadania;

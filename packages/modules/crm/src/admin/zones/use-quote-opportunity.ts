@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpportunityDetail, QuoteLedPairing } from '@endora-commerce/contracts';
 import { crmApi } from '../api.js';
-import { pairedOpportunityId, readQuotePairing, useQuotePairingScope } from './quote-pairing.js';
+import { forgetQuotePairings, pairedOpportunityId, readQuotePairing, useQuotePairingScope } from './quote-pairing.js';
 
 /**
  * `specs/209-quote-led-crm/` T061, T063 — the quote's own Opportunity, read for a CRM surface on
@@ -26,7 +26,30 @@ export interface QuoteOpportunity {
   readonly accept: (next: OpportunityDetail) => void;
 }
 
-export function useQuoteOpportunity(quoteRequestId: string): QuoteOpportunity {
+/**
+ * When the Opportunity is read again after the quote changed, in milliseconds. CRM moves it in
+ * subscribers of the quote's events, which the quote's own answer does not wait for: the first read
+ * usually has it, the later ones catch a slower server.
+ */
+export const FOLLOW_QUOTE_DELAYS_MS: readonly number[] = [300, 1_500, 4_000];
+
+/**
+ * Whether `next` says something new of what the quote sets. The version alone does not tell: a
+ * recalculated value leaves it as it was. An unchanged answer is dropped, so what an operator is
+ * editing in the panel is not disturbed, and so is one older than what is shown.
+ */
+function followed(shown: OpportunityDetail, next: OpportunityDetail): boolean {
+  if (next.version < shown.version) return false;
+  return (
+    next.version !== shown.version ||
+    next.status.code !== shown.status.code ||
+    next.value !== shown.value ||
+    next.assignee?.id !== shown.assignee?.id
+  );
+}
+
+/** `quoteRequestVersion`: the quote's version on screen; when it changes, the Opportunity follows. */
+export function useQuoteOpportunity(quoteRequestId: string, quoteRequestVersion?: number): QuoteOpportunity {
   useQuotePairingScope();
   const [state, setState] = useState<QuoteOpportunityState>({ phase: 'loading' });
   const sequence = useRef(0);
@@ -58,7 +81,56 @@ export function useQuoteOpportunity(quoteRequestId: string): QuoteOpportunity {
     };
   }, [reload]);
 
+  /**
+   * Read again without leaving the screen: what is shown stays until a newer Opportunity arrives,
+   * and stays when the read fails — the panel is as it was, not broken.
+   */
+  const follow = useCallback(async (opportunityId: string): Promise<void> => {
+    const current = sequence.current;
+    try {
+      const next = await crmApi.getOpportunity(opportunityId);
+      if (current !== sequence.current) return;
+      setState((previous) =>
+        previous.phase === 'ready' &&
+        previous.opportunity.id === next.id &&
+        followed(previous.opportunity, next)
+          ? { ...previous, opportunity: next }
+          : previous,
+      );
+    } catch (failure) {
+      console.error('[crm] the quote page could not read its Opportunity again', { opportunityId, failure });
+    }
+  }, []);
+
+  const shown = useRef(state);
+  shown.current = state;
+  const loading = state.phase === 'loading';
+  const seen = useRef({ quoteRequestId, quoteRequestVersion });
+  useEffect(() => {
+    if (seen.current.quoteRequestId !== quoteRequestId) {
+      seen.current = { quoteRequestId, quoteRequestVersion };
+      return undefined;
+    }
+    // A change during the first read is followed after it: that read may have been too early.
+    if (loading || seen.current.quoteRequestVersion === quoteRequestVersion) return undefined;
+    seen.current = { quoteRequestId, quoteRequestVersion };
+    const readAgain = (): void => {
+      const now = shown.current;
+      if (now.phase === 'ready') {
+        void follow(now.opportunity.id);
+        return;
+      }
+      // The page shares its last pairing answer for a few seconds: asked again, not repeated.
+      forgetQuotePairings();
+      void reload();
+    };
+    const timers = FOLLOW_QUOTE_DELAYS_MS.map((delay) => setTimeout(readAgain, delay));
+    return (): void => timers.forEach(clearTimeout);
+  }, [quoteRequestId, quoteRequestVersion, loading, follow, reload]);
+
   const accept = useCallback((next: OpportunityDetail): void => {
+    // A read under way was asked before this write: its older answer must not replace it.
+    sequence.current += 1;
     setState((previous) => (previous.phase === 'ready' ? { ...previous, opportunity: next } : previous));
   }, []);
 

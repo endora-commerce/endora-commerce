@@ -8,6 +8,7 @@ import { crmApi } from '../api.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
 import { AssigneeName } from './AssigneeName.js';
 import { OpportunityLink } from './OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 
 /**
  * The Opportunity a document belongs to, shown on that document's own screen
@@ -110,7 +111,7 @@ export function LinkedOpportunityPanel(props: LinkedOpportunityPanelProps): Reac
           <p>
             {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
             <OpportunityLink opportunity={opportunity} label={opportunity.number} />{' '}
-            <span>{opportunity.title}</span>
+            <span>{opportunityTitleBesideLink(opportunity)}</span>
           </p>
           {/* One fact under another: the panel is a section of a 20rem sidebar (#1452). */}
           <dl className="grid gap-y-3">
