@@ -636,6 +636,49 @@ describe('ERP stock synchronisation (spec 219)', () => {
       expect((await allocation(known.itemId))!.released_at).toBeNull();
     });
 
+    // Issue #3841 — a sent order's pieces left the stock when it was sent; the run neither releases
+    // that allocation nor takes its `reserved` off again, and records that it synchronises the warehouse.
+    it('skips an allocation a sent order consumed, and registers its source system for the warehouse', async () => {
+      const system = `erp_${randomUUID().slice(0, 6)}`;
+      const sent = await place(3);
+      const snapshotAt = new Date(nextSnapshot());
+      await sql(
+        `insert into "order_external_references" ("id", "organization_id", "order_id", "system", "state", "created_at", "updated_at")
+         select gen_random_uuid(), "organization_id", "id", ?, 'synced', ?, ? from "orders" where "id" = ?`,
+        [system, new Date(snapshotAt.getTime() - 60_000), new Date(snapshotAt.getTime() - 60_000), sent.orderId],
+      );
+      expect(await sql(`select 1 from "stock_sync_sources" where "source_system" = ?`, [system])).toEqual([]);
+      for (const to of ['on_hold', 'shipment_sent']) {
+        const moved = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/orders/${sent.orderId}/status`,
+          payload: { to },
+          cookies: ADMIN,
+        });
+        expect(moved.statusCode, moved.body).toBe(200);
+      }
+      // No run of this system has covered the warehouse yet, so the order was taken off when sent.
+      const consumed = await sql<{ consumed_at: Date | null; released_at: Date | null }>(
+        `select "consumed_at", "released_at" from "stock_allocations" where "order_item_id" = ?`,
+        [sent.itemId],
+      );
+      expect(consumed[0]!.consumed_at).not.toBeNull();
+      const reservedBefore = (await level(SEED_PRODUCT_101_ID, DEFAULT_WAREHOUSE_ID))!.reserved;
+
+      const res = await call('POST', BASE, { snapshotAt: snapshotAt.toISOString(), sourceSystem: system });
+      expect(res.statusCode, res.body).toBe(201);
+      const syncId = (res.json() as { data: { syncId: string } }).data.syncId;
+      const sku = (await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SEED_PRODUCT_101_ID]))[0]!.sku;
+      await batch(syncId, 1, [{ sku, quantity: 500 }]);
+      const summary = await completed(syncId, 1);
+
+      expect(summary.counts.releasedAllocations).toBe(0);
+      expect((await level(SEED_PRODUCT_101_ID, DEFAULT_WAREHOUSE_ID))!.reserved).toBe(reservedBefore);
+      expect(
+        await sql<{ warehouse_id: string }>(`select "warehouse_id" from "stock_sync_sources" where "source_system" = ?`, [system]),
+      ).toEqual([{ warehouse_id: DEFAULT_WAREHOUSE_ID }]);
+    });
+
     it('serialises with a placement running at the same time: both land, neither overwrites the other', async () => {
       const sku = (await sql<{ sku: string }>(`select "sku" from "products" where "id" = ?`, [SEED_PRODUCT_101_ID]))[0]!.sku;
       const reservedBefore = (await level(SEED_PRODUCT_101_ID, DEFAULT_WAREHOUSE_ID))!.reserved;
