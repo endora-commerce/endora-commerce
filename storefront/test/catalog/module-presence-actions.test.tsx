@@ -34,6 +34,8 @@ function presenceWithout(...absent: string[]): ModulePresenceSet {
 let modules: ModulePresenceSet = presenceWithout();
 let oneClick: { enabled: boolean; reason?: string | null } = { enabled: true };
 let oneClickCalls = 0;
+let personal = false;
+let stock: { isOutOfStock: boolean; showNotifyButton: boolean } | null = null;
 let currency: string | undefined;
 let product: Record<string, unknown> = {};
 
@@ -81,7 +83,7 @@ vi.mock('../../lib/api/account', () => ({
         'carts.order_without_approval',
       ],
     },
-    organization: { name: 'Acme', canTransact: true, status: 'active', moderationMessage: null, isPersonal: false },
+    organization: { name: 'Acme', canTransact: true, status: 'active', moderationMessage: null, isPersonal: personal },
     impersonation: null,
   }),
 }));
@@ -93,7 +95,7 @@ vi.mock('../../app/(catalog)/p/[slug]/resolution', () => ({
 vi.mock('../../lib/api/rfq', () => ({
   getStorefrontQuoteRequestSettings: async () => ({ showAddToQuoteOnPdp: true }),
 }));
-vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => null }));
+vi.mock('../../lib/api/inventory', () => ({ getStorefrontProductStock: async () => stock }));
 vi.mock('../../lib/api/pricing', () => ({
   PRICING_UNAVAILABLE: 'pricing-unavailable',
   getResolvedPrice: async () => 'pricing-unavailable',
@@ -176,6 +178,8 @@ beforeEach(() => {
   modules = presenceWithout();
   oneClick = { enabled: true };
   oneClickCalls = 0;
+  personal = false;
+  stock = null;
   currency = undefined;
   product = simpleProduct();
 });
@@ -293,6 +297,37 @@ function card(presence = ALL_PRESENT, overrides: Partial<ProductSummary> = {}, r
     />,
   );
 }
+
+describe('product page — the one-click button by who buys (issue #3803)', () => {
+  it('names the duty to pay for a private customer and keeps its text for a company', async () => {
+    const dutyToPay = en('commerce.order.withDutyToPay');
+    const company = await pdp();
+    expect(company).toContain(`>${ONE_CLICK}<`);
+    expect(company).not.toContain(dutyToPay);
+    expect(company).not.toContain('one-click-note');
+    personal = true;
+    const out = await pdp();
+    expect(out).toContain(`>${dutyToPay}<`);
+    expect(out).not.toContain(ONE_CLICK);
+    // It orders without another page in between, and the button says so.
+    expect(out).toMatch(new RegExp(`<button[^>]*aria-describedby="one-click-note"[^>]*>${dutyToPay}<`));
+    expect(out).toMatch(new RegExp(`<p id="one-click-note"[^>]*>${en('commerce.pdp.oneClickNote')}</p>`));
+  });
+});
+
+describe('product page — one-click buying of a sold-out product (issue #3810)', () => {
+  it('is not offered, as adding to the cart is not', async () => {
+    stock = { isOutOfStock: true, showNotifyButton: true };
+    const out = await pdp();
+    expect(out).not.toContain(ONE_CLICK);
+    expect(out).not.toContain(ADD_TO_CART);
+  });
+
+  it('stays where the product can be backordered', async () => {
+    stock = { isOutOfStock: true, showNotifyButton: false };
+    expect(await pdp()).toContain(ONE_CLICK);
+  });
+});
 
 // Issue #359 — one-click buying switched on for the channel, but the buyer has
 // not set (or no longer has) all four defaults: a short hint linking to the

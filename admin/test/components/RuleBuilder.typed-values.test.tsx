@@ -262,4 +262,17 @@ describe('RuleBuilder: leaving a field', () => {
     expect(screen.getByText('Enter a number, such as 500.50.')).toBeInTheDocument();
     expect(onInvalidChange).toHaveBeenLastCalledWith(true);
   });
+
+  it('leaves a condition just added unmarked until the field was left', async () => {
+    const onInvalidChange = vi.fn();
+    mount(attribute('gte'), { ...LENGTH, onInvalidChange });
+    const field = screen.getByRole('textbox', { name: 'Value' });
+    expect(onInvalidChange).toHaveBeenLastCalledWith(true);
+    expect(field).not.toHaveAttribute('aria-invalid');
+    expect(screen.queryByText(/Enter a number/)).toBeNull();
+    await userEvent.click(field);
+    await userEvent.tab();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Enter a number, such as 500.50.')).toBeInTheDocument();
+  });
 });

@@ -395,7 +395,14 @@ export type SeoMeta = z.infer<typeof seoMetaSchema>;
  * this `*Inline` alias exists only to avoid a circular import.
  */
 /** One language's Page Builder document. Opaque beyond being a JSON object. */
-const pageBuilderTreeSchema = z.record(z.string(), z.unknown());
+const pageBuilderTreeSchema = z
+  .record(z.string(), z.unknown())
+  .describe('The Page Builder document of one language, as the Page Builder writes it.');
+
+/** The attribute values a write sends: by attribute key, judged against the attributes on write. */
+const attributeValuesInputSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Attribute values by attribute key, each of the type its attribute states.');
 
 /**
  * Feature 172 — one content attribute as the product page renders it: the
@@ -830,7 +837,7 @@ const baseProductRequestObject = z.object({
   /** Feature 174 (FR-014) — the Global description; `null` = none. */
   description: z.string().max(PRODUCT_DESCRIPTION_MAX).nullable(),
   categoryIds: z.array(uuidSchema),
-  attributeValues: z.record(z.string(), z.unknown()),
+  attributeValues: attributeValuesInputSchema,
   stockMode: stockModeSchema.optional(),
   visibility: productVisibilitySchema,
   // Feature 022 — accepted by the single-product PATCH and the bulk
@@ -1124,7 +1131,7 @@ const bulkUpdateFieldsObject = z.object({
   // Feature 022 — assign (or clear, with null) the Attribute Set on every
   // selected product.
   attributeSetId: uuidSchema.nullable().optional(),
-  attributeValues: z.record(z.string(), z.unknown()).optional(),
+  attributeValues: attributeValuesInputSchema.optional(),
   /** Feature 155 — set (or unset) the returnable flag on every selected product. */
   returnable: z.boolean().optional(),
   /**
@@ -1391,7 +1398,7 @@ export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsRe
 
 export const createVariantRequestSchema = z.object({
   sku: z.string().min(1).max(255),
-  variantAttributeValues: z.record(z.string(), z.unknown()),
+  variantAttributeValues: attributeValuesInputSchema,
   stockLevel: z.number().int().nonnegative().optional(),
 });
 export type CreateVariantRequest = z.infer<typeof createVariantRequestSchema>;
@@ -1701,7 +1708,7 @@ export const updateCategoryRequestSchema = z
     /** Feature 013 / US5 — Library Asset rendered as the category's main image. */
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
-    customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    customFieldValues: customFieldValuesSchema.optional(),
     /**
      * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
      * no key row changes; listed entries are applied, the others are left as they are.

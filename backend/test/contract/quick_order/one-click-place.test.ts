@@ -7,6 +7,7 @@ import {
 } from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
+  createMinimumPackagingUnit,
   createMinimumProduct,
   minimumFixtureRun,
   setProductMinimum,
@@ -544,6 +545,30 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
       } finally {
         await setProductMinimum(h.em(), SEED_PRODUCT_101_ID, previous);
       }
+    });
+
+    it('orders packaging units, and refuses fewer than the unit allows (issue #3810)', async () => {
+      const unit = await createMinimumPackagingUnit(h.em(), { productId: K.id, name: 'Carton', baseQuantity: 4, minOrderUnits: 2 });
+      const post = (quantity: number) =>
+        h.app.inject({
+          method: 'POST',
+          url: '/api/v1/quick-order/one-click',
+          cookies: COOKIE,
+          payload: { productId: K.id, packagingUnitId: unit, quantity },
+        });
+      const before = await orderCount();
+      const refused = await post(1);
+      expect(refused.statusCode, refused.body).toBe(422);
+      expect((refused.json() as { error: { code: string } }).error.code).toBe(
+        ERROR_CODES.PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY,
+      );
+      expect(await orderCount()).toBe(before);
+
+      const res = await post(3);
+      expect(res.statusCode, res.body).toBe(201);
+      const orderId = (res.json() as { data: { order: { id: string } } }).data.order.id;
+      const items = await h.em().find(OrderItem, { orderId });
+      expect(items.map((i) => [i.productId, i.quantity])).toEqual([[K.id, 12]]);
     });
 
     it('US4 #2 — one-click with an explicit 5 is refused by the add path', async () => {

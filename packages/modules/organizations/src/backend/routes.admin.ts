@@ -459,7 +459,7 @@ export async function registerOrganizationsAdminRoutes(
 
   app.get(
     '/api/v1/admin/organizations',
-    { preHandler: customersRead },
+    { preHandler: customersRead, config: { request: { query: listQuerySchema } } },
     async (request): Promise<AdminOrganizationListResponse> => {
       const query = listQuerySchema.parse(request.query);
       const em = emFactory();
@@ -557,7 +557,7 @@ export async function registerOrganizationsAdminRoutes(
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/organizations/:id',
-    { preHandler: [customersRead, organizationOrArchivedInReach] },
+    { preHandler: [customersRead, organizationOrArchivedInReach], config: { request: { query: ExtensionsQuerySchema } } },
     async (request): Promise<{ data: AdminOrganizationDetail }> => {
       const { extensions } = ExtensionsQuerySchema.parse(request.query);
       const em = emFactory();

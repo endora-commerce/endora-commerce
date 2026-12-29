@@ -237,7 +237,7 @@ export async function getOneClickEligibility(
  */
 export async function placeOneClickOrder(
   sessionCookie: string,
-  input: { productId: string; variantId?: string | null; quantity?: number },
+  input: { productId: string; variantId?: string | null; quantity: number; packagingUnitId?: string },
   ctx: RequestContext,
 ): Promise<QuickOrderOneClickResult> {
   const res = await apiMutate<QuickOrderOneClickResult>({
@@ -246,7 +246,8 @@ export async function placeOneClickOrder(
     body: {
       productId: input.productId,
       ...(input.variantId ? { variantId: input.variantId } : {}),
-      ...(input.quantity ? { quantity: input.quantity } : {}),
+      quantity: input.quantity,
+      ...(input.packagingUnitId ? { packagingUnitId: input.packagingUnitId } : {}),
     },
     sessionCookie,
     ctx,
