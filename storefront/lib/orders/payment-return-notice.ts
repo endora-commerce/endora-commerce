@@ -40,6 +40,11 @@ const NOTICES: Record<string, MessageKey> = {
  */
 const STILL_UNSETTLED = new Set(['awaiting_payment', 'failed']);
 
+/** Issue #3822 — the buyer is back from the gateway and the payment is in: the page says that it is paid. */
+export function paymentJustReceived(marker: string | undefined, paymentStatus: string): boolean {
+  return marker === 'returned' && paymentStatus === 'paid';
+}
+
 export function resolvePaymentReturnNotice(
   marker: string | undefined,
   paymentStatus: string,

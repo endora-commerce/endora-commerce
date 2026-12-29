@@ -3,7 +3,8 @@ import type { CustomerRelatedPayerLink, RelatedPayerIncomingRequest, RelatedPaye
 import { tForLocale, type MessageKey } from '../../lib/i18n/messages';
 import { codeLabel } from '../../lib/account/labels';
 import { defineUrlErrors } from '../../lib/url-errors';
-import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
+import { can, isAdministrator } from '../../lib/organization-permissions';
+import { isCompanyOrganization, type OrganizationAreaSession } from '../../lib/account/organization-area';
 import { RejectPayerRequestButton } from './RejectPayerRequestButton';
 import { TableScroll } from '../TableScroll';
 import { formatDay } from '../../lib/i18n/moment';
@@ -21,7 +22,7 @@ const MANAGE = 'related_payers.manage';
 const APPROVE = 'related_payers.approve';
 const ORDER_WITH_PAYER = 'related_payers.order_with_payer';
 
-type Me = { customerAccount: OrganizationPermissionSession; organization: unknown } | null;
+type Me = OrganizationAreaSession | null;
 type FormAction = (formData: FormData) => Promise<void>;
 
 const ROW_ACTION_CLASS = 'btn btn--outline btn--sm min-h-touch';
@@ -52,9 +53,9 @@ export function payerSections(me: Me): PayerSections {
   };
 }
 
-/** Whether the account offers **Payers**: the module present (FR-101) and any section to show. */
+/** Whether the account offers **Payers**: a company, the module present (FR-101) and any section to show. */
 export function showsPayers(me: Me, modules: { isPresent(id: string): boolean }): boolean {
-  if (!me?.organization || !modules.isPresent('related_payers')) return false;
+  if (!me || !isCompanyOrganization(me.organization) || !modules.isPresent('related_payers')) return false;
   return Object.values(payerSections(me)).some(Boolean);
 }
 

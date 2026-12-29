@@ -11,8 +11,8 @@ import { defaultHeaderTree } from './default-header.js';
 import { LAYOUT_TEXT_KEYS, type EmailLayoutTexts } from './layout-texts.js';
 
 /** Issue #3076 — the shared layout speaks the e-mail's language, and says nothing for a logo it cannot name. */
-const ENGLISH = 'You are receiving this email because of activity related to your account.';
-const POLISH = 'Otrzymujesz tę wiadomość w związku z aktywnością na Twoim koncie.';
+const ENGLISH = 'This is an automatic message from our store.';
+const POLISH = 'To automatyczna wiadomość z naszego sklepu.';
 
 const both = (tree: PuckDataTree, language?: string, layoutTexts?: EmailLayoutTexts): string[] => {
   const options = { ...(language ? { language } : {}), ...(layoutTexts ? { layoutTexts } : {}) };
@@ -40,6 +40,25 @@ describe('the default footer', () => {
       // The link is dropped with the variable, whatever its label (issue #520).
       expect(out).toContain('{{if unsubscribeUrl}}');
     }
+  });
+
+  describe('stored by a shop set up before 0.118.0 (#3822)', () => {
+    const former =
+      'You are receiving this email because of activity related to your account.\n' +
+      '<a href="{{var unsubscribeUrl}}">Unsubscribe</a>';
+    const stored = withProps(defaultFooterTree(), 'transactional_emails.EmailFooterLegal', { text: former });
+
+    it.each([
+      ['pl-PL', 'HTML', renderEmailHtml, POLISH, 'Wypisz się'],
+      ['pl-PL', 'plain text', renderEmailText, POLISH, 'Wypisz się'],
+      ['en-US', 'HTML', renderEmailHtml, ENGLISH, 'Unsubscribe'],
+      ['en-US', 'plain text', renderEmailText, ENGLISH, 'Unsubscribe'],
+    ] as const)('reads as the new default (%s, %s)', (language, _part, render, reason, unsubscribe) => {
+      const out = render(stored, { language });
+      expect(out).toContain(reason);
+      expect(out).toContain(unsubscribe);
+      expect(out).not.toContain('You are receiving');
+    });
   });
 
   it('takes the texts the caller resolved, one at a time', () => {

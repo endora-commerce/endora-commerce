@@ -88,6 +88,11 @@ describe('the account entry (FR-070, FR-101)', () => {
   const present = { isPresent: () => true };
   const absent = { isPresent: (id: string) => id !== 'related_payers' };
 
+  it('is not shown to a private person, who pays for nobody (#3822)', () => {
+    const personal = { ...me([], 'administrator'), organization: { isPersonal: true } };
+    expect(showsPaidOrders(personal as never, present)).toBe(false);
+  });
+
   it('is shown to a holder of view_paid_orders while the module is present', () => {
     expect(showsPaidOrders(me(['related_payers.view_paid_orders']) as never, present)).toBe(true);
     expect(showsPaidOrders(me([], 'administrator') as never, present)).toBe(true);

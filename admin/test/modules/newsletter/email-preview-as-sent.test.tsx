@@ -90,7 +90,7 @@ it('a block of its own gets no added line, which belongs to the e-mail around it
 
 it('a transactional preview keeps the reason of its own, and gets no added line', () => {
   const html = buildPreviewHtml(CAMPAIGNS['the default footer block'] as never, [], '', {}, EMBEDS, 'en-US', {}, 'email');
-  expect(textOf(html)).toContain('because of activity related to your account');
+  expect(textOf(html)).toContain('This is an automatic message from our store.');
   expect(textOf(buildPreviewHtml(CAMPAIGNS['no footer'] as never, [], '', {}, EMBEDS, 'en-US', {}, 'email'))).toBe(
     'New drills are here',
   );

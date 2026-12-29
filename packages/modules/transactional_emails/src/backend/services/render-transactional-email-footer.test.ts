@@ -43,11 +43,11 @@ describe('the default footer in a transactional e-mail (#520)', () => {
   for (const [label, content] of Object.entries(layouts)) {
     it(`renders no Unsubscribe link and no raw HTML in text, laid out by ${label}`, () => {
       const out = renderTransactionalEmail({ ...base, content });
-      expect(out.html).toContain('You are receiving this email because of activity related to your account.');
+      expect(out.html).toContain('This is an automatic message from our store.');
       expect(out.html).not.toContain('Unsubscribe');
       expect(out.html).not.toMatch(/href\s*=\s*["']\s*["']/);
       expect(out.text).toContain('Hello Ada');
-      expect(out.text).toContain('You are receiving this email because of activity related to your account.');
+      expect(out.text).toContain('This is an automatic message from our store.');
       expect(out.text).not.toContain('Unsubscribe');
       expect(out.text).not.toMatch(/<[a-z/]/i);
     });
