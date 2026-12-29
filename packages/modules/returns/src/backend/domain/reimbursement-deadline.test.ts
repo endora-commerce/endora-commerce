@@ -43,6 +43,12 @@ describe('the deadline to reimburse a withdrawal (#905)', () => {
     expect(stateOf({ ...early, reimbursementDueAt: inDays(-1) })).toBe('overdue');
   });
 
+  it('is none while nothing is owed, and leaves a settled or closed case as it is', () => {
+    expect(stateOf({ nothingOwed: true })).toBeNull();
+    expect(stateOf({ nothingOwed: true, goodsReceivedAt: null, reimbursementDueAt: inDays(-1) })).toBeNull();
+    expect(stateOf({ nothingOwed: true, resolutionType: 'refund' })).toBe(stateOf({ resolutionType: 'refund' }));
+  });
+
   it('warns three days before the due date, and says when it passed', () => {
     expect(stateOf({ reimbursementDueAt: new Date(inDays(3).getTime() + 1) })).toBe('on_track');
     expect(stateOf({ reimbursementDueAt: inDays(3) })).toBe('due_soon');

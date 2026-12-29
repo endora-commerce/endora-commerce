@@ -96,6 +96,14 @@ beforeEach(() => {
 });
 
 describe('ReturnDetail — the refund deadline of a consumer withdrawal (#905)', () => {
+  it('says that nothing is owed while no payment is recorded, and offers nothing to do about a deadline', async () => {
+    await render({ state: null, nothingOwed: true });
+    const said = await screen.findByText(/No payment is recorded for this order, so no refund is due now/);
+    const card = said.closest<HTMLElement>('[data-reimbursement-card]')!;
+    expect(within(card).queryByRole('button')).toBeNull();
+    expect(within(card).queryByRole('alert')).toBeNull();
+  });
+
   it('says by when, and what it waits for', async () => {
     await render({ state: 'awaiting_goods' });
     expect(screen.getByText(/The consumer has to be refunded by .*You may withhold the refund/)).toBeTruthy();

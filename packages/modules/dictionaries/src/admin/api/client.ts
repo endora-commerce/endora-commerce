@@ -9,6 +9,7 @@ import type {
   DictionaryLanguagesPageResponse,
   DictionaryLanguage,
   DictionaryOrphanReportResponse,
+  DictionaryTranslatedLanguagesResponse,
   DictionaryTranslation,
   DictionaryTranslationListResponse,
   DictionaryEntryType,
@@ -117,6 +118,10 @@ export const dictionaryClient = {
     entryCode: string,
   ): Promise<DictionaryTranslationListResponse> {
     return apiClient.get(`${BASE}/translations/${enc(entryType)}/${enc(entryCode)}`);
+  },
+  /** The languages each entry of a type is translated into — one request for a whole list. */
+  listTranslatedLanguages(entryType: DictionaryEntryType): Promise<DictionaryTranslatedLanguagesResponse> {
+    return apiClient.get(`${BASE}/translations/${enc(entryType)}`);
   },
   upsertTranslation(
     entryType: DictionaryEntryType,

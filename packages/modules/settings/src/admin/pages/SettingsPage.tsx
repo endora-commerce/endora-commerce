@@ -421,7 +421,11 @@ export function SettingsPage(): ReactNode {
       });
     }
 
-    setConflicts((prev) => ({ ...prev, ...newConflicts }));
+    // A value that is saved now no longer carries what an earlier save said about it.
+    setConflicts((prev) => ({
+      ...Object.fromEntries(Object.entries(prev).filter(([code]) => !savedCodes.has(code))),
+      ...newConflicts,
+    }));
     if (savedCodes.size > 0) {
       // What an accepted confirmation set in motion, in the owner's words
       // (`settingLabels.<code>.confirmed.<token>`): one line, with no count —

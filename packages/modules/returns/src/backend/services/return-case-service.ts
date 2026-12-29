@@ -47,25 +47,40 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
-import { caseLinesOf, dayIn, reasonLabelsOf, type CaseLinesSummary } from './case-lines.js';
+import { caseLinesOf, dayIn, loweredByComplaints, reasonLabelsOf, refundLoweredOf, type CaseLinesSummary } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { creditDebtOf } from '../domain/credit-debt.js';
-import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
+import {
+  RETURN_STATUS_AUTHORIZED,
+  RETURN_STATUS_CANCELLED,
+  RETURN_STATUS_RECEIVED,
+  resolveReturnStatusName,
+  type ReturnStatusGraph,
+} from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { nothingIsOwed, nothingIsOwedFor } from './money-owed.js';
 import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
-import { isWithinStatutoryPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
+import { isWithinStatutoryPeriod, longerShopPeriodEnd, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
 import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
-import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
+import {
+  caseCharges,
+  caseDefaults,
+  liveItems,
+  loadOrderCases,
+  takenFromWithdrawal,
+  withdrawalUnits,
+  type OrderCaseItem,
+} from './default-refund-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { ReturnTransitionService } from './return-transition-service.js';
 import { WITHDRAWAL_AFTER_MOVE_SCOPE_REASON, type ReturnCaseScope, type ReturnCustomerContext } from './return-case-scope.js';
@@ -386,26 +401,35 @@ export class ReturnCaseService {
       return [{
         returnCaseId: rc.id,
         reference: caseReference(rc),
-        statusLabel: labelOf(graph, rc.statusCode, language),
+        statusLabel: buyerLabelOf(graph, rc, language),
         submittedAt: statement.submittedAt.toISOString(),
       }];
     });
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, consumed, refundDetails, account] = await Promise.all([
+    const [facts, history, refundDetails, account] = await Promise.all([
       this.withdrawalFacts(order, ctx),
-      this.consumedQuantities(order.id),
+      loadOrderCases(this.deps.emFactory(), order.id),
       this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
     ]);
-    const lines = returnableLines(ctx, consumed);
+    const units = withdrawalUnits(ctx, history);
+    const lines = returnableLines(ctx, takenFromWithdrawal(ctx, units)).map((line) => {
+      const { underComplaint, refundedInFull } = units.get(line.orderItemId)!;
+      return {
+        ...line,
+        ...(underComplaint > 0 ? { underComplaintQty: underComplaint } : {}),
+        ...(refundedInFull > 0 ? { refundedQty: refundedInFull } : {}),
+      };
+    });
     const reason = withdrawalRefusal(facts, this.now()) ?? (wholeOrderLines(lines).length === 0 ? 'nothing_to_withdraw' : null);
     return {
       available: reason === null,
       ...(reason === null ? {} : { reason }),
       periodStartsAt: facts.period.startsAt?.toISOString() ?? null,
       periodEndsAt: facts.period.endsAt?.toISOString() ?? null,
+      shopPeriodEndsAt: longerShopPeriodEnd(facts.period)?.toISOString() ?? null,
       availableUntil: facts.period.availableUntil?.toISOString() ?? null,
       timeZone: await this.deps.resolveTimeZone(ctx.salesChannelId),
       prefill: {
@@ -638,11 +662,15 @@ export class ReturnCaseService {
         // transaction-scoped advisory lock keyed by the order, read once.
         await em.execute('select pg_advisory_xact_lock(hashtext(?))', [returnCaseOrderLockKey(input.orderId)]);
         const history = await loadOrderCases(em, input.orderId);
-        const consumed = consumedFrom(liveItems(history));
         const now = this.now();
-        const lines = returnableLines(ctx, consumed);
         // Issue #905 (design §2) — fixed now, when the law fixes it.
         const consumerWithdrawal = isConsumerWithdrawal(input.kind, facts, now);
+        // A withdrawal may name again a unit whose complaint ended with a refusal, a replacement, a
+        // repair or a price reduction; for any other case a unit of a live case is taken.
+        const units = consumerWithdrawal || input.withdrawal ? withdrawalUnits(ctx, history) : null;
+        const consumed = units ? takenFromWithdrawal(ctx, units) : consumedFrom(liveItems(history));
+        const lines = returnableLines(ctx, consumed);
+        const complaintOpen = units !== null && [...units.values()].some((u) => u.underComplaint > 0);
         const stated = consumerWithdrawal ? statedBy : null;
         let notIncluded: ReturnType<typeof notIncludedLines> = [];
         if (input.withdrawal) {
@@ -746,6 +774,7 @@ export class ReturnCaseService {
           history,
           basis: 'provisional',
           kind: input.kind,
+          consumerWithdrawal,
           current,
           isPersonal: (await this.deps.isConsumersOrder?.(ctx)) ?? false,
           withinWindow: isWithinWithdrawalWindow({
@@ -776,6 +805,7 @@ export class ReturnCaseService {
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
           goodsNotExpected: consumerWithdrawal && (await goodsNeverSent(this.deps.goods, input.orderId, ctx)),
+          nothingOwed: consumerWithdrawal && (await nothingIsOwed(em, input.orderId, ctx)),
           reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
@@ -797,20 +827,21 @@ export class ReturnCaseService {
           history,
           basis: 'provisional',
           kind: input.kind,
+          consumerWithdrawal,
           current,
         });
         // In request order: an attachment's `line` indexes into it.
         const itemIds: string[] = [];
         for (const [index, line] of input.lines.entries()) {
           const ctxLine = byOrderItem.get(line.orderItemId)!;
-          const { refund: defaultRefund, discount: defaultDiscount, effective } = defaults[index]!;
+          const { refund: defaultRefund, discount: defaultDiscount, proposed } = defaults[index]!;
           // Owner ruling R1 (feature 155, FR-020) — a complaint may name a line that
           // was not returnable at purchase, but nothing refunds it by default: its
           // approved amount starts at 0 for the operator to set. Otherwise the
           // figure shown is the effective default, bounded by the line ceiling
           // (architect's ruling on PR #937); the stored default stays the goods'
           // value, the next case's telescoping `earlier`.
-          const approvedRefund = isLineReturnable(ctxLine.returnableAtPurchase) ? effective : '0.00';
+          const approvedRefund = isLineReturnable(ctxLine.returnableAtPurchase) ? proposed : '0.00';
           const item = em.create(ReturnCaseItem, {
             returnCaseId: rc.id,
             orderItemId: line.orderItemId,
@@ -849,8 +880,8 @@ export class ReturnCaseService {
                 consumerName: stated.consumerName,
                 confirmationEmail: stated.confirmationEmail,
                 orderNumber: order.businessId,
-                // A whole order of which something cannot be returned is the lines that can.
-                scope: (notIncluded.length > 0 ? 'lines' : input.withdrawal?.scope) ?? scopeOf(input.lines, lines),
+                // A whole order of which something cannot be returned, or is in an open complaint, is the lines named.
+                scope: (notIncluded.length > 0 || complaintOpen ? 'lines' : input.withdrawal?.scope) ?? scopeOf(input.lines, lines),
                 lines: input.lines.map((line) => ({
                   orderItemId: line.orderItemId,
                   productName: byOrderItem.get(line.orderItemId)!.name,
@@ -1257,7 +1288,7 @@ export class ReturnCaseService {
     );
     const graph = await this.deps.graphService.loadGraph();
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
-    return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id), graph.isTerminal(rc.statusCode)));
+    return cases.map((rc) => this.toSummary(rc, buyerLabelOf(graph, rc, language), lines.get(rc.id), graph.isTerminal(rc.statusCode)));
   }
 
   /**
@@ -1391,6 +1422,7 @@ export class ReturnCaseService {
     statusLabel: string,
     lines: CaseLinesSummary | undefined,
     closed: boolean,
+    nothingOwed?: boolean,
   ): ReturnCaseSummary {
     return {
       id: rc.id,
@@ -1406,7 +1438,7 @@ export class ReturnCaseService {
       // `returns.view_organization` lists colleagues' cases too.
       customerAccountId: rc.customerAccountId ?? null,
       reference: caseReference(rc),
-      ...summaryExtras(rc, lines, closed),
+      ...summaryExtras(rc, lines, closed, nothingOwed),
     };
   }
 
@@ -1447,13 +1479,21 @@ export class ReturnCaseService {
       em.findOne(Refund, { returnCaseId: id }),
     ]);
     const reasonLabels = opts.customerView ? await reasonLabelsOf(em, items, opts.language ?? 'en') : new Map<string, string>();
+    const byComplaints = opts.customerView ? await loweredByComplaints(em, rc, items) : null;
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
+    // As it is now: the column is judged again only every hour.
+    const nothingOwed = rc.consumerWithdrawal === true && !rc.resolutionType && (await nothingIsOwedFor(em, rc, this.deps.orderContext));
     const reimbursement = opts.customerView
       ? null
       : await reimbursementDetailOf(
           rc,
-          { payoutPending: isPayoutPending(refund), closed: graph.isTerminal(rc.statusCode), now: this.now() },
+          {
+            payoutPending: isPayoutPending(refund),
+            closed: graph.isTerminal(rc.statusCode),
+            now: this.now(),
+            nothingOwed,
+          },
           this.deps.adminUsers,
         );
     const withdrawalMark = opts.customerView ? null : await withdrawalMarkOf(rc, this.deps.resolveTimeZone, this.deps.adminUsers);
@@ -1481,11 +1521,12 @@ export class ReturnCaseService {
     const statement =
       rc.consumerWithdrawal === true ? await em.findOne(ReturnWithdrawalStatement, { returnCaseId: id }) : null;
     return {
-      ...this.toSummary(rc, labelOf(graph, rc.statusCode, opts.language), {
+      ...this.toSummary(rc, opts.customerView ? buyerLabelOf(graph, rc, opts.language) : labelOf(graph, rc.statusCode, opts.language), {
         productLabel: items[0]?.productName ?? '',
         lineCount: items.length,
         approvedRefund: items.reduce((sum, it) => sum + Number(it.approvedRefundAmount), 0),
-      }, graph.isTerminal(rc.statusCode)),
+        ...refundLoweredOf(refund),
+      }, graph.isTerminal(rc.statusCode), nothingOwed),
       salesChannelId: rc.salesChannelId,
       customerAccountId: rc.customerAccountId ?? null,
       organizationId: rc.organizationId ?? null,
@@ -1521,6 +1562,7 @@ export class ReturnCaseService {
               },
             }
           : {}),
+        ...(byComplaints?.has(it.id) ? { earlierComplaints: byComplaints.get(it.id)! } : {}),
       })),
       comments: visibleComments.map((c) => ({
         id: c.id,
@@ -1547,6 +1589,7 @@ export class ReturnCaseService {
         : null,
       ...(refundPayout ? { refundPayout } : {}),
       ...(reimbursement ? { reimbursement } : {}),
+      ...(opts.customerView ? {} : { timeZone: await this.deps.resolveTimeZone(rc.salesChannelId) }),
       ...(creditDebt
         ? {
             creditDebt: {
@@ -1710,14 +1753,18 @@ export function summaryExtras(
   rc: ReturnCase,
   lines: CaseLinesSummary | undefined,
   closed: boolean,
+  nothingOwed = rc.nothingOwed,
 ): Pick<
   ReturnCaseSummary,
-  'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount'
+  'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount' | 'nothingOwed' | 'refundLowered'
 > {
-  const expected = rc.resolutionType || closed || rc.orderId == null ? 0 : expectedRefundOf(rc, lines?.approvedRefund ?? 0);
+  const unpaid = nothingOwed && !rc.resolutionType && !rc.settlementDecidedAt && !closed;
+  const expected = unpaid || rc.resolutionType || closed || rc.orderId == null ? 0 : expectedRefundOf(rc, lines?.approvedRefund ?? 0);
   return {
     resolutionType: rc.resolutionType ?? null,
     ...(expected > 0 ? { expectedRefundAmount: expected } : {}),
+    ...(unpaid ? { nothingOwed: true as const } : {}),
+    ...(lines?.refundLowered ? { refundLowered: lines.refundLowered } : {}),
     offPlatform: rc.orderId == null,
     // `specs/181-guest-complaints/` — derived: no account filed it. Never stored.
     guest: rc.customerAccountId == null,
@@ -1743,6 +1790,15 @@ export function attachmentDtoOf(a: ReturnCaseAttachment): ReturnCaseDetail['atta
 }
 
 /** A status's label: in `language` when the reader has one, else its `defaultName` (admin). */
+/**
+ * The status as the buyer reads it. *Received* is only the way to the settlement when nothing of
+ * the order ever left the shop (issue #905), so the buyer keeps reading the status before it.
+ */
+function buyerLabelOf(graph: ReturnStatusGraph, rc: ReturnCase, language: string | undefined): string {
+  const unsent = rc.statusCode === RETURN_STATUS_RECEIVED && nothingComesBack(rc) && graph.get(RETURN_STATUS_AUTHORIZED);
+  return labelOf(graph, unsent ? RETURN_STATUS_AUTHORIZED : rc.statusCode, language);
+}
+
 function labelOf(graph: ReturnStatusGraph, code: string, language: string | undefined): string {
   const def = graph.get(code);
   if (!def) return code;

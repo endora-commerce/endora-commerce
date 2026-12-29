@@ -1,3 +1,4 @@
+import { formatEmailMoney } from '@endora-commerce/contracts';
 import type {
   CustomerAccountReadPort,
   OrderEmailLanguagePort,
@@ -65,7 +66,7 @@ export async function sendPayerOrderEmails(
     payer: { name: payer?.name ?? '' },
     order: {
       number: order.businessId,
-      total: `${order.total} ${order.currency}`,
+      total: formatEmailMoney(order.total, order.currency, language),
       url: await deps.storefrontPage(order.salesChannelId, `/paid-orders/${encodeURIComponent(order.id)}`, language),
     },
   };

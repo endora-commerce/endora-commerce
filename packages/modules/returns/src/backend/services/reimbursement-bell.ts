@@ -1,9 +1,10 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AdminNotificationRecordPort, RecordAdminNotificationInput } from '@endora-commerce/contracts';
+import type { AdminNotificationRecordPort, OrderReturnContextPort, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { caseReference } from '../domain/case-reference.js';
 import { dueSoonUntil, goodsUnknownUntil, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
+import { judgeOwed } from './money-owed.js';
 import { bellRecipients, type AdminBellDeps } from './notifications/admin-bell.js';
 import { forEachCase, OPEN_CASE, reimbursementAlertOf, type CaseSweepLog } from './reimbursement-sweep.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -14,6 +15,7 @@ export const REIMBURSEMENT_BELL_KIND = 'returns.reimbursement_due';
 
 export interface ReimbursementBellDeps extends Pick<AdminBellDeps, 'isPresent' | 'adminUsers' | 'permissions'> {
   readonly emFactory: () => EntityManager;
+  readonly orderContext: Pick<OrderReturnContextPort, 'getReturnContext'>;
   readonly graph: Pick<ReturnStatusGraphService, 'loadGraph'>;
   readonly notifications: Pick<AdminNotificationRecordPort<EntityManager>, 'recordWithin'>;
   readonly resolveTimeZone: (salesChannelId: string) => Promise<string>;
@@ -47,7 +49,7 @@ export class ReimbursementBell {
    * and never told would be asked about every hour.
    */
   #rows(now: Date): WorkRows {
-    const unsettled = `c."resolution_type" is null and c."settlement_decided_at" is null and ${OPEN_CASE}`;
+    const unsettled = `c."resolution_type" is null and c."settlement_decided_at" is null and not c."nothing_owed" and ${OPEN_CASE}`;
     const goodsIn = `(c."goods_received_at" is not null or c."return_proof_at" is not null or c."goods_not_expected")`;
     const waits = `${unsettled} and ${goodsIn}`;
     const unfinished = `c."resolution_type" is null and c."settlement_decided_at" is not null`;
@@ -77,6 +79,8 @@ export class ReimbursementBell {
   async #tell(id: string, recipients: readonly string[], closed: ReadonlySet<string>, now: Date): Promise<boolean> {
     return this.deps.emFactory().transactional(async (em) => {
       const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      // Nobody is told of a refund of money that never came. A settled case has its own facts.
+      if (rc && !rc.resolutionType && !rc.settlementDecidedAt) await judgeOwed(em, rc, this.deps.orderContext);
       const alert = rc && (await reimbursementAlertOf(em, rc, closed, now));
       if (!rc || !alert || alert === rc.reimbursementNotifiedState) return false;
       // Asked at most once, and before anything else was said.

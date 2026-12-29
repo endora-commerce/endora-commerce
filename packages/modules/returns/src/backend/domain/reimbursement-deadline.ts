@@ -33,6 +33,8 @@ export interface ReimbursementFacts {
   readonly reimbursementExcludedAt?: Date | null;
   readonly goodsReceivedAt?: Date | null;
   readonly returnProofAt?: Date | null;
+  /** The shop has received no money for the order, so there is nothing to reimburse. */
+  readonly nothingOwed?: boolean;
   /** No goods come back: nothing of the order had been started, or an operator said so. */
   readonly goodsNotExpected?: boolean;
   readonly resolutionType?: string | null;
@@ -53,6 +55,8 @@ export function reimbursementState(facts: ReimbursementFacts, now: Date): Reimbu
   if (facts.settlementDecidedAt) return 'settlement_unfinished';
   // Rejected or cancelled: whoever closed it dealt with it.
   if (facts.closed) return null;
+  // Nothing to pay back. Money that arrives later brings the deadline back, counted from the same day.
+  if (facts.nothingOwed) return null;
   if (!facts.goodsReceivedAt && !facts.returnProofAt && !facts.goodsNotExpected) return 'awaiting_goods';
   if (facts.reimbursementDueAt.getTime() < now.getTime()) return 'overdue';
   return facts.reimbursementDueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';

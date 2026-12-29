@@ -171,7 +171,7 @@ describe('the e-mails about a correction and a debit note', () => {
       code: 'debit_note_issued',
       messageId: `debit_note_issued:${NOTE.id}`,
       document: { type: 'debit_note', id: NOTE.id },
-      variables: { debitNote: { number: 'NK 1/2026', total: '9.60', downloadUrl: `https://shop.example/returns/${NOTE.returnCaseId}` } },
+      variables: { debitNote: { number: 'NK 1/2026', total: '9,60', downloadUrl: `https://shop.example/returns/${NOTE.returnCaseId}` } },
     });
     expect(sent[0]!.attachments).toEqual([{ filename: 'debit-note-NK_1_2026.pdf', content: Buffer.from('note pdf'), contentType: 'application/pdf' }]);
   });
