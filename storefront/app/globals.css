@@ -1113,6 +1113,10 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
   background: var(--line);
 }
 
+/* The checkout header stays at the top of the screen, so a field the browser scrolls to — the first
+   empty one after a refused submit — stops below it instead of behind it. */
+html:has(.b2b-checkout-header) { scroll-padding-top: 88px; }
+
 /* Floating-label state selectors (R5 residual — :has()/:placeholder-shown). */
 /* Issue #3386 — `transform` here leaves alone the `-translate-y-1/2` that centres a resting label,
    which Tailwind 4 writes as `translate` from `--tw-translate-y`: a label at the top of its field was

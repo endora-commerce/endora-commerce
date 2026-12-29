@@ -31,7 +31,7 @@ let checkoutPayers: CheckoutPayer[];
 let payerPaymentMethods: PaymentMethodSummary[];
 let previewReply: (deliveryMethodId: string, paymentMethodId: string) => Response | Promise<Response>;
 let placementReply: (() => Response) | null;
-let retry: { opened: boolean; nextAction: { kind: string } } = { opened: true, nextAction: { kind: 'none' } };
+let retry: { opened: boolean; nextAction: { kind: string; url?: string } } = { opened: true, nextAction: { kind: 'none' } };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -946,6 +946,11 @@ describe('the failure page’s pay-again lands on the order with a code', () => 
     const action = actionsOf(tree).get('payAgainAction')!;
     return redirectOf(() => action(form({ id: 'o1' }) as never));
   }
+
+  it('goes back to the gateway page of an attempt that is still open', async () => {
+    retry = { opened: false, nextAction: { kind: 'redirect', url: 'https://psp.example/pay/1' } };
+    expect(await payAgain()).toBe('https://psp.example/pay/1');
+  });
 
   it('carries PAYMENT_RETRY_IN_PROGRESS when no new attempt opened', async () => {
     retry = { opened: false, nextAction: { kind: 'none' } };

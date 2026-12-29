@@ -20,13 +20,16 @@ import { RolePermissionsFields } from '../../../../../components/account/RolePer
 import { RoleEditorForm } from '../../../../../components/account/RoleEditorForm';
 import { CartSubmitButton } from '../../../../../components/CartSubmitButton';
 import { deleteRoleAction, updateRoleAction } from '../actions';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.roles.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * One role (`specs/170-organization-roles/`, FR-004, FR-024, FR-025; US 6).

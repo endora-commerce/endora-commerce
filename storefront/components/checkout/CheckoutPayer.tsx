@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { CheckoutPayer } from '@endora-commerce/contracts';
 import type { PaymentMethodSummary } from '../../lib/api/methods';
 import { format } from '../../lib/i18n/format';
+import { CheckoutTextField } from './CheckoutTextField';
 import { PaymentMethods } from './PaymentMethods';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
@@ -56,8 +57,6 @@ export function useCheckoutPayer(): CheckoutPayer | null {
 }
 
 const SELECT_CLASS = 'industria-select h-[40px] w-full pr-[32px] text-[14px] text-fg';
-const FIELD_CLASS =
-  'h-[40px] w-full rounded-sm border border-line bg-surface px-[12px] text-[14px] text-fg outline-none';
 
 /** *Paid by*: the buyer itself, or one of its payers. Absent without payers. */
 export function PayerSelector({
@@ -126,13 +125,8 @@ export function PayerBillingSection({ payer, locale, preferredAddressId = null }
       <p className="b2b-auth__hint" style={{ margin: 0 }}>
         {t('checkout.payer.billingHint')}
       </p>
-      <input
-        aria-label={t('checkout.address.companyName')}
-        value={payer.name}
-        readOnly
-        className={FIELD_CLASS}
-      />
-      <input aria-label={t('checkout.address.taxId')} value={payer.taxId} readOnly className={FIELD_CLASS} />
+      <CheckoutTextField label={t('checkout.address.companyName')} value={payer.name} readOnly />
+      <CheckoutTextField label={t('checkout.address.taxId')} value={payer.taxId} readOnly />
       <select
         name="payerBillingAddressId"
         aria-label={t('checkout.payer.billingAddress')}

@@ -53,6 +53,35 @@ describe('invoicePaidPosition — refunds through payments (#417)', () => {
   });
 });
 
+describe('invoicePaidPosition — a return that lowered a debt on a credit limit (#3764)', () => {
+  const onCredit = (over: Partial<InvoicePaidInput>) =>
+    invoicePaidPosition(input({ orderTotal: '1000.00', paymentKind: 'credit_limit', excludeAwaitingCorrection: true, ...over }));
+  const returned = (amount: string, creditDebtLowered: string, over: Partial<OrderReturnRefund> = {}) =>
+    refund({ amount, creditDebtLowered, awaitingCorrection: true, ...over });
+
+  it.each(['refund', 'credit'] as const)('states paid what the customer paid, settled as a %s', (resolutionType) => {
+    expect(onCredit({ returnRefunds: [returned('300.00', '300.00', { resolutionType })] })).toEqual({ paid: '700.00', refunded: '0.00', refundedInFull: false });
+  });
+
+  it('states what was paid when the order was paid in part and the return lowered only the rest of the debt', () => {
+    // 800 paid, 200 owed: a return of 300 lowers 200 and gives back 100.
+    const returnRefunds = [returned('300.00', '200.00')];
+    expect(onCredit({ returnRefunds })).toMatchObject({ paid: '800.00', refunded: '0.00' });
+    // Its correction issued already, or a proforma: less what went back.
+    expect(onCredit({ returnRefunds, excludeAwaitingCorrection: false })).toMatchObject({ paid: '700.00', refunded: '100.00' });
+  });
+
+  it('counts the money of an order paid before its return as received', () => {
+    expect(onCredit({ returnRefunds: [refund({ amount: '300.00', awaitingCorrection: true })] })).toMatchObject({ paid: '1000.00' });
+  });
+
+  it('states nothing paid while the debt is owed, and knows an order returned whole', () => {
+    const owed = { paymentStatus: 'deferred', excludeAwaitingCorrection: false };
+    expect(onCredit({ ...owed, returnRefunds: [returned('300.00', '300.00')] })).toEqual({ paid: '0.00', refunded: '0.00', refundedInFull: false });
+    expect(onCredit({ ...owed, returnRefunds: [returned('1000.00', '1000.00')] })).toMatchObject({ paid: '0.00', refundedInFull: true });
+  });
+});
+
 describe('invoicePaidPosition — refunds made outside payments (#428 point 1)', () => {
   it('states paid what was left to pay, when a return lowered it before the transfer came (#3757)', () => {
     expect(
@@ -94,6 +123,15 @@ describe('invoicePaidPosition — refunds made outside payments (#428 point 1)',
           }),
         ),
       ).toMatchObject({ paid: '70.00', refunded: '0.00' });
+    });
+
+    it.each([true, false])('is refunded in full with the money that was paid, whether marked so: %s', (marked) => {
+      const returnRefunds = [lowered(), refund({ amount: '70.00' })];
+      expect(invoicePaidPosition(input({ paymentStatus: marked ? 'refunded' : 'paid', returnRefunds }))).toEqual({
+        paid: '0.00',
+        refunded: '70.00',
+        refundedInFull: true,
+      });
     });
 
     it('states nothing paid when it lowered everything', () => {

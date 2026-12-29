@@ -108,7 +108,7 @@ describe('checkout page — issue #85', () => {
     for (const text of [
       '<h1>Checkout</h1>',
       'Note for the seller (optional)',
-      '<h3>Review</h3>',
+      '>Review</h3>',
       'x 3',
       'Subtotal',
       'Discount (SPRING)',
@@ -129,7 +129,7 @@ describe('checkout page — issue #85', () => {
     for (const text of [
       '<h1>Kasa</h1>',
       'Uwagi dla sprzedawcy (opcjonalnie)',
-      '<h3>Przegląd zamówienia</h3>',
+      '>Przegląd zamówienia</h3>',
       'Suma częściowa',
       'Rabat (SPRING)',
       '<strong>Razem netto</strong>',

@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type OrderReadPort, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Payment } from '../entities/payment.entity.js';
+import { isGatewayUrl } from '../domain/gateway-url.js';
 import { paymentsErrorCodes } from '../../manifest.js';
 
 /**
@@ -165,6 +166,29 @@ export class PaymentService {
       payment.failureReason = reason;
       await tx.flush();
     });
+  }
+
+  /** Keep where the gateway takes an attempt's payment, while that attempt is open. */
+  async keepGatewayUrl(paymentId: string, url: string): Promise<void> {
+    if (!isGatewayUrl(url)) return;
+    // command-coverage-ignore: part of opening the attempt, as `openRetry` above. The address is
+    // kept out of the audit log on purpose.
+    await this.emFactory().nativeUpdate(
+      Payment,
+      { id: paymentId, status: 'awaiting_payment' },
+      { gatewayUrl: url },
+    );
+  }
+
+  /** Forget the gateway addresses of an order that is over: nobody pays it any more. */
+  async forgetGatewayUrls(orderId: string): Promise<void> {
+    // command-coverage-ignore: clears an address nobody may use any more; it changes nothing an
+    // operator or a buyer sees, and the order's own transition is audited in the orders flow.
+    await this.emFactory().nativeUpdate(
+      Payment,
+      { orderId, gatewayUrl: { $ne: null } },
+      { gatewayUrl: null },
+    );
   }
 
   async listForOrder(orderId: string): Promise<Payment[]> {

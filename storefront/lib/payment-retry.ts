@@ -19,10 +19,15 @@ import type { PaymentRetryResult } from './api/payments';
  */
 const BUYER_STILL_OWES = new Set(['awaiting_payment', 'failed']);
 
+/** An order that is over: the backend refuses its payment, so no page offers one. */
+export function isClosedOrder(status: string): boolean {
+  return status === 'completed' || status === 'cancelled';
+}
+
 /**
  * Whether the order page offers the buyer a way to pay again.
  *
- * The **payment** axis decides, not the lifecycle status. That used to be
+ * The **payment** axis decides, once the order is not over. That used to be
  * forced: every payment method in the tree was seeded
  * `status_on_failure = 'cancelled'`, so a declined card left the order terminal
  * and reading `order.status` would have hidden the button from exactly the
@@ -38,10 +43,12 @@ const BUYER_STILL_OWES = new Set(['awaiting_payment', 'failed']);
  * and the third is already drawn.
  */
 export function offersPaymentRetry(order: {
+  status: string;
   paymentStatus: string;
   paymentMethod: { kind: string };
   amountDue?: { lowered: number } | null | undefined;
 }): boolean {
+  if (isClosedOrder(order.status)) return false;
   // Issue #3757 — a new payment would take the full total, returned goods included.
   if (order.amountDue) return false;
   return BUYER_STILL_OWES.has(order.paymentStatus) && order.paymentMethod.kind === 'gateway';

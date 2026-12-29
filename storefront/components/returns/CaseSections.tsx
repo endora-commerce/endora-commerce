@@ -147,8 +147,9 @@ export function CasePurchaseContact({ view, t, locale }: { view: CaseView; t: T;
   );
 }
 
-/** The case's own files, or the line saying there are none. */
+/** The case's own files, or the line saying there are none — unless a product holds some. */
 export function CaseFiles({ view, t, locale }: { view: CaseView; t: T; locale: string }): ReactNode {
+  if (view.caseFiles.length === 0 && view.items.some((it) => it.files.length > 0)) return null;
   return view.caseFiles.length === 0 ? (
     <p className="text-[13px] text-muted">{t('returns.attachments.none')}</p>
   ) : (
