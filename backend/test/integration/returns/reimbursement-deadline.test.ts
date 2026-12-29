@@ -346,6 +346,40 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     }
   });
 
+  it('says of a settled case that its order still holds the goods, until it is cancelled or they are known to have been out (#3864)', async () => {
+    const place = () =>
+      seedReturnableOrder(h.em(), { organizationId: consumer.organizationId, placedByCustomerAccountId: consumer.id, status: 'new' });
+    const settledFrom = async (orderId: string, lines?: ReadonlyArray<{ orderItemId: string; quantity: number }>) => {
+      const id = await withdrawFrom(orderId, lines);
+      await received(id);
+      expect((await detail(id)).orderToCancel).toBeUndefined();
+      await settle(id);
+      return id;
+    };
+
+    const { orderId } = await place();
+    const id = await settledFrom(orderId);
+    expect((await detail(id)).orderToCancel).toBe(true);
+    const buyer = await asMember(h, consumer, 'GET', `/api/v1/returns/${id}`);
+    expect(buyer.body).not.toContain('orderToCancel');
+    await moveOrder(orderId, 'cancelled');
+    expect((await detail(id)).orderToCancel).toBeUndefined();
+
+    // Something is left to deliver.
+    const partly = await place();
+    expect((await detail(await settledFrom(partly.orderId, [{ orderItemId: partly.itemIds[1]!, quantity: 1 }]))).orderToCancel).toBeUndefined();
+
+    // The goods went out: there is a shipment.
+    const sent = await place();
+    const sentCase = await settledFrom(sent.orderId);
+    await shipment(sent.orderId, 'success');
+    expect((await detail(sentCase)).orderToCancel).toBeUndefined();
+
+    // A completed order has nothing reserved.
+    const done = await seedReturnableOrder(h.em(), { organizationId: consumer.organizationId, placedByCustomerAccountId: consumer.id });
+    expect((await detail(await settledFrom(done.orderId))).orderToCancel).toBeUndefined();
+  });
+
   it('takes the money as received where another refund of the order was paid out (#905)', async () => {
     const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
       organizationId: consumer.organizationId,

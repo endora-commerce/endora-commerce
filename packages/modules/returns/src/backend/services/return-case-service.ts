@@ -65,7 +65,8 @@ import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
 import { nothingIsOwed, nothingIsOwedFor } from './money-owed.js';
-import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
+import { ReturnRefundReadService } from './return-refund-read-service.js';
+import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
@@ -118,7 +119,7 @@ export interface ReturnCaseServiceDeps {
    * FR-054, Q-R1 = A): whether the buyer may start a return from an order is
    * whether they may read it, decided by `orders` itself.
    */
-  orderRead: Pick<OrderReadPort, 'findByIdForCustomer' | 'findById'>;
+  orderRead: Pick<OrderReadPort, 'findByIdForCustomer' | 'findById' | 'isTerminal'>;
   /** The buyer's case scope — own cases, or the Organization's (FR-053). */
   scope: ReturnCaseScope;
   /**
@@ -1529,6 +1530,24 @@ export class ReturnCaseService {
     const returnableAtPurchase = new Map(
       (orderContext?.lines ?? []).map((l) => [l.orderItemId, l.returnableAtPurchase] as const),
     );
+    // Only what a settlement gave back, and only while no goods are known to have been out.
+    const orderToCancel =
+      !opts.customerView &&
+      rc.kind === 'return' &&
+      rc.resolutionType != null &&
+      rc.goodsReceivedAt == null &&
+      rc.deliveryRefused !== true &&
+      rc.orderId != null &&
+      orderContext !== null &&
+      (await orderHoldsReturnedGoods(
+        {
+          ...this.deps.goods,
+          orders: this.deps.orderRead,
+          returned: (orderId) => new ReturnRefundReadService(() => em).listReturnedQuantities(orderId),
+        },
+        rc.orderId,
+        orderContext,
+      ));
     const attachments = await em.find(
       ReturnCaseAttachment,
       { returnCaseId: id, storageLocator: { $ne: null } },
@@ -1631,6 +1650,7 @@ export class ReturnCaseService {
       ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
         ? { nothingToSendBack: true as const }
         : {}),
+      ...(orderToCancel ? { orderToCancel: true as const } : {}),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.

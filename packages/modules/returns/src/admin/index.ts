@@ -110,6 +110,8 @@ export const contributions: AdminContributions = {
     },
   ],
   zones: [
+    // An order's cases on the order's own screen, first in its sidebar: they change what is left of the order.
+    zoneComponent('order.detail.sidebar', () => import('./zones/OrderReturns.js'), { weight: 500, requiredPermission: RETURNS_READ }),
     // Issue #905 — the dialog that deletes a customer says when a refund account number is kept for a payout.
     zoneComponent('customer.delete.choices', () => import('./zones/CustomerDeleteRefundAccount.js'), {
       weight: 200,

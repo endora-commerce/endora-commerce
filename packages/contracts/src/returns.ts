@@ -749,6 +749,12 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
   nothingToSendBack: z.literal(true).optional(),
   /**
+   * The settled case left its order open with nothing on it to deliver: every unit is given back,
+   * no goods are known to have been sent, and only cancelling the order releases what it reserves.
+   * The operator's view only.
+   */
+  orderToCancel: z.literal(true).optional(),
+  /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
    */
