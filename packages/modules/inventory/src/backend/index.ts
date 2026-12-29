@@ -433,9 +433,10 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InventoryAvailabilityPort>(
     'inventoryAvailabilityPort',
     ctx
-      .asFunction(({ emFactory, commandBus, inventoryStockReadPort }: InventoryCradle) => {
+      .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
+        const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
         const warehousesOf = async (channelId: string, organizationId: string | null = null): Promise<string[]> =>
-          (await inventoryStockReadPort.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
+          (await stockRead.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
         const stockLevels = new StockLevelService(
           emFactory,
           lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -463,11 +464,11 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryOrderabilityPort',
     ctx
       .asFunction(
-        ({ emFactory, inventoryStockReadPort }: InventoryCradle) =>
+        ({ emFactory }: InventoryCradle) =>
           new LineOrderabilityService(
             emFactory,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
-            inventoryStockReadPort,
+            lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort'),
             lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           ),
       )

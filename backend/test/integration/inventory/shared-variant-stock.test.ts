@@ -555,7 +555,6 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       });
     });
 
-    // The page alone: order placement does not look at the organization's list yet (#3840).
     it("counts only the organization's own warehouses, and nothing when the channel has none of them (#377)", async () => {
       const { warehouse, shirt } = await shelf(4);
       const other = await createWarehouse();
@@ -578,6 +577,20 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
           payload: { productId: shirt.id, email: `wait-${randomUUID().slice(0, 8)}@example.com` },
         });
         expect(asked.statusCode, asked.body).toBe(202);
+
+        // The external catalogue says so to a key of the organization, and the message waits for it.
+        const { inventoryAvailabilityPort, inventory } = h.container.cradle as never as {
+          inventoryAvailabilityPort: InventoryAvailabilityPort;
+          inventory: { handle: { availabilityWorker: AvailabilityWorker } };
+        };
+        const elsewhere = async (organizationId?: string) =>
+          (await inventoryAvailabilityPort.resolveAvailabilityBands([shirt.id], channelId, organizationId)).get(shirt.id)?.inStock;
+        expect(await elsewhere(TEST_ORGANIZATION_ID)).toBe(false);
+        expect(await elsewhere()).toBe(true);
+        const { availabilityWorker } = inventory.handle;
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+        expect(await soldOut(warehouse.id)).toBe(false);
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 1 });
       } finally {
         expect(await soldOut()).toBe(false);
       }

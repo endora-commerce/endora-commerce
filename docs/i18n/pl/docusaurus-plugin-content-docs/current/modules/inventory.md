@@ -195,8 +195,8 @@ Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bie
 (każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
 Zewnętrzne API katalogu i feedy produktowe odpowiadają według tych samych sztuk dla swojego kanału, tak samo jak
-powiadomienie o dostępności opisane niżej. Nie należą do żadnej organizacji, więc własne magazyny organizacji ich nie
-zawężają.
+powiadomienie o dostępności opisane niżej. Klucz API powiązany z organizacją dostaje odpowiedź dla tej organizacji, a feed nie należy do
+żadnej, więc liczy wszystkie magazyny swojego kanału.
 
 ## Strategie realizacji
 
@@ -230,7 +230,8 @@ odpowiada `409 STOCK_UNAVAILABLE` i podaje produkt. Administrator, który skład
 `error.details.code` wartość `no_warehouse_for_organization` i komunikat, że powodem są przypisane magazyny;
 kupujący czyta komunikat taki, jak przy każdym braku towaru.
 
-O tę metodę pytają składanie zamówienia i odpowiedź o stanie dla sklepu. Moduł, który mówi kupującemu, ile może
+O tę metodę pytają składanie zamówienia, koszyk, odpowiedź o stanie dla sklepu, powiadomienie o dostępności,
+zewnętrzne API katalogu i feedy produktowe. Moduł, który mówi kupującemu, ile może
 objąć zamówienie, też o nią pyta, a pustą odpowiedź czyta jako *nic*, nigdy jako *bez ograniczeń*.
 `listChannelWarehouses` odpowiada tylko na krok 1.
 
