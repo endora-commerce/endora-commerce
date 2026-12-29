@@ -176,6 +176,22 @@ describe('§4 workflow configuration', () => {
     rejects(crm.UpdateOpportunityStatusRequestSchema, { code: 'renamed' });
   });
 
+  // Issue #2583 (owner ruling of 2026-12-15) — a status is named in any translation language, not
+  // only English and Polish; a name is never empty, and a key is a language code, not a sentence.
+  it('status name: accepts any language code, German and a regional one included', () => {
+    const name = { en: 'In delivery', pl: 'W dostawie', de: 'In Lieferung', 'pt-BR': 'Em entrega' };
+    accepts(crm.CreateOpportunityStatusRequestSchema, {
+      code: 'in_delivery',
+      name,
+      defaultName: 'In delivery',
+      kind: 'open',
+    });
+    accepts(crm.UpdateOpportunityStatusRequestSchema, { name });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { de: '' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { d: 'In Lieferung' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { ['x'.repeat(17)]: 'In Lieferung' } });
+  });
+
   it('transitions: accepts add/remove edge lists; rejects a self-edge', () => {
     accepts(crm.SetOpportunityTransitionsRequestSchema, {
       add: [{ fromStatusCode: 'new', toStatusCode: 'qualified' }],
