@@ -1832,7 +1832,8 @@ export const ERROR_CODES = {
   CRM_QUOTE_LED_OFF: 'CRM_QUOTE_LED_OFF',
   /**
    * 409 — `specs/209-quote-led-crm/` research R-10: quote-led mode manages this; `details.code`
-   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `delete`).
+   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `shared_stage`,
+   * `delete`).
    */
   CRM_QUOTE_LED_MANAGED: 'CRM_QUOTE_LED_MANAGED',
   /** 409 — the stage is the target of a quote trigger mapping; unmap it first (`details.triggerCodes`). */
