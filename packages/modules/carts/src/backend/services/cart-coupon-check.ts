@@ -1,5 +1,6 @@
 import type {
   CatalogProductReadPort,
+  CatalogProductRecord,
   CouponDropReason,
   ProductTaxRateResolver,
   PromotionCodeBuyer,
@@ -82,12 +83,22 @@ export class CartCouponCheck {
 
   async #ratesOf(cart: CouponCheckedCart, items: readonly CouponCheckedLine[]): Promise<Map<string, number>> {
     const products = await this.catalogProducts.findByIds([...new Set(items.map((item) => item.productId))]);
-    const typeOf = new Map(products.map((product) => [product.id, product.type]));
-    const typeOfLine = (item: CouponCheckedLine) => typeOf.get(item.productId) ?? ('simple' as const);
-    const rates = await this.taxRates({
-      organizationId: couponBuyerOf(cart).organizationId,
-      productTypes: items.map(typeOfLine),
-    });
-    return new Map(items.map((item) => [item.id, rates.get(typeOfLine(item)) ?? 0]));
+    return cartLineTaxRates(this.taxRates, products, cart, items);
   }
+}
+
+/** Each line's VAT rate as a fraction, by cart item id, on the terms the cart is bought on. */
+export async function cartLineTaxRates(
+  taxRates: ProductTaxRateResolver,
+  products: ReadonlyArray<Pick<CatalogProductRecord, 'id' | 'type'>>,
+  cart: Omit<CouponCheckedCart, 'appliedPromotionCode'>,
+  items: ReadonlyArray<Pick<CartItem, 'id' | 'productId'>>,
+): Promise<Map<string, number>> {
+  const typeOf = new Map(products.map((product) => [product.id, product.type]));
+  const typeOfLine = (item: Pick<CartItem, 'productId'>) => typeOf.get(item.productId) ?? ('simple' as const);
+  const rates = await taxRates({
+    organizationId: couponBuyerOf(cart).organizationId,
+    productTypes: items.map(typeOfLine),
+  });
+  return new Map(items.map((item) => [item.id, rates.get(typeOfLine(item)) ?? 0]));
 }

@@ -73,4 +73,40 @@ describe('carts — Organization merge participant', () => {
     expect(rows.get(ids.survivorForLoser)).toMatchObject({ organization_id: survivorId, buying_for_organization_id: null, buying_for_terms: null });
     for (const id of Object.values(ids)) expect(await h.redis.exists(`b2b:cart:recompute:${id}`)).toBe(0);
   });
+
+  // `specs/225-cart-approval-limit/` FR-004.
+  it('leaves both approval limits where they are, so the survivor’s own counts', async () => {
+    const limits = () =>
+      mergeSql<Array<{ organization_id: string; amount: string }>>(
+        h,
+        `select "organization_id", "amount" from "cart_approval_limits" where "organization_id" in (?, ?) order by "amount"`,
+        [merged.survivorId, merged.loserId],
+      );
+    let merged = { survivorId: '', loserId: '' };
+    await expectComposedOrganizationParticipant(h, {
+      moduleId: 'carts',
+      key: 'carts',
+      action: 'cart.merge_reassign',
+      seed: async (sides) => {
+        merged = sides;
+        await seedRows(h, [
+          cart(randomUUID(), sides.loserId, null),
+          ...([[sides.survivorId, 100], [sides.loserId, 900]] as const).map(
+            ([organizationId, amount]) =>
+              [
+                `insert into "cart_approval_limits" ("id","organization_id","amount","currency","created_at","updated_at")
+                 values (?, ?, ?, 'PLN', now(), now())`,
+                [randomUUID(), organizationId, amount],
+              ] as const,
+          ),
+        ]);
+      },
+      snapshot: limits,
+      failOn: { table: 'carts', on: 'UPDATE', when: (loserId) => `OLD."organization_id" = '${loserId}'` },
+    });
+    expect((await limits()).map((row) => [row.organization_id, Number(row.amount)])).toEqual([
+      [merged.survivorId, 100],
+      [merged.loserId, 900],
+    ]);
+  });
 });

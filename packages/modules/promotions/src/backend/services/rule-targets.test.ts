@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRuleTargets, type RuleTargetSources } from './rule-targets.js';
+import { withSystemScope, type OrgConstraint } from '@endora-commerce/platform/tenancy';
+import { createRuleTargets, organizationsInReach, type RuleTargetSources } from './rule-targets.js';
 
 /** Issue #3112 — what each picker asks its owner for, and what it does while an owner is away. */
 describe('createRuleTargets', () => {
@@ -23,7 +24,7 @@ describe('createRuleTargets', () => {
     const targets = createRuleTargets(sources());
     expect(await targets.salesChannels()).toEqual([{ id: 'c1', code: 'default', name: 'Shop' }]);
     expect(await targets.customerGroups()).toEqual([{ id: 'g1', code: 'vip', name: 'VIP' }]);
-    expect(await targets.organizations()).toEqual([{ id: 'o1', name: 'Acme', taxId: null }]);
+    expect(await withSystemScope('the pickers of a rule', () => targets.organizations())).toEqual([{ id: 'o1', name: 'Acme', taxId: null }]);
     expect(await targets.categories()).toEqual([
       { id: 'k1', slug: 'chairs', name: 'Krzesła', parentCategoryId: null },
       { id: 'k2', slug: 'nameless', name: '', parentCategoryId: 'k1' },
@@ -35,7 +36,7 @@ describe('createRuleTargets', () => {
   it('asks for live categories, and for a bounded number of live Organizations', async () => {
     const targets = createRuleTargets(sources());
     await targets.categories();
-    await targets.organizations();
+    await withSystemScope('the pickers of a rule', () => targets.organizations());
     expect(listAll).toHaveBeenLastCalledWith({ liveOnly: true });
     expect(searchByName).toHaveBeenLastCalledWith('', 200, { liveOnly: true });
   });
@@ -44,5 +45,42 @@ describe('createRuleTargets', () => {
     const targets = createRuleTargets(sources({ paymentMethods: () => null, deliveryMethods: () => null }));
     expect(await targets.paymentMethods()).toEqual([]);
     expect(await targets.deliveryMethods()).toEqual([]);
+  });
+});
+
+describe('organizationsInReach', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id) => ({ id }));
+  const asked: number[] = [];
+  const search = async (limit: number) => {
+    asked.push(limit);
+    return rows.slice(0, limit);
+  };
+  const everyoneBut = (...ids: string[]): OrgConstraint => ({
+    kind: 'excluded',
+    excludedOrganizationsQuery: { sql: 'select 1', params: [] },
+    loadReach: async () => ({ excludedOrganizationIds: ids, assignedOrganizationIds: [] }),
+  });
+  const list = async (limit: number, constraint: OrgConstraint) => {
+    asked.length = 0;
+    return (await organizationsInReach(search, limit, constraint)).map((row) => row.id);
+  };
+
+  it('asks once, for the limit, when the caller reaches every Organization', async () => {
+    expect(await list(2, { kind: 'all' })).toEqual(['a', 'b']);
+    expect(asked).toEqual([2]);
+  });
+
+  it('widens the page until it holds the limit, in the same order', async () => {
+    expect(await list(2, everyoneBut('a', 'b', 'c', 'd'))).toEqual(['e', 'f']);
+    expect(asked).toEqual([4, 8]);
+  });
+
+  it('answers fewer when the matches run out', async () => {
+    expect(await list(3, everyoneBut('a', 'b', 'c', 'd', 'e', 'f'))).toEqual(['g']);
+  });
+
+  it('asks nothing for a caller who reaches no Organization', async () => {
+    expect(await list(2, { kind: 'allowed', organizationIds: [] })).toEqual([]);
+    expect(asked).toEqual([]);
   });
 });

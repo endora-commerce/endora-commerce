@@ -27,6 +27,10 @@ po prefiksie odpowiada na pytania „podrzędne X” i „nadrzędne X” — be
   (`organization.set_parent` / `organization.move`, oba odwracalne).
 - **Odczyt poddrzewa** — `GET /api/v1/admin/organizations/:id/subtree` zwraca organizacje podrzędne
   (łącznie z samym węzłem) w kolejności pre-order, każdą jako `{ id, name, parentId, depth, status }`.
+  Przedstawiciel handlowy dostaje organizacje, do których sięga (zob. *Do których organizacji sięga
+  przedstawiciel handlowy* w dokumentacji organizacji). Gałąź w jego zasięgu, leżąca poniżej gałęzi
+  spoza zasięgu, jest pokazana pod najbliższą organizacją nadrzędną z listy: `parentId` wskazuje tę
+  organizację, a `depth` jest o jeden większe od jej głębokości.
 - **Odczyt organizacji nadrzędnych** — `GET /api/v1/admin/organizations/:id/ancestors` zwraca
   łańcuch od najbliższej organizacji nadrzędnej do korzenia.
 - **Usunięcie jest zablokowane** — organizacji, która ma jakąkolwiek organizację podrzędną, nie

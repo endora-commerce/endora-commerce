@@ -205,8 +205,13 @@ export function OrdersList(): ReactNode {
   const [droppedCustomFields, setDroppedCustomFields] = useState<string[]>([]);
   /** The results region, focused once a refused filter is removed. */
   const resultsRef = useRef<HTMLDivElement | null>(null);
-  /** Set when a refused filter is removed: focus the results once they are back. */
-  const focusResultsOnLoad = useRef(false);
+  /**
+   * Set when a refused filter is removed: the number of the last request made before it. The
+   * results take focus once a later request is answered.
+   */
+  const focusResultsAfter = useRef<number | null>(null);
+  /** The number of the last request answered, set with its answer. */
+  const [answered, setAnswered] = useState(0);
   /** Numbers each list request, so a slower, older answer cannot land last. */
   const requestSequence = useRef(0);
 
@@ -333,7 +338,10 @@ export function OrdersList(): ReactNode {
         setLoadError(err instanceof ApiError ? err.envelope.error.message : t('orders.error.load'));
       }
     } finally {
-      if (current === requestSequence.current) setLoading(false);
+      if (current === requestSequence.current) {
+        setLoading(false);
+        setAnswered(current);
+      }
     }
   }, [queryString, syncTotal, t]);
 
@@ -363,10 +371,10 @@ export function OrdersList(): ReactNode {
   }, [refresh]);
 
   useEffect(() => {
-    if (loading || !focusResultsOnLoad.current) return;
-    focusResultsOnLoad.current = false;
+    if (focusResultsAfter.current === null || answered <= focusResultsAfter.current) return;
+    focusResultsAfter.current = null;
     resultsRef.current?.focus();
-  }, [loading]);
+  }, [answered]);
 
   // Reset to the first page whenever a filter narrows the result set (the
   // kit pager goes back to the first page on a page-size change itself).
@@ -626,7 +634,7 @@ export function OrdersList(): ReactNode {
     // Focus follows the operator to what they are waiting for: the results,
     // once they are read again — the list page draws its skeleton meanwhile,
     // and the region it would have focused now is gone with it.
-    focusResultsOnLoad.current = true;
+    focusResultsAfter.current = requestSequence.current;
   };
 
   // Build the visible columns in canonical order.

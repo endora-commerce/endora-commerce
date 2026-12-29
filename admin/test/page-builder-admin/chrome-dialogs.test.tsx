@@ -113,8 +113,8 @@ describe('template dialogs (#1493, from the More menu since #1494)', () => {
       open: () => chooseFromMore(user, 'pageBuilder.saveAsTemplate.button'),
       name: en('pageBuilder.saveAsTemplate.title'),
       returnTo: () => opener,
-      whenOpen: (dialog) => {
-        expect(within(dialog).getByLabelText(en('common.field.name'))).toHaveFocus();
+      whenOpen: async (dialog) => {
+        await waitFor(() => expect(within(dialog).getByLabelText(en('common.field.name'))).toHaveFocus());
         expect(dialog).toHaveAccessibleDescription(en('pageBuilder.saveAsTemplate.description'));
       },
     });
@@ -137,7 +137,7 @@ describe('template dialogs (#1493, from the More menu since #1494)', () => {
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent(en('pageBuilder.saveAsTemplate.success'));
     expect(status).not.toHaveClass('sr-only');
-    expect(opener).toHaveFocus();
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 
   it('apply template: overlay dialog, trapped, Escape, focus back to the button; the result is visible', async () => {
@@ -233,9 +233,9 @@ describe('PageBuilderHeaderActions dialogs (#1493)', () => {
       open: () => chooseFromMore(user, 'pageBuilder.clearCanvas.button'),
       name: en('pageBuilder.clearCanvas.title'),
       returnTo: () => opener,
-      whenOpen: (dialog) => {
+      whenOpen: async (dialog) => {
         // Destructive: Enter on a dialog opened by accident keeps the canvas.
-        expect(within(dialog).getByRole('button', { name: en('pageBuilder.clearCanvas.cancel') })).toHaveFocus();
+        await waitFor(() => expect(within(dialog).getByRole('button', { name: en('pageBuilder.clearCanvas.cancel') })).toHaveFocus());
         expect(dialog).toHaveAccessibleDescription(en('pageBuilder.clearCanvas.description'));
       },
     });
