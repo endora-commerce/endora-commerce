@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
@@ -193,11 +193,16 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns', { amount: 60, returnedOn: '2026-12-29' });
     expect(await screen.findByText('overpayment.recorded')).toBeInTheDocument();
 
+    const box = screen.getByText('overpayment.returned').closest('[tabindex="-1"]');
+    await waitFor(() => expect(box).toHaveFocus());
+
     deleteSpy.mockResolvedValue({ data: orderWith('paid') });
     await userEvent.click(screen.getByRole('button', { name: /^overpayment\.withdraw\.action/ }));
     const dialog = await screen.findByRole('dialog', { name: 'overpayment.withdraw.title' });
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 100 } };
     await userEvent.click(within(dialog).getByRole('button', { name: 'overpayment.withdraw.action' }));
     expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns/r1');
+    await waitFor(() => expect(box).toHaveFocus());
   });
 
   it('only shows the record to a reader', async () => {

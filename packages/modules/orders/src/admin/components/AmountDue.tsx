@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { OrderAmountDue, UnmatchedPayment } from '@endora-commerce/contracts';
 import type { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { ApiError, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
@@ -86,8 +86,15 @@ export function Overpayment({
   const t = useTranslation('orders');
   const { language } = useTranslationContext();
   const { overpaid, overpaymentReturns = [] } = amountDue;
+  const box = useRef<HTMLDivElement>(null);
   if (!overpaid && overpaymentReturns.length === 0) return null;
   const path = `/api/v1/admin/orders/${orderId}/overpayment-returns`;
+
+  // What was pressed is gone once the order is read again, so the focus moves to what is said instead.
+  const changed = async (done: string): Promise<void> => {
+    await onChanged(done);
+    box.current?.focus();
+  };
 
   const withdraw = async (id: string): Promise<void> => {
     const withdrawn = await confirm({
@@ -97,11 +104,11 @@ export function Overpayment({
       action: () => apiClient.delete(`${path}/${id}`),
       describeError: (err) => (err instanceof ApiError ? err.envelope.error.message : t('overpayment.withdraw.error')),
     });
-    if (withdrawn) await onChanged(t('overpayment.withdraw.done'));
+    if (withdrawn) await changed(t('overpayment.withdraw.done'));
   };
 
   return (
-    <div className="mb-4 space-y-3 text-sm">
+    <div ref={box} tabIndex={-1} className="mb-4 space-y-3 text-sm focus:outline-none">
       {overpaid ? (
         <>
           <Alert variant="warning">
@@ -110,7 +117,7 @@ export function Overpayment({
             </AlertDescription>
           </Alert>
           {canWrite ? (
-            <OverpaymentReturnForm key={overpaid.owed} path={path} owed={overpaid.owed} currency={currency} onRecorded={() => onChanged(t('overpayment.recorded'))} />
+            <OverpaymentReturnForm key={overpaid.owed} path={path} owed={overpaid.owed} currency={currency} onRecorded={() => changed(t('overpayment.recorded'))} />
           ) : null}
         </>
       ) : null}
