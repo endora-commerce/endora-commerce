@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  languageCodeParamsSchema,
   upsertLanguageRequestSchema,
   type Currency,
   type CurrencyReadPort,
@@ -78,9 +79,10 @@ export async function registerI18nRoutes(
       schema: { body: upsertLanguageRequestSchema },
     },
     async (request): Promise<{ data: LanguageView }> => {
+      const { code } = languageCodeParamsSchema.parse(request.params);
       const body = upsertLanguageRequestSchema.parse(request.body);
       const row = await languageService.upsert({
-        code: request.params.code,
+        code,
         label: body.label,
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
         ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {}),

@@ -245,6 +245,7 @@ export function atValidScopes<T>(rows: readonly ScopedRow<T>[], members: readonl
  * `409 VERSION_CONFLICT`; an unknown or deleted product `404 PRODUCT_NOT_FOUND`.
  */
 export async function bumpScopeVersion(em: EntityManager, productId: string, expected?: string): Promise<string> {
+  if (!isUuidShape(productId)) throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
   const rows = await em.execute<Array<{ v: string }>>(
     expected === undefined
       ? `update products set scope_version = scope_version + 1 where id = ? and deleted_at is null returning scope_version::text as v`
