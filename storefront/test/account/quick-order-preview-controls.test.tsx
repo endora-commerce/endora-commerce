@@ -29,7 +29,7 @@ vi.mock('../../lib/i18n/navigation', () => ({
 }));
 vi.mock('../../lib/api/rfq', () => ({ getRfqById: async () => null }));
 vi.mock('../../lib/api/quick-order', () => ({
-  searchProducts: async () => [],
+  searchProducts: async () => [{ productId: '00000000-0000-4000-8000-000000000102', sku: 'BOLT-M8', name: 'Hex bolt M8' }],
   buildQuickOrder: async () => ({}),
   importQuickOrderCsv: async () => ({}),
   importQuickOrderFile: async () => ({}),
@@ -54,6 +54,13 @@ async function row(): Promise<HTMLTableRowElement> {
 
 const classes = (el: Element | null): string[] => (el?.getAttribute('class') ?? '').split(/\s+/);
 
+/** The search result's row (issue #3706): its quantity is in the row's own Add form. */
+async function resultRow(): Promise<HTMLTableRowElement> {
+  const host = document.createElement('main');
+  host.innerHTML = renderToString(<>{(await QuickOrderPage({ searchParams: Promise.resolve({ q: 'BOLT' }) })) as ReactNode}</>);
+  return host.querySelector<HTMLFormElement>('form#add-00000000-0000-4000-8000-000000000102')!.closest('tr')!;
+}
+
 describe('quick order preview row controls (issue #3386)', () => {
   it('the quantity field is a bordered storefront field at the touch floor, not the browser default', async () => {
     const input = (await row()).querySelector('input[name="quantity"]');
@@ -68,5 +75,19 @@ describe('quick order preview row controls (issue #3386)', () => {
   it('Remove is an outline button in the error ink, apart from Update', async () => {
     const remove = [...(await row()).querySelectorAll('button')].find((b) => b.textContent === 'Remove');
     expect(classes(remove ?? null)).toEqual(expect.arrayContaining(['btn', 'btn--outline', 'btn--sm', 'min-h-touch', 'border-bad', 'text-bad']));
+  });
+});
+
+describe('quick order search result row controls (issue #3706)', () => {
+  it('the quantity field takes the preview row\'s field, not the browser default', async () => {
+    const input = (await resultRow()).querySelector('input[name="quantity"]');
+    expect(classes(input)).toEqual(expect.arrayContaining(['h-touch', 'rounded-sm', 'border', 'border-line', 'bg-surface']));
+    expect(input?.getAttribute('style') ?? '').not.toContain('width');
+  });
+
+  it('Add is an outline button at the touch floor', async () => {
+    const add = [...(await resultRow()).querySelectorAll('button')].find((b) => b.textContent === 'Add');
+    expect(add).toBeDefined();
+    expect(classes(add ?? null)).toEqual(expect.arrayContaining(['btn', 'btn--outline', 'btn--sm', 'min-h-touch']));
   });
 });
