@@ -31,6 +31,7 @@ import { assertCookieSecretUsable, reportedCookieSecretRefusal } from '../../../
 import { tForLocale } from '../../../lib/i18n/messages';
 import { format } from '../../../lib/i18n/format';
 import { formatCount } from '../../../lib/orderMinimum';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 type Translate = ReturnType<typeof tForLocale>;
 
@@ -39,7 +40,9 @@ type Translate = ReturnType<typeof tForLocale>;
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.security.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Storefront account security page (feature 042, US1). Lets a customer enable

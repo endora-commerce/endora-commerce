@@ -95,11 +95,11 @@ describe('the titles of a list\'s pages', () => {
     [['tag', 'diy'], '#DIY — Blog'],
     [['porady'], 'Porady — Blog'],
   ])('%s carries its page number from page 2 on', async (slug, title) => {
-    expect((await head(slug)).title).toBe(title);
-    expect((await head(slug, '1')).title).toBe(title);
-    expect((await head(slug, '2')).title).toBe(`${title} – strona 2`);
+    expect((await head(slug)).title).toBe(`${title} · Industria`);
+    expect((await head(slug, '1')).title).toBe(`${title} · Industria`);
+    expect((await head(slug, '2')).title).toBe(`${title} – strona 2 · Industria`);
     server.locale = 'en-US';
-    expect((await head(slug, '3')).title).toBe(`${title} – page 3`);
+    expect((await head(slug, '3')).title).toBe(`${title} – page 3 · Industria`);
   });
 });
 

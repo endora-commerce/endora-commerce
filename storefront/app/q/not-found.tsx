@@ -5,6 +5,7 @@ import { PageNotice } from '../../components/PageNotice';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
 import { rewrittenPageLocale } from '../../lib/i18n/rewritten-page-locale';
+import { titledWithShop } from '../../lib/seo/page-title';
 
 /**
  * What a visitor sees behind a printed QR code whose file cannot be opened
@@ -15,7 +16,7 @@ import { rewrittenPageLocale } from '../../lib/i18n/rewritten-page-locale';
 /** Not indexed: the address belongs to a print, not to a search result. */
 export async function generateMetadata(): Promise<Metadata> {
   const t = tForLocale(await rewrittenPageLocale(await headers()));
-  return { title: t('content.assetCode.documentTitle'), robots: { index: false, follow: false } };
+  return { title: await titledWithShop(t('content.assetCode.documentTitle')), robots: { index: false, follow: false } };
 }
 
 export default async function AssetCodeNotFound(): Promise<ReactNode> {
