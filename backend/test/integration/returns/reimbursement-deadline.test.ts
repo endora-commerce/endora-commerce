@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Migration } from '@mikro-orm/migrations';
-import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, SettlementPrefill, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, ReturnCaseSummary, SettlementPrefill, SubmitWithdrawalResult } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -294,6 +294,18 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     const listed = async () => (await list('reimbursement=overdue,on_track,due_soon')).some((r) => r.id === id);
     const { dueAt } = (await deadline(id))!;
     expect(await deadline(id)).toMatchObject({ state: null, nothingOwed: true, pastDue: false });
+    // Issue #3800 — both lists and the consumer's page say so, and name no sum as expected.
+    const buyers = async (path: string) =>
+      ((await h.app.inject({ method: 'GET', url: `/api/v1/returns${path}`, cookies: { b2b_session: consumer.cookie } })).json() as { data: never }).data;
+    const shown = async (): Promise<Array<ReturnCaseSummary | undefined>> => [
+      (await list('')).find((r) => r.id === id),
+      (await buyers('') as ReturnCaseSummary[]).find((r) => r.id === id),
+      await buyers(`/${id}`) as ReturnCaseSummary,
+    ];
+    for (const row of await shown()) {
+      expect(row).toMatchObject({ nothingOwed: true });
+      expect(row).not.toHaveProperty('expectedRefundAmount');
+    }
     await dueIn(id, -DAY);
     await tick();
     expect(await rung(id)).toEqual([]);
@@ -306,6 +318,10 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect((await deadline(id))!.nothingOwed).toBeUndefined();
     await tick();
     expect(await listed()).toBe(true);
+    for (const row of await shown()) {
+      expect(row!.expectedRefundAmount).toBeGreaterThan(0);
+      expect(row).not.toHaveProperty('nothingOwed');
+    }
     await paid('awaiting_payment');
     await dueIn(id, -DAY);
     await tick();

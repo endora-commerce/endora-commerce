@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ReturnCaseDetail, SettlementPrefill, SubmitWithdrawalResult, WithdrawalAvailability } from '@endora-commerce/contracts';
+import type { ReturnCaseDetail, ReturnCaseSummary, SettlementPrefill, SubmitWithdrawalResult, WithdrawalAvailability } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Order, Organization } from '../../helpers/package-entities.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
@@ -138,6 +138,10 @@ describe('905 — withdrawing after a complaint', () => {
     await complain(0, 3, 'refund', 30);
     const id = await withdrawn({ scope: 'lines', lines: [{ orderItemId: own.itemIds[0]!, quantity: 1 }] });
     expect((await prefillOf(id)).items[0]).toMatchObject({ defaultRefundAmount: 90, approvedRefundAmount: 90, maxRefundAmount: 100 });
+    // Issue #3800 — what both lists call the expected refund is the proposed amount, less the reduction.
+    const mine = dataOf<ReturnCaseSummary[]>(await asMember(h, consumer, 'GET', '/api/v1/returns'));
+    const all = dataOf<{ rows: ReturnCaseSummary[] }>(await admin('GET', '', '?pageSize=200')).rows;
+    for (const rows of [mine, all]) expect(rows.find((r) => r.id === id)?.expectedRefundAmount).toBe(90);
     expect(await refunded(id)).toBe(90);
     const rest = await withdrawn();
     expect(await refunded(rest)).toBe(247.5);

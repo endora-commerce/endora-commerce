@@ -1017,6 +1017,18 @@
   .b2b-account__table th, .b2b-account__table td { @apply border-b border-line p-[10px] text-left text-[13px]; }
   .b2b-account__table th { @apply text-[11px] font-medium uppercase tracking-[0.04em] text-muted; }
   .b2b-account__table td { @apply font-mono; }
+  /* Issue #3800 — the return form's lines on a phone: one block a line, the product beside its
+     checkbox, the quantity and the reason under it with their column's name, nothing to scroll to. */
+  @media (max-width: 640px) {
+    .b2b-return-lines, .b2b-return-lines tbody { @apply block; }
+    .b2b-return-lines thead { @apply sr-only; }
+    .b2b-return-lines tr { @apply grid grid-cols-[auto_minmax(0,1fr)] gap-x-[10px] gap-y-[10px] border-b border-line py-[12px]; }
+    .b2b-return-lines td { @apply border-0 p-0; overflow-wrap: anywhere; }
+    .b2b-return-lines td[data-label] { @apply col-start-2; }
+    .b2b-return-lines td[data-label]::before { content: attr(data-label); @apply mb-1 block text-[12px] text-muted; }
+    .b2b-return-lines select { @apply w-full max-w-full; }
+    .b2b-return-lines select, .b2b-return-lines input[type='number'] { @apply min-h-touch; }
+  }
   /* Issue #1178 — a link in an account table. The base reset gives every <a>
      the inherited colour and no underline, so a link there read as the cell's
      text. This is the one class such a link carries: underlined (never colour

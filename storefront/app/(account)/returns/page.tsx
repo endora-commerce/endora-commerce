@@ -15,6 +15,7 @@ import { filedByColleague, mayStartReturn } from '../../../lib/returns/returnFor
 import { signedOutReturnsTarget } from '../../../lib/returns/guest';
 import { getGuestAvailability } from '../../../lib/api/returns-guest';
 import { TableScroll } from '../../../components/TableScroll';
+import { NoAmount } from '../../../components/returns/NoAmount';
 import { formatDay } from '../../../lib/i18n/moment';
 
 /**
@@ -96,11 +97,14 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
                   <td>{c.statusLabel}</td>
                   <td className="text-right">
                     {c.offPlatform ? (
-                      // No order, no money (FR-B36): a dash for the eye, the words for a screen reader.
-                      <>
-                        <span aria-hidden="true">—</span>
-                        <span className="sr-only">{t('returns.list.notApplicable')}</span>
-                      </>
+                      // No order, no money (FR-B36).
+                      <NoAmount words={t('returns.list.notApplicable')} />
+                    ) : c.nothingOwed ? (
+                      t('returns.list.nothingOwed')
+                    ) : c.expectedRefundAmount !== undefined ? (
+                      format(t('returns.list.expected'), { amount: formatMoney(c.expectedRefundAmount, c.currency, locale) })
+                    ) : c.resolutionType === null ? (
+                      <NoAmount words={t('returns.list.noAmount')} />
                     ) : (
                       formatMoney(c.totalRefundAmount, c.currency, locale)
                     )}

@@ -78,7 +78,7 @@ export function caseViewOfDetail(detail: ReturnCaseDetail, fileBase: string, aut
       productName: it.productName,
       quantity: it.quantity,
       modelAsTyped: it.productId == null,
-      reasonLabel: null,
+      reasonLabel: it.reasonLabel || null,
       serialNumber: it.serialNumber ?? null,
       description: it.description ?? null,
       files: attachments.filter((a) => a.returnCaseItemId === it.id).map(file),
