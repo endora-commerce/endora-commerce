@@ -340,6 +340,10 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect(after.amountDueLowered).toBe(after.totalRefundAmount);
     expect(after.refundPayout).toBeUndefined();
     expect(after.reimbursement).toMatchObject({ state: 'reimbursed' });
+    // The lists say what the settlement did: it lowered the amount to pay and gave nothing back.
+    for (const row of await shown()) {
+      expect(row).toMatchObject({ refundLowered: { amount: after.totalRefundAmount, what: 'amount_due', givenBack: 0 } });
+    }
   });
 
   it('takes the money as received where another refund of the order was paid out (#905)', async () => {

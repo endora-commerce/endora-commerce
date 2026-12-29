@@ -416,6 +416,8 @@
   "list.offPlatform": "Bought elsewhere",
   "list.expectedRefund": "{amount} (expected)",
   "list.noAmount": "No amount",
+  "list.lowered.amount_due": "Nothing paid out: the amount to pay is {amount} lower",
+  "list.lowered.debt": "Nothing paid out: the debt on the credit limit is {amount} lower",
   "list.nothingOwed": "Nothing due: no payment recorded",
   "list.notApplicable": "Not applicable",
   "list.filter.origin": "Origin",

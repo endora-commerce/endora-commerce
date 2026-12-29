@@ -108,8 +108,12 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
                       format(t('returns.list.expected'), { amount: formatMoney(c.expectedRefundAmount, c.currency, locale) })
                     ) : c.resolutionType === null ? (
                       <NoAmount words={t('returns.list.noAmount')} />
+                    ) : c.refundLowered?.givenBack === 0 ? (
+                      format(t(`returns.list.lowered.${c.refundLowered.what}`), {
+                        amount: formatMoney(c.refundLowered.amount, c.currency, locale),
+                      })
                     ) : (
-                      formatMoney(c.totalRefundAmount, c.currency, locale)
+                      formatMoney(c.refundLowered?.givenBack ?? c.totalRefundAmount, c.currency, locale)
                     )}
                   </td>
                 </tr>

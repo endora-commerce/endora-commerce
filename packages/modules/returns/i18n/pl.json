@@ -416,6 +416,8 @@
   "list.offPlatform": "Kupione gdzie indziej",
   "list.expectedRefund": "{amount} (oczekiwany)",
   "list.noAmount": "Brak kwoty",
+  "list.lowered.amount_due": "Nic nie wypłacono: kwota do zapłaty jest niższa o {amount}",
+  "list.lowered.debt": "Nic nie wypłacono: dług na limicie kredytowym jest niższy o {amount}",
   "list.nothingOwed": "Nic do zwrotu: brak zapisanej wpłaty",
   "list.notApplicable": "Nie dotyczy",
   "list.filter.origin": "Pochodzenie",

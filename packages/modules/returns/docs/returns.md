@@ -568,8 +568,11 @@ from it only the files that no row of `return_case_attachments` still names.
   withdrawal from the whole order, the delivery and the payment surcharge, marked
   *(expected)*. A dash stands where there is no amount: a case that ended without a
   settlement, or one that refunds nothing. A consumer's withdrawal from an order nothing was
-  paid for says so instead of an amount (`nothingOwed`). The CSV export leaves `totalRefundAmount` empty
-  until the settlement. In the API, `resolutionType` is `null` and `expectedRefundAmount`
+  paid for says so instead of an amount (`nothingOwed`). Once settled, the lists show what was
+  given back. A settlement that paid out nothing says what it lowered instead: the amount to pay
+  for the order, or a debt on a credit limit. When it did both, the lists show only what was given
+  back (`refundLowered`). The CSV export leaves `totalRefundAmount` empty until the settlement;
+  after it the column holds the whole settled amount. In the API, `resolutionType` is `null` and `expectedRefundAmount`
   carries the amount; `totalRefundAmount` is 0 until then.
 - **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
   their language, the serial number and the description they gave.

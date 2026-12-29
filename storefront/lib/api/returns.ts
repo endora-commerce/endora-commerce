@@ -50,6 +50,8 @@ export interface ReturnCaseSummary {
   expectedRefundAmount?: number;
   /** Issue #905 — nothing was received for the order, so nothing is due yet. */
   nothingOwed?: true;
+  /** Issue #905 — what the settlement lowered instead of giving it back. */
+  refundLowered?: ContractReturnCaseDetail['refundLowered'];
   currency: string;
   submittedAt: string;
 }

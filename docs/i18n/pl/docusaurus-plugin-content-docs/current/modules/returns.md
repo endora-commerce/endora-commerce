@@ -523,7 +523,10 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   całego zamówienia, dostawę i dopłatę za płatność, z dopiskiem *(oczekiwana)* albo *(oczekiwany)*.
   Kreska stoi tam, gdzie kwoty nie ma: w sprawie zakończonej bez rozliczenia albo takiej, która nic nie
   zwraca. Odstąpienie od zamówienia bez zapisanej wpłaty zamiast kwoty mówi, że wpłaty nie ma
-  (`nothingOwed`). Eksport CSV zostawia `totalRefundAmount` puste do rozliczenia. W API `resolutionType` ma
+  (`nothingOwed`). Po rozliczeniu listy pokazują, ile oddano. Jeśli nic nie wypłacono, mówią, co się
+  obniżyło: kwota do zapłaty za zamówienie albo dług na limicie kredytowym. Gdy stało się jedno
+  i drugie, listy pokazują tylko to, co oddano (`refundLowered`). Eksport CSV zostawia
+  `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
   wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
 - **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
   kupującego, w jego języku, oraz podany numer seryjny i opis.

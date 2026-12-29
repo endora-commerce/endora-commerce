@@ -74,6 +74,19 @@ describe('the customer’s returns list (180 T113)', () => {
     expect(text).not.toMatch(/0,00/);
   });
 
+  it('says what a settlement lowered when nothing is paid out, and else only what is paid out (issue #905)', async () => {
+    const settled = { ...CASES[1], totalRefundAmount: 75.88, resolutionType: 'refund' };
+    cases = [{ ...settled, refundLowered: { amount: 75.88, what: 'amount_due', givenBack: 0 } }];
+    expect(visibleText(await html())).toMatch(/Nothing paid out: the amount to pay is .*75[.,]88.* lower/);
+    cases = [{ ...settled, refundLowered: { amount: 70.88, what: 'debt', givenBack: 5 } }];
+    const text = visibleText(await html());
+    expect(text).toMatch(/5[.,]00/);
+    expect(text).not.toMatch(/7[05][.,]88/);
+    locale = 'pl-PL';
+    cases = [{ ...settled, refundLowered: { amount: 75.88, what: 'debt', givenBack: 0 } }];
+    expect(visibleText(await html())).toMatch(/Nic nie wypłacamy: dług na limicie kredytowym jest niższy o 75,88/);
+  });
+
   it('speaks Polish', async () => {
     locale = 'pl-PL';
     const text = visibleText(await html());

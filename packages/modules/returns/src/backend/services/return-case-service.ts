@@ -47,7 +47,7 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
-import { caseLinesOf, dayIn, reasonLabelsOf, type CaseLinesSummary } from './case-lines.js';
+import { caseLinesOf, dayIn, reasonLabelsOf, refundLoweredOf, type CaseLinesSummary } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { creditDebtOf } from '../domain/credit-debt.js';
@@ -1524,6 +1524,7 @@ export class ReturnCaseService {
         productLabel: items[0]?.productName ?? '',
         lineCount: items.length,
         approvedRefund: items.reduce((sum, it) => sum + Number(it.approvedRefundAmount), 0),
+        ...refundLoweredOf(refund),
       }, graph.isTerminal(rc.statusCode), nothingOwed),
       salesChannelId: rc.salesChannelId,
       customerAccountId: rc.customerAccountId ?? null,
@@ -1753,7 +1754,7 @@ export function summaryExtras(
   nothingOwed = rc.nothingOwed,
 ): Pick<
   ReturnCaseSummary,
-  'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount' | 'nothingOwed'
+  'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount' | 'nothingOwed' | 'refundLowered'
 > {
   const unpaid = nothingOwed && !rc.resolutionType && !rc.settlementDecidedAt && !closed;
   const expected = unpaid || rc.resolutionType || closed || rc.orderId == null ? 0 : expectedRefundOf(rc, lines?.approvedRefund ?? 0);
@@ -1761,6 +1762,7 @@ export function summaryExtras(
     resolutionType: rc.resolutionType ?? null,
     ...(expected > 0 ? { expectedRefundAmount: expected } : {}),
     ...(unpaid ? { nothingOwed: true as const } : {}),
+    ...(lines?.refundLowered ? { refundLowered: lines.refundLowered } : {}),
     offPlatform: rc.orderId == null,
     // `specs/181-guest-complaints/` — derived: no account filed it. Never stored.
     guest: rc.customerAccountId == null,
