@@ -951,6 +951,12 @@ export const withdrawalAvailabilitySchema = z.object({
   /** What the form starts with, from the account and the order. */
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
+  /**
+   * Issue #905 — `true` when no payment is recorded for the order, so a withdrawal owes nothing yet:
+   * the form then does not say that money comes back. The account number stays optional and can
+   * still be given, for a transfer may be on its way. Absent otherwise.
+   */
+  nothingPaid: z.boolean().optional(),
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(
     returnableLineSchema.extend({

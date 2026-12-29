@@ -1575,6 +1575,11 @@ the consent to a refund by bank transfer:
 While the payments module is off, the form asks for both. `GET
 /api/v1/orders/:orderId/withdrawal` answers it in `refundDetails`.
 
+When no payment is recorded for the order yet, by the rule the settlement uses, the
+form does not say that money comes back. It says that the shop has not recorded a
+payment and that the customer can still give an account number, in case a transfer
+is on its way. The number stays optional. The same answer says so in `nothingPaid`.
+
 - **Nothing here holds a withdrawal back.** Both are optional. A number that is not
   valid is not kept; the withdrawal is accepted, and the answer and the
   acknowledgement e-mail say that the number was not kept and that the customer

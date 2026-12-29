@@ -1409,6 +1409,11 @@ odstąpienia może więc poprosić o numer rachunku bankowego i o zgodę na zwro
 Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 /api/v1/orders/:orderId/withdrawal` podaje to w `refundDetails`.
 
+Gdy do zamówienia nie zarejestrowano jeszcze płatności, według tej samej zasady, której używa
+rozliczenie, formularz nie mówi, że pieniądze wrócą. Mówi, że sklep nie odnotował płatności i że
+klient może mimo to podać numer rachunku, na wypadek gdyby przelew był w drodze. Numer pozostaje
+nieobowiązkowy. Ta sama odpowiedź podaje to w `nothingPaid`.
+
 - **Nic z tego nie wstrzymuje odstąpienia.** Oba pola są nieobowiązkowe. Nieprawidłowy numer nie
   jest zapisywany; odstąpienie jest przyjęte, a odpowiedź i e-mail z potwierdzeniem mówią, że numeru
   nie zapisano i że klient powinien skontaktować się ze sklepem. E-mail podaje adres obsługi klienta

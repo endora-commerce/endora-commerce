@@ -408,11 +408,13 @@ export class ReturnCaseService {
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    const [facts, history, refundDetails, account] = await Promise.all([
+    const [facts, history, refundDetails, account, nothingPaid] = await Promise.all([
       this.withdrawalFacts(order, ctx),
       loadOrderCases(this.deps.emFactory(), order.id),
       this.deps.refundDetails(order.id),
       this.deps.customers.findById(customer.customerAccountId),
+      // Issue #905 — the settlement's own rule: the form then does not say that money comes back.
+      nothingIsOwed(this.deps.emFactory(), order.id, ctx),
     ]);
     const units = withdrawalUnits(ctx, history);
     const lines = returnableLines(ctx, takenFromWithdrawal(ctx, units)).map((line) => {
@@ -438,6 +440,7 @@ export class ReturnCaseService {
         orderNumber: order.businessId,
       },
       refundDetails,
+      ...(nothingPaid ? { nothingPaid: true } : {}),
       lines,
     };
   }

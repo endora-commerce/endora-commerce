@@ -14,5 +14,6 @@ Issue #905 (owner decision of 2026-12-29: the refund account number of an erased
 - The audit entry of `return_case.erase_personal_data` counts the cases that kept a number (`refundAccountsKept`). It never holds the number.
 - The erasure locks the account's cases and their refunds before it decides. A settlement, or a payout being confirmed or taken back, either finishes first or waits for the erasure.
 - New: `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` (`returns:read`), and a note in the dialog that deletes a customer (zone `customer.delete.choices`). The note is shown only when a refund is still owed to that customer, and asks the operator to tell the customer that its account number is kept until 30 days after the payout. When the note cannot be read, or the operator confirms before it is back, the dialog behaves as it does for the newsletter's question.
+- `GET /api/v1/orders/:orderId/withdrawal` answers `nothingPaid: true` when no payment is recorded for the order, by the rule the settlement uses (issue #905). The storefront's withdrawal form then does not say that money comes back, and still takes an optional account number.
 
 Numbers cleared before the upgrade do not come back.
