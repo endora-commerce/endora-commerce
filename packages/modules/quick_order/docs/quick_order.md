@@ -385,8 +385,20 @@ refusal at placement, after the line was written (stock, the organization, a
 payment or delivery method), deletes the working basket again.
 
 Same validations as a normal order (org active, minimum value, credit limit,
-stock, minimum order quantity). For a `simple` or `configurable` product with
-a minimum order quantity, one click orders that minimum instead of 1.
+stock, minimum order quantity).
+
+**The quantity** is the one of the field on the product page, in the packaging
+unit chosen there, with the chosen variant (issue #3810). An empty quantity, or
+one that cannot be ordered, is not ordered: the page corrects the field, says so,
+and waits for another press. `POST /api/v1/quick-order/one-click` takes
+`quantity` and `packagingUnitId` as `POST /api/v1/cart/items` does. Without
+`quantity` it orders one unit, or the minimum order quantity of a `simple` or
+`configurable` product, or 1.
+
+**Private customers.** For them the button reads *Order with obligation to pay*,
+and a line under it says that it orders at once. A private customer does not see
+the delivery cost before a one-click order, so a shop that sells to consumers
+should leave `quick_order.one_click_buy_enabled` off.
 
 **Who may buy in one click.** One-click purchase is an organization permission,
 `quick_order.one_click`, declared by this module and member-default. It also
