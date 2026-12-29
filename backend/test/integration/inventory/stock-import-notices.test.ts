@@ -141,7 +141,7 @@ describe('the messages of a stock file (issue #3589) [integration]', () => {
       calls += 1;
       return calls === 1 ? run(command) : Promise.reject(new Error('connection lost'));
     }) as never);
-    const service = new InventoryStockImportService(bus, cradle().catalogProductReadPort, undefined, cradle().stockImportNotifier);
+    const service = new InventoryStockImportService(bus, cradle().catalogProductReadPort, h.em, undefined, cradle().stockImportNotifier);
     await settled(async () => {
       const report = await service.importStockLevels([
         { productSku: low.sku, onHand: 1 },
