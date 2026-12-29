@@ -2912,6 +2912,14 @@ export const ModulePresenceSchema = z.object({
   deactivatable: z.boolean(),
   /** The module's own declared reason, rendered next to the locked control. */
   nonDeactivatableReason: z.string().nullable(),
+  /**
+   * The modules that stand in the way of flipping this one now, by the rule the
+   * activation write refuses with: while it is on, the present modules that need
+   * it; while it is off, the absent modules it needs. Served to the admin only,
+   * and only when there is one, so the switch can be disabled with the reason
+   * instead of refused after the question (issue #3838).
+   */
+  activationBlockedBy: z.array(z.string().regex(moduleIdRe)).optional(),
 });
 export type ModulePresence = z.infer<typeof ModulePresenceSchema>;
 

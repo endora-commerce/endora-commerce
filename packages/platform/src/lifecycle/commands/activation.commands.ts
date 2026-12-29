@@ -40,6 +40,18 @@ export interface SetModuleActivationInput {
 }
 
 /**
+ * The modules that stand in the way of switching `moduleId` to `active`: the
+ * present modules that need it, or the absent ones it needs. One rule for the
+ * write below, which refuses with it, and for the admin's presence projection,
+ * which says it before the operator presses the switch.
+ */
+export function activationBlockers(moduleId: string, active: boolean): string[] {
+  const graph = gatingGraph();
+  const isPresent = (id: string): boolean => effectiveState.isPresent(id);
+  return active ? graph.absentDependenciesOf(moduleId, isPresent) : graph.presentDependentsOf(moduleId, isPresent);
+}
+
+/**
  * Refuse before the Command opens a transaction.
  *
  * A refusal rather than a no-op: a control that silently does nothing is worse
@@ -93,11 +105,8 @@ export function assertActivationWritable(moduleId: string, active: boolean): str
     );
   }
 
-  const graph = gatingGraph();
-  const isPresent = (id: string): boolean => effectiveState.isPresent(id);
-
   if (!active) {
-    const blockedBy = graph.presentDependentsOf(moduleId, isPresent);
+    const blockedBy = activationBlockers(moduleId, active);
     if (blockedBy.length > 0) {
       // A distinct code from MODULE_NOT_DEACTIVATABLE, which says "there is
       // nothing here to switch, ever". This one is "not in this order", and the
@@ -113,7 +122,7 @@ export function assertActivationWritable(moduleId: string, active: boolean): str
       );
     }
   } else {
-    const missing = graph.absentDependenciesOf(moduleId, isPresent);
+    const missing = activationBlockers(moduleId, active);
     if (missing.length > 0) {
       throw new HttpError(
         409,

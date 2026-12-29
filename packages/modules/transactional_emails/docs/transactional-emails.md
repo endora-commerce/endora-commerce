@@ -128,7 +128,10 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   or template* above) and any other language it already holds, named in the admin's
   language. A language with no text yet opens on an empty canvas, with a note that saving
   adds it; another language's text is never copied into it. Switching the language with
-  unsaved changes asks first, as leaving the page does.
+  unsaved changes asks first, as leaving the page does. In the e-mail editor, the text of
+  the chosen channel and language is read after each choice. Until it is there, the canvas
+  shows that it loads, and nothing can be edited, saved, reset or previewed. A save goes to
+  the channel and language the text was read for.
 - Email-safe Puck palette from `@endora-commerce/email-components` (no CMS breakpoints /
   responsive stacking). **Row** opens a column-layout picker (1–6 columns) like
   CMS; columns use a fixed table at send time and the CMS 12-col grid on the
