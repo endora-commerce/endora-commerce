@@ -1274,6 +1274,26 @@ describe('ModuleLifecycleOrchestrator (unit)', () => {
       expect(byId.get('c')?.state).toBe('not-installed');
     });
 
+    it('says which modules declare that they keep personal data while off, from their manifests', async () => {
+      // `specs/conventions/module-activation.md` — the switch-off confirmation on
+      // `/platform/modules` warns for a declaring module, and the screen reads
+      // the declaration from this list rather than from a list of ids of its own.
+      const reg = buildRegistry([
+        {
+          id: 'keeper',
+          activation: { settingCode: 'keeper.enabled', default: true, keepsPersonalDataWhileOff: true },
+        },
+        { id: 'plain', activation: { settingCode: 'plain.enabled', default: true } },
+        { id: 'bare' },
+      ]);
+      const { orchestrator } = buildOrchestrator({ registry: reg, em: new FakeEm([]) });
+
+      const byId = new Map((await orchestrator.status()).map((r) => [r.id, r]));
+      expect(byId.get('keeper')?.keepsPersonalDataWhileOff).toBe(true);
+      expect(byId.get('plain')?.keepsPersonalDataWhileOff).toBe(false);
+      expect(byId.get('bare')?.keepsPersonalDataWhileOff).toBe(false);
+    });
+
     it('flags a module as orphan when registry references no manifest on disk', async () => {
       const reg = buildRegistry([{ id: 'a' }]);
       const seed: FakeRow[] = [

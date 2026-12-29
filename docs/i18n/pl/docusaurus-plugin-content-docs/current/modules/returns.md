@@ -378,9 +378,9 @@ działać.
   wiadomość. Wymaga uprawnienia **Usuwanie danych osobowych gości w zwrotach i reklamacjach**
   (`returns:erase_personal_data`, które wymaga `returns:read`); nadaj je w **Rolach administratorów**
   osobom obsługującym żądania osób, których dane dotyczą.
-- **Wyłączony moduł** — codzienny przebieg `returns-maintenance` nie działa, gdy moduł `returns` jest
-  wyłączony, więc usunięcie, którego termin wtedy przypada, zostaje odłożone; wykonuje się przy
-  pierwszym przebiegu po ponownym włączeniu modułu.
+- **Wyłączony moduł** — usunięcie, którego termin przypada, gdy moduł `returns` jest wyłączony,
+  zostaje odłożone do pierwszego codziennego przebiegu `returns-maintenance` po jego ponownym
+  włączeniu; zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia modułu*.
 - **Anonimizacja konta klienta nie dotyczy spraw gości** z tym samym adresem e-mail: nie należą do
   tego konta. Usuń ich dane osobno, jak wyżej.
 - **Zapisy potwierdzeń** — adresy wpisane w storefroncie są usuwane po 7 dniach od prośby, bez
@@ -462,7 +462,8 @@ przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzi
 Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
 dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
-ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
+ponownym włączeniu (zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
+modułu*). Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
 
 Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko

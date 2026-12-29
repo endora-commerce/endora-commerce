@@ -104,7 +104,9 @@ off:
   available;
 - modules that would record an entry skip it — *Quote requests*, for example,
   records the delivery as skipped because the module is off;
-- the retention sweep does not run.
+- the retention sweep does not run, so the entries of accounts deleted or
+  anonymised meanwhile stay until the module is switched on again (see *Personal
+  data in a switched-off module* in the *Module lifecycle* guide).
 
 Nothing is deleted. Entries recorded before the module was switched off are
 kept and reappear when it is switched back on.

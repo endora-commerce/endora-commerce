@@ -69,7 +69,7 @@ import { makeChangeTaxIdCommand } from './commands/change-tax-id.command.js';
 import type { OrganizationRoleCache } from './services/organization-role-cache.js';
 import { TaxIdScopeService } from './services/tax-id-scope-service.js';
 import { runOrganizationWrite, taxIdExistsRefusal } from './services/organization-write.js';
-import { taxIdSharedAcrossTreesRefusal } from './services/organization-tree-service.js';
+import { hideUnreachedParent, reachablePath, taxIdSharedAcrossTreesRefusal } from './services/organization-tree-service.js';
 import { makeAdminPatchOrganizationCommand } from './commands/admin-patch-organization.command.js';
 import { Organization, type OrganizationStatus } from './entities/organization.entity.js';
 import { organizationInReach as organizationInReachPreHandler } from './organization-reach.js';
@@ -518,7 +518,13 @@ export async function registerOrganizationsAdminRoutes(
               reasonLabeller(deps.translateModule, await request.responseLanguage()),
             )
           : new Map<string, OrganizationModerationSummary>();
-      const data = await withExtensions(em, orgs, orgs.map(serializeOrg), requestedExtensions(query.extensions));
+      const reaches = await orgScopeTest();
+      const data = await withExtensions(
+        em,
+        orgs,
+        orgs.map((org) => serializeOrg(org, reaches)),
+        requestedExtensions(query.extensions),
+      );
       return {
         data: data.map((item) =>
           item.status === 'pending_verification' ? { ...item, moderation: summaries.get(item.id) ?? null } : item,
@@ -587,7 +593,7 @@ export async function registerOrganizationsAdminRoutes(
         [org],
         [
           {
-            ...serializeOrg(org),
+            ...serializeOrg(org, await orgScopeTest()),
             members: await Promise.all(members.map((member) => memberDetail(member, language))),
             predefinedRoles,
           },
@@ -705,7 +711,7 @@ export async function registerOrganizationsAdminRoutes(
           extensions,
         }),
       );
-      return { data: serializeOrg(org) };
+      return { data: serializeOrg(org, await orgScopeTest()) };
     },
   );
 
@@ -846,7 +852,7 @@ export async function registerOrganizationsAdminRoutes(
             () => taxIdExistsRefusal(),
           );
           reply.status(201);
-          return { data: serializeOrg(org) };
+          return { data: serializeOrg(org, await orgScopeTest()) };
         },
       );
     }
@@ -906,7 +912,7 @@ export async function registerOrganizationsAdminRoutes(
         }
       }
       const fresh = await emFactory().findOneOrFail(Organization, { id: org.id });
-      return { data: serializeOrg(fresh), vatValidation };
+      return { data: serializeOrg(fresh, await orgScopeTest()), vatValidation };
     },
   );
 
@@ -951,7 +957,7 @@ export async function registerOrganizationsAdminRoutes(
         }
       }
       const fresh = await emFactory().findOneOrFail(Organization, { id: organization.id });
-      return { data: serializeOrg(fresh), changed, vatValidation };
+      return { data: serializeOrg(fresh, await orgScopeTest()), changed, vatValidation };
     },
   );
 
@@ -972,7 +978,7 @@ export async function registerOrganizationsAdminRoutes(
           const org = await moderationService.approve(request.params.id, {
             expectedVersion: body.expectedVersion,
           });
-          return { data: serializeOrg(org) };
+          return { data: serializeOrg(org, await orgScopeTest()) };
         } catch (err) {
           throw await moderationRefusal(err, request);
         }
@@ -993,7 +999,7 @@ export async function registerOrganizationsAdminRoutes(
             reason: body.reason,
             notifyCustomerEmail: body.notifyCustomerEmail,
           });
-          return { data: serializeOrg(org) };
+          return { data: serializeOrg(org, await orgScopeTest()) };
         } catch (err) {
           throw await moderationRefusal(err, request);
         }
@@ -1013,7 +1019,7 @@ export async function registerOrganizationsAdminRoutes(
             expectedVersion: body.expectedVersion,
             reason: body.reason ?? null,
           });
-          return { data: serializeOrg(org) };
+          return { data: serializeOrg(org, await orgScopeTest()) };
         } catch (err) {
           throw await moderationRefusal(err, request);
         }
@@ -1032,7 +1038,7 @@ export async function registerOrganizationsAdminRoutes(
           const org = await moderationService.unblock(request.params.id, {
             expectedVersion: body.expectedVersion,
           });
-          return { data: serializeOrg(org) };
+          return { data: serializeOrg(org, await orgScopeTest()) };
         } catch (err) {
           throw await moderationRefusal(err, request);
         }
@@ -1467,7 +1473,7 @@ export async function registerOrganizationsAdminRoutes(
         const updated = await runOrganizationWrite(commandBus, command, () =>
           taxIdSharedAcrossTreesRefusal([]),
         );
-        return { data: serializeOrg(updated) };
+        return { data: serializeOrg(updated, await orgScopeTest()) };
       },
     );
 
@@ -1537,7 +1543,7 @@ export async function registerOrganizationsAdminRoutes(
         const updated = await commandBus.run(
           makeSetCreditModeCommand({ organizationId: request.params.id, mode: body.mode }),
         );
-        return { data: serializeOrg(updated) };
+        return { data: serializeOrg(updated, await orgScopeTest()) };
       },
     );
 
@@ -1571,9 +1577,12 @@ function serializeAddress(a: AddressRecord): AdminOrganizationAddress {
   };
 }
 
-/** The published `adminOrganizationSchema` (issue #599). */
-function serializeOrg(o: Organization): AdminOrganization {
-  return {
+/**
+ * The published `adminOrganizationSchema` (issue #599). Of the organizations above this one it
+ * names only those `reaches` answers yes for, as the subtree and ancestors answers do.
+ */
+function serializeOrg(o: Organization, reaches: (organizationId: string) => boolean): AdminOrganization {
+  return hideUnreachedParent({
     id: o.id,
     name: o.name,
     legalName: o.legalName ?? null,
@@ -1588,7 +1597,7 @@ function serializeOrg(o: Organization): AdminOrganization {
     fulfilmentStrategyWarehouseOrder: o.fulfilmentStrategyWarehouseOrder ?? null,
     // Feature 056 — hierarchy.
     parentId: o.parentId ?? null,
-    path: o.path,
+    path: reachablePath(o.path, o.id, reaches),
     creditInheritanceMode: o.creditInheritanceMode ?? null,
     version: o.version,
     blockedReason: o.blockedReason ?? null,
@@ -1617,7 +1626,7 @@ function serializeOrg(o: Organization): AdminOrganization {
     mergeId: o.mergeId ?? null,
     createdAt: o.createdAt.toISOString(),
     updatedAt: o.updatedAt.toISOString(),
-  };
+  }, reaches);
 }
 
 function memberFields(m: CustomerAccountRecord): Omit<AdminOrganizationMember, 'organizationRole'> {
