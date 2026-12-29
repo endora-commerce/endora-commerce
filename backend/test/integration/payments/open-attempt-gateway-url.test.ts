@@ -23,6 +23,7 @@ describe('the gateway page of an open payment attempt', () => {
   let page: string;
   let started: number;
   const emitted: string[] = [];
+  const logged: string[] = [];
 
   beforeAll(async () => {
     h = await setupBackendServer();
@@ -60,6 +61,16 @@ describe('the gateway page of an open payment attempt', () => {
       emitted.push(JSON.stringify([type, payload]));
       return emit(type, payload);
     }) as typeof bus.emit);
+    // Every logger of the app, a request's own included, writes to this one stream.
+    const symbols = (o: object | null): symbol[] => (o ? [...Object.getOwnPropertySymbols(o), ...symbols(Object.getPrototypeOf(o) as object | null)] : []);
+    const stream = (h.app.log as unknown as Record<symbol, { write(line: string): unknown }>)[
+      symbols(h.app.log).find((symbol) => symbol.description === 'pino.stream')!
+    ]!;
+    const write = stream.write.bind(stream);
+    vi.spyOn(stream, 'write').mockImplementation((line) => {
+      logged.push(line);
+      return write(line);
+    });
   });
   afterAll(async () => {
     vi.restoreAllMocks();
@@ -136,8 +147,9 @@ describe('the gateway page of an open payment attempt', () => {
     expect(answer(await payAgain(orderId))).toMatchObject({ opened: false, nextAction: { kind: 'none' } });
   });
 
-  it('reaches nobody but the buyer: not a colleague, an admin answer, an event or another table', async () => {
+  it('reaches nobody but the buyer: not a colleague, an admin answer, an event, the log or another table', async () => {
     emitted.length = 0;
+    logged.length = 0;
     const orderId = await place();
     const refused = await payAgain(orderId, COLLEAGUE);
     expect(refused.statusCode).toBe(403);
@@ -156,6 +168,8 @@ describe('the gateway page of an open payment attempt', () => {
 
     expect(emitted.length).toBeGreaterThan(0);
     expect(emitted.join()).not.toContain(page);
+    expect(logged.join()).toContain(`/api/v1/orders/${orderId}/payments/retry`);
+    expect(logged.join()).not.toContain(page);
 
     const em = h.em();
     const tables = await em.execute<{ name: string }[]>(
