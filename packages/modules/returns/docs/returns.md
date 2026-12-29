@@ -1171,6 +1171,10 @@ changed.
   shows no such amount, because nobody recorded how much arrived.
 - **A consumer's withdrawal** settled this way ends its deadline to reimburse and leaves *Refunds due
   to consumers*, as nothing is owed to the consumer.
+- **The order stays open.** Settling a return cancels nothing. When everything on the order was given
+  back, no goods are known to have been sent and the order is neither completed nor closed, the case
+  page says that the order still has to be cancelled so that its goods are released, with a link to
+  the order (`orderToCancel` in the API). This holds for a paid order too.
 - While `returns` is switched off, the order shows its full total as the amount to pay.
 
 Through the API, `GET /api/v1/admin/returns/:id/settlement` answers `paymentNotRecorded: true` for such
@@ -1732,6 +1736,10 @@ entry has `earlierAttempt: true`, and `resolutionStatedByOperator: true` when th
 named here said how it was settled.
 
 ## Cross-module interfaces
+
+The order screen's sidebar lists the order's returns and complaints, each with its status and a link
+to its page, for an operator with `returns:read`. It is the module's contribution to the admin zone
+`order.detail.sidebar`.
 
 The module reads/affects other domains only through documented ports, never
 internal imports:

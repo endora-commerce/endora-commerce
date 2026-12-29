@@ -1042,6 +1042,10 @@ zmieniają się.
   opłacone nie pokazuje takiej kwoty, bo nikt nie zapisał, ile wpłynęło.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
   *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- **Zamówienie pozostaje otwarte.** Rozliczenie zwrotu niczego nie anuluje. Gdy zwrot objął wszystko z
+  zamówienia, nic nie wskazuje na wysłanie towaru, a zamówienie nie jest zakończone ani zamknięte,
+  strona sprawy mówi, że zamówienie trzeba jeszcze anulować, aby zwolnić towar, i prowadzi do niego
+  (`orderToCancel` w API). Dotyczy to także zamówienia opłaconego.
 - Gdy moduł `returns` jest wyłączony, zamówienie pokazuje jako kwotę do zapłaty swoją pełną sumę.
 
 W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
@@ -1546,6 +1550,10 @@ kwotę ani powód. W sprawie pozostawionej przez wcześniejszą wersję wpis ma 
 oraz `resolutionStatedByOperator: true`, gdy sposób rozliczenia podał wskazany w nim operator.
 
 ## Interfejsy między modułami
+
+Panel boczny ekranu zamówienia wymienia jego zwroty i reklamacje, każdą sprawę ze statusem i linkiem
+do jej strony, dla operatora z uprawnieniem `returns:read`. To wkład modułu do strefy panelu
+administracyjnego `order.detail.sidebar`.
 
 Moduł odczytuje i zmienia dane innych domen wyłącznie przez udokumentowane porty, nigdy przez
 importy wnętrza innych modułów:

@@ -13,6 +13,7 @@ import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
 import { RefundAccountField } from '../components/RefundAccountField.js';
 import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
+import { OrderToCancelNote } from '../components/OrderToCancelNote.js';
 import { PaymentNotRecorded } from '../components/PaymentNotRecorded.js';
 import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UNFINISHED_SETTLEMENT_CARD_ID, UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
@@ -642,6 +643,7 @@ export function ReturnDetail(): ReactNode {
         </div>
       )}
       <HeldByUnconfirmedRefunds caseIds={heldBy} />
+      {rc.orderToCancel && <OrderToCancelNote orderHref={canOpenOrder && rc.orderId ? `/orders/${rc.orderId}` : null} />}
       {rc.reimbursement && (
         <ReimbursementCard
           caseId={id}
