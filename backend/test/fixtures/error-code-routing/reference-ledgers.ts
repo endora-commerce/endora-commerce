@@ -1484,6 +1484,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
+  PRODUCT_FEED_RULE_VALUES_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3808 for a selection condition whose values do not fit its operator: more ' +
+      'than the one a feed reads, other than two for *between*, or a price that is no number ' +
+      '(`details.code`). Raised by `product-feed.service.ts`.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
@@ -3592,6 +3599,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #628 (#86) for a criterion naming a catalogue attribute that exists but ' +
       'is not flagged usable in promotion rules — configuration the operator can change, so a ' +
       'refusal; an attribute that names nothing stays `VALIDATION_FAILED`.',
+  },
+  PROMOTION_RULE_VALUES_INVALID: {
+    to: 'promotions',
+    reason:
+      'Minted by issue #3808 for a condition whose values do not fit its operator: more than the ' +
+      'one the engine reads, other than two for *between*, or a cart total that is no number ' +
+      '(`details.code`). Raised by the module\'s promotion and named-rule Commands.',
   },
   NEWSLETTER_AUTOMATION_ACTIVE: {
     to: 'newsletter',

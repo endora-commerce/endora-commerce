@@ -302,6 +302,8 @@ export const manifest = defineModuleManifest({
     { code: 'PRODUCT_FEED_LANGUAGE_INACTIVE' },
     { code: 'PRODUCT_FEED_SLUG_TAKEN' },
     { code: 'PRODUCT_FEED_TAXONOMY_SCHEDULE_INVALID' },
+    // Issue #3808 — every raise carries the `RuleValueProblemCode` as its token.
+    { code: 'PRODUCT_FEED_RULE_VALUES_INVALID', tokens: ['too_many_values', 'two_values_needed', 'not_a_number'] },
     /**
      * Issue #3271 — a feed schedule that can never run. Every raise carries the
      * problem as its token (`CronExpressionProblemCode`), so the sentence names
