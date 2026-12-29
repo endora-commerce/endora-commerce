@@ -219,7 +219,7 @@ export function DefinitionForm(props: DefinitionFormProps): ReactNode {
         )}
       </section>
 
-      <fieldset className="space-y-2">
+      <fieldset className="space-y-4">
         <legend className="text-sm font-semibold">{t('customFields.editor.section.labels')}</legend>
         <div className="space-y-1">
           <Label htmlFor={`${id}-default`}>{t('customFields.editor.labelDefault')}</Label>

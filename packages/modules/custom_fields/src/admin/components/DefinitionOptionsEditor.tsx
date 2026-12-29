@@ -456,7 +456,7 @@ function OptionRow({
         {reorder}
       </div>
       {/* Leaving any label input, or Enter in it, saves the row's labels. */}
-      <div className="space-y-2" onBlur={commitLabels} onKeyDown={onEnter}>
+      <div className="space-y-4" onBlur={commitLabels} onKeyDown={onEnter}>
         <div className="min-w-0 space-y-1">
           <Label htmlFor={fieldId(DEFAULT_FIELD)}>{t('customFields.editor.labelDefault')}</Label>
           <Input
@@ -652,7 +652,7 @@ function AddOptionRow({
       role="group"
       aria-label={t('customFields.editor.option.add')}
       aria-busy={busy}
-      className="space-y-2 rounded-md border border-dashed p-3"
+      className="space-y-4 rounded-md border border-dashed p-3"
     >
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="min-w-0 space-y-1">
@@ -933,7 +933,7 @@ function DraftOptionRow({
       data-option-row=""
       data-option-key={rowKey}
       data-option-index={index}
-      className="space-y-2 rounded-md border p-3"
+      className="space-y-4 rounded-md border p-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
