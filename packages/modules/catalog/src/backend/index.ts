@@ -79,7 +79,7 @@ import {
   type EntityExtensionReads,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ChannelMembershipAdmissionRegistryPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -1050,7 +1050,20 @@ export function registerModule(ctx: ModuleContext): void {
       // Spec 202 (T043) — the admin-name page narrows by the scope its caller passes.
       .asFunction(
         ({ emFactory }: CatalogCradle) =>
-          new CatalogProductReadService(emFactory, { extensionReads: extensionReads(), visibility: adminProductVisibility }),
+          new CatalogProductReadService(emFactory, {
+            extensionReads: extensionReads(),
+            visibility: adminProductVisibility,
+            variantLabels: {
+              attributes: lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'),
+              yesNo: async (language) => {
+                const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
+                return {
+                  yes: await i18n.translate('catalog', 'variantLabel.yes', messageLanguageOf(language)),
+                  no: await i18n.translate('catalog', 'variantLabel.no', messageLanguageOf(language)),
+                };
+              },
+            },
+          }),
       )
       .singleton(),
   );

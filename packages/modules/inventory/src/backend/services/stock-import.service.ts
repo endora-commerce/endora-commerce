@@ -11,6 +11,7 @@ import type { PlatformLogger } from '@endora-commerce/platform/kernel';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
+import { importedProducts, type ImportedProduct, type ImportedQuantity, type StockImportNotifier } from './stock-import-notices.js';
 import { lockStockLevels } from './stock-level-locks.js';
 import { productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
 
@@ -46,6 +47,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
      */
     private readonly products: CatalogProductReadPort,
     private readonly log?: Pick<PlatformLogger, 'error'>,
+    /** Issue #3589 — one low-stock message for the call, and the customers who wait. */
+    private readonly notifier?: Pick<StockImportNotifier, 'announce'>,
   ) {}
 
   /**
@@ -111,6 +114,7 @@ export class InventoryStockImportService implements InventoryStockImportPort {
 
     const skuById = new Map(products.map((product) => [product.id, product.sku]));
     const switched: string[] = [];
+    const changed: ImportedProduct[] = [];
     let imported = 0;
     for (const [at, rows] of parts.entries()) {
       let part: Awaited<ReturnType<ReturnType<typeof makeStockLevelsImportCommand>['run']>>['result'];
@@ -128,7 +132,10 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       imported += part.imported;
       errors.push(...part.errors);
       switched.push(...part.switched);
+      changed.push(...part.changed);
     }
+    // Also after a run that broke off: for what it stored.
+    await this.notifier?.announce(changed, products, operationId);
     return {
       imported,
       errors: errors.sort((a, b) => a.index - b.index),
@@ -158,7 +165,7 @@ interface ResolvedRow {
 function makeStockLevelsImportCommand(
   rows: readonly ResolvedRow[],
   operationId: string,
-): Command<{ imported: number; errors: BulkImportRowError[]; switched: string[] }> {
+): Command<{ imported: number; errors: BulkImportRowError[]; switched: string[]; changed: ImportedProduct[] }> {
   return {
     action: 'inventory.stock_levels.import',
     objectType: 'stock_level',
@@ -175,7 +182,7 @@ function makeStockLevelsImportCommand(
         if (warehouseId === undefined) errors.push({ index: row.index, reason: `unknown warehouse_code: ${row.warehouseCode}` });
         else stored.push({ ...row, warehouseId });
       }
-      if (stored.length === 0) return { result: { imported: 0, errors, switched: [] }, skipAudit: true };
+      if (stored.length === 0) return { result: { imported: 0, errors, switched: [], changed: [] }, skipAudit: true };
 
       const warehouseIds = [...new Set(stored.map((row) => row.warehouseId))];
       const switched = await switchToPerVariant(
@@ -191,8 +198,12 @@ function makeStockLevelsImportCommand(
         levels.map((level) => [levelKey(level.productId, level.variantId ?? null, level.warehouseId), level]),
       );
 
+      const quantities = new Map<string, ImportedQuantity>();
       for (const { productId, variantId, warehouseId, onHand } of stored) {
-        const existing = byKey.get(levelKey(productId, variantId, warehouseId));
+        const key = levelKey(productId, variantId, warehouseId);
+        const existing = byKey.get(key);
+        // A later row for the same level replaces an earlier one, so what was there before stays the first.
+        quantities.set(key, { productId, variantId, before: quantities.get(key)?.before ?? existing?.onHand ?? 0, after: onHand });
         if (existing) {
           existing.onHand = onHand;
           continue;
@@ -206,12 +217,17 @@ function makeStockLevelsImportCommand(
         // A second row for the same product and variant updates what the first
         // one created, rather than inserting a duplicate the partial-unique
         // index would refuse at flush.
-        byKey.set(levelKey(productId, variantId, warehouseId), created);
+        byKey.set(key, created);
       }
       await em.flush();
 
       return {
-        result: { imported: stored.length, errors, switched: switched.map((product) => product.productId) },
+        result: {
+          imported: stored.length,
+          errors,
+          switched: switched.map((product) => product.productId),
+          changed: await importedProducts(em, [...quantities.values()], switched),
+        },
         after: {
           rows: stored.length,
           ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),

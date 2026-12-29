@@ -1852,8 +1852,8 @@ export async function registerCatalogAdminRoutes(
     '/api/v1/admin/catalog/products/:productId/variants',
     { onRequest: noStore, preHandler: requireAdmin('catalog:read') },
     async (request) => {
-      const variants = await adminService.listVariants(await requestVisibility.scopeOf(request), request.params.productId);
-      return { data: variants.map(serializeAdminVariant) };
+      const variants = await adminService.listVariantsWithProblems(await requestVisibility.scopeOf(request), request.params.productId);
+      return { data: variants.map(({ variant, problems }) => ({ ...serializeAdminVariant(variant), problems })) };
     },
   );
 

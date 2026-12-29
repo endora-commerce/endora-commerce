@@ -604,7 +604,9 @@ What this means in practice:
 ## The variant of a line {#line-variant}
 
 A product sold in variants is quoted as one of them, so that the order made from
-the quote says what to ship.
+the quote says what to ship. The line keeps the variant's name
+(`variantLabel`, for example `Colour: Red · Size: M`), written when the variant
+is put on the line, in the language the product's name is kept in.
 
 - **A customer's request** names the variant of every such line. A line without
   one is refused with `422 PRODUCT_VARIANT_REQUIRED`, and one whose variant was

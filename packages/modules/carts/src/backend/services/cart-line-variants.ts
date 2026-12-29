@@ -30,6 +30,22 @@ export async function lineVariantCodes(
   return new Map(problems.map((problem) => [judged[problem.index]!.id, problem.code]));
 }
 
+/** What the lines' variants are called in `language`, by variant id. A deleted variant has no name. */
+export async function lineVariantNames(
+  reads: Pick<CatalogProductReadPort, 'describeVariants'>,
+  items: ReadonlyArray<{ variantId?: string | null }>,
+  language: string,
+): Promise<Map<string, { sku: string; label: string }>> {
+  const ids = [...new Set(items.flatMap((item) => item.variantId ?? []))];
+  if (ids.length === 0) return new Map();
+  return new Map(
+    (await reads.describeVariants(ids, [language])).map((variant) => [
+      variant.variantId,
+      { sku: variant.sku, label: variant.labels[language] ?? variant.sku },
+    ]),
+  );
+}
+
 /** Why a basket line of {@link lineVariantCodes} cannot be ordered, as the buyer reads it. */
 export type LineVariantReason = 'variant_required' | 'variant_unavailable' | 'no_variants';
 

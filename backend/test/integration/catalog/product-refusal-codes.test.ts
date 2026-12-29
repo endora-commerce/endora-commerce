@@ -167,7 +167,7 @@ describe('catalog product refusals carry their own code and sentence (issue #624
     it('SKU_ALREADY_EXISTS (held_by_variant) when a rename takes a variant’s SKU', async () => {
       const parent = await createProduct('configurable');
       const variantSku = `I624-V-${unique()}`;
-      const variant = await call('POST', `/products/${parent.id}/variants`, { sku: variantSku, variantAttributeValues: { color: 'red' } });
+      const variant = await call('POST', `/products/${parent.id}/variants`, { sku: variantSku, variantAttributeValues: {} });
       expect(variant.statusCode, variant.body).toBe(201);
       const variantId = (variant.json() as { data: { id: string } }).data.id;
       const renamed = await createProduct();

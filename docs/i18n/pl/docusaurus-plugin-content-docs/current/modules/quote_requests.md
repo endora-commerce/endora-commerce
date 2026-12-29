@@ -594,7 +594,9 @@ W praktyce oznacza to, że:
 ## Wariant pozycji {#line-variant}
 
 Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
-mówiło, co wysłać.
+mówiło, co wysłać. Pozycja zachowuje nazwę wariantu (`variantLabel`, na przykład
+`Kolor: Czerwony · Rozmiar: M`), zapisaną, gdy wariant trafia do pozycji, w języku, w którym
+zachowana jest nazwa produktu.
 
 - **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
   z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego
