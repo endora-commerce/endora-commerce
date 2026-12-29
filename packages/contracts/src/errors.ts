@@ -557,6 +557,11 @@ export const ERROR_CODES = {
   PROMOTION_RULE_IN_USE: 'PROMOTION_RULE_IN_USE',
   /** 400 — a criterion names an attribute not flagged usable in promotion rules (`details.attributeKey`). */
   PROMOTION_ATTRIBUTE_NOT_ELIGIBLE: 'PROMOTION_ATTRIBUTE_NOT_ELIGIBLE',
+  /**
+   * 400 — a condition's values do not fit its operator (issue #3808): `details.code` is the
+   * `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PROMOTION_RULE_VALUES_INVALID: 'PROMOTION_RULE_VALUES_INVALID',
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
@@ -1659,6 +1664,11 @@ export const ERROR_CODES = {
    * the cron field it is in.
    */
   PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
+  /**
+   * 400 — a selection condition's values do not fit its operator (issue #3808): `details.code` is
+   * the `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PRODUCT_FEED_RULE_VALUES_INVALID: 'PRODUCT_FEED_RULE_VALUES_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the

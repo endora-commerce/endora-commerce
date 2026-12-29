@@ -42,7 +42,11 @@ export function useRuleFields(rule: PromotionRule): {
     void promotionsClient
       .ruleAttributes()
       .then((items) =>
-        setAttributeFields(items.map((a) => ({ attributeKey: a.key, label: a.labelDefault || a.key }))),
+        setAttributeFields(items.map((a) => ({
+            attributeKey: a.key,
+            label: a.labelDefault || a.key,
+            kind: a.valueType === 'number' || a.valueType === 'price' ? 'number' : 'string',
+          }))),
       )
       .catch(() => setAttributeFields([]));
     void (async (): Promise<void> => {
