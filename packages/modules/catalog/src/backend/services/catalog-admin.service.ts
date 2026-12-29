@@ -3036,6 +3036,8 @@ export class CatalogAdminService {
    * while the transaction holds one.
    */
   async #axesFor(parent: Product, stored: ProductVariant | null, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    // Nothing is sent, or what is stored is sent back: there is nothing to check.
+    if (sameValue(stored?.variantAttributeValues ?? {}, values)) return [];
     const axes = await this.#variantAxes(this.emFactory(), parent);
     try {
       checkedVariantValues(axes, values, stored?.variantAttributeValues);
