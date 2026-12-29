@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Filter, Save, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import type { DisplayMode } from '@endora-commerce/contracts';
 import { ApiError, apiClient, normalize, useAuth, useScopeRead, formatDateTime } from '@endora-commerce/admin-kit/lib';
