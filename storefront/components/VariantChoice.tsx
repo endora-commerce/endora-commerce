@@ -76,7 +76,7 @@ export function VariantChoice({
         method="get"
         action={`${productPath}#variants`}
         onChange={choose}
-        className="mt-4 flex flex-col gap-4"
+        className="mt-4 flex scroll-mt-32 flex-col gap-4"
       >
         {options}
         {enhanced ? null : (

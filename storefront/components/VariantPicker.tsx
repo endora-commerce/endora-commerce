@@ -75,7 +75,7 @@ export function VariantPicker({
   if (shown.length === 0) return null;
 
   return (
-    <fieldset id="variants" className="mt-6 rounded-md border border-line p-[16px]">
+    <fieldset id="variants" className="mt-6 scroll-mt-32 rounded-md border border-line p-[16px]">
       <legend className="font-semibold">{labels.heading}</legend>
       <ul className="m-0 grid list-none gap-2 p-0">
         {shown.map((v) => {
