@@ -1177,7 +1177,9 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
   nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
-  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
+  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt. Gdy ostatni dzień jest świętem,
+  przyjmij oświadczenie złożone następnego dnia roboczego; dzięki 7 dniom karencji funkcja
+  odstąpienia jest wtedy nadal dostępna.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na
   `0` lub na mniej dni nie może go skrócić.
 - **7 dni karencji.** Operator może zrealizować zamówienie, zanim paczka dotrze, dlatego odstąpienie
@@ -1186,6 +1188,12 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   ustawowym jest przyjmowane, a panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy
   skończyło się 14 dni, do oceny operatora (zob. [Odstąpienie konsumenta od umowy: przewodnik dla
   sklepu](./consumer-withdrawals.md)).
+- **Co czyta klient.** Strona zamówienia, formularz i e-mail o anulowanym odstąpieniu mówią, że data
+  liczy się od dnia, w którym sklep zrealizował zamówienie, i że klient, który otrzymał towar później,
+  ma więcej czasu. Gdy trwa własny, dłuższy okres zwrotu sklepu, formularz podaje jego koniec zamiast
+  pisać, że 14 dni minęło (`shopPeriodEndsAt`).
+- **Co czyta operator.** Daty sprawy związane z terminami są podane w strefie, w której liczy się
+  termin, razem z jej nazwą (`timeZone`).
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),

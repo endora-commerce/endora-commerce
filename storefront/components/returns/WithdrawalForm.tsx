@@ -3,7 +3,7 @@ import { BANK_ACCOUNT_NUMBER_INPUT_MAX, type WithdrawalAvailability } from '@end
 import { format } from '../../lib/i18n/format';
 import { LocalizedForm, LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale, type MessageKey } from '../../lib/i18n/messages';
-import { WITHDRAWAL_ERRORS_ID, isPastStatutoryPeriod, openLines, withdrawalDate, withdrawalHref, type WithdrawalDraft } from '../../lib/returns/withdrawal';
+import { WITHDRAWAL_ERRORS_ID, isPastStatutoryPeriod, openLines, runningShopPeriod, withdrawalDate, withdrawalHref, type WithdrawalDraft } from '../../lib/returns/withdrawal';
 
 type T = (key: MessageKey) => string;
 
@@ -43,7 +43,7 @@ export function WithdrawalUnavailable({
           ? format(t('account.withdraw.unavailable.period_ended'), { date: withdrawalDate(until, locale, availability.timeZone) })
           : t(reason === 'period_ended' ? 'account.withdraw.unavailable.ended' : `account.withdraw.unavailable.${reason}`)}
       </p>
-      {reason === 'not_consumer' && (contact?.email || contact?.phone) ? (
+      {(reason === 'not_consumer' || reason === 'period_ended') && (contact?.email || contact?.phone) ? (
         <p className="flex flex-wrap gap-x-4 gap-y-1">
           {contact.email ? <a href={`mailto:${contact.email}`} className="b2b-account__link">{contact.email}</a> : null}
           {contact.phone ? <a href={`tel:${contact.phone.replace(/[^+\d]/g, '')}`} className="b2b-account__link">{contact.phone}</a> : null}
@@ -66,7 +66,9 @@ export function WithdrawalUnavailable({
 /** How long there is: nothing while the period has not started but that it can be done already. */
 function periodSentence(availability: WithdrawalAvailability, locale: string, t: T): string {
   if (availability.periodEndsAt === null) return t('account.withdraw.period.notStarted');
-  const date = withdrawalDate(availability.periodEndsAt, locale, availability.timeZone);
+  const shopPeriod = runningShopPeriod(availability);
+  const date = withdrawalDate(shopPeriod ?? availability.periodEndsAt, locale, availability.timeZone);
+  if (shopPeriod) return format(t('account.withdraw.period.shop'), { date });
   return format(t(isPastStatutoryPeriod(availability) ? 'account.withdraw.period.grace' : 'account.withdraw.period.running'), { date });
 }
 

@@ -458,7 +458,7 @@ export function ReturnsList(): ReactNode {
         return (
           <span className="flex flex-col items-start gap-1">
             <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
-            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language, r.timeZone)}</span>
           </span>
         );
       },

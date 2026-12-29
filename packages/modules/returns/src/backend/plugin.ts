@@ -322,7 +322,7 @@ export function returnsModule(
     commandBus: options.commandBus,
   });
   const reasonService = new ReturnReasonService(emFactory, options.commandBus);
-  const listService = new ReturnListService({ emFactory, graphService, transitions, adminUsers: options.adminUsers });
+  const listService = new ReturnListService({ emFactory, graphService, transitions, adminUsers: options.adminUsers, resolveTimeZone });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);
 

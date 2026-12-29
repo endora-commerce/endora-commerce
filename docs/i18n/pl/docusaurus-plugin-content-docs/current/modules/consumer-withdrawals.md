@@ -47,17 +47,31 @@ Platforma nie zna dnia dostawy. Liczy 14 dni od dnia, w którym oznaczono zamów
 odstąpienia jeszcze przez 7 dni, bo paczka mogła dotrzeć później. Jeśli własny okres zwrotu Twojego sklepu jest
 dłuższy niż 14 dni, te 7 dni następuje po nim.
 
+Klient czyta, że data liczy się od dnia, w którym zamówienie zostało zrealizowane, i że może się skontaktować ze sklepem,
+gdy towar dotarł później.
+
 Gdy odstąpienie przyjdzie po 14 dniach, panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy się
 skończyły:
 
 - **Zanim odmówisz**, sprawdź w śledzeniu paczki, kiedy klient otrzymał towar. 14 dni biegnie od tego dnia.
+- **Gdy ostatni dzień był świętem**, przyjmij odstąpienie wysłane następnego dnia roboczego. Platforma przenosi ostatni
+  dzień z soboty lub niedzieli na poniedziałek, ale nie zna świąt.
 - **Gdy trwał jeszcze własny okres zwrotu Twojego sklepu**, panel mówi o tym zamiast tego.
 
 Panel mówi to tylko o odstąpieniu, które klient wysłał ze swojego konta. Przy zwrocie zgłoszonym inaczej porównaj daty
 samodzielnie.
 
 Aby daty były bliskie prawdy, oznaczaj zamówienie jako zrealizowane, gdy towar został doręczony, a nie gdy został
-wysłany.
+wysłany. Uważaj w dwóch przypadkach:
+
+- **Metoda dostawy, która realizuje zamówienie przy wysyłce.** Gdy jej **Status zamówienia po udanej wysyłce** to
+  *Zakończone*, data pokazana klientowi jest za wczesna o czas dostawy. Wybierz tam *Przesyłka wysłana* i oznacz
+  zamówienie jako zrealizowane po dostawie.
+- **Zamówienie dostarczane w częściach.** 14 dni biegnie od dnia, w którym klient otrzymał ostatnią część. Dopiero wtedy
+  oznacz zamówienie jako zrealizowane.
+
+Zwrot zgłoszony przez współpracownika klienta albo przez obsługę sklepu w sesji wsparcia jest traktowany jak odstąpienie,
+gdy konsument mógł w tym dniu odstąpić od umowy. Ma ten sam termin zwrotu pieniędzy.
 
 ### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
 

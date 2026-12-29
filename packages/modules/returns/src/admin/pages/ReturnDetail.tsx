@@ -109,12 +109,12 @@ export function refundMethodChoices(input: {
  * yet".
  */
 export function authorizedText(
-  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy'>,
+  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy' | 'timeZone'>,
   tr: (key: string, params?: Record<string, string | number>) => string,
   language: string,
 ): string {
   if (!rc.authorizedAt) return tr('detail.notAuthorized');
-  const at = formatDateTime(rc.authorizedAt, language);
+  const at = formatDateTime(rc.authorizedAt, language, rc.timeZone);
   if (!rc.authorizedBy?.adminUserId) return tr('detail.authorizedUnknown', { at });
   if (rc.authorizedBy.name === null) return tr('detail.authorizedByFormer', { at });
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
@@ -631,6 +631,7 @@ export function ReturnDetail(): ReactNode {
           submittedAt={rc.submittedAt}
           marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
+          timeZone={rc.timeZone}
           canWrite={canWrite}
           onChanged={refresh}
         />
@@ -725,7 +726,7 @@ export function ReturnDetail(): ReactNode {
         <CardContent>
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
-            <dd>{formatDateTime(rc.submittedAt, language)}</dd>
+            <dd>{formatDateTime(rc.submittedAt, language, rc.timeZone)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
             <dd>{authorizedText(rc, tr, language)}</dd>
             {rc.creditDebt && (
@@ -1412,7 +1413,7 @@ export function ReturnDetail(): ReactNode {
       )}
 
       {rc.refundPayout && (
-        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} canWrite={canWrite} onChanged={refresh} />
+        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} timeZone={rc.timeZone} canWrite={canWrite} onChanged={refresh} />
       )}
 
       {/*

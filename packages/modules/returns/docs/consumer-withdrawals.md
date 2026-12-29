@@ -48,16 +48,31 @@ The platform does not know the day of delivery. It counts the 14 days from the d
 accepts withdrawals for 7 more days, because the parcel may have arrived later. If your shop's own return period is
 longer than 14 days, the 7 days follow that period.
 
+The customer is told that the date counts from the day you completed the order, and that they may contact you when the
+goods came later.
+
 When a withdrawal comes after the 14 days, the **Consumer withdrawal** panel of the open case says when they ended:
 
 - **Before you refuse it**, look up in the parcel's tracking when the customer received the goods. The 14 days run
   from that day.
+- **When the last day was a public holiday**, accept a withdrawal sent on the next working day. The platform moves a last
+  day on a Saturday or Sunday to the Monday, but it does not know public holidays.
 - **When your shop's own return period was still running**, the panel says that instead.
 
 The panel says this only of a withdrawal the customer sent from their own account. For a return filed another way,
 compare the dates yourself.
 
-To keep the dates close to the truth, complete an order when the goods have been delivered, not when they are sent.
+To keep the dates close to the truth, complete an order when the goods have been delivered, not when they are sent. Take
+care in two cases:
+
+- **A delivery method that completes the order at dispatch.** When its **Order status on shipment success** is
+  *Completed*, the date shown to the customer is too early by the time of the delivery. Choose *Shipment Sent* there
+  and complete the order after the delivery.
+- **An order delivered in parts.** The 14 days run from the day the customer received the last part. Complete the order
+  only then.
+
+A return filed by a colleague of the customer, or by your staff in a support session, is treated as a withdrawal when the
+consumer could withdraw on that day. It has the same refund deadline.
 
 ### Mark a withdrawal that came by e-mail or letter {#withdrawal-mark}
 

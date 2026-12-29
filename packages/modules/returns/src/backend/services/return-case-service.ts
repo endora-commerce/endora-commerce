@@ -61,7 +61,7 @@ import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.j
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
-import { isWithinStatutoryPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
+import { isWithinStatutoryPeriod, longerShopPeriodEnd, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
 import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
 import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
@@ -405,6 +405,7 @@ export class ReturnCaseService {
       ...(reason === null ? {} : { reason }),
       periodStartsAt: facts.period.startsAt?.toISOString() ?? null,
       periodEndsAt: facts.period.endsAt?.toISOString() ?? null,
+      shopPeriodEndsAt: longerShopPeriodEnd(facts.period)?.toISOString() ?? null,
       availableUntil: facts.period.availableUntil?.toISOString() ?? null,
       timeZone: await this.deps.resolveTimeZone(ctx.salesChannelId),
       prefill: {
@@ -1538,6 +1539,7 @@ export class ReturnCaseService {
         : null,
       ...(refundPayout ? { refundPayout } : {}),
       ...(reimbursement ? { reimbursement } : {}),
+      ...(opts.customerView ? {} : { timeZone: await this.deps.resolveTimeZone(rc.salesChannelId) }),
       ...(creditDebt
         ? {
             creditDebt: {

@@ -18,7 +18,7 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { ReturnReimbursement, ReturnReimbursementDetail } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
-import { localDateTimeValue } from '../lib/consent-date.js';
+import { browserTimeZone, localDateTimeValue } from '../lib/consent-date.js';
 
 /** Past the due date it is urgent; near it, or with money still to be sent, it needs attention. */
 export function reimbursementTone({ state, pastDue }: Pick<ReturnReimbursement, 'state' | 'pastDue'>): 'destructive' | 'warning' | 'default' {
@@ -44,11 +44,13 @@ export function ReimbursementCard(props: {
   /** An operator marked the case (issue #3722): the day it was received is shown, and changed, with the mark. */
   marked: boolean;
   reimbursement: ReturnReimbursementDetail;
+  /** The zone the deadline is counted in, named beside every date; absent = the browser's. */
+  timeZone?: string | undefined;
   canWrite: boolean;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
 }): ReactNode {
-  const { caseId, submittedAt, marked, reimbursement, canWrite, onChanged } = props;
+  const { caseId, submittedAt, marked, reimbursement, timeZone, canWrite, onChanged } = props;
   const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, goodsStatement, excluded } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
@@ -92,7 +94,7 @@ export function ReimbursementCard(props: {
           <>
             <p>
               {tr(excluded.by ? 'reimbursement.excludedBy' : 'reimbursement.excluded', {
-                at: formatDateTime(excluded.at, language),
+                at: formatDateTime(excluded.at, language, timeZone),
                 by: excluded.by ?? '',
               })}
             </p>
@@ -103,7 +105,7 @@ export function ReimbursementCard(props: {
             <>
               <Alert variant={reimbursementTone({ state, pastDue })}>
                 <AlertDescription>
-                  {tr(pastDue ? 'reimbursement.wasDue' : 'reimbursement.due', { due: formatDateTime(dueAt, language) })}
+                  {tr(pastDue ? 'reimbursement.wasDue' : 'reimbursement.due', { due: formatDateTime(dueAt, language, timeZone) })}
                   {NOTED.has(state) ? ` ${tr(`reimbursement.note.${state}`)}` : ''}
                 </AlertDescription>
               </Alert>
@@ -112,7 +114,7 @@ export function ReimbursementCard(props: {
                 <>
                   <p>
                     {tr(`reimbursement.goods.${said.notExpected ? 'notExpected' : 'expected'}${said.by ? 'By' : ''}`, {
-                      at: formatDateTime(said.at, language),
+                      at: formatDateTime(said.at, language, timeZone),
                       by: said.by ?? '',
                     })}
                   </p>
@@ -120,7 +122,7 @@ export function ReimbursementCard(props: {
                 </>
               )}
               {!marked && receivedAt && (
-                <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language) })}</p>
+                <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language, timeZone) })}</p>
               )}
               {receivedNote && <p className="whitespace-pre-line break-words text-muted-foreground">{receivedNote}</p>}
             </>
@@ -185,7 +187,7 @@ export function ReimbursementCard(props: {
         {dialog === 'noGoods' && (
           <StatementDialog
             text="noGoods"
-            warning={Date.parse(dueAt) < Date.now() ? tr('reimbursement.dialog.noGoods.overdue', { due: formatDateTime(dueAt, language) }) : null}
+            warning={Date.parse(dueAt) < Date.now() ? tr('reimbursement.dialog.noGoods.overdue', { due: formatDateTime(dueAt, language, timeZone) }) : null}
             onClose={() => setDialog(null)}
             onSave={async (reason) => {
               await returnsClient.setGoodsNotExpected(caseId, reason);
@@ -314,6 +316,7 @@ function StatementDialog(props: {
               }}
               {...describedBy('date')}
             />
+            <p className="text-xs text-muted-foreground">{tr('consent.givenAtHint', { zone: browserTimeZone() })}</p>
             {problem('date')}
           </div>
         )}

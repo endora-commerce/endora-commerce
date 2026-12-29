@@ -1310,7 +1310,9 @@ Shipments off changes nothing about either window.
   (an IANA name, settable per sales channel; one the runtime does not know is
   refused) is used instead. The day of completion itself is not counted.
 - **Weekends.** A last day on a Saturday or Sunday moves to the following
-  Monday. Public holidays are not modelled: there is no holiday calendar.
+  Monday. Public holidays are not counted: there is no holiday calendar.
+  When the last day is a public holiday, accept a statement made on the next working
+  day; the 7-day grace keeps the withdrawal open for it.
 - **The statutory period** is 14 days, whatever `returns.free_return_days` says
   — a channel set to `0` or to fewer days cannot shorten it.
 - **A 7-day grace.** An operator may complete an order before the parcel
@@ -1320,6 +1322,13 @@ Shipments off changes nothing about either window.
   withdrawal** panel of the open case says when the 14 days ended, for the
   operator to judge (see [Consumer withdrawals: a guide for the
   shop](./consumer-withdrawals.md)).
+- **What the customer reads.** The page of the order, the form and the e-mail about
+  a cancelled withdrawal say that the date counts from the day the shop completed
+  the order, and that a customer who received the goods later has longer. While the
+  shop's own longer period runs, the form names its end instead of saying that the
+  14 days ended (`shopPeriodEndsAt`).
+- **What the operator reads.** The dates of the case that concern its deadlines are
+  shown in the zone the period is counted in, with its name (`timeZone`).
 
 In earlier releases the free-return window ended exactly `free_return_days × 24 h`
 after the order's last edit. It now ends up to a day later (up to three over a

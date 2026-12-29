@@ -128,7 +128,7 @@
   "consent.badge": "Consumer withdrawal",
   "consent.panelTitle": "Consumer withdrawal",
   "consent.explanation": "This case is a consumer's withdrawal from a distance contract. It is refunded by the same means of payment the consumer used, unless they expressly agreed to credit toward future orders, a replacement or a repair.",
-  "consent.late": "This withdrawal was sent after the 14 days, which ended on {date}. Before you refuse it, check in the parcel's tracking when the customer received the goods.",
+  "consent.late": "This withdrawal was sent after the 14 days, which ended on {date}. Before you refuse it, check in the parcel's tracking when the customer received the goods. If the last day was a public holiday, accept it on the next working day.",
   "consent.lateInShopPeriod": "This withdrawal was sent after the 14 days, which ended on {date}, but your shop's own return period was still running.",
   "consent.buyerTaxId": "The customer gave a tax ID at checkout: {taxId}. The account is a personal one, so the right to withdraw applies unless the purchase was made for a business.",
   "consent.none": "No consent to credit toward future orders, a replacement or a repair is on record.",
