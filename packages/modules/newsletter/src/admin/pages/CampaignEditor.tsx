@@ -10,7 +10,7 @@ import type {
   NewsletterCustomField,
   NewsletterTag,
 } from '@endora-commerce/contracts';
-import { ApiError, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, isDraftEqual, useAuth, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConfirmDialog, UnsavedChangesHint, contentLanguageName, useChannelLanguages, useSalesChannelOptions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import {
@@ -35,7 +35,7 @@ import {
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
 import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
-import { ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
+import { CanvasPlaceholder, ignoreLoadCompletion } from '@endora-commerce/page-builder-admin';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { campaignTargetLabels } from '../lib/labels.js';
@@ -157,7 +157,9 @@ export function CampaignEditor(): React.ReactElement {
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('newsletter:write');
 
-  const [campaign, setCampaign] = useState<CampaignDetail | null>(null);
+  const [held, setCampaign] = useState<CampaignDetail | null>(null);
+  // Issue #3829 — the campaign of this address, never the one shown before it.
+  const campaign = !isNew && held?.id === id ? held : null;
   const [tags, setTags] = useState<NewsletterTag[]>([]);
   const [customFields, setCustomFields] = useState<NewsletterCustomField[]>([]);
   // The manual group (#1533): who can be picked (the active subscribers, at
@@ -206,36 +208,69 @@ export function CampaignEditor(): React.ReactElement {
       .then(() => newsletterClient.getProvider())
       .then((provider) => setProviderConfigured(provider.configured))
       .catch(() => undefined);
-    if (!isNew && id) {
-      newsletterClient
-        .getCampaignGroup(id)
-        .then((group) => {
-          const ids = group.items.map((m) => m.id);
-          setGroupMembers(group.items);
-          setSavedGroupIds(ids);
-          setTargetSubscriberIds(ids);
-          setGroupState('ready');
-        })
-        .catch(() => setGroupState('unavailable'));
-      newsletterClient
-        .getCampaign(id)
-        .then((c) => {
-          setCampaign(c);
-          setName(c.name);
-          setLanguage(c.language);
-          setSubject(c.subject);
-          setContent(asData(c.content));
-          setTargetType(c.targetType);
-          setTargetTagIds(c.targetTagIds);
-          setSalesChannelId(c.salesChannelId);
-          setAudienceByChannel(c.audienceByChannel);
-          setAudienceByLanguage(c.audienceByLanguage);
-        })
-        .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-    }
+  }, []);
+
+  const fill = (draft: CampaignDraft): void => {
+    setName(draft.name);
+    setLanguage(draft.language);
+    setSubject(draft.subject);
+    setContent(draft.content);
+    setTargetType(draft.targetType);
+    setTargetTagIds(draft.targetTagIds);
+    setSalesChannelId(draft.salesChannelId);
+    setAudienceByChannel(draft.audienceByChannel);
+    setAudienceByLanguage(draft.audienceByLanguage);
+  };
+  const read = useEditorRead(
+    isNew || campaign ? null : id,
+    () => newsletterClient.getCampaign(id!),
+    (c) => {
+      setCampaign(c);
+      fill(draftOf(c));
+    },
+  );
+  const [openedAs, setOpenedAs] = useState(id);
+  const ready = read.state === 'ready' && (!isNew || openedAs === id);
+  const editable = canWrite && ready;
+
+  // The address of a new campaign may follow a stored one's in the same screen.
+  useEffect(() => {
+    if (openedAs === id) return;
+    setOpenedAs(id);
+    if (!isNew) return;
+    setCampaign(null);
+    fill(draftOf(null));
+    setGroupMembers([]);
+    setSavedGroupIds([]);
+    setTargetSubscriberIds([]);
+    setGroupState('ready');
+    setError(null);
+  }, [id, isNew, openedAs]);
+
+  useEffect(() => {
+    if (isNew || !id) return undefined;
+    let live = true;
+    setGroupState('loading');
+    newsletterClient
+      .getCampaignGroup(id)
+      .then((group) => {
+        if (!live) return;
+        const ids = group.items.map((m) => m.id);
+        setGroupMembers(group.items);
+        setSavedGroupIds(ids);
+        setTargetSubscriberIds(ids);
+        setGroupState('ready');
+      })
+      .catch(() => {
+        if (live) setGroupState('unavailable');
+      });
+    return () => {
+      live = false;
+    };
   }, [id, isNew]);
 
   async function save(): Promise<CampaignDetail | null> {
+    if (!ready) return null;
     setError(null);
     try {
       const payload = {
@@ -348,7 +383,7 @@ export function CampaignEditor(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the fields and canvas against the last saved campaign.
   const current: CampaignDraft = { name, language, subject, content, targetType, targetTagIds, salesChannelId, audienceByChannel, audienceByLanguage };
   const groupChanged = targetType === 'group' && !sameMembers(targetSubscriberIds, savedGroupIds);
-  const dirty = (isNew || campaign !== null) && (groupChanged || !isDraftEqual(current, draftOf(campaign)));
+  const dirty = ready && (groupChanged || !isDraftEqual(current, draftOf(campaign)));
   // A "Saved" that outlives the next edit would contradict the unsaved hint beside it.
   const { clear: clearStatus } = status;
   useEffect(() => {
@@ -358,16 +393,7 @@ export function CampaignEditor(): React.ReactElement {
     dirty,
     onSave: canWrite ? async () => (await save()) !== null : undefined,
     onDiscard: () => {
-      const saved = draftOf(campaign);
-      setName(saved.name);
-      setLanguage(saved.language);
-      setSubject(saved.subject);
-      setContent(saved.content);
-      setTargetType(saved.targetType);
-      setTargetTagIds(saved.targetTagIds);
-      setSalesChannelId(saved.salesChannelId);
-      setAudienceByChannel(saved.audienceByChannel);
-      setAudienceByLanguage(saved.audienceByLanguage);
+      fill(draftOf(campaign));
       setTargetSubscriberIds(savedGroupIds);
     },
   });
@@ -425,10 +451,10 @@ export function CampaignEditor(): React.ReactElement {
             ) : null}
             {canWrite ? (
               <>
-                <Button variant="outline" onClick={() => void save()}>
+                <Button variant="outline" onClick={() => void save()} disabled={!ready}>
                   {tc('common.action.save')}
                 </Button>
-                <Button onClick={() => void requestSend()} disabled={sending}>
+                <Button onClick={() => void requestSend()} disabled={!ready || sending}>
                   {t('campaign.action.send')}
                 </Button>
               </>
@@ -441,9 +467,9 @@ export function CampaignEditor(): React.ReactElement {
           <AlertDescription>{t('common.readOnly')}</AlertDescription>
         </Alert>
       )}
-      {error ? (
+      {error ?? read.error ? (
         <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{error ?? read.error}</AlertDescription>
         </Alert>
       ) : null}
       {campaign?.status === 'failed' || campaign?.status === 'partially_failed' ? (
@@ -482,10 +508,10 @@ export function CampaignEditor(): React.ReactElement {
       <EditorSection chrome="card" title={t('campaign.settings.title')} contentClassName="space-y-4">
         <div className="flex flex-wrap items-start gap-3">
           <FormField label={t('campaign.field.name')} className="w-full max-w-md">
-            <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!canWrite} />
+            <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!editable} />
           </FormField>
           <FormField label={t('campaign.field.language')} className="w-full max-w-xs">
-            <Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={!canWrite}>
+            <Select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={!editable}>
               {languages.map((code) => (
                 <option key={code} value={code}>
                   {contentLanguageName(code, uiLanguage)}
@@ -504,7 +530,7 @@ export function CampaignEditor(): React.ReactElement {
               setSalesChannelId(next);
               if (!next) setAudienceByChannel(false);
             }}
-            disabled={!canWrite}
+            disabled={!editable}
             t={t}
           />
         ) : null}
@@ -516,7 +542,7 @@ export function CampaignEditor(): React.ReactElement {
                 describedBy={control['aria-describedby']}
                 value={subject}
                 onChange={setSubject}
-                disabled={!canWrite}
+                disabled={!editable}
               />
             )}
           </FormField>
@@ -529,7 +555,7 @@ export function CampaignEditor(): React.ReactElement {
               setTargetType(next);
               setTargetTagIds((prev) => tagsForTarget(next, prev));
             }}
-            disabled={!canWrite}
+            disabled={!editable}
           >
             {campaignTargetLabels.options(t).map((option) => (
               <option key={option.value} value={option.value}>
@@ -553,7 +579,7 @@ export function CampaignEditor(): React.ReactElement {
               tags={tags}
               value={targetTagIds}
               onChange={setTargetTagIds}
-              disabled={!canWrite}
+              disabled={!editable}
             />
           )
         ) : null}
@@ -576,7 +602,7 @@ export function CampaignEditor(): React.ReactElement {
                   value={targetSubscriberIds}
                   onChange={setTargetSubscriberIds}
                   loading={subscribersLoading || groupState === 'loading'}
-                  disabled={!canWrite || groupState !== 'ready'}
+                  disabled={!editable || groupState !== 'ready'}
                   placeholder={t('campaign.audience.searchSubscribers')}
                   emptyMessage={t('campaign.audience.noMatch')}
                 />
@@ -592,7 +618,7 @@ export function CampaignEditor(): React.ReactElement {
                 <Checkbox
                   checked={audienceByChannel}
                   onChange={(e) => setAudienceByChannel(e.target.checked)}
-                  disabled={!canWrite || !salesChannelId}
+                  disabled={!editable || !salesChannelId}
                   {...(salesChannelId ? {} : { 'aria-describedby': CHANNEL_FILTER_HELP })}
                 />
                 {t('campaign.filter.channel')}
@@ -608,7 +634,7 @@ export function CampaignEditor(): React.ReactElement {
             <Checkbox
               checked={audienceByLanguage}
               onChange={(e) => setAudienceByLanguage(e.target.checked)}
-              disabled={!canWrite}
+              disabled={!editable}
             />
             {t('campaign.filter.language', { language: contentLanguageName(language, uiLanguage) })}
           </label>
@@ -640,30 +666,34 @@ export function CampaignEditor(): React.ReactElement {
 
       <EmailVariablesProvider variables={variables}>
         <EditorSection chrome="card" title={t('campaign.content.title')}>
-          <NewsletterEmailEditorPane
-            editorKey={`campaign:${id ?? 'new'}:${language}`}
-            // Issue #3034 — what the canvas completes while it loads is no edit.
-            onLoadNormalized={ignoreLoadCompletion}
-            data={content}
-            onChange={setContent}
-            previewLanguage={language}
-            // Issue #3238 — a reader's canvas reports nothing, so the campaign is never changed.
-            readOnly={!canWrite}
-            {...(canWrite
-              ? {
-                  onSaveAsTemplate: async (meta: { name: string; code: string }, canvasData: Data) => {
-                    await saveCanvasAsEmailTemplate({
-                      ...meta,
-                      data: canvasData,
-                      languages: [language || 'en-US'],
-                      activeLanguage: language || null,
-                    });
-                  },
-                }
-              : {})}
-            onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
-            onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language || null)}
-          />
+          {ready ? (
+            <NewsletterEmailEditorPane
+              editorKey={`campaign:${campaign?.id ?? 'new'}:${language}`}
+              // Issue #3034 — what the canvas completes while it loads is no edit.
+              onLoadNormalized={ignoreLoadCompletion}
+              data={content}
+              onChange={setContent}
+              previewLanguage={language}
+              // Issue #3238 — a reader's canvas reports nothing, so the campaign is never changed.
+              readOnly={!canWrite}
+              {...(canWrite
+                ? {
+                    onSaveAsTemplate: async (meta: { name: string; code: string }, canvasData: Data) => {
+                      await saveCanvasAsEmailTemplate({
+                        ...meta,
+                        data: canvasData,
+                        languages: [language || 'en-US'],
+                        activeLanguage: language || null,
+                      });
+                    },
+                  }
+                : {})}
+              onListTemplatesForApply={() => listEmailTemplatesForApply(null)}
+              onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language || null)}
+            />
+          ) : (
+            <CanvasPlaceholder read={read} />
+          )}
         </EditorSection>
       </EmailVariablesProvider>
 

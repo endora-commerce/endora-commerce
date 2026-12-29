@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { QueryOrder, raw, type EntityManager, type QueryOrderMap } from '@mikro-orm/postgresql';
+import { QueryOrder, raw, type EntityManager, type FilterQuery, type QueryOrderMap } from '@mikro-orm/postgresql';
 import {
   type CustomFieldValuePort,
   ERROR_CODES,
@@ -7,6 +7,9 @@ import {
   type ProductAudience,
   type QuoteRequest as RfqDto,
   type QuoteRequestSummary,
+  CLOSED_SECTION_QUOTE_REQUEST_STATUSES,
+  type CustomerQuoteRequestSection,
+  type CustomerQuoteRequestSectionCounts,
   type CreateQuoteRequest,
   type PatchQuoteRequest,
   type ResubmitQuoteRequest,
@@ -578,6 +581,26 @@ export class RfqService {
   }
 
   /**
+   * `specs/225-quote-decline-reasons/` (FR-038, R-12) — `GET /api/v1/quote-requests?section=…`: the
+   * quotes of one section, in the list's order, and how many each section holds. Rows and counts read
+   * one `where`, so a quote the caller may not list is never counted.
+   */
+  async listSectionForCustomer(
+    ctx: CustomerContext,
+    section: CustomerQuoteRequestSection,
+  ): Promise<{ data: QuoteRequestSummary[]; counts: CustomerQuoteRequestSectionCounts }> {
+    const em = this.deps.emFactory();
+    const where = await this.#customerListWhere(ctx, await this.#seesOrganization(ctx));
+    const closed = { status: { $in: [...CLOSED_SECTION_QUOTE_REQUEST_STATUSES] } };
+    const current = { status: { $nin: [...CLOSED_SECTION_QUOTE_REQUEST_STATUSES] } };
+    const counts = {
+      current: await em.count(QuoteRequest, { ...where, ...current }),
+      closed: await em.count(QuoteRequest, { ...where, ...closed }),
+    };
+    return { data: await this.#summariesOf(em, { ...where, ...(section === 'closed' ? closed : current) }), counts };
+  }
+
+  /**
    * Whether the caller sees every quote request of its Organization: its role
    * is one of {@link orgWideViewerRoleIds} — until P3 the *Administrator* role
    * (research R-30), never the legacy `role` column. The role is the one the
@@ -595,7 +618,10 @@ export class RfqService {
   }
 
   async #listSummaries(ctx: CustomerContext, seesOrganization: boolean): Promise<QuoteRequestSummary[]> {
-    const em = this.deps.emFactory();
+    return this.#summariesOf(this.deps.emFactory(), await this.#customerListWhere(ctx, seesOrganization));
+  }
+
+  async #customerListWhere(ctx: CustomerContext, seesOrganization: boolean) {
     // Feature 056 (T032) — an Organization's administrator sees "their org(s)";
     // the org predicate is enforced by the always-on tenant filter (single-org,
     // or the SUBTREE for a roll-up-enabled head-office login), so we do not pin
@@ -604,11 +630,14 @@ export class RfqService {
     // the customer has not been shared yet is no customer's to list, whoever
     // reads: own account, Organization Administrator or roll-up login.
     const visible = quoteVisibilityWhere(await this.deps.quoteVisibility.current());
-    const where = {
+    return {
       ...(seesOrganization ? {} : { customerAccountId: ctx.customerAccountId }),
       sharedWithCustomer: true,
       ...(visible !== null ? { $and: [visible] } : {}),
     };
+  }
+
+  async #summariesOf(em: EntityManager, where: FilterQuery<QuoteRequest>): Promise<QuoteRequestSummary[]> {
     const rfqs = await em.find(QuoteRequest, where, { orderBy: customerListOrder() });
     if (rfqs.length === 0) return [];
 

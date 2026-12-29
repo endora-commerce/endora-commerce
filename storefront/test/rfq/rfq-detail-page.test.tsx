@@ -122,6 +122,25 @@ beforeEach(() => {
   getSalesChannelAccess.mockReset();
 });
 
+describe('quote page — the way back (225, FR-038)', () => {
+  afterEach(() => {
+    detail.status = 'Approved';
+  });
+
+  it.each([
+    ['Pending', '/quote-requests'],
+    ['Completed', '/quote-requests'],
+    ['Canceled', '/quote-requests/closed'],
+    ['Expired', '/quote-requests/closed'],
+    ['Superseded', '/quote-requests/closed'],
+  ] as const)('leads from a %s quote to the section that lists it', async (status, href) => {
+    detail.status = status;
+    const html = await renderDetail();
+    const back = [...html.matchAll(/<a([^>]*)>([^<]*)<\/a>/g)].find((m) => m[2] === t('account.quoteRequest.backToList'));
+    expect(/href="([^"]*)"/.exec(back?.[1] ?? '')?.[1]).toBe(href);
+  });
+});
+
 describe('quote page — the refused conversion banner (checkpoint B D-9)', () => {
   it('renders the banner above the parties block, as an alert', async () => {
     const html = await renderDetail({ error: 'CHECKOUT_ADDRESS_REFUSED' });
