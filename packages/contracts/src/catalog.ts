@@ -33,6 +33,7 @@ import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-port
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
 import { EntityExtensionsInputSchema } from './schema-extensions.js';
+import { utf8ByteLength } from './utf8-length.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -1713,29 +1714,6 @@ export const PAGE_BUILDER_CONTENT_MAX_BYTES = 1_048_576;
  * is held to the same number.
  */
 export const CATEGORY_CONTENT_MAX_BYTES = PAGE_BUILDER_CONTENT_MAX_BYTES;
-
-/**
- * The UTF-8 length of a string, counted rather than encoded: this package
- * compiles for the admin, the storefront and the backend alike and declares
- * neither `TextEncoder` nor `Buffer`. A lone surrogate counts three bytes,
- * which is what an encoder writes for it.
- */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 3;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 /**
  * The content an operator authors for a category's storefront page: one Page
