@@ -2123,13 +2123,16 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`), so a link can open one di
 The Commerce tab is long, so its sections fold: each shows its heading and its one-line
 description, and opens when you click the heading; **Sales channels** starts open. A folded
 section keeps what you typed in it, says **Unsaved changes** while it holds a change the **Save**
-has not sent, and opens by itself when the Save refuses one of its fields or it shows an error or a
-warning, and stays open while you fix it. The panels other modules add fold with the tab's own.
+has not sent, and opens by itself when the Save refuses one of its fields or its lists, or when it
+starts showing an error or a warning (an overdrawn credit limit, say), and stays open while you fix
+it. If you fold it again while the warning is still there, it stays folded. The panels other modules add fold with the tab's own.
 
 For module authors: a panel in a folding section reports its unsaved work from inside its own
 `EditorSection`. `useSaveParticipant` does it when it is called in a child of the section; a panel
 that calls it above its section renders `<EditorSectionWork dirty invalid>` inside the section from
-the participant's status.
+the participant's status. Content that must open its folded section without interrupting a screen
+reader, as `role="alert"` would, carries `data-section-attention`. The `admin-kit` README, section
+*Folding sections*, has the whole contract.
 
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
@@ -2140,7 +2143,7 @@ The Overview tab has a zone of its own, `organization.detail.overview`, directly
 moderation panel while the organization awaits verification, is blocked or was rejected, so the
 decision to make, or the reason, comes first. For an active organization the zone opens the tab and
 the moderation section closes it, so the tab starts with what the people selling to it need. The place is set by the status the page was opened
-with: an **Approve** leaves the section where it is. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+with: an **Approve** leaves the section where it is. The zone hands a contribution `{ organizationId, saveSession, status }`: `status` is
 the organization's current status, so a panel can show itself only while the organization is
 `pending_verification`, and after a moderation decision it receives the new status. A panel that
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark

@@ -490,6 +490,27 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     expect(writes).toEqual([`PUT ${RESTRICTIONS_URL}`]);
   });
 
+  it('opens the folded restrictions section when their write is refused without a field error', async () => {
+    putSpy.mockImplementation(async (url: string) => {
+      if (url === RESTRICTIONS_URL) {
+        throw new ApiError(422, { error: { code: 'RESTRICTION_REFUSED', message: 'A method is unavailable.', requestId: 'r' } } as never);
+      }
+      return { data: {} };
+    });
+    renderDetail();
+    await ready();
+    // The Commerce tab is not the one shown, so its controls are outside the accessibility tree.
+    const disclosure = screen.getByRole('button', { name: coreEn['organizations.restrictions.title']!, hidden: true });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByLabelText('Card'));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(disclosure).toHaveAttribute('aria-expanded', 'true'));
+    // Fixing it does not fold it away under the operator.
+    fireEvent.click(screen.getByLabelText('Card'));
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('keeps the host saved when a panel write fails, and retries only that panel', async () => {
     putSpy.mockImplementation(async (url: string, body: unknown) => {
       if (url === MODE_URL && putSpy.mock.calls.filter(([u]) => u === MODE_URL).length === 1) {

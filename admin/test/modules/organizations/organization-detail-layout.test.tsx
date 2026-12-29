@@ -3,7 +3,8 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   adminSession,
   everyDeclaredModule,
@@ -248,6 +249,49 @@ describe('organization detail — one card of tabs (#1515)', () => {
     expect(within(region).getByText(C('form.unsavedChanges.hint'))).toBeInTheDocument();
     await user.click(notifications);
     expect(within(panel).getByRole('textbox', { name: new RegExp(`^${T('detail.orderConfirmationEmails')}`) })).toHaveValue('ops@example.com');
+  });
+
+  it('starts the Commerce sections of the next organization afresh', async () => {
+    const OTHER_ID = '00000000-0000-4000-8000-000000001516';
+    const OTHER_URL = `/api/v1/admin/organizations/${OTHER_ID}`;
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === OTHER_URL) return { data: { ...company(), id: OTHER_ID, name: 'Globex' } };
+      // The second organization's panels read what the first one's read.
+      return answer(url.startsWith(OTHER_URL) ? url.replace(OTHER_URL, ORG_URL) : url, ...rest);
+    });
+    function GoToOther(): ReactNode {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={(): void => void navigate(`/organizations/${OTHER_ID}?tab=commerce`)}>
+          other
+        </button>
+      );
+    }
+    // Holds what the page relies on: it unmounts its tabs while the next organization loads.
+    const user = userEvent.setup();
+    renderWithSession(
+      <MemoryRouter initialEntries={[`/organizations/${ORG_ID}?tab=commerce`]}>
+        <GoToOther />
+        <Routes>
+          <Route path="/organizations/:id" element={<OrganizationDetail />} />
+        </Routes>
+      </MemoryRouter>,
+      {
+        session: adminSession({ permissions: ['*'] }),
+        presence: modulePresence({ present: everyDeclaredModule() }),
+        contributions: [...PRICE_LISTS_ONLY],
+        bundle,
+      },
+    );
+    const notifications = await screen.findByRole('button', { name: C('organizations.detail.notificationsCard') });
+    await user.click(notifications);
+    expect(notifications).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: 'other' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Globex' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: C('organizations.detail.notificationsCard') })).toHaveAttribute('aria-expanded', 'false'),
+    );
   });
 
   it('opens a tab from ?tab=', async () => {

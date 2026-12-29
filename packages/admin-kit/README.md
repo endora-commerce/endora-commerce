@@ -614,6 +614,29 @@ dropzone and a dialog are fields or overlays, not frames, and stay.
 - A list of items inside a section is rows divided by a rule — `divide-y divide-border` on the
   list, `py-3 first:pt-0 last:pb-0` on the item — not a `rounded-md border` box per item.
 
+### Folding sections — `EditorSectionCollapseProvider`
+
+A long run of independent settings (the organization's Commerce tab) folds: wrap it in
+`EditorSectionCollapseProvider`, and every outermost `section`-chrome `EditorSection` under it
+shows its heading and description, and opens on its heading's disclosure button
+(`aria-expanded`, `aria-controls`). `defaultOpen` opens one from the start. Nested sections, card
+sections and sections outside the provider do not fold and keep their markup. A contributed panel
+folds with the host's own; it needs no prop.
+
+- **A folded section stays mounted.** Drafts and field values survive folding.
+- **Report work from inside the section.** `useSaveParticipant` reports its status to the
+  section it is rendered in, which then says *Unsaved changes* while folded and opens when the work
+  is refused. A participant created above its `EditorSection` (a hook in the panel's parent)
+  reports to the wrong section, or to none: render `<EditorSectionWork dirty={…} invalid={…} />`
+  inside the section instead. A host that holds its own edits does the same.
+- **Content that must not be folded away opens it**, when it appears: a field with
+  `aria-invalid="true"`, an element with `role="alert"` and text, or an element carrying
+  `data-section-attention` (`SECTION_ATTENTION_ATTRIBUTE`) — for a state to see on arrival that
+  should not interrupt a screen reader the way an alert would, such as an overdrawn credit limit.
+  An operator who folds the section again while it is still there is not overruled.
+- **`revealEditorSections(element)`** opens every folded section around a control, before you
+  focus it (a save summary's *Show* link).
+
 **Breaking, visually, for a third-party module** (0.x, so a `minor`): a panel that mounted
 `CustomFieldValuesPanel`, `RecordHistory` or `CommentThread` on its own, outside a card, now gets
 no card; pass `chrome="card"` to keep it.

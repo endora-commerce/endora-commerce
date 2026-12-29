@@ -73,6 +73,7 @@ export {
   EditorSectionChromeProvider,
   EditorSectionCollapseProvider,
   EditorSectionWork,
+  SECTION_ATTENTION_ATTRIBUTE,
   revealEditorSections,
   useEditorSectionChrome,
   useEditorSectionWork,

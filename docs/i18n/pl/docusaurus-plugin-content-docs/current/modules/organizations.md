@@ -2015,13 +2015,16 @@ Zakładka Handel jest długa, więc jej sekcje są zwijane: każda pokazuje nag�
 opis, a rozwija się po kliknięciu nagłówka; **Kanały sprzedaży** są od początku rozwinięte.
 Zwinięta sekcja zachowuje to, co w niej wpisano, pokazuje **Niezapisane zmiany**, dopóki ma
 zmianę niewysłaną przez **Zapisz**, i sama się rozwija, gdy zapis odrzuci któreś z jej pól albo
-gdy pokazuje błąd lub ostrzeżenie, a potem zostaje rozwinięta, dopóki to poprawiasz. Panele
-dodawane przez inne moduły zwijają się tak samo jak własne sekcje zakładki.
+list, lub gdy zaczyna pokazywać błąd albo ostrzeżenie (na przykład przekroczony limit kredytowy),
+a potem zostaje rozwinięta, dopóki to poprawiasz. Jeśli zwiniesz ją ponownie, gdy ostrzeżenie
+nadal jest widoczne, zostaje zwinięta. Panele dodawane przez inne moduły zwijają się tak samo jak własne sekcje zakładki.
 
 Dla autorów modułów: panel w zwijanej sekcji zgłasza niezapisane zmiany od wewnątrz własnej
 `EditorSection`. `useSaveParticipant` robi to, gdy jest wywołany w komponencie wewnątrz sekcji;
 panel, który wywołuje go nad swoją sekcją, renderuje w niej `<EditorSectionWork dirty invalid>`
-na podstawie stanu uczestnika.
+na podstawie stanu uczestnika. Treść, która ma rozwinąć zwiniętą sekcję bez przerywania czytnika
+ekranu, jak zrobiłby to `role="alert"`, nosi atrybut `data-section-attention`. Pełny kontrakt
+opisuje README pakietu `admin-kit`, sekcja *Folding sections*.
 
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
@@ -2033,7 +2036,7 @@ moderacji, gdy organizacja czeka na weryfikację, jest zablokowana albo została
 najpierw widać decyzję do podjęcia albo jej powód. Dla aktywnej organizacji strefa otwiera
 zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od tego, czego potrzebują osoby
 sprzedające tej organizacji. O miejscu decyduje status, z jakim
-otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
+otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Strefa przekazuje wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
 status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
 `pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają

@@ -7,6 +7,7 @@ import {
   EditorSection,
   EditorSectionCollapseProvider,
   EditorSectionWork,
+  SECTION_ATTENTION_ATTRIBUTE,
   revealEditorSections,
 } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../helpers/render-with-i18n';
@@ -185,6 +186,79 @@ describe('EditorSection under EditorSectionCollapseProvider', () => {
     await user.click(screen.getByRole('button', { name: 'load' }));
     await waitFor(() => expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'true'));
     expect(screen.getByRole('alert')).toHaveTextContent('Over the credit limit');
+  });
+
+  it('opens on content marked for attention, which is no alert, and not on plain text', async () => {
+    function Panel(): ReactNode {
+      const [state, setState] = useState<'none' | 'plain' | 'over'>('none');
+      return (
+        <>
+          <button type="button" onClick={(): void => setState('plain')}>
+            plain
+          </button>
+          <button type="button" onClick={(): void => setState('over')}>
+            over
+          </button>
+          <EditorSectionCollapseProvider>
+            <EditorSection title="Credit limit">
+              {state === 'plain' ? <p>Within the limit</p> : null}
+              {state === 'over' ? <p {...{ [SECTION_ATTENTION_ATTRIBUTE]: '' }}>Over the credit limit</p> : null}
+            </EditorSection>
+          </EditorSectionCollapseProvider>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Panel />);
+    await user.click(screen.getByRole('button', { name: 'plain' }));
+    expect(screen.getByText('Within the limit')).not.toBeVisible();
+    expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'false');
+    await user.click(screen.getByRole('button', { name: 'over' }));
+    await waitFor(() => expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'true'));
+    expect(screen.getByText('Over the credit limit')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('stays folded when the operator folds it while the attention lasts, and opens when it begins again', async () => {
+    function Panel(): ReactNode {
+      const [alert, setAlert] = useState('Over the credit limit');
+      const [ticks, setTicks] = useState(0);
+      return (
+        <>
+          <button type="button" onClick={(): void => setTicks((n) => n + 1)}>
+            tick
+          </button>
+          <button type="button" onClick={(): void => setAlert('')}>
+            settle
+          </button>
+          <button type="button" onClick={(): void => setAlert('Over again')}>
+            again
+          </button>
+          <EditorSectionCollapseProvider>
+            <EditorSection title="Credit limit">
+              <p role="alert">{alert}</p>
+              <p>{`Reservations: ${ticks}`}</p>
+            </EditorSection>
+          </EditorSectionCollapseProvider>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Panel />);
+    await waitFor(() => expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'true'));
+    await user.click(toggle('Credit limit'));
+    expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'false');
+    // A later change inside it, while the alert is still there, does not overrule the operator.
+    await user.click(screen.getByRole('button', { name: 'tick' }));
+    expect(screen.getByText('Reservations: 1')).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'false');
+    // Attention that ends and begins again is new: the section opens.
+    await user.click(screen.getByRole('button', { name: 'settle' }));
+    await user.click(screen.getByRole('button', { name: 'again' }));
+    await waitFor(() => expect(toggle('Credit limit')).toHaveAttribute('aria-expanded', 'true'));
   });
 
   it('passes axe closed and open', async () => {

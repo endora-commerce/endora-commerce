@@ -82,9 +82,15 @@ export function EditorSectionCollapseProvider({ children }: EditorSectionCollaps
   return <CollapseContext.Provider value>{children}</CollapseContext.Provider>;
 }
 
-/** Whether a folded body holds a refused field or an alert with text. */
+/**
+ * The attribute a panel puts on content its folded section must not hide, without announcing it
+ * the way `role="alert"` would on every load — an overdrawn credit limit, say.
+ */
+export const SECTION_ATTENTION_ATTRIBUTE = 'data-section-attention';
+
+/** Whether a folded body holds a refused field, content marked for attention, or an alert with text. */
 function needsAttention(node: HTMLElement): boolean {
-  if (node.querySelector('[aria-invalid="true"]') !== null) return true;
+  if (node.querySelector(`[aria-invalid="true"], [${SECTION_ATTENTION_ATTRIBUTE}]`) !== null) return true;
   return [...node.querySelectorAll('[role="alert"]')].some((alert) => (alert.textContent ?? '').trim().length > 0);
 }
 
@@ -202,17 +208,28 @@ export function EditorSection({
     return () => node.removeEventListener(REVEAL_EVENT, reveal);
   }, [folds]);
   // What the section's content says out loud is never folded away: a refused field (marked
-  // `aria-invalid`) or an alert with text — a load error, an overdrawn credit limit — opens it,
-  // whichever module rendered it.
+  // `aria-invalid`), content marked with `data-section-attention` (an overdrawn credit limit) or an
+  // alert with text (a load error) opens it, whichever module rendered it. It opens when the
+  // attention begins, not on every later change: an operator who folds it again while the alert
+  // is still there has chosen to.
   useEffect(() => {
     const node = body$.current;
     if (!folds || node === null || typeof MutationObserver === 'undefined') return undefined;
+    let attending = false;
     const check = (): void => {
-      if (needsAttention(node)) setOpen(true);
+      const now = needsAttention(node);
+      if (now && !attending) setOpen(true);
+      attending = now;
     };
     check();
     const observer = new MutationObserver(check);
-    observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-invalid', 'role'] });
+    observer.observe(node, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['aria-invalid', 'role', SECTION_ATTENTION_ATTRIBUTE],
+    });
     return () => observer.disconnect();
   }, [folds]);
 

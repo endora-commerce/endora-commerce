@@ -421,6 +421,10 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
   // The stored allow-lists, as the restrictions panel last read them.
   const [restrictionsStored, setRestrictionsStored] = useState<RestrictionsSelection | null>(null);
   const [restrictionsReloadKey, setRestrictionsReloadKey] = useState(0);
+  // The last Save's restrictions `PUT` was refused (not a version conflict): the folded section
+  // opens and says it holds refused work, until the lists are edited or saved. Kept per
+  // organization id, so moving to another organization does not carry it over.
+  const [restrictionsRefusedFor, setRestrictionsRefusedFor] = useState<string | null>(null);
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const busy = saving || session.saving;
@@ -560,6 +564,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           : null;
       let version = current.version ?? 0;
       let patched = false;
+      let atRestrictions = false;
       try {
         if (Object.keys(body).length > 0) {
           const res = await apiClient.patch<{ data: AdminOrganization }>(`/api/v1/admin/organizations/${id}`, {
@@ -570,6 +575,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
           version = res.data.version ?? version;
         }
         if (restrictions !== null) {
+          atRestrictions = true;
           await apiClient.put(`/api/v1/admin/organizations/${id}/restrictions`, {
             expectedVersion: version,
             paymentMethodIds: [...restrictions.paymentMethodIds],
@@ -577,11 +583,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
             warehouseIds: [...restrictions.warehouseIds],
           });
           setRestrictionsStored(restrictions);
+          setRestrictionsRefusedFor(null);
         }
       } catch (err) {
         if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
           conflictRef.current = true;
         } else {
+          if (atRestrictions) setRestrictionsRefusedFor(id);
           setCustomFieldErrors(customFieldErrorsOf(err) ?? {});
           // A field rule or a slot's refusal, said at the field it names (FR-044). A slot on a
           // contributed tab says it there: its tab opens (spec 197 FR-052).
@@ -995,6 +1003,8 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 price lists, and what other modules add), so its sections fold: each shows its heading
                 and opens on it. A folded section stays mounted, says when it holds unsaved work and
                 opens on a refused field; contributed sections fold with the host's own. */}
+            {/* Another organization starts its sections afresh: the page shows its skeleton while
+                it loads (useDetailResource), so this subtree mounts anew. */}
             <EditorSectionCollapseProvider>
               {/* Feature 154 — the stores this Organization's members may use, first because it
                   decides whether they can sign in at all. */}
@@ -1018,9 +1028,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               <RestrictionsPanel
                 organizationId={org.id}
                 value={edits.restrictions ?? restrictionsStored}
-                onChange={(next): void => changeEdits({ restrictions: next })}
+                onChange={(next): void => {
+                  setRestrictionsRefusedFor(null);
+                  changeEdits({ restrictions: next });
+                }}
                 onLoaded={setRestrictionsStored}
                 reloadKey={restrictionsReloadKey}
+                refused={restrictionsRefusedFor === org.id}
                 disabled={busy || !canManage}
               />
 

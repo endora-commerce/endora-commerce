@@ -51,6 +51,8 @@ export interface RestrictionsPanelProps {
   reloadKey: number;
   /** While the page's Save runs. */
   disabled?: boolean;
+  /** The last Save's write of the lists was refused: a folded section opens on it. */
+  refused?: boolean;
 }
 
 /**
@@ -71,7 +73,7 @@ export interface RestrictionsPanelProps {
 export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   const t = useTranslation('core');
   const adminName = useAdminName();
-  const { organizationId, value, onChange, onLoaded, reloadKey, disabled = false } = props;
+  const { organizationId, value, onChange, onLoaded, reloadKey, disabled = false, refused = false } = props;
 
   const [paymentMethods, setPaymentMethods] = useState<MethodOption[]>([]);
   const [deliveryMethods, setDeliveryMethods] = useState<MethodOption[]>([]);
@@ -147,7 +149,10 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
     // Issue #1515 — a section of the Commerce tab's card, not a card of its own.
     <EditorSection title={t('organizations.restrictions.title')} contentClassName="space-y-4">
         {/* A folded section says it holds the draft the page's Save has not sent. */}
-        <EditorSectionWork dirty={value !== null && stored !== null && changedRestrictionLists(value, stored) > 0} />
+        <EditorSectionWork
+          dirty={value !== null && stored !== null && changedRestrictionLists(value, stored) > 0}
+          invalid={refused}
+        />
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
