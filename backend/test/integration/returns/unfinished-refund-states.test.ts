@@ -6,7 +6,7 @@ import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
@@ -166,7 +166,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
   async function finish(id: string, statement: object = {}): Promise<Outcome | string> {
     const decision = (await prefillOf(id)).decision!;
     return outcomeOf(
-      await admin('POST', `/${id}/settlement`, {
+      await settleAsPreviewed(h, id, {
         resolutionType: decision.resolutionType,
         lines: decision.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: it.approvedRefundAmount })),
         refundPaymentMethodId: decision.refundPaymentMethodId,
@@ -178,7 +178,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
     );
   }
   const asCredit = async (id: string, invoices: string) =>
-    admin('POST', `/${id}/settlement`, {
+    settleAsPreviewed(h, id, {
       resolutionType: 'credit',
       lines: (await prefillOf(id)).items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: 100 })),
       createCorrectiveInvoice: invoices === 'on',

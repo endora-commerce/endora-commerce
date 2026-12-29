@@ -6,6 +6,7 @@ import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { expectNoAxeViolations } from '../../helpers/axe';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #2787 (PR 3) — what was withheld on a return line is declared at
@@ -20,11 +21,13 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
-      post: (...args: unknown[]) => api.post(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
       delete: (...args: unknown[]) => api.delete(...args),
@@ -276,17 +279,23 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     api.post.mockResolvedValue({ data: { totalRefundAmount: 10 } });
     render();
     await reduceTo('10');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     expect(await screen.findByText(KIND_REQUIRED)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('radio', { name: DAMAGES }));
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     expect(await screen.findByText(REASON_REQUIRED)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: REASON_DAMAGES })).toHaveAttribute('aria-invalid', 'true');
     expect(api.post).not.toHaveBeenCalled();
 
     await userEvent.type(screen.getByRole('textbox', { name: REASON_DAMAGES }), 'Scratched housing');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
@@ -308,6 +317,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
       return 0;
     });
     try {
+      await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+      await summed();
       await userEvent.click(settleButton());
       const kinds = (await screen.findByText(KIND_REQUIRED)).closest('td')!;
       await waitFor(() => expect(within(kinds).getAllByRole('radio')).toContain(document.activeElement));
@@ -348,6 +359,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(screen.getByText(REFUSED_ONLY)).toBeInTheDocument();
     // The debit note prints a fixed wording on a refused parcel, not the reason.
     await userEvent.type(screen.getByRole('textbox', { name: REASON_REFUSED }), 'Not collected');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
@@ -390,6 +403,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     expect(within(group).getAllByRole('radio')).toHaveLength(1);
     expect(within(group).getByRole('radio', { name: DAMAGES })).toBeChecked();
 
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
@@ -416,6 +431,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     render();
     await reduceTo('10');
     await userEvent.type(await screen.findByRole('textbox', { name: REASON_REFUSED }), 'Not collected');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     expect(await screen.findByText(KIND_REQUIRED_DAMAGES)).toBeInTheDocument();
     expect(screen.getByRole('radiogroup', { name: LEGEND })).toHaveAttribute('aria-invalid', 'true');
@@ -433,6 +450,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     await reduceTo('10');
     await userEvent.click(await screen.findByRole('radio', { name: FEE }));
     await userEvent.type(screen.getByRole('textbox', { name: REASON_FEE }), 'x');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     await waitFor(() => expect(screen.getByRole('textbox', { name: REASON_FEE })).toHaveAttribute('aria-invalid', 'true'));
   });
@@ -455,6 +474,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     await reduceTo('10');
     await userEvent.click(await screen.findByRole('radio', { name: FEE }));
     await userEvent.type(screen.getByRole('textbox', { name: REASON_FEE }), 'x');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     expect((await screen.findAllByText(REASON_REQUIRED)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Thrower English')).not.toBeInTheDocument();
@@ -482,6 +503,8 @@ describe('ReturnDetail — fee or damages at settlement (#2787, PR 3)', () => {
     await reduceTo('5');
     await userEvent.click(await screen.findByRole('radio', { name: DAMAGES }));
     await userEvent.type(screen.getByRole('textbox', { name: REASON_DAMAGES }), 'Scratched housing');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(settleButton());
     expect(await screen.findByText(sentence)).toBeInTheDocument();
     expect(screen.getByRole('spinbutton', { name: 'settlement.approvedFor' })).toHaveValue(5);

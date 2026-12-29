@@ -53,6 +53,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `POST /api/v1/admin/returns/:id/reject` | administrator | Odrzucenie z obowiązkowym powodem |
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
+| `POST /api/v1/admin/returns/:id/settlement/preview` | administrator | Ile wyniosłoby rozliczenie; niczego nie zapisuje |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | administrator (`returns:write`) | Potwierdzenie, że zwrot wysyłany samodzielnie wypłacono (`paidOut: true`), albo cofnięcie potwierdzenia (`false`; zob. *Zwrot wypłacany przez człowieka*) |
@@ -547,7 +548,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   *Odstąpienie konsumenta od umowy*). Przy zamówieniu
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
-  przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
+  przewyższa. Formularz pokazuje obie kwoty (zob. [Suma przed rozliczeniem](#settlement-sum)), nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
   nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
   zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
   z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
@@ -1049,6 +1050,33 @@ W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówien
 `payment_received`. Zwrot pieniędzy lub kredyt bez tego pola jest odrzucany z kodem
 `422 RETURN_PAYMENT_NOT_RECORDED`. Odczyty zamówienia niosą `amountDue` (`lowered`, `due`, a dla
 administratora także `overpaid`), a sprawa `amountDueLowered`.
+## Suma przed rozliczeniem {#settlement-sum}
+
+Formularz rozliczenia pokazuje nad przyciskiem *Rozlicz sprawę*, ile wyniesie rozliczenie: zwracaną wartość
+towarów, dostawy i dopłaty za płatność, ich sumę, kwotę potrąconą, to, co obniża dług na limicie
+kredytowym albo kwotę do zapłaty za zamówienie, oraz to, co zostanie wypłacone, przez bramkę płatności
+albo ręcznie. Przy środkach na przyszłe zamówienia widać, ile otrzyma klient. Sumę oblicza serwer według tych samych zasad co
+samo rozliczenie (zgłoszenie #3859).
+
+- Każda zmiana w formularzu oznacza nową sumę. Dopóki nie nadejdzie albo gdy formularz jest odrzucany,
+  sumy nie ma, a *Rozlicz sprawę* niczego nie rozlicza.
+- To, czego jeszcze brakuje, na przykład metoda płatności, jest wypisane pod sumą.
+- Jeśli zamówienie zmieni się po pokazaniu sumy i zwrot wypłaciłby inną kwotę, rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a formularz pokazuje nową sumę.
+- Wymiana, naprawa i sprawa rozliczana poza platformą nie przenoszą pieniędzy, więc sumy nie pokazują.
+- Suma nie przewiduje nieudanej wypłaty ani dokumentu, którego nie da się wystawić: to wiadomo dopiero
+  przy rozliczeniu.
+
+W API `POST /api/v1/admin/returns/:id/settlement/preview` przyjmuje treść żądania rozliczenia i wymaga tego
+samego uprawnienia, `returns:write`. Niczego nie zapisuje, niczego nie wysyła i nie zostawia wpisu w
+dzienniku audytu. Odpowiada polami `currency`, `resolutionType`, `total`, `goods`, `delivery`, `surcharge`,
+`withheld`, `debtLowered`, `amountDueLowered`, `credited`, `paidOut`, `paidOutBy` (`gateway`, `hand` albo
+`null`, gdy nic nie jest wypłacane) i `missing`. To, czego tylko brakuje, stoi w `missing` obok kwot:
+`payment_method`, `refund_method_consent`, `deduction_reason` (z `returnCaseItemId`),
+`payment_not_recorded`, `nothing_done_earlier` i `resolution_note`. To, co jest błędne, na przykład więcej
+niż zapłacono, jest odrzucane tak jak przy rozliczeniu. Odeślij `paidOut` jako `payoutAmount` rozliczenia,
+a zostanie ono odrzucone, jeśli kwota się zmieniła.
+
 ## Zwrot wypłacany przez człowieka {#refund-payout}
 
 Rozliczenie od razu odnotowuje zwrot pieniędzy, ale samodzielnie wysyła je tylko bramka
@@ -1158,7 +1186,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
-| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty: zamówienie zmieniło się od tego czasu albo część obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_PAYMENT_NOT_RECORDED` | `422` | trasa rozliczenia — zwrot pieniędzy lub kredyt za zamówienie bez zapisanej wpłaty, bez pola `paymentNotRecorded`; kredyt wymaga `payment_received` | `code`: `refund` albo `credit` |
 | `RETURN_PAYMENT_RECORDED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a zamówienie zostało w międzyczasie opłacone | `returnCaseId` |
 | `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | trasa rozliczenia — potrącone odszkodowanie, gdy nic nie jest wypłacane | — |

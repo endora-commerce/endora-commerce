@@ -25,6 +25,7 @@ import type {
   ReturnStatusGraphResponse,
   SalesChannelListResponse,
   SettlementPrefill,
+  SettlementPreview,
   SettlementResult,
   SetDeliveryRefusedRequest,
 } from '@endora-commerce/contracts';
@@ -52,6 +53,25 @@ export interface ReturnShipmentRow {
 }
 
 const unwrap = <T>(p: Promise<Wrap<T>>): Promise<T> => p.then((r) => r.data);
+
+/** What the settlement form sends. */
+export interface SettlementBody {
+  resolutionType: string;
+  lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
+  refundPaymentMethodId?: string;
+  createCorrectiveInvoice?: boolean;
+  /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
+  deliveryRefundAmount?: number;
+  surchargeRefundAmount?: number;
+  /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
+  resolutionNote?: string;
+  /** Issue #2903 — what the operator checked themselves. */
+  nothingDoneEarlier?: true;
+  refundNotMade?: true;
+  refundMade?: { reference: string; date: string } | undefined;
+  /** Issue #3412 — finish a started settlement whose corrective invoice is refused now. */
+  withoutCorrectiveInvoice?: SettlementRequest['withoutCorrectiveInvoice'];
+}
 
 /** Typed admin client for the returns module (feature 046). */
 export const returnsClient = {
@@ -88,27 +108,11 @@ export const returnsClient = {
   // Settlement
   settlementPrefill: (id: string): Promise<SettlementPrefill> =>
     unwrap(apiClient.get<Wrap<SettlementPrefill>>(`/api/v1/admin/returns/${id}/settlement`)),
-  settle: (
-    id: string,
-    body: {
-      resolutionType: string;
-      lines: Array<{ returnCaseItemId: string; approvedRefundAmount: number; deductionKind?: 'fee' | 'damages'; deductionReason?: string }>;
-      refundPaymentMethodId?: string;
-      createCorrectiveInvoice?: boolean;
-      /** Issue #876 — the delivery and surcharge refunds of a consumer's completing withdrawal. */
-      deliveryRefundAmount?: number;
-      surchargeRefundAmount?: number;
-      /** 180 FR-B33a — how an off-platform case was settled outside the platform. */
-      resolutionNote?: string;
-      /** Issue #2903 — what the operator checked themselves. */
-      nothingDoneEarlier?: true;
-      refundNotMade?: true;
-      refundMade?: { reference: string; date: string } | undefined;
-      /** Issue #3412 — finish a started settlement whose corrective invoice is refused now. */
-      withoutCorrectiveInvoice?: SettlementRequest['withoutCorrectiveInvoice'];
-    },
-  ): Promise<SettlementResult> =>
+  settle: (id: string, body: SettlementBody): Promise<SettlementResult> =>
     unwrap(apiClient.post<Wrap<SettlementResult>>(`/api/v1/admin/returns/${id}/settlement`, body)),
+  /** Issue #3859 — what settling the case so would come to; nothing is written. */
+  previewSettlement: (id: string, body: SettlementBody): Promise<SettlementPreview> =>
+    unwrap(apiClient.post<Wrap<SettlementPreview>>(`/api/v1/admin/returns/${id}/settlement/preview`, body)),
   /** Issue #905 — `paidOut: false` takes the confirmation back. */
   recordRefundPayout: (id: string, paidOut: boolean): Promise<ReturnRefundPayout> =>
     unwrap(apiClient.put<Wrap<ReturnRefundPayout>>(`/api/v1/admin/returns/${id}/refund-payout`, { paidOut })),
