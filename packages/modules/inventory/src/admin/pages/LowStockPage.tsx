@@ -78,12 +78,7 @@ export function LowStockPage(): ReactNode {
             <EmptyState
               icon={<AlertTriangle size={20} />}
               title={t('inventory.lowStock.empty')}
-              description={
-                <>
-                  {t('inventory.lowStock.emptyHintPrefix')} <code className="font-mono">lowStockThreshold</code>{' '}
-                  {t('inventory.lowStock.emptyHintSuffix')}
-                </>
-              }
+              description={t('inventory.lowStock.emptyHint')}
             />
           }
           columns={[

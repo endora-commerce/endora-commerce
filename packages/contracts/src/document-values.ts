@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { unitPriceFractionDigits } from './money-decimal.js';
+import { unitPriceDisplayText, unitPriceFractionDigits } from './money-decimal.js';
 
 /**
  * Typed values of a document's lines, and the pure functions that format them,
@@ -341,4 +341,22 @@ export function resolveDocumentAlign(
   if (align === 'left' || align === 'center' || align === 'right') return align;
   if (fieldDefault === 'left' || fieldDefault === 'center' || fieldDefault === 'right') return fieldDefault;
   return kind === 'number' || kind === 'money' || kind === 'percent' ? 'right' : 'left';
+}
+
+/**
+ * An amount in the text of an e-mail, as the shop writes it in `language`: `246,00 zł`, `PLN 246.00`
+ * (issue #3822). A caller that does not know the language gets the number and the code.
+ */
+export function formatEmailMoney(
+  amount: number | string,
+  currency: string,
+  language: string | undefined,
+  options: { readonly unitPrice?: boolean } = {},
+): string {
+  if (!language) return `${options.unitPrice ? unitPriceDisplayText(amount) : Number(amount).toFixed(2)} ${currency}`;
+  return formatDocumentValue(
+    { kind: 'money', amount: Number(amount), currency, ...(options.unitPrice ? { unitPrice: true } : {}) },
+    undefined,
+    language,
+  );
 }

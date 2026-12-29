@@ -77,7 +77,7 @@ describe('placeOrder — order-confirmation e-mail dispatch', () => {
     expect(mail.text).toContain('Products:');
     expect(mail.text).toContain('Delivery method:');
     expect(mail.text).toContain('Payment method:');
-    expect(mail.text).toContain('+5.00 PLN'); // surcharge surfaced
+    expect(mail.text).toContain('+PLN\u00a05.00'); // surcharge surfaced
     expect(mail.text).toContain('Total gross:');
     expect(mail.text).toContain('Shipping address:');
     expect(mail.text).toContain('Billing address:');
