@@ -14,6 +14,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../domain/case-reference.js';
 import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
+import { KEPT_FOR_PAYOUT_SQL, erasedRefundAccountKeptUntil, keepsRefundAccountOnErasure, keptForPayoutCutoff } from '../domain/erased-refund-account.js';
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
@@ -89,17 +90,21 @@ export class ReturnRefundAccountService {
         if (rc.consumerWithdrawal !== true) {
           throw invalid('An account number is recorded only on a consumer withdrawal.', 'not_consumer_withdrawal');
         }
+        // Issue #905 — nobody adds or changes the number of a customer who deleted their account; the one
+        // that is kept for a payout stays as the customer gave it.
+        if (rc.personalDataErasedAt) {
+          throw new HttpError(
+            409,
+            ERROR_CODES.INVALID_TRANSITION,
+            'The customer deleted their account, so the account number of this case can no longer be added or changed.',
+            { code: 'customer_erased' },
+          );
+        }
         // A refund that is settled may still wait for its transfer; a case that ended without one never does.
         const closed = (await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode);
         if (closed && rc.resolutionType !== 'refund') {
           throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so its account number can no longer change.', {
             code: 'case_closed',
-          });
-        }
-        // Issue #905 — an erased customer's number is taken again only while money is still owed to them.
-        if (rc.personalDataErasedAt && (closed || rc.resolutionType != null) && !(await refundOutstanding(em, rc.id))) {
-          throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'The customer’s data was erased and nothing is left to pay out, so no account number can be recorded.', {
-            code: 'customer_erased',
           });
         }
         const before = refundAccountSnapshot(rc);
@@ -150,6 +155,21 @@ export class ReturnRefundAccountService {
     });
   }
 
+  /**
+   * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+   * until 30 days after payout) — how many of the account's cases would keep their number if it were
+   * erased now, for the dialog that deletes a customer. Read through the request's scope.
+   */
+  async keptOnErasure(customerAccountId: string): Promise<number> {
+    if (!isUuidShape(customerAccountId)) return 0;
+    const em = this.deps.emFactory();
+    const cases = await em.find(ReturnCase, { customerAccountId, personalDataErasedAt: null, refundAccountNumber: { $ne: null } });
+    if (cases.length === 0) return 0;
+    const refunds = lastRefundOf(await em.find(Refund, { returnCaseId: { $in: cases.map((c) => c.id) } }));
+    const now = this.now();
+    return cases.filter((c) => keepsRefundAccountOnErasure(c, refunds.get(c.id) ?? null, now)).length;
+  }
+
   /** Asked outside any tenant scope: whether a number is kept longer than it is needed. */
   async hasExpired(now: Date): Promise<boolean> {
     return anyRowExists(this.deps.emFactory(), [expired(now)]);
@@ -182,6 +202,11 @@ export class ReturnRefundAccountService {
             run: async ({ em }) => {
               const rc = await loadLocked(em, id);
               if (!rc.refundAccountNumber) return { result: undefined, skipAudit: true };
+              // Issue #905 — an erased customer's number is still needed if a payout came back meanwhile:
+              // decided again under the case's lock and its refunds'.
+              if (rc.personalDataErasedAt && keepsRefundAccountOnErasure(rc, (await lockLastRefunds(em, [id])).get(id) ?? null, now)) {
+                return { result: undefined, skipAudit: true };
+              }
               const before = refundAccountSnapshot(rc);
               await forgetNumber(em, rc);
               await em.flush();
@@ -233,47 +258,77 @@ export class ReturnRefundAccountService {
 }
 
 /**
- * The cases whose number no refund needs: closed {@link REFUND_ACCOUNT_RETENTION_DAYS} days ago,
- * and the last refund of the case made as long ago. One that a person sends is made when an operator
- * confirms the payout, whatever its settlement says; any other when it is issued. Until then the
- * number stays.
+ * The cases whose number no refund needs. A customer's who has an account: closed
+ * {@link REFUND_ACCOUNT_RETENTION_DAYS} days ago, and the last refund of the case made as long ago.
+ * One that a person sends is made when an operator confirms the payout, whatever its settlement says;
+ * any other when it is issued. Until then the number stays.
+ *
+ * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+ * until 30 days after payout) — a customer's who deleted their account: as soon as nothing is left to
+ * transfer, the 30 days counted from the payout alone, closed or not. Found by the case's state, not
+ * by `personal_data_erased_at` being null, so a pass after the module was off finds them too.
  */
 function expired(now: Date): WorkRows {
   const cutoff = new Date(now.getTime() - REFUND_ACCOUNT_RETENTION_DAYS * DAY_MS);
   return {
     from: `from "return_cases" c
       where c."refund_account_number" is not null
-        and c."closed_at" < ?
-        and not exists (
-          select 1 from "refunds" r
-          where r."return_case_id" = c."id"
-            and case when r."payout_due"
-              then r."paid_out_at" is null or r."paid_out_at" >= ?
-              else r."settlement_state" <> 'issued' or r."updated_at" >= ?
-            end
+        and (
+          (c."personal_data_erased_at" is null
+            and c."closed_at" < ?
             and not exists (
-              select 1 from "refunds" later
-              where later."return_case_id" = c."id" and later."attempt_no" > r."attempt_no"
-            )
+              select 1 from "refunds" r
+              where r."return_case_id" = c."id"
+                and case when r."payout_due"
+                  then r."paid_out_at" is null or r."paid_out_at" >= ?
+                  else r."settlement_state" <> 'issued' or r."updated_at" >= ?
+                end
+                and not exists (
+                  select 1 from "refunds" later
+                  where later."return_case_id" = c."id" and later."attempt_no" > r."attempt_no"
+                )
+            ))
+          or (c."personal_data_erased_at" is not null and not ${KEPT_FOR_PAYOUT_SQL})
         )`,
-    params: [cutoff, cutoff, cutoff],
+    params: [cutoff, cutoff, cutoff, keptForPayoutCutoff(now)],
   };
 }
 
-/** Whether the last refund of the case still has to be made, as {@link expired} reads it. */
-async function refundOutstanding(em: EntityManager, returnCaseId: string): Promise<boolean> {
-  const refund = await em.findOne(Refund, { returnCaseId }, { orderBy: { attemptNo: 'desc' } });
-  if (!refund) return false;
-  return refund.payoutDue ? refund.paidOutAt == null : refund.settlementState !== 'issued';
+/** The last attempt of each case's refund. */
+function lastRefundOf(refunds: readonly Refund[]): Map<string, Refund> {
+  const last = new Map<string, Refund>();
+  for (const refund of refunds) {
+    const seen = last.get(refund.returnCaseId);
+    if (!seen || refund.attemptNo > seen.attemptNo) last.set(refund.returnCaseId, refund);
+  }
+  return last;
 }
 
-/** What a case's detail shows: the number masked, and the consent. `null` when there is neither. */
-export function refundAccountOf(rc: ReturnCase, opts: { customerView: boolean }): RefundAccountView | null {
+/**
+ * Issue #905 — the refunds of the cases, under lock, and the last attempt of each: a payout confirmed
+ * or taken back meanwhile is waited for, and decided on once committed. Taken after the cases' own
+ * lock, as a settlement takes it.
+ */
+export async function lockLastRefunds(em: EntityManager, caseIds: readonly string[]): Promise<Map<string, Refund>> {
+  if (caseIds.length === 0) return new Map();
+  return lastRefundOf(
+    await em.find(Refund, { returnCaseId: { $in: [...caseIds] } }, { lockMode: LockMode.PESSIMISTIC_WRITE, disableIdentityMap: true }),
+  );
+}
+
+/**
+ * What a case's detail shows: the number masked, and the consent. `null` when there is neither. The
+ * operator also reads until when the number of a customer who deleted their account is kept (issue
+ * #905), from the case's last refund.
+ */
+export function refundAccountOf(rc: ReturnCase, opts: { customerView: boolean }, lastRefund: Refund | null = null): RefundAccountView | null {
   const rejected = rc.refundAccountRejected === true;
   if (!rc.refundAccountNumber && !rc.refundMethodConsentAt && !rejected) return null;
+  const keptAfterErasure = !opts.customerView && rc.personalDataErasedAt != null && rc.refundAccountNumber != null;
   return {
     accountNumberMasked: rc.refundAccountNumber ? maskBankAccountNumber(rc.refundAccountNumber) : null,
     accountNumberRejected: rejected,
+    ...(keptAfterErasure ? { keptAfterErasure: { until: erasedRefundAccountKeptUntil(lastRefund)?.toISOString() ?? null } } : {}),
     consent: rc.refundMethodConsentAt
       ? {
           at: rc.refundMethodConsentAt.toISOString(),

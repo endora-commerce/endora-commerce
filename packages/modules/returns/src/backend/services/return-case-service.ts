@@ -1597,7 +1597,7 @@ export class ReturnCaseService {
             personalDataErased: rc.personalDataErasedAt != null,
           })
         : null,
-      refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts),
+      refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts, refund),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

@@ -3,6 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort, EmailDeliveryAnonymizationPort, ObjectStoragePort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { keepsRefundAccountOnErasure } from '../domain/erased-refund-account.js';
 import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
@@ -10,6 +11,7 @@ import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { RefundStatementErasure } from './refund-statement-erasure.js';
+import { lockLastRefunds } from './return-refund-account-service.js';
 
 /** What the erasure of an account clears on its cases, as its audit entry names it. */
 export const ERASED_FIELDS = [
@@ -37,7 +39,9 @@ export const ERASED_FIELDS = [
  * customer anonymisation: on every case **filed by** the account the contact and the
  * address are nulled, the operator's reason for an amount withheld on a line cleared (issue
  * #2787, ruling Q-7 — an issued debit note keeps its own snapshot), the comment sent with a
- * withdrawal deleted (issue #905), and
+ * withdrawal deleted (issue #905), the refund account number cleared unless a transfer can still
+ * follow (issue #905, owner decision of 2026-12-29: the refund account number of an erased account is
+ * kept until 30 days after payout; the hourly pass of `ReturnRefundAccountService` clears it later), and
  * `personal_data_erased_at` stamped, and every file of those cases
  * and every pending upload of the account goes, bytes first, then the row. Lines,
  * purchase data and the other comments stay, so the case remains workable. One audited Command per
@@ -227,8 +231,27 @@ export function eraseReturnPersonalDataCommand(
           'all',
           em.getTransactionContext(),
         );
-      const cases = await em.find(ReturnCase, { customerAccountId, personalDataErasedAt: null }, { fields: ['id'] });
+      // Issue #905 — the cases, then their refunds, under lock before anything is decided: a settlement
+      // (which writes the case under its lock) or a payout confirmation (the refund under its own) that
+      // is under way is waited for, and one that comes later waits for this.
+      const cases = await em.find(
+        ReturnCase,
+        { customerAccountId, personalDataErasedAt: null },
+        {
+          fields: ['id', 'refundAccountNumber', 'consumerWithdrawal', 'resolutionType', 'closedAt'],
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          disableIdentityMap: true,
+        },
+      );
       const caseIds = cases.map((c) => c.id);
+      const lastRefunds = await lockLastRefunds(em, caseIds);
+      // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+      // until 30 days after payout).
+      const keptIds = new Set(
+        cases
+          .filter((c) => c.refundAccountNumber != null && keepsRefundAccountOnErasure(c, lastRefunds.get(c.id) ?? null, at))
+          .map((c) => c.id),
+      );
       const files = await em.find(ReturnCaseAttachment, {
         $or: [...(caseIds.length > 0 ? [{ returnCaseId: { $in: caseIds } }] : []), { customerAccountId }],
       });
@@ -245,9 +268,8 @@ export function eraseReturnPersonalDataCommand(
             contact: null,
             returnAddress: null,
             personalDataErasedAt: at,
-            // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
+            // Issue #905 — what an operator wrote freely; the dates, who and what was agreed stay.
             // So does the day a marked withdrawal was received (issue #3778): the settlement counts from it.
-            refundAccountNumber: null,
             refundMethodConsentNote: null,
             withdrawalReceivedNote: null,
             withdrawalMarkReason: null,
@@ -256,6 +278,9 @@ export function eraseReturnPersonalDataCommand(
             alternativeConsentNote: null,
           },
         );
+        // Issue #905 — the account number, except where a transfer can still follow; the hourly pass clears those.
+        const clearedIds = caseIds.filter((id) => !keptIds.has(id));
+        if (clearedIds.length > 0) await em.nativeUpdate(ReturnCase, { id: { $in: clearedIds } }, { refundAccountNumber: null });
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
         // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
@@ -271,7 +296,8 @@ export function eraseReturnPersonalDataCommand(
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS] },
+        // Issue #905 — how many cases kept the number: a count, never the number.
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS], refundAccountsKept: keptIds.size },
       };
     },
   };

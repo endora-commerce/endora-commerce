@@ -12,7 +12,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
 const getSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => ({
-  ...(await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib'),
+  ...(await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib')),
   apiClient: { get: (...args: unknown[]) => getSpy(...args) },
 }));
 

@@ -30,6 +30,7 @@ import {
   updateReturnCaseClauseRequestSchema,
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
+  type RefundAccountsKept,
   type ReturnNotificationHealth,
   type ReturnWithdrawalReadiness,
   type WithdrawalAcknowledgementSendResult,
@@ -618,6 +619,15 @@ export async function registerReturnsAdminRoutes(
       await refundAccountService.record(request.params.id, recordRefundAccountRequestSchema.parse(request.body));
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
+  );
+  // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+  // until 30 days after payout) — what the dialog that deletes a customer says of it.
+  app.get<{ Params: { customerAccountId: string } }>(
+    '/api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept',
+    { preHandler: requireAdmin('returns:read') },
+    async (request): Promise<{ data: RefundAccountsKept }> => ({
+      data: { count: await refundAccountService.keptOnErasure(request.params.customerAccountId) },
+    }),
   );
   app.delete<{ Params: { id: string } }>(
     REFUND_ACCOUNT,

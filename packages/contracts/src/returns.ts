@@ -83,8 +83,22 @@ export const refundAccountViewSchema = z.object({
       byAdminUserId: uuidSchema.nullable().optional(),
     })
     .nullable(),
+  /**
+   * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+   * until 30 days after payout) — the operator's view, of a customer who deleted their account and
+   * whose number is kept: until when; `null` = until 30 days after the payout, which is still to come.
+   * Absent everywhere else.
+   */
+  keptAfterErasure: z.object({ until: isoDateTimeSchema.nullable() }).optional(),
 });
 export type RefundAccountView = z.infer<typeof refundAccountViewSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` (issue #905):
+ * how many of the account's cases would keep their refund account number if it were erased now.
+ */
+export const refundAccountsKeptSchema = z.object({ count: z.number().int().nonnegative() });
+export type RefundAccountsKept = z.infer<typeof refundAccountsKeptSchema>;
 
 /** `GET /api/v1/admin/returns/:id/refund-account`: the whole number, an IBAN. Each read is audited. */
 export const refundAccountSchema = z.object({ accountNumber: z.string().nullable() });

@@ -151,7 +151,7 @@ describe('905 — the refund account number of an erased account', () => {
     const entries = await h.em().fork().find(AuditLogEntry, { objectId: placer.id, action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expect(entries[0]!.stateAfter).toMatchObject({ caseCount: 6, refundAccountsKept: 3 });
-    expect(JSON.stringify(entries)).not.toMatch(/2874|PL61|Ewa/);
+    expect(JSON.stringify(entries)).not.toMatch(/PL61|1090 1014|Ewa/);
   });
 
   it('takes no number on such a case, and the case page says until when it is kept', async () => {
@@ -244,7 +244,7 @@ describe('905 — the refund account number of an erased account', () => {
         .em()
         .getConnection()
         .execute(
-          `insert into "return_case_attachments" ("id", "organization_id", "customer_account_id", "type", "uploaded_by_guest", "created_at") values (?, ?, ?, 'other', false, now())`,
+          `insert into "return_case_attachments" ("id", "organization_id", "customer_account_id", "type", "uploaded_by_guest", "storage_backend", "storage_locator", "expires_at", "created_at") values (?, ?, ?, 'other', false, 'local', 'held-905', now() + interval '1 day', now())`,
           [randomUUID(), organizationId, placer.id],
         );
       const service = erasure();

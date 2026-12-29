@@ -54,8 +54,8 @@ export function RefundAccountField(props: {
   const account = rc.refundAccount ?? null;
   const canSettle = hasPermission('returns:write');
   // A settled refund may still wait for its transfer; a case that ended without one takes no number.
-  // An erased customer's is taken only while money is still owed to them; a refund a gateway sends has no payout.
-  const nothingOwed = Boolean(rc.personalDataErasedAt) && (closed || rc.resolutionType !== null) && (!rc.refundPayout || rc.refundPayout.paidOutAt !== null);
+  // Issue #905 — nor does the case of a customer who deleted their account: the number kept for a payout stays as given.
+  const erased = Boolean(rc.personalDataErasedAt);
   const editable = canSettle && (!closed || rc.resolutionType === 'refund');
 
   const reveal = async (): Promise<void> => {
@@ -84,6 +84,7 @@ export function RefundAccountField(props: {
           <AlertDescription>{t('refundAccount.rejected')}</AlertDescription>
         </Alert>
       )}
+      <KeptAfterErasure account={account} language={language} />
       {account?.accountNumberMasked ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{whole ? grouped(whole) : account.accountNumberMasked}</span>
@@ -109,7 +110,7 @@ export function RefundAccountField(props: {
       <ConsentFacts consent={account?.consent ?? null} language={language} />
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
-          {!nothingOwed && (
+          {!erased && (
             <Button type="button" size="sm" variant="outline" onClick={() => setDialog('record')}>
               {account?.accountNumberMasked ? t('refundAccount.change') : t('refundAccount.record')}
             </Button>
@@ -141,6 +142,25 @@ export function RefundAccountField(props: {
         <ClearAccountDialog caseId={rc.id} onClose={() => setDialog(null)} onCleared={() => saved(t('refundAccount.clearedInfo'))} />
       )}
     </div>
+  );
+}
+
+/**
+ * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+ * until 30 days after payout) — that the customer deleted their account, and until when the number is kept.
+ */
+function KeptAfterErasure(props: { account: RefundAccountView | null; language: string }): ReactNode {
+  const t = useTranslation('returns');
+  const kept = props.account?.keptAfterErasure;
+  if (!kept) return null;
+  return (
+    <Alert>
+      <AlertDescription>
+        {kept.until
+          ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language) })
+          : t('refundAccount.keptAfterErasureUntilPayout')}
+      </AlertDescription>
+    </Alert>
   );
 }
 
