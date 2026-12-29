@@ -168,7 +168,7 @@ describe('TaskDetail — linked records (US6)', () => {
     await userEvent.click(within(linksSection()).getByRole('button', { name: en('links.removeUnavailable') }));
     await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(`${TASK_PATH}/links/${hiddenDeal.id}`));
     await waitFor(() => expect(within(linksSection()).getAllByRole('listitem')).toHaveLength(1));
-    expect(within(linksSection()).getByRole('heading', { name: en('detail.links') })).toHaveFocus();
+    await waitFor(() => expect(within(linksSection()).getByRole('heading', { name: en('detail.links') })).toHaveFocus());
   });
 
   it('moves focus into the link form when it opens and back to Link a record on Cancel (WCAG 2.4.3)', async () => {

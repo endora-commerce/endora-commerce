@@ -94,7 +94,7 @@ describe('GA custom event — Delete asks first, away from Save (#1464)', () => 
     await openDelete();
     const dialog = await screen.findByRole('dialog', { name: 'Delete this custom event?' });
     expect(dialog).toHaveTextContent('“cart_add”');
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus());
     await answerConfirm(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(remove).not.toHaveBeenCalled();

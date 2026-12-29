@@ -210,7 +210,7 @@ describe('ProjectDetail — the Stages tab as rows (WORK-01)', () => {
     await userEvent.type(within(panel).getByLabelText(en('stage.name', { position: 2 })), ' out');
     await userEvent.click(within(panel).getByRole('button', { name: core('common.action.cancel') }));
     expect(within(panel).queryByLabelText(en('stage.name', { position: 2 }))).toBeNull();
-    expect(document.activeElement).toBe(editButton(panel, 2));
+    await waitFor(() => expect(document.activeElement).toBe(editButton(panel, 2)));
     expect(patchSpy).not.toHaveBeenCalled();
   });
 
