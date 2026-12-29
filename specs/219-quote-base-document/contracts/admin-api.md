@@ -17,7 +17,7 @@ The prefill of the create screen. Reads only; nothing is stored or recorded.
   payerOrganizationId: string | null,    // null: not a current candidate
   salesChannelId: string | null,         // null: no longer an active channel of the Organization
   currency: string,                      // A's; applies while the channel is A's
-  headerNote: string | null,
+  headerNote: string | null,             // null: A has none, or the customer wrote it
   customFieldValues: Record<string, unknown>,   // A's stored values, every one, as the admin detail of A answers them
   groups: Array<{ key: string, name: string }>,
   lines: Array<{

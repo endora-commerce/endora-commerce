@@ -291,8 +291,9 @@ and leaving the screen records nothing on the base quote.
   values, the line groups and separators, and every line with its product, variant, packaging,
   quantity, the customer's line note, your line description, position and agreed price. A line
   whose product you may no longer use is left out, and the screen names it.
-- **Not copied**: the customer's proposed prices, the validity date (the new quote starts with the
-  default validity, counted from its own share), the revision history and the reference prices. The
+- **Not copied**: the customer's own remarks (the header note is copied only when an operator wrote
+  it; a note an operator changed counts as theirs), the customer's proposed prices, the validity
+  date (the new quote starts with the default validity, counted from its own share), the revision history and the reference prices. The
   new quote captures reference prices of its own, so its shown discount can differ from the base
   quote's for the same agreed price. A sales channel in another currency clears the copied prices,
   and the screen says so.
