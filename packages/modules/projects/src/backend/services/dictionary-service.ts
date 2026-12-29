@@ -2,7 +2,7 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  pickLocalized,
+  pickOperatorText,
   slugify,
   type CreateProjectRoleBody,
   type ProjectRole,
@@ -109,7 +109,7 @@ export class DictionaryService {
     private readonly definition: DictionaryDefinition,
   ) {}
 
-  /** One row as the read routes answer it, its label in `language`. */
+  /** One row as the read routes answer it, its label in `language` (`pickOperatorText`, issue #2583). */
   async get(id: string, language: string): Promise<DictionaryEntry> {
     const row = await this.#find(this.deps.emFactory(), id);
     if (!row) throw notFound();
@@ -148,7 +148,13 @@ export class DictionaryService {
     return this.get(id, language);
   }
 
-  /** `PATCH /:id` — renaming; the code never changes. `name` replaces the names per language. */
+  /**
+   * `PATCH /:id` — renaming; the code never changes. `name` replaces the names
+   * per language with every language it carries, any translation language
+   * (issue #2583); the editor sends the stored map back with its changes, so a
+   * language switched off since is kept, and a language it leaves out is
+   * cleared. Without `name` the names stay as they are.
+   */
   async update(id: string, patch: DictionaryPatch, language: string): Promise<DictionaryEntry> {
     if (!(await this.#find(this.deps.emFactory(), id))) throw notFound();
     const { objectType, actionPrefix } = this.definition;
@@ -298,7 +304,7 @@ export class DictionaryService {
       code: row.code,
       name: row.name,
       defaultName: row.defaultName,
-      label: pickLocalized(row.name, language) || row.defaultName,
+      label: pickOperatorText(row.name, language, row.defaultName) || row.defaultName,
       isSystem: row.isSystem,
       archivedAt: row.archivedAt ? row.archivedAt.toISOString() : null,
       position: row.position,

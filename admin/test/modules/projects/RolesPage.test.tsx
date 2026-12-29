@@ -142,7 +142,7 @@ describe('RolesPage', () => {
 
     // The English name is required: nothing is sent without it.
     await userEvent.click(save);
-    expect(await within(dialog).findByText(en('dictionary.field.required', { language: 'English' }))).toBeTruthy();
+    expect(await within(dialog).findByText(en('dictionary.field.required'))).toBeTruthy();
     expect(postSpy).not.toHaveBeenCalled();
 
     await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'English' })), ' Surveyor ');
