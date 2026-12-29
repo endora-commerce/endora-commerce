@@ -481,7 +481,7 @@ describe('CmsReferenceRegistry — owner recorded, external scanners honoured', 
     // Same reason as the asset registry: the menu items still hold the
     // reference, so a page deleted while `megamenu` is off comes back pointing
     // at nothing. A confusing 409 beats a broken link.
-    const registry = new CmsReferenceRegistry(noEm);
+    const registry = new CmsReferenceRegistry(() => ({ execute: async () => [] }) as never);
     registry.register({
       ownerModuleId: 'megamenu',
       findPageReferences: async () => [

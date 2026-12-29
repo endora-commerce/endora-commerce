@@ -149,6 +149,10 @@ export {
   cmsPageIndexEntrySchema,
   cmsPageIndexQuerySchema,
   cmsPageIndexResponseSchema,
+  cmsFooterPageLinkSchema,
+  cmsFooterPagesSchema,
+  type CmsFooterPageLink,
+  type CmsFooterPages,
   // Feature 105, Phase 4 — the reserved set the editor and the refusal share.
   cmsReservedSegmentsResponseSchema,
   firstSlugSegment,
@@ -250,6 +254,7 @@ export {
 // (`specs/163-page-builder-marketing-pages/` data-model §2–3).
 export * from './page-builder-props.js';
 export * from './cms-brand.js';
+export * from './cms-footer.js';
 // Feature 169 — the contact form's submission (`specs/169-page-builder-contact-form/`).
 export * from './cms-contact-form.js';
 export * from './shopping-lists.js';

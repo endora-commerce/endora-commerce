@@ -771,12 +771,33 @@ export const cmsPageIndexQuerySchema = z.object({
     .transform((list) => list.split(','))
     .pipe(z.array(z.string().max(180).regex(cmsSlugRe)).max(CMS_PAGE_INDEX_SLUGS_MAX))
     .optional(),
+  /** `1` adds the pages the operator chose for the footer (issue #3044). */
+  footer: z.literal('1').optional(),
 });
 export type CmsPageIndexQuery = z.infer<typeof cmsPageIndexQuerySchema>;
+
+/** A chosen footer page: its name and address in every language it is served in, the primary one first. */
+export const cmsFooterPageLinkSchema = z.object({
+  links: z.array(z.object({ language: z.string(), name: z.string(), url: z.string() })),
+});
+export type CmsFooterPageLink = z.infer<typeof cmsFooterPageLinkSchema>;
+
+/**
+ * The footer pages of a sales channel, in the operator's order; only pages published on the channel.
+ * `support: null` is no choice (the storefront's default), `[]` is no page. `legal` adds to the pages
+ * the storefront always links.
+ */
+export const cmsFooterPagesSchema = z.object({
+  support: z.array(cmsFooterPageLinkSchema).nullable(),
+  legal: z.array(cmsFooterPageLinkSchema),
+});
+export type CmsFooterPages = z.infer<typeof cmsFooterPagesSchema>;
 
 /** The published pages of the requested sales channel (FR-021). */
 export const cmsPageIndexResponseSchema = z.object({
   pages: z.array(cmsPageIndexEntrySchema),
+  /** Only when asked with `footer=1`. */
+  footer: cmsFooterPagesSchema.optional(),
 });
 export type CmsPageIndexResponse = z.infer<typeof cmsPageIndexResponseSchema>;
 

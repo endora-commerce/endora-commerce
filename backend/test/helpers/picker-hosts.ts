@@ -183,6 +183,11 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['AssetFieldPicker'],
   },
   {
+    file: 'packages/modules/cms/src/admin/components/FooterPageList.tsx',
+    codes: ['cms.write'],
+    pickers: ['CmsPagePicker'],
+  },
+  {
     file: 'packages/modules/credit_limits/src/admin/pages/CreditLimitsPage.tsx',
     codes: ['credit_limits:manage'],
     pickers: ['OrganizationPicker'],
