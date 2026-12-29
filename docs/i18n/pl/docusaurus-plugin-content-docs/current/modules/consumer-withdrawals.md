@@ -62,17 +62,65 @@ Platforma nie zna dnia dostawy. Liczy 14 dni od dnia, w którym oznaczono zamów
 odstąpienia jeszcze przez 7 dni, bo paczka mogła dotrzeć później. Jeśli własny okres zwrotu Twojego sklepu jest
 dłuższy niż 14 dni, te 7 dni następuje po nim.
 
+Klient czyta, że data liczy się od dnia, w którym zamówienie zostało zrealizowane, i że może się skontaktować ze sklepem,
+gdy towar dotarł później.
+
 Gdy odstąpienie przyjdzie po 14 dniach, panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy się
 skończyły:
 
 - **Zanim odmówisz**, sprawdź w śledzeniu paczki, kiedy klient otrzymał towar. 14 dni biegnie od tego dnia.
+- **Gdy ostatni dzień był świętem**, przyjmij odstąpienie wysłane następnego dnia roboczego. Platforma przenosi ostatni
+  dzień z soboty lub niedzieli na poniedziałek, ale nie zna świąt.
 - **Gdy trwał jeszcze własny okres zwrotu Twojego sklepu**, panel mówi o tym zamiast tego.
 
 Panel mówi to tylko o odstąpieniu, które klient wysłał ze swojego konta. Przy zwrocie zgłoszonym inaczej porównaj daty
 samodzielnie.
 
 Aby daty były bliskie prawdy, oznaczaj zamówienie jako zrealizowane, gdy towar został doręczony, a nie gdy został
-wysłany.
+wysłany. Uważaj w dwóch przypadkach:
+
+- **Metoda dostawy, która realizuje zamówienie przy wysyłce.** Gdy jej **Status zamówienia po udanej wysyłce** to
+  *Zakończone*, data pokazana klientowi jest za wczesna o czas dostawy. Wybierz tam *Przesyłka wysłana* i oznacz
+  zamówienie jako zrealizowane po dostawie.
+- **Zamówienie dostarczane w częściach.** 14 dni biegnie od dnia, w którym klient otrzymał ostatnią część. Dopiero wtedy
+  oznacz zamówienie jako zrealizowane.
+
+Zwrot zgłoszony przez współpracownika klienta albo przez obsługę sklepu w sesji wsparcia jest traktowany jak odstąpienie,
+gdy konsument mógł w tym dniu odstąpić od umowy. Ma ten sam termin zwrotu pieniędzy.
+
+### Rozlicza odstąpienie po reklamacji {#complaints}
+
+Reklamacja nie odbiera prawa do odstąpienia od umowy, dopóki biegnie 14 dni:
+
+| Co stało się z reklamacją | Odstąpienie w sklepie | Zwrot za sztukę |
+| --- | --- | --- |
+| Odrzucona lub anulowana | Tak | Zapłacona cena |
+| Rozliczona wymianą lub naprawą | Tak | Zapłacona cena |
+| Rozliczona obniżką ceny, w pieniądzu lub jako środki w sklepie | Tak | Zapłacona cena pomniejszona o obniżkę |
+| Rozliczona zwrotem całej ceny | Nie, pieniądze już zwrócono | Brak. Dostawa i dopłata nadal wracają, gdy klient odstąpi od reszty zamówienia |
+| Jeszcze nierozliczona | Nie. Formularz wymienia produkt i prosi klienta o kontakt ze sklepem | Decydujesz razem z reklamacją |
+
+- Wymiana ani naprawa nie rozpoczynają 14 dni od nowa.
+- Strona sprawy u klienta mówi, dlaczego za taki produkt wraca mniej: podaje zapłaconą cenę, obniżkę i numer reklamacji.
+- Obniżka za kilka sztuk dzieli się po równo. Spośród sztuk jednego produktu najpierw liczą się te bez obniżki.
+- Formularz rozliczenia proponuje kwotę. Możesz ją zmienić, najwyżej do kwoty, którą tam widać.
+- Gdy klient napisał do Ciebie w terminie, a reklamacja była jeszcze otwarta, liczy się data tego oświadczenia. Zgłoś
+  zwrot, gdy reklamacja zostanie rozliczona, i [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) z dniem, w którym
+  sklep otrzymał oświadczenie.
+
+**Zwrot całej ceny w reklamacji nie oddaje kosztu dostawy ani dopłaty.** Gdy klient odstąpił od reszty zamówienia, a
+reklamacja dotyczy ostatnich produktów, mówi o tym formularz rozliczenia. Aby oddać także te kwoty, zanim rozliczysz
+reklamację:
+
+1. Wyjaśnij klientowi, co zrobisz. Na stronie reklamacji zobaczy status *Anulowane*, a e-mail dostanie tylko wtedy, gdy
+   ten status ma włączone powiadamianie klienta.
+2. Anuluj reklamację. Nie odrzucaj jej: odrzucenie mówi klientowi, że reklamacji nie uznano. Reklamację, która jest już
+   *Odebrana*, można anulować tylko wtedy, gdy **Zwroty → Workflow** pozwala przejść z *Odebrane* do *Anulowane*, a
+   standardowe ustawienia na to nie pozwalają. Najpierw dodaj tam to przejście. Workflow może
+   zmienić każdy administrator, który może rozliczać zwroty.
+3. Zgłoś te same sztuki jako zwrot, [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) i rozlicz.
+
+Po rozliczeniu reklamacji platforma nie odda już tych kwot. Wypłać je poza platformą i wystaw korektę ręcznie.
 
 ### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
 
@@ -100,6 +148,22 @@ Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
   tego czasu zwrot uchodzi za niewykonany.
 - Gdy odstąpienie dotarło e-mailem, zanim je zgłoszono, wybierz w sprawie **Ustaw wcześniejszą datę otrzymania**.
   Termin liczy się wtedy od tego dnia.
+
+- Dopóki za zamówienie nie zapisano wpłaty, nie ma czego zwracać: sprawa nie ma terminu i nikt nie dostaje powiadomień.
+  Gdy pieniądze dotrą, termin wraca, nadal liczony od dnia odstąpienia.
+
+### Rozlicza odstąpienie, gdy towar nie opuścił sklepu {#never-sent}
+
+1. Autoryzuj sprawę i ustaw jej status *Odebrane*. Tutaj to tylko droga do rozliczenia: data odbioru nie jest
+   zapisywana, a klient nie dostaje informacji, że towar dotarł.
+2. Rozlicz zwrot pieniędzy.
+3. Anuluj zamówienie. To zwalnia sztuki dla niego zarezerwowane i nie oddaje pieniędzy drugi raz.
+
+Zwrot nigdy nie zmienia stanu magazynu. Sztuki, które nie opuściły sklepu, zwalnia anulowanie zamówienia, a towar, który
+wrócił, dodajesz do stanu samodzielnie albo robi to system ERP.
+
+Jeśli towar jednak dotrze, najpierw wybierz w sprawie **Towar wróci**. Potem dodaj paczkę w przesyłkach sprawy i oznacz ją
+jako odebraną.
 
 ### Informuje klientów {#inform-customers}
 

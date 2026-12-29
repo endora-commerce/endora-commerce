@@ -44,14 +44,14 @@ describe('footer legal unsubscribe link (#520)', () => {
   ] as const) {
     it(`drops the link from the HTML part when the URL is ${label}`, () => {
       const out = html(transactional, ctx, footerEmbeds);
-      expect(out).toContain('You are receiving this email because of activity related to your account.');
+      expect(out).toContain('This is an automatic message from our store.');
       expect(out).not.toContain('Unsubscribe');
       expect(out).not.toMatch(/href\s*=\s*["']\s*["']/);
     });
 
     it(`drops the link from the text part when the URL is ${label}`, () => {
       const out = text(transactional, ctx, footerEmbeds);
-      expect(out).toContain('You are receiving this email because of activity related to your account.');
+      expect(out).toContain('This is an automatic message from our store.');
       expect(out).not.toContain('Unsubscribe');
       expect(out).not.toContain('<');
       expect(out).not.toContain('>');

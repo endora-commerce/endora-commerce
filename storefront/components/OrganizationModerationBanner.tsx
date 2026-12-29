@@ -3,7 +3,7 @@ import type { OrganizationLifecycleStatus } from '../lib/api/account';
 import { tForLocale, type MessageKey } from '../lib/i18n/messages';
 
 /**
- * Storefront banner shown on cart + checkout pages when the customer's
+ * Storefront banner shown on the account, cart and checkout pages when the customer's
  * Organization cannot transact (feature 026, US1 / US3).
  *
  * Receives the localized `message` directly from `GET /api/v1/me`. The

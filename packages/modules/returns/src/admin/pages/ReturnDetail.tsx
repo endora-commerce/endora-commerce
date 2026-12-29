@@ -110,12 +110,12 @@ export function refundMethodChoices(input: {
  * yet".
  */
 export function authorizedText(
-  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy'>,
+  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy' | 'timeZone'>,
   tr: (key: string, params?: Record<string, string | number>) => string,
   language: string,
 ): string {
   if (!rc.authorizedAt) return tr('detail.notAuthorized');
-  const at = formatDateTime(rc.authorizedAt, language);
+  const at = formatDateTime(rc.authorizedAt, language, rc.timeZone);
   if (!rc.authorizedBy?.adminUserId) return tr('detail.authorizedUnknown', { at });
   if (rc.authorizedBy.name === null) return tr('detail.authorizedByFormer', { at });
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
@@ -647,6 +647,7 @@ export function ReturnDetail(): ReactNode {
           submittedAt={rc.submittedAt}
           marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
+          timeZone={rc.timeZone}
           canWrite={canWrite}
           onChanged={refresh}
         />
@@ -759,7 +760,7 @@ export function ReturnDetail(): ReactNode {
               </>
             )}
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
-            <dd>{formatDateTime(rc.submittedAt, language)}</dd>
+            <dd>{formatDateTime(rc.submittedAt, language, rc.timeZone)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
             <dd>{authorizedText(rc, tr, language)}</dd>
             {rc.creditDebt && (
@@ -1060,6 +1061,15 @@ export function ReturnDetail(): ReactNode {
                 )}
               </div>
             )}
+            {movesMoney && prefill.chargesNotReturned && (
+              <Alert variant="warning">
+                <AlertDescription>
+                  {tr('detail.settlement.chargesNotReturned', {
+                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency),
+                  })}
+                </AlertDescription>
+              </Alert>
+            )}
             {resolution === 'refund' && !nothingToPayOut && refundMethodNote && (
               <>
                 <Alert variant="warning" live="polite" id={refundWarningId}>
@@ -1111,7 +1121,13 @@ export function ReturnDetail(): ReactNode {
                                 </Link>
                               </p>
                             ))}
-                            <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                            <p>
+                              {rc.consumerWithdrawal === true
+                                ? tr('detail.settlement.earlierComplaintTaken')
+                                : tr('detail.settlement.earlierComplaintLower')}
+                              {it.maxRefundAmount !== undefined &&
+                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency) })}`}
+                            </p>
                           </div>
                         </div>
                       )}
@@ -1446,7 +1462,7 @@ export function ReturnDetail(): ReactNode {
       )}
 
       {rc.refundPayout && (
-        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} canWrite={canWrite} onChanged={refresh} />
+        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} timeZone={rc.timeZone} canWrite={canWrite} onChanged={refresh} />
       )}
 
       {/*

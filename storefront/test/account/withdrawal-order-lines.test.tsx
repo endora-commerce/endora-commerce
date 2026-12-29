@@ -44,6 +44,7 @@ const AVAILABILITY: WithdrawalAvailability = {
   periodStartsAt: '2999-01-01T00:00:00.000Z',
   periodEndsAt: '2999-01-15T22:59:59.999Z',
   availableUntil: '2999-01-22T22:59:59.999Z',
+  shopPeriodEndsAt: null,
   timeZone: 'Europe/Warsaw',
   prefill: { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-943' },
   refundDetails: 'none',

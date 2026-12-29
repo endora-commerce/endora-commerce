@@ -9,11 +9,17 @@ import { AssetUploader, useConfirmDialog } from '@endora-commerce/admin-kit/comp
 import { toAbsoluteAssetUrl } from '@endora-commerce/admin-kit/lib';
 import { FolderTree } from '../components/FolderTree.js';
 import { AssetDetailDrawer } from '../components/AssetDetailDrawer.js';
+import { assetVisibilityLabels } from '../lib/labels.js';
 import {
   assetsLibraryClient,
   type AssetFolder,
   type AssetSummary,
 } from '../api/assets-library-client.js';
+
+/** Below Tailwind's `lg` the folders, the assets and the details are one column. */
+function isStacked(): boolean {
+  return typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 1024px)').matches;
+}
 
 export function LibraryPage(): ReactNode {
   const t = useTranslation('assets_library');
@@ -31,6 +37,7 @@ export function LibraryPage(): ReactNode {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   const PAGE_SIZE = 60;
 
@@ -167,6 +174,22 @@ export function LibraryPage(): ReactNode {
     }
   };
 
+  // Issue #3838 — below `lg` the three cards are one column, and the details
+  // used to open under every asset of the folder. They stand above the assets
+  // there (under them, reaching the end of the list loads more of it and pushes
+  // them away), are brought to the reader, and closing them leads back.
+  useEffect(() => {
+    if (!selected || !isStacked()) return;
+    detailRef.current?.scrollIntoView({ block: 'start' });
+    detailRef.current?.focus({ preventScroll: true });
+  }, [selected]);
+
+  const closeDetail = (): void => {
+    const opener = selected ? document.querySelector<HTMLElement>(`[data-asset-id="${selected}"]`) : null;
+    setSelected(null);
+    if (isStacked()) opener?.focus();
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader title={t('page.title')} />
@@ -182,9 +205,9 @@ export function LibraryPage(): ReactNode {
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-12 gap-4">
+      <div className="grid gap-4 lg:grid-cols-12">
         {/* Folder tree */}
-        <Card className="col-span-3">
+        <Card className="-order-2 min-w-0 lg:order-none lg:col-span-3">
           <CardHeader>
             <CardTitle>{t('folders.title')}</CardTitle>
           </CardHeader>
@@ -201,7 +224,7 @@ export function LibraryPage(): ReactNode {
         </Card>
 
         {/* Grid */}
-        <Card className={selected ? 'col-span-6' : 'col-span-9'}>
+        <Card className={selected ? 'min-w-0 lg:col-span-6' : 'min-w-0 lg:col-span-9'}>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle>{t('assets.title')}</CardTitle>
             <div className="flex min-w-0 items-center gap-2">
@@ -240,6 +263,7 @@ export function LibraryPage(): ReactNode {
                   <button
                     key={a.id}
                     type="button"
+                    data-asset-id={a.id}
                     className={`group overflow-hidden rounded-md border bg-muted/30 p-2 text-left transition hover:border-primary ${
                       selected === a.id ? 'border-primary ring-2 ring-primary/30' : ''
                     }`}
@@ -259,7 +283,7 @@ export function LibraryPage(): ReactNode {
                     )}
                     <div className="mt-1 truncate text-xs">{a.label ?? a.filename}</div>
                     <div className="truncate text-[10px] text-muted-foreground">
-                      {a.visibility} · {Number(a.sizeBytes)}B
+                      {assetVisibilityLabels.label(t, a.visibility)} · {Number(a.sizeBytes)}B
                     </div>
                   </button>
                 ))}
@@ -283,14 +307,20 @@ export function LibraryPage(): ReactNode {
         </Card>
 
         {selected ? (
-          <div className="col-span-3">
+          <div
+            ref={detailRef}
+            role="region"
+            aria-label={t('detail.title')}
+            tabIndex={-1}
+            className="-order-1 min-w-0 scroll-mt-20 outline-none lg:order-none lg:col-span-3"
+          >
             <AssetDetailDrawer
               key={selected}
               assetId={selected}
               onChanged={(): void => {
                 void loadItems();
               }}
-              onClose={(): void => setSelected(null)}
+              onClose={closeDetail}
             />
           </div>
         ) : null}

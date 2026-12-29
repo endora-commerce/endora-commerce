@@ -109,7 +109,7 @@ function sample(schema: Json | undefined, document: Json, depth = 0): unknown {
 }
 
 interface NamedRoute {
-  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   /** The path, with `:id` where the malformed value goes. */
   readonly path: string;
   readonly cookies: Record<string, string>;
@@ -182,6 +182,21 @@ const NAMED: readonly NamedRoute[] = [
   { method: 'GET', path: '/api/v1/admin/seo/sitemap/:id/xml', cookies: ADMIN, code: ERROR_CODES.NOT_FOUND },
   { method: 'GET', path: '/api/v1/admin/organizations/:id/restrictions', cookies: ADMIN, code: ERROR_CODES.NOT_FOUND },
   { method: 'POST', path: '/api/v1/admin/organizations/:id/vat-validations', cookies: ADMIN, payload: {}, code: ERROR_CODES.NOT_FOUND },
+  { method: 'POST', path: '/api/v1/admin/organizations/:id/mfa-policy', cookies: ADMIN, payload: { enforceTotp: false }, code: ERROR_CODES.NOT_FOUND },
+  {
+    method: 'POST',
+    path: '/api/v1/admin/organizations/:id/credit-limit',
+    cookies: ADMIN,
+    payload: { grantedAmount: 100, currency: 'PLN' },
+    code: ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
+  },
+  {
+    method: 'PUT',
+    path: '/api/v1/admin/catalog/categories/:id/content',
+    cookies: ADMIN,
+    payload: { content: null },
+    code: ERROR_CODES.NOT_FOUND,
+  },
   // Issue #794 — the customer sub-resources answer an unknown customer as the
   // customer itself does, so the existence check is the guard's, not each one's.
   { method: 'PATCH', path: '/api/v1/admin/customers/:id/custom-fields', cookies: ADMIN, payload: {}, code: ERROR_CODES.CUSTOMER_NOT_FOUND },

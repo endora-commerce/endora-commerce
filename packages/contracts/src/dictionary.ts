@@ -256,6 +256,15 @@ export const dictionaryTranslationListResponseSchema = z.object({
 export type DictionaryTranslationListResponse = z.infer<typeof dictionaryTranslationListResponseSchema>;
 
 /**
+ * `GET /api/v1/admin/dictionary/translations/:entryType` — the languages each entry of a type is
+ * translated into, by entry code (issue #3838). An entry with no translation is absent.
+ */
+export const dictionaryTranslatedLanguagesResponseSchema = z.object({
+  data: z.record(z.string(), z.array(z.string())),
+});
+export type DictionaryTranslatedLanguagesResponse = z.infer<typeof dictionaryTranslatedLanguagesResponseSchema>;
+
+/**
  * One stored dictionary code no dictionary row answers for (feature 017
  * FR-022): which consumer stores it, where, and how many times.
  */

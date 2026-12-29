@@ -32,6 +32,7 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
 import { TableScroll } from '../../../components/TableScroll';
+import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { showsPaidOrders } from '../../../components/account/PaidOrders';
 import { pageTitle } from '../../../lib/seo/page-title';
 
@@ -126,6 +127,11 @@ export default async function AccountProfilePage({
           {t(joinRequestErrorKey)}
         </p>
       ) : null}
+      <OrganizationModerationBanner
+        status={me.organization?.status}
+        message={me.organization?.moderationMessage ?? null}
+        locale={locale}
+      />
       <JoinRequestNotice request={joinRequest} locale={locale} withdrawAction={withdrawJoinRequestAction} />
       {sp.newsletter === 'not-subscribed' ? <NewsletterNotSubscribedNotice locale={locale} /> : null}
       {unread > 0 ? (

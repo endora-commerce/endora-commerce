@@ -8,7 +8,7 @@ describe('LineOrderabilityService without a warehouse to order from', () => {
     const service = new LineOrderabilityService(
       () => ({ execute }) as never,
       { findByIds: async () => [{ id: 'tracked', manageStock: true }, { id: 'untracked', manageStock: false }] as never },
-      { listChannelWarehouses: async () => [] },
+      { listOrderWarehouses: async () => [] },
       { get: async () => Promise.reject(new Error('no value')) } as never,
     );
     const shortages = await service.shortagesFor({

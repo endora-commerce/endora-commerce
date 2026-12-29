@@ -1,4 +1,4 @@
-import { storefrontPagePathFor, type ChannelUrlFacts } from '@endora-commerce/contracts';
+import { formatDocumentValue, storefrontPagePathFor, type ChannelUrlFacts } from '@endora-commerce/contracts';
 import { z } from 'zod';
 import type {
   DebitNote,
@@ -128,7 +128,7 @@ interface DocumentEmail {
   readonly mode?: 'attachment' | 'link';
   /** The storefront page the document is downloaded from; `null` when the buyer cannot open one. */
   readonly path: string | null;
-  readonly variables: (downloadUrl: string, order: OrderRecord) => Record<string, unknown>;
+  readonly variables: (downloadUrl: string, order: OrderRecord, language: string) => Record<string, unknown>;
   readonly filename: string;
   readonly render: () => Promise<Buffer>;
   /** Whether it also goes to the people of an Organization that pays for the order (issue #3387). */
@@ -141,6 +141,11 @@ interface DocumentEmail {
 
 const NO_PAYER: PayerNotice = { recipients: [], orderPagePath: '' };
 const PAYER_NOT_SENT = "[invoices] the payer's invoice e-mail was not sent";
+
+/** An amount as the language writes it; the templates print the currency beside it (issue #3822). */
+function emailNumber(amount: number, language: string): string {
+  return formatDocumentValue({ kind: 'number', value: amount }, { decimals: 2 }, language);
+}
 
 /** The template of a kind that has its own, and what its file is called; any other is sent as an invoice. */
 const EMAIL_OF: Partial<Record<InvoiceKind, { code: DocumentEmail['code']; file: string }>> = {
@@ -200,7 +205,7 @@ export class InvoiceEmailDispatcher {
     if (!detail.orderId) return 'invoice_not_found';
     // Issues #3284 and #3459 — a correction and a proforma say what they are, each by a template of its own.
     const { code, file } = EMAIL_OF[detail.kind] ?? { code: 'invoice_issued', file: 'invoice' };
-    const document = { number: detail.number, total: detail.grossTotal.toFixed(2), currency: detail.currency };
+    const document = { number: detail.number, currency: detail.currency };
     return this.deliver(
       sender,
       {
@@ -213,10 +218,10 @@ export class InvoiceEmailDispatcher {
         // the order's invoices with their PDF download, in the e-mail's language. The
         // former `/orders/:id/invoices/:id/pdf` storefront address was served by nothing.
         path: `/orders/${encodeURIComponent(detail.orderId)}`,
-        variables: (downloadUrl, order) => ({
+        variables: (downloadUrl, order, language) => ({
           ...(detail.kind === 'proforma'
-            ? { proforma: { ...document, orderUrl: downloadUrl } }
-            : { invoice: { ...document, downloadUrl } }),
+            ? { proforma: { ...document, total: emailNumber(detail.grossTotal, language), orderUrl: downloadUrl } }
+            : { invoice: { ...document, total: emailNumber(detail.grossTotal, language), downloadUrl } }),
           order: { businessId: order.businessId },
         }),
         filename: `${file}-${detail.number.replace(/\W+/g, '_')}.pdf`,
@@ -330,10 +335,10 @@ export class InvoiceEmailDispatcher {
           // A guest's order, or a colleague's return the buyer may not read: no link, so the PDF itself.
           path: buyerReadsReturn ? `/returns/${encodeURIComponent(note.returnCaseId)}` : null,
           ...(buyerReadsReturn ? {} : { mode: 'attachment' as const }),
-          variables: (downloadUrl, order) => ({
+          variables: (downloadUrl, order, language) => ({
             debitNote: {
               number: note.number,
-              total: note.total.toFixed(2),
+              total: emailNumber(note.total, language),
               currency: note.currency,
               downloadUrl,
             },
@@ -380,7 +385,7 @@ export class InvoiceEmailDispatcher {
         language,
         to: recipient,
         messageId,
-        variables: doc.variables(pageUrl(path), order),
+        variables: doc.variables(pageUrl(path), order, language),
         ...(attachments ? { attachments } : {}),
         document: doc.document,
         meta: doc.meta,
