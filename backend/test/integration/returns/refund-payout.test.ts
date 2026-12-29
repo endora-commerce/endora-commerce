@@ -9,6 +9,7 @@ import { Order, Payment, PaymentRefundRecord, Refund, ReturnCase } from '../../h
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
 import { setupTestDb, type TestDb } from '../../helpers/test-db.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 
 const ADAPTER = 'refund_payout_gateway';
@@ -25,6 +26,7 @@ describe('returns — the payout of a refund that a person sends (#905)', () => 
   beforeAll(async () => {
     h = await setupBackendServer();
     await resetReturnGraph(h.em());
+    await setSellerSettings(h);
     gatewayRefundRegistryOf(h.container).register({ adapterKey: ADAPTER, refund: async () => answer }, 'payments');
   });
   afterEach(() => {
@@ -154,6 +156,8 @@ describe('returns — the payout of a refund that a person sends (#905)', () => 
     expect(mark.statusCode, mark.body).toBe(200);
     const proforma = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'proforma' });
     expect(proforma.statusCode, proforma.body).toBe(201);
+    // An order has one proforma: the next look needs this one out of the way.
+    await h.em().fork().execute(`delete from "invoices" where "order_id" = ? and "kind" = 'proforma'`, [orderId]);
     return [(mark.json() as { data: { refunded: string } }).data.refunded, (proforma.json() as { data: { paidTotal: number } }).data.paidTotal];
   }
 
