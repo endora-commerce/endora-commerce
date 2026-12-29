@@ -1249,8 +1249,10 @@ Shipments off changes nothing about either window.
 - **A 7-day grace.** An operator may complete an order before the parcel
   arrives, so the consumer's withdrawal stays possible for 7 calendar days after
   the later of the statutory end and the channel's free-return window. A
-  withdrawal made in the grace is accepted and marked as outside the statutory
-  period, for the operator to judge.
+  withdrawal made after the statutory end is accepted, and the **Consumer
+  withdrawal** panel of the open case says when the 14 days ended, for the
+  operator to judge (see [Consumer withdrawals: a guide for the
+  shop](./consumer-withdrawals.md)).
 
 In earlier releases the free-return window ended exactly `free_return_days × 24 h`
 after the order's last edit. It now ends up to a day later (up to three over a
