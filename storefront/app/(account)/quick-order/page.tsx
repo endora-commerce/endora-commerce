@@ -184,15 +184,15 @@ export default async function QuickOrderPage({
   const sp = await searchParams;
   const abilities = await getCommerceAbilitiesAction();
 
-  // A preview the backend cannot answer for just now is not shown; the import stays usable, and an
-  // action on the preview says it could not be reached (`preview_unavailable`).
-  const preview = await readQuickOrderPreview(session).catch(() => null);
   const searchQuery = (sp.q ?? '').trim().slice(0, QUERY_MAX).trim();
   // Issue #174 — the type-ahead is channel-scoped on the backend now, so the
   // page has to say which channel the buyer is shopping. Resolved the same way
   // every other storefront page resolves it.
   const { ctx, locale } = await getServerContext();
   const t = tForLocale(locale);
+  // A preview the backend cannot answer for just now is not shown; the import stays usable, and an
+  // action on the preview says it could not be reached (`preview_unavailable`).
+  const preview = await readQuickOrderPreview(session, ctx).catch(() => null);
   // A code this page does not know shows nothing: the address is the buyer's to edit.
   // Issue #791 — a minimum or credit-limit refusal names the figures beside it when they are in shape.
   const problemText =
@@ -369,7 +369,7 @@ export default async function QuickOrderPage({
                   </td>
                 </tr>
               ) : (
-                searchResults.map((r) => (
+                searchResults.flatMap((r) => [
                   <tr key={r.productId}>
                     <td>{r.sku}</td>
                     <td>{r.name}</td>
@@ -380,30 +380,20 @@ export default async function QuickOrderPage({
                         </LocalizedAnchor>
                       </td>
                     ) : (
-                    <>
-                    <td>
-                      <form action={addSearchResultAction} id={`add-${r.productId}`} noValidate>
-                        <input type="hidden" name="q" value={searchQuery} />
-                        <input type="hidden" name="productId" value={r.productId} />
-                        <input type="hidden" name="sku" value={r.sku} />
-                        {/* Issue #1253 — the other rows' typed quantities outlive this row's Add. */}
-                        <QuickOrderResultQuantity
-                          productId={r.productId}
-                          ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => r.sku)}
-                          forget={buildDone}
-                          className={ROW_QUANTITY_CLASS}
-                        />
-                      </form>
-                    </td>
-                    <td>
-                      <button type="submit" form={`add-${r.productId}`} className={ROW_ACTION_CLASS}>
-                        {t('quickOrder.search.add')}
-                      </button>
-                    </td>
-                    </>
+                      <ResultAddCells productId={r.productId} variantId={null} sku={r.sku} addAction={addSearchResultAction} q={searchQuery} forget={buildDone} t={t} />
                     )}
-                  </tr>
-                ))
+                  </tr>,
+                  ...(r.variants ?? []).map((variant) => (
+                    <tr key={variant.variantId}>
+                      <td>{variant.sku}</td>
+                      <td>
+                        {r.name}
+                        {variant.label !== variant.sku ? <small className="block text-fg-soft [overflow-wrap:anywhere]">{variant.label}</small> : null}
+                      </td>
+                      <ResultAddCells productId={r.productId} variantId={variant.variantId} sku={variant.sku} addAction={addSearchResultAction} q={searchQuery} forget={buildDone} t={t} />
+                    </tr>
+                  )),
+                ])
               )}
             </tbody>
           </table>
@@ -555,6 +545,51 @@ function CartFullNote({ preview, locale }: { preview: PreviewState | null; local
   );
 }
 
+/** The quantity and *Add* of one search result: a product, or one of its variants (issue #3855). */
+function ResultAddCells({
+  productId,
+  variantId,
+  sku,
+  addAction,
+  q,
+  forget,
+  t,
+}: {
+  productId: string;
+  variantId: string | null;
+  sku: string;
+  addAction: (formData: FormData) => Promise<void>;
+  q: string;
+  forget: boolean;
+  t: ReturnType<typeof tForLocale>;
+}): ReactNode {
+  const rowId = variantId ?? productId;
+  return (
+    <>
+      <td>
+        <form action={addAction} id={`add-${rowId}`} noValidate>
+          <input type="hidden" name="q" value={q} />
+          <input type="hidden" name="productId" value={productId} />
+          {variantId ? <input type="hidden" name="variantId" value={variantId} /> : null}
+          <input type="hidden" name="sku" value={sku} />
+          {/* Issue #1253 — the other rows' typed quantities outlive this row's Add. */}
+          <QuickOrderResultQuantity
+            rowId={rowId}
+            ariaLabel={t('quickOrder.qtyFor').replace('{sku}', () => sku)}
+            forget={forget}
+            className={ROW_QUANTITY_CLASS}
+          />
+        </form>
+      </td>
+      <td>
+        <button type="submit" form={`add-${rowId}`} className={ROW_ACTION_CLASS}>
+          {t('quickOrder.search.add')}
+        </button>
+      </td>
+    </>
+  );
+}
+
 function PreviewPanel({
   preview,
   locale,
@@ -642,7 +677,12 @@ function PreviewPanel({
                   <tr key={r.line}>
                     <td>{r.line}</td>
                     <td>{r.sku}</td>
-                    <td>{r.resolvedVariantSku ?? '—'}</td>
+                    <td>
+                      {r.variantLabel ?? r.resolvedVariantSku ?? '—'}
+                      {r.variantLabel && r.resolvedVariantSku && ![r.sku, r.variantLabel].includes(r.resolvedVariantSku) ? (
+                        <small className="block text-fg-soft">{r.resolvedVariantSku}</small>
+                      ) : null}
+                    </td>
                     <td>
                       <form action={updateQuantityAction} id={`qty-${r.line}`} noValidate className="flex flex-nowrap items-center gap-2">
                         <input type="hidden" name="line" value={r.line} />
@@ -825,6 +865,7 @@ async function addSearchResultAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login');
 
   const productId = (formData.get('productId') as string) ?? '';
+  const variantId = (formData.get('variantId') as string | null) || null;
   const sku = (formData.get('sku') as string) ?? '';
   const q = ((formData.get('q') as string) ?? '').trim();
   const quantity = typedQuantity(formData);
@@ -835,13 +876,13 @@ async function addSearchResultAction(formData: FormData): Promise<void> {
     summary: { recognizedCount: 0, rejectedCount: 0, mergedCount: 0, truncated: false },
   };
 
-  // If the product is already in the list, bump its quantity; else append.
-  const existing = preview.recognized.find((r) => r.productId === productId && !r.variantId);
+  // If the product, or its variant, is already in the list, bump its quantity; else append.
+  const existing = preview.recognized.find((r) => r.productId === productId && (r.variantId ?? null) === variantId);
   if (existing) {
     existing.quantity = Math.min(LINE_QUANTITY_MAX, existing.quantity + quantity);
   } else {
     const nextLine = preview.recognized.reduce((max, r) => Math.max(max, r.line), 0) + 1;
-    preview.recognized.push({ line: nextLine, sku, productId, variantId: null, quantity });
+    preview.recognized.push({ line: nextLine, sku, productId, variantId, ...(variantId ? { resolvedVariantSku: sku } : {}), quantity });
   }
   preview.summary = { ...preview.summary, recognizedCount: preview.recognized.length };
 

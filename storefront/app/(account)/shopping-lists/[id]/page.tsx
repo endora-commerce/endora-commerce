@@ -15,7 +15,7 @@ import { isRecordId } from '../../../../lib/record-id';
 import { getServerContext } from '../../../../lib/server-context';
 import { getProductBySlug } from '../../../../lib/api/catalog';
 import { ClearListButton } from '../../../../components/shopping-lists/ClearListButton';
-import { ShoppingListProductCell } from '../../../../components/shopping-lists/ShoppingListProductCell';
+import { ShoppingListProductCell, shoppingListVariantText } from '../../../../components/shopping-lists/ShoppingListProductCell';
 import { resolveShoppingListProducts } from '../../../../lib/account/shopping-list-products';
 import {
   type CarriedConversionSkip,
@@ -25,7 +25,6 @@ import {
   reportMoreText,
   shoppingListSkipLabel,
 } from '../../../../lib/batchReport';
-import { format } from '../../../../lib/i18n/format';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
 import { richText } from '../../../../lib/account/labels';
@@ -122,6 +121,7 @@ export default async function ShoppingListDetailPage({
   const productsById = await resolveShoppingListProducts(
     list.items.map((it) => it.productId),
     (id) => getProductBySlug(id, ctx),
+    locale,
   );
 
   /** A skipped line as the table below names it: the product, and the variant that was saved. */
@@ -130,7 +130,7 @@ export default async function ShoppingListDetailPage({
     if (!product) return t('cart.line.unknownProduct');
     const variantId = list.items.find((it) => it.id === skip.itemId)?.variantId;
     const variant = product.variants.find((candidate) => candidate.id === variantId);
-    return variant ? `${product.name} (${format(t('account.shoppingList.variant'), { sku: variant.sku })})` : product.name;
+    return variant ? `${product.name} (${shoppingListVariantText(variant, t)})` : product.name;
   };
 
   const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;

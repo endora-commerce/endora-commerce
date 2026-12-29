@@ -98,7 +98,13 @@ vi.mock('../../../lib/api/cart', async (actual) => ({
   }),
 }));
 vi.mock('../../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8' }] }),
+  getProductBySlug: async () => ({
+    name: 'Bolt',
+    sku: 'BOLT-1',
+    slug: 'bolt',
+    variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8', values: { size: 'm8' } }],
+    variantAxes: [{ key: 'size', label: locale === 'pl-PL' ? 'Rozmiar' : 'Size', valueType: 'select', options: [{ value: 'm8', label: 'M8' }] }],
+  }),
 }));
 vi.mock('../../../lib/actions/shoppingList', () => ({
   addToDefaultListAction: async () => ({ ok: true }),
@@ -165,7 +171,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('List name');
     expect(text).toContain('Product Qty Note');
     expect(text).toContain('SKU: BOLT-1');
-    expect(text).toContain('variant BOLT-1-M8');
+    expect(text).toContain('Size: M8');
     expect(text).toContain('Convert all to cart');
     expect(text).toContain('Convert selected to a quote request');
     expect(text).toContain('Clear list');
@@ -178,7 +184,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('← Wszystkie listy');
     expect(text).toContain('Nazwa listy');
     expect(text).toContain('Produkt Ilość Notatka');
-    expect(text).toContain('wariant BOLT-1-M8');
+    expect(text).toContain('Rozmiar: M8');
     expect(text).toContain('Dodaj wszystko do koszyka');
     expect(text).toContain('Dodaj zaznaczone do zapytania ofertowego');
     expect(text).toContain('Wyczyść listę');
@@ -255,8 +261,8 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
   ]);
 
   it.each([
-    ['en-US', 'Not added to the quote request', ['Bolt (variant BOLT-1-M8) — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
-    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt (wariant BOLT-1-M8) — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
+    ['en-US', 'Not added to the quote request', ['Bolt (Size: M8) — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
+    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt (Rozmiar: M8) — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
   ])('names each skipped row with its reason (%s)', async (l, heading, rows, archived) => {
     locale = l;
     for (const sp of [
@@ -277,12 +283,12 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
       rfqSkipped: '1',
       rfqSkips: encodeConversionSkips([{ itemId: 'i1', productId: 'p1', reason: 'product_archived' }]),
     });
-    expect(text).toContain('Bolt (variant BOLT-1-M8) — Product archived');
+    expect(text).toContain('Bolt (Size: M8) — Product archived');
   });
 
   it.each([
-    ['en-US', 'Bolt (variant BOLT-1-M8) — Out of stock'],
-    ['pl-PL', 'Bolt (wariant BOLT-1-M8) — Brak na stanie'],
+    ['en-US', 'Bolt (Size: M8) — Out of stock'],
+    ['pl-PL', 'Bolt (Rozmiar: M8) — Brak na stanie'],
   ])('names the variant of a sold-out row (#3842) (%s)', async (l, row) => {
     locale = l;
     const itemId = detailList.items[0]!.id;

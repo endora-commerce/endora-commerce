@@ -124,7 +124,7 @@ function renderDetail(initialEntry = `/customers/${CUSTOMER_ID}`): void {
     </MemoryRouter>,
     {
       session: adminSession({ permissions: ['*'] }),
-      presence: modulePresence({ present: ['customers', 'test_defaults'] }),
+      presence: modulePresence({ present: ['customers', 'mfa', 'quote_requests', 'test_defaults'] }),
       contributions: [{ moduleId: 'test_defaults', contributions: { zones: [DEFAULTS] } }],
       bundle,
     },
