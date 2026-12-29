@@ -13,7 +13,6 @@ import {
 } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AvailabilityNotificationService } from './services/availability-notification-service.js';
-import type { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import type { StockLevelService } from './services/stock-level-service.js';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel } from '@endora-commerce/platform/kernel';
@@ -23,7 +22,8 @@ import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import { countedRows, productStockMode } from './services/stock-scope.js';
+import { InventoryStockReadService } from './services/inventory-read-port.js';
+import { orderableStock, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
   emFactory: () => EntityManager;
@@ -48,7 +48,6 @@ export interface InventoryRoutesDeps {
   /** Optional — present in production composition. Used to resolve the
    *  channel for the storefront-public stock readout. */
   channelResolver?: SalesChannelResolutionPort;
-  warehouseChannelService?: WarehouseChannelService;
   stockLevelService?: StockLevelService;
   settingsService?: SettingsReadPort;
   /**
@@ -57,7 +56,7 @@ export interface InventoryRoutesDeps {
    * applies (anonymous request, no-org Customer, or org has no warehouses
    * explicitly assigned). When the returned list is non-empty, the
    * storefront stock-figure endpoint intersects its candidate warehouse
-   * set with this list before summing on-hand.
+   * set with this list before counting what can be ordered.
    */
   resolveOrganizationWarehouseAllowList?: (req: FastifyRequest) => Promise<string[] | null>;
 }
@@ -76,7 +75,6 @@ export async function registerInventoryRoutes(
     requireCustomer,
     resolveCustomerContext,
     channelResolver,
-    warehouseChannelService,
     settingsService,
   } = deps;
 
@@ -226,38 +224,23 @@ export async function registerInventoryRoutes(
       }
 
       const channelId = await resolveChannelId(request, channelResolver);
-      let candidateWarehouseIds = warehouseChannelService
-        ? await warehouseChannelService.resolveCandidateWarehouseIds(channelId)
-        : [];
+      // The warehouses an order on this channel is placed against, asked where placement asks.
+      let warehouseIds = (await new InventoryStockReadService(emFactory).listChannelWarehouses(channelId)).map(
+        (warehouse) => warehouse.warehouseId,
+      );
 
       // Feature 026 US4 — intersect with the caller's Organization allow-
       // list when one is configured. Empty per-org assignment (or no
-      // resolver wired) falls through to the platform defaults above.
+      // resolver wired) falls through to the platform defaults above, and so
+      // does a list that names none of the channel's warehouses.
       if (deps.resolveOrganizationWarehouseAllowList) {
-        const allowList = await deps.resolveOrganizationWarehouseAllowList(request);
-        if (allowList && allowList.length > 0) {
-          const allowSet = new Set(allowList);
-          if (candidateWarehouseIds.length === 0) {
-            candidateWarehouseIds = [...allowSet];
-          } else {
-            candidateWarehouseIds = candidateWarehouseIds.filter((id) => allowSet.has(id));
-          }
-        }
+        const allowSet = new Set((await deps.resolveOrganizationWarehouseAllowList(request)) ?? []);
+        const allowed = warehouseIds.filter((id) => allowSet.has(id));
+        if (allowed.length > 0) warehouseIds = allowed;
       }
 
-      // Without a warehouse bound to the channel, every warehouse counts.
-      // `em.execute`, not `em.getKnex()`: a knex handle takes its own pooled
-      // connection, so this sum would answer from outside any transaction a
-      // caller holds open (issue #207).
-      const placeholders = candidateWarehouseIds.map(() => '?').join(', ');
-      const sums = (await em.execute(
-        `select variant_id, sum(on_hand) as on_hand
-           from stock_levels sl
-          where ${countedRows('sl')} and product_id = ?${placeholders ? ` and warehouse_id in (${placeholders})` : ''}
-          group by variant_id`,
-        [productId, ...candidateWarehouseIds],
-      )) as Array<{ variant_id: string | null; on_hand: string }>;
-      const cumulativeOnHand = sums.reduce((total, row) => total + Number(row.on_hand), 0);
+      // Issue #377 — what an order can still take, not what lies on the shelf.
+      const orderable = await orderableStock(em, productId, warehouseIds);
 
       const displayMode = await readDisplayMode(channelId, settingsService);
 
@@ -289,22 +272,21 @@ export async function registerInventoryRoutes(
       const allowNegativeStock = await readAllowNegativeStock(channelId, settingsService);
       const effectiveBackorderEnabled = product.backorderEnabled && allowNegativeStock;
 
-      const shownFor = (onHand: number) => {
-        const isOutOfStock = product.manageStock && onHand <= 0;
+      const shownFor = (pieces: number) => {
+        const isOutOfStock = product.manageStock && pieces <= 0;
         return {
-          displayBand: resolveDisplayBand({ manageStock: product.manageStock, cumulativeOnHand: onHand, thresholds }),
-          exactOnHand: displayMode === 'exact' ? onHand : null,
+          displayBand: resolveDisplayBand({ manageStock: product.manageStock, cumulativeOnHand: pieces, thresholds }),
+          exactOnHand: displayMode === 'exact' ? pieces : null,
           isOutOfStock,
           showNotifyButton: isOutOfStock && !effectiveBackorderEnabled,
         };
       };
       // Issue #377 — a variant without a row has none, so the variants are the catalogue's.
-      const ofVariant = new Map(sums.map((row) => [row.variant_id, Number(row.on_hand)]));
       const variants =
         (await productStockMode(em, productId)) === 'per_variant'
           ? (await catalogProducts.listVariantsByProductIds([productId])).map(({ id }) => ({
               variantId: id,
-              ...shownFor(ofVariant.get(id) ?? 0),
+              ...shownFor(orderable.ofVariant.get(id) ?? 0),
             }))
           : undefined;
 
@@ -313,7 +295,7 @@ export async function registerInventoryRoutes(
         manageStock: product.manageStock,
         backorderEnabled: effectiveBackorderEnabled,
         displayMode,
-        ...shownFor(cumulativeOnHand),
+        ...shownFor(orderable.total),
         ...(variants ? { variants } : {}),
       };
       return { data: payload };

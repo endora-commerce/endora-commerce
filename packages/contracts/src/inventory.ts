@@ -356,7 +356,9 @@ export const storefrontProductStockSchema = z.object({
   manageStock: z.boolean(),
   backorderEnabled: z.boolean(),
   displayMode: inventoryDisplayModeSchema,
+  /** This and the fields below go by the pieces an order can still take: on hand less reserved, in the channel's warehouses. */
   displayBand: stockDisplayBandSchema,
+  /** The number of those pieces, in the display mode `exact` only. */
   exactOnHand: z.number().int().nullable(),
   isOutOfStock: z.boolean(),
   showNotifyButton: z.boolean(),

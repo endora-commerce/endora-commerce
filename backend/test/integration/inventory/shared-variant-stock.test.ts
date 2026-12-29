@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -440,6 +440,111 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(new Map(stock.variants!.map((one) => [one.variantId, [one.isOutOfStock, one.showNotifyButton]]))).toEqual(
         new Map([[shirt.red, [false, false]], [shirt.blue, [true, true]]]),
       );
+    });
+
+    describe('what the product page says and what an order can take (#377)', () => {
+      const ALLOW_NEGATIVE = 'inventory.allow_negative_stock';
+      const allowNegative = async (allowed: boolean) => {
+        await h.settings.adminService.setValueForAllChannels(ALLOW_NEGATIVE, allowed, null, { actorAdminUserId: null });
+        await h.settings.cache.invalidate(ALLOW_NEGATIVE);
+      };
+      const reserve = (shirt: Shirt, warehouseId: string, variantId: string | null, quantity: number) =>
+        sql(
+          `update stock_levels set reserved = ? where product_id = ? and warehouse_id = ? and variant_id is not distinct from ?::uuid`,
+          [quantity, shirt.id, warehouseId, variantId],
+        );
+      const shown = async (shirt: Shirt) => {
+        const response = await h.app.inject({ method: 'GET', url: `/api/v1/storefront/inventory/stock/${shirt.id}`, cookies: CUSTOMER });
+        expect(response.statusCode, response.body).toBe(200);
+        return storefrontProductStockSchema.parse((response.json() as { data: unknown }).data);
+      };
+      afterEach(() => allowNegative(false));
+
+      // `sold`: whether one piece of the red shirt can be ordered; the page has to say the same.
+      const cases: Array<[name: string, sold: boolean, prepare: () => Promise<Shirt>]> = [
+        ['pieces on hand', true, async () => (await shelf(7)).shirt],
+        ['every piece reserved', false, async () => {
+          const { warehouse, shirt } = await shelf(7);
+          await reserve(shirt, warehouse.id, null, 7);
+          return shirt;
+        }],
+        ['every piece reserved on the row of another variant that shares the stock', false, async () => {
+          const { warehouse, shirt } = await shelf(2);
+          await sql(
+            `insert into stock_levels (id, product_id, variant_id, warehouse_id, on_hand, reserved, created_at, updated_at) values (gen_random_uuid(), ?, ?, ?, 9, 2, now(), now())`,
+            [shirt.id, shirt.blue, warehouse.id],
+          );
+          return shirt;
+        }],
+        ['every piece of the variant reserved, another one left', false, async () => {
+          const { warehouse, shirt } = await shelf(0);
+          await setStock(shirt, warehouse.id, shirt.red, 3);
+          await setStock(shirt, warehouse.id, shirt.blue, 3);
+          await reserve(shirt, warehouse.id, shirt.red, 3);
+          return shirt;
+        }],
+        ['another variant that owes pieces', true, async () => {
+          const { warehouse, shirt } = await shelf(0);
+          await setStock(shirt, warehouse.id, shirt.red, 1);
+          await setStock(shirt, warehouse.id, shirt.blue, 1);
+          await reserve(shirt, warehouse.id, shirt.blue, 5);
+          return shirt;
+        }],
+        ['a warehouse that owes more than the other has', true, async () => {
+          const { warehouse, shirt } = await shelf(1);
+          const other = await createWarehouse();
+          await useWarehouses([warehouse.id, other.id]);
+          await setStock(shirt, other.id, null, 0);
+          await reserve(shirt, other.id, null, 5);
+          return shirt;
+        }],
+        ['pieces only in a warehouse of another channel', false, async () => {
+          const { shirt } = await shelf(0);
+          await setStock(shirt, (await createWarehouse()).id, null, 4);
+          return shirt;
+        }],
+        ['pieces only in a warehouse that is switched off', false, async () => {
+          const { warehouse, shirt } = await shelf(4);
+          await useWarehouses([(await createWarehouse()).id, warehouse.id]);
+          await sql(`update warehouses set active = false where id = ?`, [warehouse.id]);
+          return shirt;
+        }],
+        ['no row at all', false, async () => {
+          await useWarehouses([(await createWarehouse()).id]);
+          return createShirt();
+        }],
+        ['no row, stock not managed', true, async () => {
+          await useWarehouses([(await createWarehouse()).id]);
+          const shirt = await createShirt();
+          await sql(`update products set manage_stock = false where id = ?`, [shirt.id]);
+          return shirt;
+        }],
+        ['no row, may be ordered below zero', true, async () => {
+          await useWarehouses([(await createWarehouse()).id]);
+          const shirt = await createShirt();
+          await sql(`update products set backorder_enabled = true where id = ?`, [shirt.id]);
+          await allowNegative(true);
+          return shirt;
+        }],
+      ];
+      it.each(cases)('%s: %s', async (_name, sold, prepare) => {
+        const shirt = await prepare();
+        const stock = await shown(shirt);
+        const red = stock.variants?.find((variant) => variant.variantId === shirt.red) ?? stock;
+        expect(red.showNotifyButton).toBe(!sold);
+        await basket(shirt, [{ variantId: shirt.red, quantity: 1 }]);
+        const placed = await place();
+        expect(placed.statusCode, placed.body).toBe(sold ? 201 : 409);
+        // Whoever is offered the message can ask for it.
+        if (!sold && _name.startsWith('every piece')) {
+          const asked = await h.app.inject({
+            method: 'POST',
+            url: '/api/v1/storefront/inventory/notify-when-available',
+            payload: { productId: shirt.id, variantId: shirt.red, email: `wait-${randomUUID().slice(0, 8)}@example.com` },
+          });
+          expect(asked.statusCode, asked.body).toBe(202);
+        }
+      });
     });
 
     it('holds over all warehouses, not only the one that was written', async () => {

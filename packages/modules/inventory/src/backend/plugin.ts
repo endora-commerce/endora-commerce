@@ -254,7 +254,6 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       availabilityService,
       requireCustomer: options.requireCustomer,
       resolveCustomerContext: options.resolveCustomerContext,
-      warehouseChannelService,
       stockLevelService,
       ...(options.channelResolver ? { channelResolver: options.channelResolver } : {}),
       ...(options.settingsService ? { settingsService: options.settingsService } : {}),
