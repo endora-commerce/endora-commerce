@@ -8949,6 +8949,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/withdrawal-readiness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}": {
       "get": {
         "responses": {
