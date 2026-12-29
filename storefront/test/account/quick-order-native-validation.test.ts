@@ -17,13 +17,20 @@ function formOpeningTag(action: string): string {
 }
 
 describe('quick order — no native validation bubble on the quantity forms', () => {
-  for (const action of ['addSearchResultAction', 'updateQuantityAction']) {
+  // The results' *Add* form is `ResultAddCells`, which takes `addSearchResultAction` as `addAction`.
+  for (const action of ['addAction', 'updateQuantityAction']) {
     it(`the ${action} form is noValidate`, () => {
       const tag = formOpeningTag(action);
       expect(tag).not.toBe('');
       expect(tag).toContain('noValidate');
     });
   }
+
+  it('every *Add* of a search result sends addSearchResultAction', () => {
+    const uses = source.match(/<ResultAddCells\b[^>]*>/g) ?? [];
+    expect(uses).toHaveLength(2);
+    for (const use of uses) expect(use).toContain('addAction={addSearchResultAction}');
+  });
 
   it('normalises the posted quantity on the server instead', () => {
     // Issue #351 — into 1…LINE_QUANTITY_MAX, through one helper both actions call.
