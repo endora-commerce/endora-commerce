@@ -239,6 +239,12 @@ export const returnCaseItemSchema = z.object({
    * parcel: the buyer's page says one fixed sentence for it.
    */
   deduction: returnCaseItemDeductionSchema.optional(),
+  /**
+   * Issue #905 — on a return line whose refund an earlier complaint lowered: by how much, and the
+   * complaints of the order line settled with money before (`ReturnCaseSummary.reference`). The
+   * buyer's view only.
+   */
+  earlierComplaints: z.object({ amount: z.number().finite().positive(), references: z.array(z.string()).min(1) }).optional(),
 });
 export type ReturnCaseItemDto = z.infer<typeof returnCaseItemSchema>;
 

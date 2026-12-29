@@ -69,6 +69,8 @@ export interface ReturnCaseItem {
   approvedRefundAmount: number;
   /** Issue #3284 — what the settlement withheld on the line, and why. */
   deduction?: { kind: 'fee' | 'damages'; amount: number; reason: string | null };
+  /** Issue #905 — earlier complaints that lowered the refund of the line. */
+  earlierComplaints?: { amount: number; references: string[] };
 }
 
 export interface ReturnCaseComment {

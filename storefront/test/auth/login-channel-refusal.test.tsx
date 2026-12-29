@@ -35,6 +35,7 @@ vi.mock('../../lib/server-context', () => ({
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../lib/session', () => ({
   getMfaChallengeCookie: vi.fn(async () => 'challenge'),
+  readSignInEmailFlash: vi.fn(async () => 'anna@example.com'),
 }));
 
 const {
@@ -55,6 +56,13 @@ async function renderLogin(params: Record<string, string>): Promise<string> {
 beforeEach(() => {
   context.locale = 'en-US';
   context.anonymousAccess = true;
+});
+
+describe('the address after a refused sign-in (#3822)', () => {
+  it('is in the field again, and only then', async () => {
+    expect(await renderLogin({ error: 'LOGIN_FAILED' })).toContain('value="anna@example.com"');
+    expect(await renderLogin({})).not.toContain('anna@example.com');
+  });
 });
 
 describe('the sign-in action’s error parameter', () => {

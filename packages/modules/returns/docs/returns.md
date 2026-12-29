@@ -577,7 +577,9 @@ from it only the files that no row of `return_case_attachments` still names.
   after it the column holds the whole settled amount. In the API, `resolutionType` is `null` and `expectedRefundAmount`
   carries the amount; `totalRefundAmount` is 0 until then.
 - **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
-  their language, the serial number and the description they gave.
+  their language, the serial number and the description they gave. Under the lines stands the
+  total, before the settlement the expected one. A line of a return that an earlier complaint
+  lowered says by how much and names the complaint (`earlierComplaints`).
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what

@@ -21,6 +21,7 @@ export const core = defineMessages({
     'nav.account': 'Account',
     'nav.login': 'Sign in',
     'nav.quickOrder': 'Quick order',
+    'nav.quickOrder.short': 'Quick order',
     'nav.cart': 'Cart',
     'nav.quoteRequest': 'Quote',
     'nav.megamenu.label': 'Main navigation',
@@ -527,6 +528,7 @@ export const core = defineMessages({
     // Issue #274 — every payment gateway returns the buyer to the order page.
     // The page says why they are back; the order's own payment status decides
     // whether it says anything at all.
+    'orders.paymentReturn.paid': 'Your payment has been received. The order is paid.',
     'orders.paymentReturn.returned':
       'You are back from the payment provider. Your order is placed; we are still waiting for the payment to be confirmed, and this page shows the result as soon as it arrives.',
     'orders.paymentReturn.cancelled':
@@ -691,6 +693,7 @@ export const core = defineMessages({
     'nav.account': 'Konto',
     'nav.login': 'Zaloguj się',
     'nav.quickOrder': 'Szybkie zamówienie',
+    'nav.quickOrder.short': 'Zamów szybko',
     'nav.cart': 'Koszyk',
     'nav.quoteRequest': 'Zapytanie',
     'nav.megamenu.label': 'Nawigacja główna',
@@ -1151,6 +1154,7 @@ export const core = defineMessages({
       'Pokazane ceny to ceny standardowe tego sklepu. Zaloguj się, aby zobaczyć ceny uzgodnione dla Twojej organizacji.',
     'compare.shared.hiddenProducts':
       'Część produktów z tego zestawienia nie jest dostępna dla Twojego konta i nie jest tutaj pokazana.',
+    'orders.paymentReturn.paid': 'Otrzymaliśmy płatność. Zamówienie jest opłacone.',
     'orders.paymentReturn.returned':
       'Wracasz od operatora płatności. Twoje zamówienie zostało złożone; czekamy jeszcze na potwierdzenie płatności — wynik pojawi się na tej stronie, gdy tylko dotrze.',
     'orders.paymentReturn.cancelled':

@@ -13,6 +13,7 @@ vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => 
     listLanguages: async () => ({ data: [], pagination: { page: 1, pageSize: 250, total: 0, totalPages: 0 } }),
     listCountries: async () => ({ data: [], pagination: { page: 1, pageSize: 250, total: 0, totalPages: 0 } }),
     listTranslations: async () => ({ data: [] }),
+    listTranslatedLanguages: async () => ({ data: {} }),
   },
 }));
 

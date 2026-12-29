@@ -531,7 +531,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
   wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
 - **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
-  kupującego, w jego języku, oraz podany numer seryjny i opis.
+  kupującego, w jego języku, oraz podany numer seryjny i opis. Pod pozycjami stoi suma, przed
+  rozliczeniem oczekiwana. Pozycja zwrotu, którą obniżyła wcześniejsza reklamacja, mówi o ile
+  i podaje numer reklamacji (`earlierComplaints`).
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o

@@ -54,6 +54,7 @@ describe('dictionary admin routes — the read code (issue #3238)', () => {
       '/api/v1/admin/dictionary/countries',
       '/api/v1/admin/dictionary/currencies',
       '/api/v1/admin/dictionary/languages',
+      '/api/v1/admin/dictionary/translations/:entryType',
       '/api/v1/admin/dictionary/translations/:entryType/:entryCode',
     ]);
     for (const route of reads) expect(route.gates, route.url).toEqual([READ_OR_WRITE]);
