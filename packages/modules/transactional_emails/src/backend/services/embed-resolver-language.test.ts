@@ -155,3 +155,85 @@ describe('EmbedResolver — what an embed holds itself (#3198)', () => {
     expect(textOf(resolved)).toBe('Footer');
   });
 });
+
+/**
+ * Issue #3776 — an embed holding neither the reader's language nor English, nor the e-mail's first
+ * language, is rendered in its own first language with text rather than left out, and the module's
+ * log says so. One that cannot be rendered at all is logged too, instead of vanishing silently.
+ */
+describe('EmbedResolver — the last resort, and what it logs (#3776)', () => {
+  function recordingLog(): { log: { warn: (obj: object, msg: string) => void }; lines: Array<{ obj: object; msg: string }> } {
+    const lines: Array<{ obj: object; msg: string }> = [];
+    return { log: { warn: (obj, msg) => lines.push({ obj, msg }) }, lines };
+  }
+
+  it('renders a Polish-only block in a German e-mail in Polish, and logs it', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { log, lines } = recordingLog();
+    const em = fakeEm(new Map([[EmailBlock, [globalBlock({ 'pl-PL': 'Stopka' })]]]));
+    const resolved = await new EmbedResolver(log).resolve(em, root, {
+      salesChannelId: null,
+      language: 'de-DE',
+      fallbackLanguage: 'en-US',
+    });
+    expect(textOf(resolved)).toBe('Stopka');
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.obj).toMatchObject({ embed: 'block', code: 'footer', requestedLanguage: 'de-DE', language: 'pl-PL' });
+  });
+
+  it('takes the first language in the order the block lists them', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de', 'fr']));
+    const em = fakeEm(
+      new Map([[EmailBlock, [{ ...globalBlock({ 'fr-FR': 'Pied de page', 'pl-PL': 'Stopka' }), languages: ['pl-PL', 'fr-FR'] }]]]),
+    );
+    const resolved = await new EmbedResolver(recordingLog().log).resolve(em, root, {
+      salesChannelId: null,
+      language: 'de-DE',
+      fallbackLanguage: 'en-US',
+    });
+    expect(textOf(resolved)).toBe('Stopka');
+  });
+
+  it('logs nothing when the reader’s language or English answers', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { log, lines } = recordingLog();
+    const em = fakeEm(new Map([[EmailBlock, [globalBlock({ 'en-US': 'Footer' })]]]));
+    await new EmbedResolver(log).resolve(em, root, { salesChannelId: null, language: 'de-DE', fallbackLanguage: 'en-US' });
+    expect(lines).toEqual([]);
+  });
+
+  it('logs a block that cannot be rendered at all', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { log, lines } = recordingLog();
+    const em = fakeEm(new Map([[EmailBlock, []]]));
+    const resolved = await new EmbedResolver(log).resolve(em, root, {
+      salesChannelId: null,
+      language: 'de-DE',
+      fallbackLanguage: 'en-US',
+    });
+    expect(resolved.blocks).toEqual({});
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.obj).toMatchObject({ embed: 'block', code: 'footer', requestedLanguage: 'de-DE' });
+  });
+
+  it('does the same for an embedded template', async () => {
+    unregister = registerTranslationLanguageProvider(() => new Set(['en', 'pl', 'de']));
+    const { log, lines } = recordingLog();
+    const layoutRoot = {
+      root: { props: {} },
+      content: [{ type: 'transactional_emails.EmailInsertTemplate', props: { id: 'layout', code: 'layout' } }],
+    } as unknown as PuckDataTree;
+    const em = fakeEm(
+      new Map<unknown, Array<Record<string, unknown>>>([
+        [EmailTemplate, [{ id: 'layout', code: 'layout', content: envelope({ 'pl-PL': 'Układ' }) }]],
+      ]),
+    );
+    const resolved = await new EmbedResolver(log).resolve(em, layoutRoot, {
+      salesChannelId: null,
+      language: 'de-DE',
+      fallbackLanguage: 'en-US',
+    });
+    expect(Object.keys(resolved.templates)).toEqual(['layout']);
+    expect(lines[0]!.obj).toMatchObject({ embed: 'template', code: 'layout', requestedLanguage: 'de-DE', language: 'pl-PL' });
+  });
+});

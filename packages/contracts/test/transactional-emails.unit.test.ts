@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { emailVariableDescriptorSchema } from '../src/transactional-emails.js';
+import {
+  createEmailBlockRequestSchema,
+  createEmailTemplateRequestSchema,
+  emailBlockDetailSchema,
+  emailTemplateDetailSchema,
+  emailVariableDescriptorSchema,
+} from '../src/transactional-emails.js';
 
 // Issue #560 — a template variable's sample value per language lives in the
 // declaring module's bundle, named by a key the way a palette label is.
@@ -19,5 +25,41 @@ describe('emailVariableDescriptorSchema — sampleValueKey', () => {
     for (const sampleValueKey of ['.leading', 'trailing.', 'Camel.foo', 'a..b', '', 'has space']) {
       expect(() => emailVariableDescriptorSchema.parse({ ...variable, sampleValueKey })).toThrow();
     }
+  });
+});
+
+// Issue #3776 — the server picks the languages a new block or template starts in, and a
+// block's or template's detail says which languages it may be written in.
+describe('e-mail blocks and templates — the languages they may be written in', () => {
+  it.each([
+    ['block', createEmailBlockRequestSchema],
+    ['template', createEmailTemplateRequestSchema],
+  ] as const)('a new %s may leave its languages to the server, and may still name them', (_kind, schema) => {
+    expect(schema.parse({ code: 'footer', name: 'Footer' }).languages).toBeUndefined();
+    expect(schema.parse({ code: 'footer', name: 'Footer', languages: ['de-DE'] }).languages).toEqual(['de-DE']);
+    expect(() => schema.parse({ code: 'footer', name: 'Footer', languages: [] })).toThrow();
+  });
+
+  const detail = {
+    id: 'b1',
+    code: 'footer',
+    name: 'Footer',
+    active: true,
+    isSystem: false,
+    scope: 'global',
+    languages: ['en-US', 'pl-PL'],
+    version: 1,
+    description: null,
+    content: {},
+    salesChannelIds: [],
+  };
+
+  it.each([
+    ['block', emailBlockDetailSchema],
+    ['template', emailTemplateDetailSchema],
+  ] as const)('a %s detail carries the languages it may be written in', (_kind, schema) => {
+    const parsed = schema.parse({ ...detail, editableLanguages: ['en-US', 'pl-PL', 'de-DE'] });
+    expect(parsed.editableLanguages).toEqual(['en-US', 'pl-PL', 'de-DE']);
+    expect(() => schema.parse(detail)).toThrow();
   });
 });
