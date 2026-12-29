@@ -10,6 +10,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -178,7 +179,7 @@ describe('invoices — a return settled before the first VAT invoice is correcte
             return { returnCaseItemId: it.id, approvedRefundAmount: options.approve ? options.approve(def) : def };
           }),
         ),
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
     });

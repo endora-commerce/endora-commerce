@@ -771,6 +771,11 @@ export const ERROR_CODES = {
   // Issue #905 — a consumer withdrawal settled as a credit, a replacement or a
   // repair without the consumer's consent to that resolution on record.
   RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED',
+  // Issue #905 — the refund of a consumer withdrawal by another payment method than
+  // the order's own, without the customer's consent on record; and a refund by an
+  // id that names no payment method.
+  RETURN_REFUND_METHOD_CONSENT_REQUIRED: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED',
+  RETURN_REFUND_METHOD_UNKNOWN: 'RETURN_REFUND_METHOD_UNKNOWN',
   // Returns — business-state refusals raised as `VALIDATION_FAILED` until issue
   // #625 (#86): the buyer's request, the closed case, settlement and the
   // admin's return-status configuration. The status code travels as

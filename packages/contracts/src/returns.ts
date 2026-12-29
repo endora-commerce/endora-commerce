@@ -1567,6 +1567,13 @@ export const settlementPrefillSchema = z.object({
    * read.
    */
   defaultRefundPaymentMethodId: uuidSchema.nullable(),
+  /**
+   * Issue #905 — present on an open consumer withdrawal while the customer's consent to another
+   * way of refunding is not on record: the payment methods a refund may go by without it — the
+   * order's own and, for an order paid by bank transfer, every bank transfer. Any other is refused
+   * (`RETURN_REFUND_METHOD_CONSENT_REQUIRED`). Left out: no consent is needed.
+   */
+  refundMethodsWithoutConsent: z.array(uuidSchema).optional(),
   items: z.array(
     z.object({
       returnCaseItemId: uuidSchema,

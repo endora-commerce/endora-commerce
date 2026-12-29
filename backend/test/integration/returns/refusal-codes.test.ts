@@ -18,6 +18,7 @@ import {
   computeDefaultTransitions,
 } from '../../../../packages/modules/returns/src/backend/domain/return-status-graph.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #625 (#86) — `returns` raised its business-state refusals as
@@ -254,7 +255,7 @@ describe('returns refusals carry their own code and sentence (issue #625)', () =
     admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
       resolutionType: 'refund',
       lines: [{ returnCaseItemId: itemId, approvedRefundAmount: amount }],
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       createCorrectiveInvoice: false,
     });
 

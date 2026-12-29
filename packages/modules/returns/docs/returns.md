@@ -1355,11 +1355,20 @@ settles it accordingly.
   names the one refused). The prefill names them in `consentRequiredFor` and keeps
   every resolution in `resolutionOptions`. Company returns and complaints are
   unaffected.
-- **Another payment method warns, and does not refuse.** A cash-on-delivery
-  order cannot be refunded "by the same means", and a bank transfer is the
-  accepted practice there. The form shows a warning, the settlement goes
-  through, and its audit entry (`return.settled`) records
-  `consumerWithdrawal: true` and `refundMethodDiffers: true`.
+- **Another payment method needs the customer's consent.** The refund goes back the
+  way the order was paid. By another payment method it is refused with
+  `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED` until the customer's own consent is on
+  record: given with the withdrawal in the store, or recorded by an operator with its
+  date and source (*Account for the refund*, which the form shows below the method).
+  For an order paid by bank transfer every bank transfer method is the same way. The
+  order's own method is always accepted, also after it was deleted. For an order paid
+  in cash it means that the money is handed back in person, and the form says so: a
+  transfer needs the consent. The prefill lists the methods that need none in
+  `refundMethodsWithoutConsent`. A settlement that was begun is finished without a new
+  check. The audit entry (`return.settled`) records `consumerWithdrawal: true` and
+  `refundMethodDiffers`.
+- **The method has to exist.** On any case, an id that names no payment method is
+  refused with `422 RETURN_REFUND_METHOD_UNKNOWN`.
 - **Recording the consumer's consent.** The consent normally reaches the shop by
   e-mail or telephone. An operator with `returns:write` records it in the
   **Consumer withdrawal** panel of the case: what the consumer agreed to

@@ -8,6 +8,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'unfinished_refund_gateway';
@@ -122,7 +123,7 @@ describe('returns — every state an unfinished gateway refund can be in (#2903,
     const died = await admin('POST', `/${id}/settlement`, {
       resolutionType: 'refund',
       lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: 100 }],
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
     });
     expect(died.statusCode, died.body).toBe(500);
 

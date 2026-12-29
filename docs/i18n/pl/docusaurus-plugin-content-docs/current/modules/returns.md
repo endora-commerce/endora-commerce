@@ -1214,10 +1214,18 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   odrzuca z `422 RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` (`details.resolution` wskazuje
   odrzucony sposób). Dane wstępne wymieniają je w `consentRequiredFor` i nadal podają wszystkie sposoby
   w `resolutionOptions`. Zwroty firm i reklamacje się nie zmieniają.
-- **Inny sposób płatności ostrzega, ale nie blokuje.** Zamówienia płaconego przy odbiorze nie da się
-  zwrócić „tym samym sposobem”, a przyjętą praktyką jest wtedy przelew. Formularz pokazuje
-  ostrzeżenie, rozliczenie przechodzi, a jego wpis w dzienniku zdarzeń (`return.settled`) zawiera
-  `consumerWithdrawal: true` i `refundMethodDiffers: true`.
+- **Inna metoda płatności wymaga zgody klienta.** Pieniądze wracają tą drogą, którą opłacono
+  zamówienie. Zwrot inną metodą jest odrzucany z `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`, dopóki
+  nie ma zapisanej zgody samego klienta: danej w sklepie razem z odstąpieniem albo zapisanej przez
+  operatora z datą i źródłem (*Rachunek do zwrotu pieniędzy*, który formularz pokazuje pod metodą).
+  Dla zamówienia opłaconego przelewem każda metoda typu przelew to ta sama droga. Metoda samego
+  zamówienia jest przyjmowana zawsze, także po jej usunięciu. Przy zamówieniu opłaconym gotówką
+  oznacza oddanie pieniędzy do ręki i formularz to mówi: przelew wymaga zgody. Metody, które jej nie
+  wymagają, formularz dostaje w `refundMethodsWithoutConsent`. Rozpoczęte rozliczenie kończy się bez
+  ponownego sprawdzania. Wpis w historii (`return.settled`) zapisuje `consumerWithdrawal: true` i
+  `refundMethodDiffers`.
+- **Metoda musi istnieć.** W każdej sprawie identyfikator, który nie wskazuje metody płatności, jest
+  odrzucany z `422 RETURN_REFUND_METHOD_UNKNOWN`.
 - **Zapisanie zgody konsumenta.** Zgoda zwykle dociera do sklepu e-mailem albo telefonicznie.
   Operator z uprawnieniem `returns:write` zapisuje ją w panelu **Odstąpienie konsumenta od umowy**
   sprawy: na co konsument się zgodził (środki na koncie, wymiana albo naprawa), kiedy (nie w

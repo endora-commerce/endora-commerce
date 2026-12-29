@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AuditLogEntry, type CommandBus } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -14,11 +14,13 @@ import {
   AdminUser,
   Order,
   Organization,
+  PaymentMethod,
   Refund,
   ReturnCase,
   TranslationBundle,
 } from '../../helpers/package-entities.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { ADMIN_COOKIE, resetReturnGraph, withDeductionReasons } from './helpers.js';
 import {
   fileCase,
@@ -99,7 +101,7 @@ describe('returns — consumer withdrawal: classification and recorded consent (
     await teardownBackendServer(h);
   });
 
-  const admin = (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object, cookies = ADMIN_COOKIE) =>
+  const admin = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object, cookies = ADMIN_COOKIE) =>
     h.app.inject({ method, url, cookies, ...(payload ? { payload } : {}) });
 
   async function caseOf(member: ReturnsFixtureMember, kind: 'return' | 'complaint' = 'return') {
@@ -266,21 +268,102 @@ describe('returns — consumer withdrawal: classification and recorded consent (
       }
     });
 
-    it('accepts a refund to another method than the order’s, and flags it in the audit row', async () => {
+    /** Files a received case on an order paid by `kind`; its own method is another than the seeded transfer. */
+    async function paidBy(kind: 'bank_transfer' | 'pickup'): Promise<{ id: string; methodId: string }> {
       const own = await caseOf(consumer);
       await received(own.id);
-      const order = await h.em().fork().findOneOrFail(Order, { id: own.orderId }, { filters: false });
-      expect((await settle(own.id, 'refund', { refundPaymentMethodId: order.paymentMethodId })).statusCode).toBe(200);
+      const em = h.em().fork();
+      const method = em.create(PaymentMethod, {
+        id: randomUUID(),
+        code: `own_${randomUUID().slice(0, 8)}`,
+        name: { en: 'Own', pl: 'Własna' },
+        kind,
+        adapter: kind,
+        status: 'active',
+      });
+      await em.persistAndFlush(method);
+      const order = await em.findOneOrFail(Order, { id: own.orderId }, { filters: false });
+      order.paymentMethodId = method.id;
+      order.paymentMethodSnapshot = { code: method.code, name: 'Own', kind };
+      await em.flush();
+      return { id: own.id, methodId: method.id };
+    }
+    const TRANSFER = SEED_PAYMENT_METHOD_ID;
+    const ACCOUNT = 'PL61109010140000071219812874';
 
-      const other = await caseOf(consumer);
-      await received(other.id);
-      const res = await settle(other.id, 'refund', { refundPaymentMethodId: randomUUID() });
+    it('refuses a refund by another method without the consent, and writes nothing', async () => {
+      const { id, methodId } = await paidBy('pickup');
+      expect((await prefill(id)).refundMethodsWithoutConsent).toEqual([methodId]);
+      const res = await settle(id, 'refund', { refundPaymentMethodId: TRANSFER });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(res.json().error.code).toBe('RETURN_REFUND_METHOD_CONSENT_REQUIRED');
+      expect(await h.em().fork().count(Refund, { returnCaseId: id })).toBe(0);
+      expect((await detail(id)).statusCode).toBe('received');
+      // Its own method, cash handed back in person, needs none.
+      expect((await settle(id, 'refund', { refundPaymentMethodId: methodId })).statusCode).toBe(200);
+      const [row] = await auditOf(id, 'return.settled');
+      expect(row?.stateAfter).toMatchObject({ consumerWithdrawal: true, refundMethodDiffers: false });
+    });
+
+    it('settles by another method once an operator recorded the consent, and flags it in the audit row', async () => {
+      const { id } = await paidBy('pickup');
+      const recorded = await admin('PUT', `/api/v1/admin/returns/${id}/refund-account`, {
+        accountNumber: ACCOUNT,
+        consent: { givenAt: new Date().toISOString(), note: 'E-mail from the customer' },
+      });
+      expect(recorded.statusCode, recorded.body).toBe(200);
+      expect((await prefill(id)).refundMethodsWithoutConsent).toBeUndefined();
+      const res = await settle(id, 'refund', { refundPaymentMethodId: TRANSFER });
       expect(res.statusCode, res.body).toBe(200);
+      const [row] = await auditOf(id, 'return.settled');
+      expect(row?.stateAfter).toMatchObject({ consumerWithdrawal: true, refundMethodDiffers: true });
+    });
 
-      const [ownRow] = await auditOf(own.id, 'return.settled');
-      const [otherRow] = await auditOf(other.id, 'return.settled');
-      expect(ownRow?.stateAfter).toMatchObject({ consumerWithdrawal: true, refundMethodDiffers: false });
-      expect(otherRow?.stateAfter).toMatchObject({ consumerWithdrawal: true, refundMethodDiffers: true });
+    it('takes one bank transfer for another, and an account number without a consent for none', async () => {
+      const transfer = await paidBy('bank_transfer');
+      expect((await prefill(transfer.id)).refundMethodsWithoutConsent).toEqual(expect.arrayContaining([transfer.methodId, TRANSFER]));
+      expect((await settle(transfer.id, 'refund', { refundPaymentMethodId: TRANSFER })).statusCode).toBe(200);
+
+      const cash = await paidBy('pickup');
+      expect((await admin('PUT', `/api/v1/admin/returns/${cash.id}/refund-account`, { accountNumber: ACCOUNT })).statusCode).toBe(200);
+      expect((await settle(cash.id, 'refund', { refundPaymentMethodId: TRANSFER })).statusCode).toBe(422);
+    });
+
+    it('accepts the order’s own method after it was deleted, and refuses an id that names none, on any case', async () => {
+      const { id, methodId } = await paidBy('pickup');
+      await h.em().fork().nativeDelete(PaymentMethod, { id: methodId });
+      const unknown = await settle(id, 'refund', { refundPaymentMethodId: randomUUID() });
+      expect(unknown.statusCode, unknown.body).toBe(422);
+      expect(unknown.json().error.code).toBe('RETURN_REFUND_METHOD_UNKNOWN');
+      expect((await settle(id, 'refund', { refundPaymentMethodId: methodId })).statusCode).toBe(200);
+
+      const commercial = await caseOf(business);
+      await received(commercial.id);
+      expect((await settle(commercial.id, 'refund', { refundPaymentMethodId: randomUUID() })).json().error.code).toBe('RETURN_REFUND_METHOD_UNKNOWN');
+    });
+
+    it('finishes a settlement that was begun, also when the consent is gone', async () => {
+      const { id } = await paidBy('pickup');
+      await admin('PUT', `/api/v1/admin/returns/${id}/refund-account`, {
+        accountNumber: ACCOUNT,
+        consent: { givenAt: new Date().toISOString(), note: 'E-mail from the customer' },
+      });
+      const bus = h.container.resolve<CommandBus>('commandBus');
+      const run = bus.run.bind(bus);
+      const failing = vi.spyOn(bus, 'run').mockImplementation(async (command) => {
+        if (command.action === 'return.settled') throw new Error('test: the settlement commit failed');
+        return run(command);
+      });
+      expect((await settle(id, 'refund', { refundPaymentMethodId: TRANSFER })).statusCode).toBe(500);
+      failing.mockRestore();
+      await h.em().fork().nativeUpdate(ReturnCase, { id }, {
+        refundMethodConsentAt: null,
+        refundMethodConsentSource: null,
+        refundMethodConsentNote: null,
+        refundMethodConsentByAdminUserId: null,
+      });
+      const res = await settle(id, 'refund', { refundPaymentMethodId: TRANSFER });
+      expect(res.statusCode, res.body).toBe(200);
     });
   });
 

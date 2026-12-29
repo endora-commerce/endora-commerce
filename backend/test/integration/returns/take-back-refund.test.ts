@@ -19,6 +19,7 @@ import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifest
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import type { CreditLimitService } from '../../../../packages/modules/credit_limits/src/backend/services/credit-limit-service.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'take_back_gateway';
@@ -125,7 +126,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
     calls.length = 0;
     return { id, itemId, paymentId, asRefund };
   }
-  const PAY_BY = randomUUID();
+  const PAY_BY = SEED_PAYMENT_METHOD_ID;
   const report = (paymentId: string, refundedAmount: number) =>
     system(() =>
       h.container.resolve<ReceivePaymentPort>('receivePaymentPort').reflectRefund({

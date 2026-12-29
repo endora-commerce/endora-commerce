@@ -41,6 +41,7 @@ export interface RefundPaymentMethodOption {
   id: string;
   code: string;
   name: Record<string, string>;
+  kind?: string;
 }
 /** A return shipment as the case's shipments endpoint returns it. */
 export interface ReturnShipmentRow {

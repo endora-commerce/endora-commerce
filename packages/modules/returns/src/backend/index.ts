@@ -37,6 +37,7 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentMethodReadPort,
   PaymentRefundRouteReadPort,
   WithdrawalFunctionReadPort,
   CatalogReturnableReadPort,
@@ -156,6 +157,7 @@ import {
 import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
 import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { RefundMethodConsent } from './services/refund-method-consent.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
@@ -369,6 +371,11 @@ export function registerModule(ctx: ModuleContext): void {
           },
           commandBus,
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
+          refundMethods: new RefundMethodConsent({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+          }),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
           // Issue #2903 — what an unfinished settlement left behind, each

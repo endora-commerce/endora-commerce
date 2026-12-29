@@ -22,6 +22,7 @@ import { setSellerSettings } from '../invoices/helpers.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 
 /**
@@ -198,7 +199,7 @@ describe('returns — the settlement ordering law (D-91)', () => {
       const res = await settle(id, {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 60, deductionReason: 'Opened packaging' }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       });
       expect(res.statusCode).toBe(503);

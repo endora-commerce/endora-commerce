@@ -24,6 +24,7 @@ import {
   submitCase,
   type ReturnsFixtureMember,
 } from './organization-fixtures.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ZONE = 'Europe/Warsaw';
@@ -87,7 +88,7 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     const rc = await detail(id);
     return admin('POST', at(id, '/settlement'), {
       resolutionType,
-      ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+      ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
       createCorrectiveInvoice: false,
       lines: rc.items.map((i) => ({ returnCaseItemId: i.id, approvedRefundAmount: i.defaultRefundAmount })),
     });

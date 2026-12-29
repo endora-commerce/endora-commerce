@@ -22,6 +22,7 @@ import {
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings, settledPastTheMandatoryCorrection } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -189,7 +190,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
       payload: {
         resolutionType: 'refund',
         lines: detail.items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount: amount ?? it.defaultRefundAmount })),
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         ...(options.createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice: options.createCorrectiveInvoice }),
       },
     });
@@ -427,7 +428,7 @@ describe('invoices — a complaint refunded before the first VAT invoice is corr
           payload: {
             resolutionType: 'refund',
             lines: data.items.map((it) => ({ returnCaseItemId: it.returnCaseItemId, approvedRefundAmount: 12.3 })),
-            refundPaymentMethodId: randomUUID(),
+            refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
             createCorrectiveInvoice: false,
           },
         });

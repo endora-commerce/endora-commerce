@@ -26,6 +26,7 @@ import {
   releaseMembers,
   type ReturnsFixtureMember,
 } from './organization-fixtures.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /** Ends the transaction the migration is run in, once it was read. */
 class RolledBack extends Error {}
@@ -93,7 +94,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     const rc = await detail(id);
     const res = await admin('POST', at(id, '/settlement'), {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       createCorrectiveInvoice: false,
       lines: rc.items.map((i) => ({ returnCaseItemId: i.id, approvedRefundAmount: i.defaultRefundAmount })),
     });

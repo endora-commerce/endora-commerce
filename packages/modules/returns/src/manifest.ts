@@ -294,7 +294,22 @@ export const manifest = defineModuleManifest({
         'Issue #905 — the form asks for them only where the payment cannot be given back the way it ' +
         "came. Asked only while `effectiveState.isPresent('payments')`; a failed read is logged and " +
         'answers as an absent owner does, because nothing about the refund may hold a withdrawal ' +
-        'back. A `lazyPort` forward; no table of that owner is referenced.',
+        'back. The settlement asks it too, whether the order was paid by bank transfer, and refuses ' +
+        'without this owner as every refund does. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
+      moduleId: 'payment_methods',
+      name: 'paymentMethodReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'a return cannot be settled as a refund by another payment method than the order’s own; ' +
+        'every other resolution, and the rest of the returns flow, is unaffected',
+      reason:
+        'Issue #905 — the method a refund goes by has to exist, and a consumer’s refund by another ' +
+        'means than the order was paid with needs their consent; what a method is, is this owner’s ' +
+        'to say. A `lazyPort` forward, asked while the settlement is decided, before anything is ' +
+        "written; the settlement form asks `effectiveState.isPresent('payment_methods')` first. No " +
+        'table of that owner is referenced.',
     },
     {
       moduleId: 'payments',
@@ -773,6 +788,9 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
+    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises both.
+    { code: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED' },
+    { code: 'RETURN_REFUND_METHOD_UNKNOWN' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
     // A token picks the sentence where one code has several raise sites: a
     // charge's refund (`delivery`, `surcharge`; a line's has none) and the two

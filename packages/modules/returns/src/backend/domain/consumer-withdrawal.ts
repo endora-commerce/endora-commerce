@@ -71,9 +71,8 @@ export function resolutionNeedsConsent(state: ConsentState, resolution: Resoluti
 
 /**
  * Whether a consumer withdrawal is refunded to another payment method than the
- * order's own. Not refused — a cash-on-delivery order cannot be refunded "by the
- * same means", and a bank transfer is the accepted practice there — but
- * recorded in the settlement's audit row. `null` where the rule does not apply:
+ * order's own, for the settlement's audit row. Whether it may be is
+ * `RefundMethodConsent`'s to say. `null` where the rule does not apply:
  * not a consumer withdrawal, or the order's method is not known.
  */
 export function refundMethodDiffers(
