@@ -432,7 +432,7 @@ zaznaczysz ten język ponownie.
 
 Dopóki strona, blok lub szablon się nie wczyta, płótno pokazuje wczytywanie,
 a niczego nie można edytować ani zapisać. Gdy odczyt się nie uda, widać
-powód, a w miejscu płótna przycisk **Spróbuj ponownie**.
+powód, a w miejscu płótna przycisk **Ponów**.
 
 ### Nazwa, slug i opis w każdym języku
 
