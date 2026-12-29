@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/199-quote-request-parties/` T044 — the create screen chooses the customer branch first
@@ -184,10 +185,10 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1', version: 1 } },
     ),
   );
@@ -528,14 +529,14 @@ describe('RfqCreatePage — a refused payer re-reads the candidates', () => {
       revoked
         ? { candidates: [PAYER.linked2, PAYER.root, PAYER.self], preset: LINKED_2 }
         : { candidates: [PAYER.linked, PAYER.linked2, PAYER.root, PAYER.self], preset: null };
-    postSpy.mockImplementation((path: string) => {
+    postSpy.mockImplementation((path: string, body?: unknown) => {
       if (path === CREATE) {
         revoked = true;
         return Promise.reject(
           new ApiError(422, { error: { code: 'RFQ_PAYER_NOT_CANDIDATE', message: 'The payer is not a candidate.', details: { code: 'not_candidate' } } }),
         );
       }
-      return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, () => '10.00'));
     });
     const reads = (): number => getSpy.mock.calls.filter(([path]) => String(path).startsWith('/api/v1/admin/quote-requests/party-candidates')).length;
     renderPage();

@@ -15,7 +15,7 @@ import { matchRulesAtSources, type RuleAtSourceRow } from './rules-at-sources.js
  * `urlRedirectRuleReadPort.rulesAtSources` answers a rule for an item **if and only if** the
  * channel's compiled map, matched as the storefront matches the item's page, answers that rule:
  * the request is the item's browser path (`storefrontPagePath`), parsed for its language as the
- * storefront parses it (`hopLanguages`, the backend's mirror of `parseLocalePath`). Exact rules
+ * storefront parses it (`hopLanguages`, over the parse `parseLocalePath` shares). Exact rules
  * not bound to a query, each compiled alone, over every prefix arrangement a channel can have.
  */
 

@@ -117,6 +117,8 @@ export function QuickOrderResultQuantity(props: {
   ariaLabel: string;
   /** A build is done: forget every typed quantity. */
   forget: boolean;
+  /** The row control's look, the page's own (issue #3706). */
+  className: string;
 }): ReactNode {
   const ref = useRef<HTMLInputElement>(null);
   const { productId, forget } = props;
@@ -143,7 +145,7 @@ export function QuickOrderResultQuantity(props: {
       min={1}
       max={LINE_QUANTITY_MAX}
       defaultValue={START_QUANTITY}
-      style={{ width: 64 }}
+      className={props.className}
       aria-label={props.ariaLabel}
       onChange={(e): void => writeQuantity(productId, e.target.value === START_QUANTITY ? null : e.target.value)}
     />

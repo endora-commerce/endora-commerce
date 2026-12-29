@@ -183,3 +183,22 @@ describe('CartApprovalService.writeSystemChange', () => {
     expect(h.asked).not.toHaveBeenCalled();
   });
 });
+
+/** `specs/225-cart-approval-limit/` — the cart is read, although its value is not known. */
+describe('a cart whose value cannot be read against the approval limit', () => {
+  it('needs approval, names the limit, and the failure is logged', async () => {
+    const log = vi.fn();
+    const failure = new Error('taxes do not answer');
+    const limit = { amount: 500, currency: 'PLN' };
+    const service = new CartApprovalService(
+      ...([
+        () => ({ findOne: async () => ({ id: 'cart-1' }) }), {}, { can: async () => false }, {}, {}, {}, {}, {}, log, undefined, undefined,
+        { view: async () => ({ limit, updatedAt: null }), approvalWithin: async () => Promise.reject(failure) },
+      ] as unknown as ConstructorParameters<typeof CartApprovalService>),
+    );
+    await expect(
+      service.submissionRequired('cart-1', { customerAccountId: 'buyer-1', organizationId: 'org-1', organizationRoleId: 'role-1' }),
+    ).resolves.toEqual({ required: true, limit });
+    expect(log).toHaveBeenCalledWith(expect.any(String), { err: failure, cartId: 'cart-1' });
+  });
+});

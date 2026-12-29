@@ -19,6 +19,9 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`) i wartości;
   grupy łączą elementy podrzędne przez `AND`/`OR` (najwyżej 5 poziomów). Regułę można zapisać
   bezpośrednio w promocji albo odwołać się do biblioteki **nazwanych reguł** (`promotion_rules`).
+  Zapisana wartość, której nie ma na liście wyboru, na przykład organizacja, do której nie masz
+  dostępu albo która już nie istnieje, jest pokazana jako *Spoza listy* i zostaje w warunku, dopóki
+  jej nie usuniesz.
 - **Akcja** — jeden skonfigurowany skutek z rejestru. Wbudowane: `free_delivery`,
   `percentage_off_cart`, `amount_off_cart`, `buy_x_get_y_free` (gratis najtańszy albo najdroższy
   produkt), `spend_x_percent_off`, `spend_x_amount_off`, `every_nth_product_percent_off`,
@@ -125,6 +128,8 @@ Gdy ostatnie użycie straci kupon z własnego koszyka klienta, `orders` odpowiad
 
 `promotionCodePort.resolveByCode(code, buyer)` zwraca `refusal` dla podanego kupującego:
 `wrong_channel`, `usage_limit_reached` albo `null`. Bez kupującego odpowiedź nie zawiera `refusal`.
+`organizationId` i `customerGroupId` mówią, dla kogo jest promocja (`null` oznacza wszystkich);
+z kupującym porównuje je wywołujący.
 
 ## API publiczne (panel administracyjny, chronione przez `promotions:read|write|delete`)
 

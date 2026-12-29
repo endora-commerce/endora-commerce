@@ -406,7 +406,7 @@ describe('RfqDetail — conflicts on the choice and the share (T041, T043)', () 
     await act();
     await waitFor(() => expect(pageAlert()).toHaveTextContent('Quote Request was updated concurrently.'));
     await waitFor(() => expect(keepRadio()).toBeChecked());
-    expect(pageAlert().contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(pageAlert().contains(document.activeElement)).toBe(true));
   });
 
   it('RFQ_BASE_QUOTE_ACCEPTED: nothing shared, the quote re-read and the question asked again with the base now accepted', async () => {

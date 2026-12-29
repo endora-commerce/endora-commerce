@@ -220,7 +220,7 @@ describe('Overview — who sees this project', () => {
     await userEvent.click(screen.getByRole('button', { name: EDIT() }));
     await userEvent.click(screen.getByRole('radio', { name: en('visibility.option.everyone') }));
     await userEvent.click(screen.getByRole('button', { name: core('common.action.save') }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The project changed since it was read.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The project changed since it was read.'));
     expect(screen.getByRole('radio', { name: en('visibility.option.everyone') })).toBeChecked();
     expect(onChange).not.toHaveBeenCalled();
   });

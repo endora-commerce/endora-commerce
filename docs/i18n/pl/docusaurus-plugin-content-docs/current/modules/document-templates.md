@@ -73,7 +73,7 @@ PDF otwiera się w oknie nad edytorem; **Otwórz w nowej karcie** pokazuje go w 
 przeglądarki.
 
 **Ustawienia strony** (korzeń drzewa) określają rozmiar strony (A4 lub Letter), orientację
-(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pkt),
+(automatyczną — poziomą od trzech porównywanych produktów — pionową lub poziomą), marginesy (od 0 do 144 pt),
 bazowy rozmiar czcionki (od 6 do 18), opcjonalny powtarzany tekst nagłówka i stopki oraz numery stron.
 Edytor pokazuje dozwolone wartości liczby obok jej nazwy; zapis z inną wartością jest odrzucany, a
 komunikat podaje pole i te wartości.
@@ -258,3 +258,11 @@ wskazuje pole kolekcji przechowujące jego stronę (`linkPath`), otrzymuje *Druk
 której tabela nie może użyć, jest jednorazowo logowana, a tabela drukuje się bez podziału i nigdy
 nie przerywa generowania dokumentu); typ z wyborem szablonu dla pojedynczego dokumentu pyta port
 `listChoices` o szablony, które można wybrać dla jednego dokumentu.
+
+Pola bloku mają nazwy w języku administratora, z tekstów modułu, do którego blok
+należy. Przy `labelKey` bloku `blocks.note.label` pole `align` czyta
+`blocks.note.fields.align.label`, a jego możliwe wartości
+`blocks.note.fields.align.options.<value>`. Tekst wspólny dla kilku bloków modułu ma klucz
+z `blocks.fields.` (`blocks.fields.align.label`), a dwa słowa pola tak/nie to
+`blocks.fields.yes` i `blocks.fields.no`. Pole bez tekstu zachowuje etykietę, z którą
+zostało zadeklarowane.

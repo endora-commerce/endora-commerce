@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { isoDateTimeSchema, moneySchema, uuidSchema } from './common.js';
 import { boundedLineQuantity, lineQuantitySchema } from './line-bounds.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
+import { twoDecimalAmount } from './money-input.js';
 
 /**
  * Cart + CartItem contracts. The Cart can be anonymous (cookie-held) or
@@ -350,10 +351,10 @@ const couponDroppedThisReadSchema = z
 
 /**
  * Why an approved cart is approved no longer. What the system changed sends the
- * cart back to its approver (`pending`): its coupon no longer counts, its prices
- * were brought up to date, or the payer it was bought for can no longer be used.
- * `cart_changed`: the buyer changed the cart, which withdraws the approval
- * (`not_required`) until they send it again. `null` for any other cart.
+ * cart back to its approver (`pending`): its coupon no longer counts, or its prices
+ * were brought up to date. `cart_changed`: the buyer changed the cart, or the payer
+ * it was bought for can no longer be used, which withdraws the approval
+ * (`not_required`) until the buyer sends it again. `null` for any other cart.
  */
 export const cartApprovalReturnSchema = z.discriminatedUnion('cause', [
   z.object({
@@ -439,6 +440,34 @@ export type CartBuyingFor = z.infer<typeof cartBuyingForSchema>;
 export const cartBuyingForResetReasonSchema = z.enum(['link_not_usable', 'terms_changed', 'capability_unavailable']);
 export type CartBuyingForResetReason = z.infer<typeof cartBuyingForResetReasonSchema>;
 
+/**
+ * `specs/225-cart-approval-limit/` — up to what amount an Organization's carts need
+ * no approval: the net value of the goods after every discount, delivery and payment
+ * surcharges left out. A cart in another currency needs approval.
+ */
+export const cartApprovalLimitSchema = z.object({
+  amount: twoDecimalAmount(z.number().positive().max(999_999_999_999.99)),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
+export type CartApprovalLimit = z.infer<typeof cartApprovalLimitSchema>;
+
+/**
+ * `PUT /api/v1/organization/cart-approval-limit` and its operator twin,
+ * `PUT /api/v1/admin/organizations/:id/cart-approval-limit`. `null` removes the
+ * limit: every cart of a member whose role needs approval is approved by a person.
+ */
+export const setCartApprovalLimitRequestSchema = z.strictObject({
+  limit: cartApprovalLimitSchema.nullable(),
+});
+export type SetCartApprovalLimitRequest = z.infer<typeof setCartApprovalLimitRequestSchema>;
+
+/** The Organization's limit, `null` for none, and when it was last set. Answered by both pairs. */
+export const cartApprovalLimitViewSchema = z.object({
+  limit: cartApprovalLimitSchema.nullable(),
+  updatedAt: isoDateTimeSchema.nullable(),
+});
+export type CartApprovalLimitView = z.infer<typeof cartApprovalLimitViewSchema>;
+
 export const cartFullPayloadSchema = z.object({
   id: uuidSchema.nullable(),
   customerAccountId: uuidSchema.nullable(),
@@ -483,6 +512,12 @@ export const cartFullPayloadSchema = z.object({
   previousOrganization: cartPreviousOrganizationSchema.nullable().default(null),
   /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
   approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * The Organization's {@link cartApprovalLimitSchema}, for a buyer whose role needs
+   * approval while the cart is in none; `null` otherwise. Additive: a reply without
+   * the key parses as `null`.
+   */
+  approvalLimit: cartApprovalLimitSchema.nullable().default(null),
   /**
    * Issue #436 — see {@link cartVatSchema}. Answered by `GET /api/v1/cart`;
    * `null` on the empty basket, on the line-mutation replies and when the read
@@ -785,6 +820,16 @@ export const orgCartDetailViewSchema = orgCartSummarySchema.extend({
   rejectedReason: z.string().nullable(),
   /** See {@link cartApprovalReturnSchema}. Additive: a reply without the key parses as `null`. */
   approvalReturn: cartApprovalReturnSchema.nullable().default(null),
+  /**
+   * Issue #3634 — the coupon and the discount, the goods' net after it and their
+   * VAT, as the buyer's cart read answers them for the prices stored on the lines
+   * ({@link cartFullPayloadSchema}); `total` is the lines' net before the discount.
+   * What the buyer pays is `vat.grandTotalGross`, delivery and payment charges left
+   * out. Additive: a reply without the keys parses as `null`.
+   */
+  discount: cartDiscountSchema.default(null),
+  grandTotal: moneySchema.nullable().default(null),
+  vat: cartVatSchema.nullable().default(null),
   items: z.array(orgCartDetailLineSchema),
 });
 export type OrgCartDetailView = z.infer<typeof orgCartDetailViewSchema>;

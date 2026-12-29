@@ -22,6 +22,7 @@ import type {
   OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { organizationsInReach } from './services/organizations-in-reach.js';
 import type { PwaConfigResolver } from './services/pwa-config-resolver.js';
 import { PwaIconInvalid, type PwaIconService } from './services/pwa-icon-service.js';
 import type { PushSubscriptionService } from './services/push-subscription-service.js';
@@ -363,7 +364,10 @@ export async function registerPwaAdminRoutes(
       // `searchByName` matches the diacritic-folded `name_search` column the
       // owner maintains, so "lodz" now finds "Łódź" — the local `$ilike` on
       // `name` never did.
-      const rows = await deps.organizationDetails.searchByName(search, limit);
+      const rows = await organizationsInReach(
+        (page) => deps.organizationDetails.searchByName(search, page),
+        limit,
+      );
       // A personal Organization has no tax ID (`specs/177-tax-id-scope/`), so no hint.
       return { data: { items: rows.map((r) => ({ id: r.id, name: r.name, taxId: organizationCompanyTaxId(r) })) } };
     },

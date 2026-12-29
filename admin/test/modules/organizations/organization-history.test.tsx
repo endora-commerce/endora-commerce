@@ -133,6 +133,13 @@ describe('OrganizationHistory (#1031)', () => {
     });
   });
 
+  it('names a change of the cart approval limit, which the carts module records (#3611)', async () => {
+    entries = [entry('cart.approval_limit_set', { isSet: true }, { isSet: false, changedFields: ['amount', 'currency'] })];
+    renderHistory();
+    expect(await screen.findByRole('heading', { name: 'Cart approval limit changed' })).toBeInTheDocument();
+    expect(await rows()).toEqual({ [EN['history.field.changedFields']!]: 'Amount, Currency' });
+  });
+
   it('says that a long value is shortened', async () => {
     entries = [entry('organization.set_custom_field_values', { customFieldValues: { note: { shortened: true, value: 'Long' } } }, { customFieldValues: { note: 'Short' } })];
     renderHistory();

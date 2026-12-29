@@ -49,6 +49,7 @@ import { Migration20261228T050319AdminActionsRequiredPermissions } from '@endora
 import { Migration20260611T140350AdminNotificationsInit } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261007T194748AdminNotificationsMessageKeys } from '@endora-commerce/mod-admin-notifications/migrations';
 import { Migration20261214T142419AdminNotificationsSourceModule } from '@endora-commerce/mod-admin-notifications/migrations';
+import { Migration20261228T190300AdminNotificationsRequiredPermission } from '@endora-commerce/mod-admin-notifications/migrations';
 
 // ── admin_users ─────────────────────────────────────────────────────────────
 import { Migration20260425T053028AdminUsersInit } from '@endora-commerce/mod-admin-users/migrations';
@@ -93,6 +94,7 @@ import { Migration20261102T121950CartsCartItemQuoteRequest } from '@endora-comme
 import { Migration20261102T122014CartsCartStatusWorking } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261119T090000CartsBuyingFor } from '@endora-commerce/mod-carts/migrations';
 import { Migration20261207T023122CartsApprovedContentsFingerprint } from '@endora-commerce/mod-carts/migrations';
+import { Migration20261228T103000CartsApprovalLimits } from '@endora-commerce/mod-carts/migrations';
 
 // ── catalog ─────────────────────────────────────────────────────────────────
 import { Migration20260429T064146CatalogAttributeSetsInit } from '@endora-commerce/mod-catalog/migrations';
@@ -569,6 +571,7 @@ import { Migration20261227T180000ReturnsRefundAccount } from '@endora-commerce/m
 import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -641,6 +644,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('admin_notifications', Migration20260611T140350AdminNotificationsInit),
   migration('admin_notifications', Migration20261007T194748AdminNotificationsMessageKeys),
   migration('admin_notifications', Migration20261214T142419AdminNotificationsSourceModule),
+  migration('admin_notifications', Migration20261228T190300AdminNotificationsRequiredPermission),
 
   // ── admin_users ─────────────────────────────────────────────────────────────
   migration('admin_users', Migration20260425T053028AdminUsersInit),
@@ -685,6 +689,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('carts', Migration20261102T122014CartsCartStatusWorking),
   migration('carts', Migration20261119T090000CartsBuyingFor),
   migration('carts', Migration20261207T023122CartsApprovedContentsFingerprint),
+  migration('carts', Migration20261228T103000CartsApprovalLimits),
 
   // ── catalog ─────────────────────────────────────────────────────────────────
   migration('catalog', Migration20260429T064146CatalogAttributeSetsInit),
@@ -1161,6 +1166,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261227T182000ReturnsRefundPayout),
   migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
+  migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

@@ -477,6 +477,21 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'All carts',
     'account.orgCarts.filter.pending': 'Awaiting approval',
     'account.orgCarts.emptyPending': 'No carts are awaiting approval.',
+    'account.orgCarts.limit.heading': 'Carts that need no approval',
+    'account.orgCarts.limit.amount': 'Up to a net value of',
+    'account.orgCarts.limit.currency': 'Currency',
+    'account.orgCarts.limit.hint':
+      'The net value of the goods after discounts, without delivery and payment charges. Leave the amount empty to have every cart approved.',
+    'account.orgCarts.limit.current': 'Up to {amount} net.',
+    'account.orgCarts.limit.none': 'No limit is set.',
+    'account.orgCarts.limit.whoSets':
+      'Your own carts need approval, so you cannot change the limit. A member who approves carts and orders without approval can.',
+    'account.orgCarts.limit.save': 'Save the limit',
+    'account.orgCarts.limit.saved': 'The limit was saved.',
+    'account.orgCarts.limit.loadFailed': 'Could not load the approval limit.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID': 'Enter an amount above zero with at most two decimal places.',
+    'account.orgCarts.limit.error.FAILED': 'The limit could not be saved. Try again.',
+    'account.orgCarts.limit.error.ORGANIZATION_PERMISSION_REQUIRED': 'Your role does not allow changing the limit.',
 
     // One organization cart (`/organization/carts/[id]`, issue #650).
     'account.orgCart.back': 'All organization carts',
@@ -491,6 +506,8 @@ export const account = defineMessages({
     'account.orgCart.noLines': 'This cart has no lines.',
     'account.orgCart.viewOrder': 'View order',
     'account.orgCart.unknownProduct': 'Product no longer available',
+    'account.orgCart.toPay': 'To pay',
+    'account.orgCart.toPayNote': 'Without delivery and payment charges, which the buyer chooses at checkout.',
     'account.orgCart.decision': 'Your decision',
     'account.orgCart.approve': 'Approve cart',
     'account.orgCart.approving': 'Approving…',
@@ -1538,6 +1555,22 @@ export const account = defineMessages({
     'account.orgCarts.filter.all': 'Wszystkie koszyki',
     'account.orgCarts.filter.pending': 'Oczekujące na akceptację',
     'account.orgCarts.emptyPending': 'Żaden koszyk nie oczekuje na akceptację.',
+    'account.orgCarts.limit.heading': 'Koszyki, które nie wymagają akceptacji',
+    'account.orgCarts.limit.amount': 'Do wartości netto',
+    'account.orgCarts.limit.currency': 'Waluta',
+    'account.orgCarts.limit.hint':
+      'Wartość netto towarów po rabatach, bez dostawy i opłat za płatność. Zostaw kwotę pustą, jeśli każdy koszyk ma być akceptowany.',
+    'account.orgCarts.limit.current': 'Do {amount} netto.',
+    'account.orgCarts.limit.none': 'Limit nie jest ustawiony.',
+    'account.orgCarts.limit.whoSets':
+      'Twoje własne koszyki wymagają akceptacji, więc nie możesz zmienić limitu. Może to zrobić członek, który akceptuje koszyki i zamawia bez akceptacji.',
+    'account.orgCarts.limit.save': 'Zapisz limit',
+    'account.orgCarts.limit.saved': 'Limit został zapisany.',
+    'account.orgCarts.limit.loadFailed': 'Nie udało się wczytać limitu akceptacji.',
+    'account.orgCarts.limit.error.AMOUNT_INVALID':
+      'Wpisz kwotę większą od zera, z najwyżej dwoma miejscami po przecinku.',
+    'account.orgCarts.limit.error.FAILED': 'Nie udało się zapisać limitu. Spróbuj ponownie.',
+    'account.orgCarts.limit.error.ORGANIZATION_PERMISSION_REQUIRED': 'Twoja rola nie pozwala zmienić limitu.',
 
     'account.orgCart.back': 'Wszystkie koszyki organizacji',
     'account.orgCart.heading': 'Koszyk: {owner}',
@@ -1551,6 +1584,8 @@ export const account = defineMessages({
     'account.orgCart.noLines': 'Ten koszyk nie ma żadnych pozycji.',
     'account.orgCart.viewOrder': 'Zobacz zamówienie',
     'account.orgCart.unknownProduct': 'Produkt jest już niedostępny',
+    'account.orgCart.toPay': 'Do zapłaty',
+    'account.orgCart.toPayNote': 'Bez kosztów dostawy i płatności, które kupujący wybiera przy składaniu zamówienia.',
     'account.orgCart.decision': 'Twoja decyzja',
     'account.orgCart.approve': 'Zaakceptuj koszyk',
     'account.orgCart.approving': 'Akceptowanie…',

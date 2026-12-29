@@ -6,12 +6,12 @@ import { ListPage, ResponsiveTable, useChannelLanguages, useConfirmDialog, type 
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { Alert, AlertDescription, Button, Card, CardContent, Checkbox, EmptyState, FormField, Input, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import {
-  EmailEditorPane,
   EmailVariablesProvider,
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
   saveCanvasAsEmailTemplate,
 } from '@endora-commerce/page-builder-admin/email';
+import { NewsletterEmailEditorPane } from '../components/NewsletterEmailEditorPane.js';
 import { newsletterVariables } from '../email-variables.js';
 import { newsletterClient } from '../api/newsletter-client.js';
 import { describeDeleteError } from '../describe-delete-error.js';
@@ -175,11 +175,12 @@ export function BlocksPage(): React.ReactElement {
                   </Select>
                 </FormField>
               </div>
-              <EmailEditorPane
+              <NewsletterEmailEditorPane
                 editorKey={`nl-block:${edit.id}:${language}`}
+                ownCode={edit.code}
+                fragment
                 data={edit.content}
                 onChange={(data) => setEdit((prev) => (prev ? { ...prev, content: data } : prev))}
-                builderContext="newsletter"
                 previewLanguage={language}
                 readOnly={readOnly}
                 {...(readOnly
@@ -271,11 +272,11 @@ export function BlocksPage(): React.ReactElement {
                   </Select>
                 </FormField>
               </div>
-              <EmailEditorPane
+              <NewsletterEmailEditorPane
                 editorKey={`nl-block:new:${code || 'draft'}:${language}`}
+                fragment
                 data={createContent}
                 onChange={setCreateContent}
-                builderContext="newsletter"
                 previewLanguage={language}
                 onSaveAsTemplate={async (meta, canvasData) => {
                   await saveCanvasAsEmailTemplate({

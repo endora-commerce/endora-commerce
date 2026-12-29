@@ -54,6 +54,7 @@ import {
   defaultResolution,
   refundMethodDiffers,
   resolutionNeedsConsent,
+  withdrawalStatedAt,
   type ConsentState,
 } from '../domain/consumer-withdrawal.js';
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
@@ -529,10 +530,10 @@ export class ReturnSettlementService {
       excludeCaseId: rc.id,
       kind: rc.kind,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
-      isPersonal: (await this.deps.isConsumersOrder?.(context)) ?? false,
+      isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
         freeReturnEligible: rc.freeReturnEligible,
-        submittedAt: rc.submittedAt,
+        submittedAt: withdrawalStatedAt(rc),
         completingAt: withdrawalPeriodAnchor(context),
         consumerWithdrawal: rc.consumerWithdrawal ?? null,
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),

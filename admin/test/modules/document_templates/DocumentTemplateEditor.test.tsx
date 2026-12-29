@@ -164,7 +164,7 @@ describe('DocumentTemplateEditor (spec 152)', () => {
 
   it('names the field a save was refused for, and the values it takes (#3240)', async () => {
     refuseSave({ code: 'value_out_of_range', path: 'root.props.marginTop', field: 'marginTop', min: 0, max: 144 });
-    expect(await alertAfterSave('pl')).toContain('Pole „Margines górny (pkt)” przyjmuje liczbę od 0 do 144.');
+    expect(await alertAfterSave('pl')).toContain('Pole „Margines górny (pt)” przyjmuje liczbę od 0 do 144.');
   });
 
   it('keeps the general text for a refusal that names no reason', async () => {
@@ -186,7 +186,7 @@ describe('DocumentTemplateEditor (spec 152)', () => {
     await waitFor(() => expect(lastPuck).not.toBeNull());
     expect(lastPuck!.config.root?.fields).toEqual({
       orientation: { type: 'select', label: 'Orientacja', options: [{ label: 'Pionowa', value: 'portrait' }] },
-      marginTop: { type: 'number', label: 'Margines górny (pkt), od 0 do 144', min: 0, max: 144 },
+      marginTop: { type: 'number', label: 'Margines górny (pt), od 0 do 144', min: 0, max: 144 },
       // No `min`: Puck would drop the 1 of a 12.
       baseFontSize: { type: 'number', label: 'Bazowy rozmiar czcionki, od 6 do 18', max: 18 },
       later: { type: 'text', label: 'Added later' },

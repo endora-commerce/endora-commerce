@@ -20,7 +20,9 @@ and surfaces the result in the cart and on the placed order.
   (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/
   `startsWith`) and values; groups combine children with `AND`/`OR` (max depth
   5). A rule may be authored inline or referenced from the **named-rule**
-  library (`promotion_rules`).
+  library (`promotion_rules`). A stored value that a picker does not list, such
+  as an organization you have no access to or one that no longer exists, is shown
+  as *Not in the list* and stays in the condition until you take it off.
 - **Action** — one configured effect from the registry. Built-ins:
   `free_delivery`, `percentage_off_cart`, `amount_off_cart`,
   `buy_x_get_y_free` (cheapest/most-expensive target), `spend_x_percent_off`,
@@ -132,7 +134,8 @@ the cart.
 
 `promotionCodePort.resolveByCode(code, buyer)` answers `refusal` for the buyer it is
 given: `wrong_channel`, `usage_limit_reached` or `null`. Without a buyer the answer
-carries no `refusal`.
+carries no `refusal`. `organizationId` and `customerGroupId` say whom the promotion is
+meant for, `null` for everybody; the caller compares them with its buyer.
 
 ## Public surface (admin, gated by `promotions:read|write|delete`)
 

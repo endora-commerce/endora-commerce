@@ -4,7 +4,8 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { LINE_QUANTITY_MAX, REQUEST_LINE_ITEMS_MAX, expectQuantityRefused, expectLineCountRefused } from '../../helpers/line-bounds.js';
+import { ORDER_LINE_ITEMS_MAX } from '@endora-commerce/contracts';
+import { LINE_QUANTITY_MAX, expectQuantityRefused, expectLineCountRefused } from '../../helpers/line-bounds.js';
 import {
   CUSTOMER_COOKIE,
   anyReasonId,
@@ -14,9 +15,11 @@ import {
 
 /**
  * Issue #351 — `POST /api/v1/returns` bounds a line's quantity at
- * `LINE_QUANTITY_MAX` and the line array at `REQUEST_LINE_ITEMS_MAX`. One past
- * either is `400 VALIDATION_FAILED` naming the field (a quantity past the int
- * column used to answer 500); the bound itself opens a case.
+ * `LINE_QUANTITY_MAX` and the line array at what an order can hold,
+ * `ORDER_LINE_ITEMS_MAX` (issue #943: it was the 200 of `REQUEST_LINE_ITEMS_MAX`,
+ * fewer than an order converted from a large quote holds). One past either is
+ * `400 VALIDATION_FAILED` naming the field (a quantity past the int column used
+ * to answer 500); the bound itself opens a case.
  */
 describe('POST /api/v1/returns — line bounds (issue #351)', () => {
   let h: BackendServerHandle;
@@ -51,13 +54,17 @@ describe('POST /api/v1/returns — line bounds (issue #351)', () => {
     expect(res.statusCode, res.body.slice(0, 500)).toBe(201);
   });
 
-  it('refuses one line past the line bound and opens a case at it', async () => {
+  it('refuses one line past the line bound and opens a case of every line of an order at it', async () => {
     const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
-      lines: Array.from({ length: REQUEST_LINE_ITEMS_MAX + 1 }, () => ({ quantity: 1, returnableAtPurchase: true })),
+      lines: Array.from({ length: ORDER_LINE_ITEMS_MAX + 1 }, () => ({ quantity: 1, returnableAtPurchase: true })),
     });
     const lines = itemIds.map((orderItemId) => ({ orderItemId, quantity: 1 }));
     expectLineCountRefused(await submit(orderId, lines), 'lines');
-    const res = await submit(orderId, lines.slice(0, REQUEST_LINE_ITEMS_MAX));
+    const res = await submit(orderId, lines.slice(0, ORDER_LINE_ITEMS_MAX));
     expect(res.statusCode, res.body.slice(0, 500)).toBe(201);
-  });
+    const id = (res.json() as { data: { id: string } }).data.id;
+    const detail = await h.app.inject({ method: 'GET', url: `/api/v1/returns/${id}`, cookies: CUSTOMER_COOKIE });
+    expect(detail.statusCode, detail.body.slice(0, 500)).toBe(200);
+    expect((detail.json() as { data: { items: unknown[] } }).data.items).toHaveLength(ORDER_LINE_ITEMS_MAX);
+  }, 120_000);
 });
