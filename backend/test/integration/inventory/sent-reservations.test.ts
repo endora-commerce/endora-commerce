@@ -185,7 +185,7 @@ describe('reserved pieces of sent orders (issue #3841) [integration]', () => {
   it('counts an allocation made before its stock row was recorded, on the row of its line, as the release does', async () => {
     const { warehouse, shirt } = await shelf(10);
     const orderId = await order(shirt, 2);
-    // Made before 0.117: the allocation names neither its row nor its variant. Its line names the
+    // Made before 0.118.0: the allocation names neither its row nor its variant. Its line names the
     // variant, so the release decrements the variant's own row; here that row holds the pieces.
     await sql(`insert into stock_levels (id, product_id, variant_id, warehouse_id, on_hand, reserved, created_at, updated_at)
                values (gen_random_uuid(), ?, ?, ?, 0, 2, now(), now())`, [shirt.id, shirt.red, warehouse.id]);

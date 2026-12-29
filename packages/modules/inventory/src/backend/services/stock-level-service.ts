@@ -130,7 +130,7 @@ export class StockLevelService {
      * pieces belong to orders already sent. Resolved per use. Absent (a composition that reads no
      * roster), {@link listRoster} and {@link listVariantLevels} answer 503 rather than "0 sent".
      */
-    private readonly orderReads?: Pick<OrderReadPort, 'sumSentQuantities'>,
+    private readonly orderReads?: Pick<OrderReadPort, 'listSentLines'>,
   ) {}
 
   /**

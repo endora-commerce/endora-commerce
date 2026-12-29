@@ -80,7 +80,7 @@ describe.skipIf(!shouldRun)('stock screens over the reservations of an upgraded 
       if (col === 'status') return `case (g / ?) % 5 when 0 then 'new' when 1 then 'completed' else 'shipment_sent' end`;
       return `t."${col}"`;
     });
-    const orderParams = orderCols.flatMap((col) => (col === 'id' || col === 'business_id' ? [tag] : col === 'status' ? [products] : []));
+    const orderParams = orderCols.flatMap((col): unknown[] => (col === 'id' || col === 'business_id' ? [tag] : col === 'status' ? [products] : []));
     await sql(
       `insert into orders (${orderCols.map((col) => `"${col}"`).join(', ')})
        select ${orderSelect.join(', ')} from orders t cross join generate_series(1, ?) g where t.id = ?`,
@@ -93,7 +93,7 @@ describe.skipIf(!shouldRun)('stock screens over the reservations of an upgraded 
       if (col === 'product_id') return `md5((1 + g % ?)::text || '-p-' || ?)::uuid`;
       return `t."${col}"`;
     });
-    const itemParams = itemCols.flatMap((col) => (col === 'id' || col === 'order_id' ? [tag] : col === 'product_id' ? [products, tag] : []));
+    const itemParams = itemCols.flatMap((col): unknown[] => (col === 'id' || col === 'order_id' ? [tag] : col === 'product_id' ? [products, tag] : []));
     await sql(
       `insert into order_items (${itemCols.map((col) => `"${col}"`).join(', ')})
        select ${itemSelect.join(', ')} from order_items t cross join generate_series(1, ?) g where t.id = ?`,

@@ -6,7 +6,7 @@ export const SEEDED_SENT_STATUS = 'shipment_sent';
 /**
  * Issue #3841 — the statuses in which the goods of an order have left the seller: `sent`, and
  * `completed`, which is a system status and always follows it. One home for the set, so that the
- * refund mark and `orderReadPort.sumSentQuantities` cannot disagree about it.
+ * refund mark and `orderReadPort.listSentLines` cannot disagree about it.
  *
  * A deployment whose lifecycle names the sent status differently passes its code. A code no order
  * holds — `shipment_sent` deleted from the lifecycle — matches nothing, which is the truth.

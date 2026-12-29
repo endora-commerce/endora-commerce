@@ -1942,38 +1942,27 @@ export interface OrderReadPort {
     options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]>;
   /**
-   * Issue #3841 — how many of these reserved pieces belong to a line whose order is in a status in
-   * which the goods have left the seller: `shipment_sent` and `completed` as the lifecycle is
-   * seeded. `inventory` asks it about the open stock allocations of the rows it shows, so the
-   * operator can tell the pieces still on the shelf from those already sent.
+   * Issue #3841 — the lines of these products (a variant line carries its parent product's id, so
+   * "the product or any of its variants") whose order is in a status in which the goods have left
+   * the seller: `shipment_sent` and `completed` as the lifecycle is seeded. `inventory` reads the
+   * open stock allocations of these lines, to tell the reserved pieces still on the shelf from
+   * those already sent.
    *
-   * **Only sums come back.** Each entry is one allocation: the line it is of, its quantity, its
-   * warehouse and the caller's own `key`. Entries of a sent order are summed per `key` into
-   * `byKey`; those whose `key` is `null` — an allocation that does not record its stock row — are
-   * summed per (product, variant, warehouse) of the line into `byLine`, so the caller can place
-   * them on the row of the line's own key. No order id and no line id is answered.
+   * **The line ids are for the caller's own read inside the server**, never for an answer it
+   * gives over HTTP: `inventory` turns them into sums before anything leaves it.
    *
-   * Set-based and unordered; a sum is never 0. An unknown or malformed line id, and a quantity that
-   * is not a positive integer, is left out. Confined to the caller's tenant context: a caller
-   * whose figure is about stock, which every organization's orders share, asks it in the system
-   * scope.
+   * One statement, set-based and unordered; a malformed product id is left out. Confined to the
+   * caller's tenant context, and a customer's context reaches no line: a caller whose figure is
+   * about stock, which every organization's orders share, asks it in the system scope.
    */
-  sumSentQuantities(entries: readonly OrderSentQuantityEntry[]): Promise<OrderSentQuantities>;
+  listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]>;
 }
 
-/** One reserved quantity {@link OrderReadPort.sumSentQuantities} is asked about. */
-export interface OrderSentQuantityEntry {
-  readonly orderItemId: string;
-  readonly quantity: number;
-  readonly warehouseId: string;
-  /** The caller's group for the sum, or `null` to have it summed by the line's product and variant. */
-  readonly key: string | null;
-}
-
-/** What {@link OrderReadPort.sumSentQuantities} answers: sums only. */
-export interface OrderSentQuantities {
-  byKey: Array<{ key: string; quantity: number }>;
-  byLine: Array<{ productId: string; variantId: string | null; warehouseId: string; quantity: number }>;
+/** A line {@link OrderReadPort.listSentLines} answers. */
+export interface OrderSentLine {
+  orderItemId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */

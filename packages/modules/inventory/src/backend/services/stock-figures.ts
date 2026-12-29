@@ -1,5 +1,3 @@
-import type { OrderSentQuantities } from '@endora-commerce/contracts';
-
 /**
  * Issue #3841 — what the reserved pieces of a stock row are.
  *
@@ -51,6 +49,15 @@ export function sentKey(stockLevelId: string, variantId: string | null): string 
   return `${stockLevelId}${SEPARATOR}${variantId ?? ''}`;
 }
 
+/**
+ * Sent pieces as `inventory` sums them in SQL: per `key` (see {@link sentKey}) for the allocations
+ * that name their row, and per product, variant and warehouse of the line for those that do not.
+ */
+export interface SentSums {
+  byKey: Array<{ key: string; quantity: number }>;
+  byLine: Array<{ productId: string; variantId: string | null; warehouseId: string; quantity: number }>;
+}
+
 /** Sent pieces by `stock_levels` row id, and by `<variant id>:<warehouse id>` for the variant they name. */
 export interface PlacedSent {
   byRow: Map<string, number>;
@@ -58,12 +65,12 @@ export interface PlacedSent {
 }
 
 /**
- * Places `orders`' sums on `rows`. A sum by key is of the allocations that name their row. A sum by
- * line is of those made before an allocation recorded its row (before 0.117): it is placed the way
+ * Places the sums on `rows`. A sum by key is of the allocations that name their row. A sum by
+ * line is of those made before an allocation recorded its row (before 0.118.0): it is placed the way
  * the release places it, on the row of the line's own (product, variant, warehouse), and only for
  * the products in `productIds`. A key that names no row of `rows` is ignored.
  */
-export function placeSent(rows: readonly SentRow[], answer: OrderSentQuantities, productIds: ReadonlySet<string>): PlacedSent {
+export function placeSent(rows: readonly SentRow[], answer: SentSums, productIds: ReadonlySet<string>): PlacedSent {
   const byId = new Map(rows.map((row) => [row.id, row]));
   const byLineKey = new Map(rows.map((row) => [`${row.productId}|${row.variantId ?? ''}|${row.warehouseId}`, row]));
   const byRow = new Map<string, number>();

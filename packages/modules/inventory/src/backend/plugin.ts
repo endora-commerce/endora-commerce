@@ -138,7 +138,7 @@ export interface InventoryModuleOptions {
    * Issue #3841 — `orders`' read port, which the stock screens ask how many reserved pieces belong
    * to orders already sent. Resolved per use.
    */
-  orderReads: Pick<OrderReadPort, 'sumSentQuantities'>;
+  orderReads: Pick<OrderReadPort, 'listSentLines'>;
   /** Issue #3589 — tells what a warehouse's stock file changed. */
   stockImportNotifier?: Pick<StockImportNotifier, 'announce'>;
   /**

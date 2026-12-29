@@ -8,14 +8,13 @@ import type {
   OrderProductPurchase,
   OrderReadPort,
   OrderRecord,
-  OrderSentQuantities,
-  OrderSentQuantityEntry,
+  OrderSentLine,
   OrderStatusDefinitionRecord,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
 import { ORDER_STATUS_CANCELLED, escapeLikePattern } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
-import { getTenantContext } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, orgScopeSql } from '@endora-commerce/platform/tenancy';
 import { Order } from '../entities/order.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
@@ -59,8 +58,6 @@ const PURCHASE_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = ['paid'
 /** The one more a caller may ask for: money given back says nothing about who kept the goods. */
 const REFUNDED: Order['paymentStatus'] = 'refunded';
 
-/** Lines read per statement by {@link OrderReadService.sumSentQuantities}, as `listItemsSyncedBy` reads them. */
-const SENT_ITEMS_CHUNK = 1000;
 
 export class OrderReadService implements OrderReadPort {
   readonly #access: OrderAccessService;
@@ -194,49 +191,27 @@ export class OrderReadService implements OrderReadPort {
   }
 
   /**
-   * Issue #3841 — two set-based reads per thousand lines, both under the caller's tenant filter:
-   * the lines, then which of their orders are in a sent status. `OrderItem` is transitively scoped
-   * through its order, so a raw join of the two tables would read past the `Order` filter.
+   * Issue #3841 — one statement, driven by `order_items_product_id_order_id_index` and the orders'
+   * primary key, reading three columns and loading no entity: an upgraded shop without an ERP has
+   * a sent line for every order it ever shipped. It is raw SQL, so the tenant scope is spelled out
+   * on the order (`orgScopeSql`) rather than left to the filters; `OrderItem` is scoped through its
+   * order, so that is the line's scope too. No buyer read asks it, so a customer's context reaches
+   * no line rather than the own-orders rule being restated here.
    */
-  async sumSentQuantities(entries: readonly OrderSentQuantityEntry[]): Promise<OrderSentQuantities> {
-    const counted = entries.filter((entry) => isUuidShape(entry.orderItemId) && Number.isInteger(entry.quantity) && entry.quantity > 0);
-    const ids = [...new Set(counted.map((entry) => entry.orderItemId.toLowerCase()))];
-    const byKey = new Map<string, number>();
-    const byLine = new Map<string, { productId: string; variantId: string | null; warehouseId: string; quantity: number }>();
-    if (ids.length === 0) return { byKey: [], byLine: [] };
-    const em = this.emFactory();
-    const statuses = [...sentStatusCodes()];
-    const sentLines = new Map<string, { productId: string; variantId: string | null }>();
-    for (let start = 0; start < ids.length; start += SENT_ITEMS_CHUNK) {
-      const items = await em.find(
-        OrderItem,
-        { id: { $in: ids.slice(start, start + SENT_ITEMS_CHUNK) } },
-        { fields: ['id', 'orderId', 'productId', 'variantId'] },
-      );
-      if (items.length === 0) continue;
-      const sent = await em.find(
-        Order,
-        { id: { $in: [...new Set(items.map((item) => item.orderId))] }, status: { $in: statuses } },
-        { fields: ['id'] },
-      );
-      const sentOrderIds = new Set(sent.map((order) => order.id));
-      for (const item of items) {
-        if (sentOrderIds.has(item.orderId)) sentLines.set(item.id, { productId: item.productId, variantId: item.variantId ?? null });
-      }
-    }
-    for (const entry of counted) {
-      const line = sentLines.get(entry.orderItemId.toLowerCase());
-      if (!line) continue;
-      if (entry.key !== null) {
-        byKey.set(entry.key, (byKey.get(entry.key) ?? 0) + entry.quantity);
-        continue;
-      }
-      const at = `${line.productId}|${line.variantId ?? ''}|${entry.warehouseId}`;
-      const sum = byLine.get(at) ?? { ...line, warehouseId: entry.warehouseId, quantity: 0 };
-      sum.quantity += entry.quantity;
-      byLine.set(at, sum);
-    }
-    return { byKey: [...byKey].map(([key, quantity]) => ({ key, quantity })), byLine: [...byLine.values()] };
+  async listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]> {
+    const ids = [...new Set(productIds.filter((id) => isUuidShape(id)).map((id) => id.toLowerCase()))];
+    if (ids.length === 0 || getTenantContext()?.actor.kind === 'customer') return [];
+    const scope = orgScopeSql('"o"."organization_id"');
+    const rows = (await this.emFactory().execute(
+      `select "oi"."id", "oi"."product_id", "oi"."variant_id"
+         from "order_items" as "oi"
+         join "orders" as "o" on "o"."id" = "oi"."order_id"
+        where "oi"."product_id" = any(?::uuid[])
+          and "o"."status" = any(?::text[])
+          and ${scope.sql}`,
+      [`{${ids.join(',')}}`, `{${[...sentStatusCodes()].join(',')}}`, ...scope.params],
+    )) as Array<{ id: string; product_id: string; variant_id: string | null }>;
+    return rows.map((row) => ({ orderItemId: row.id, productId: row.product_id, variantId: row.variant_id ?? null }));
   }
 
   async findByIds(
