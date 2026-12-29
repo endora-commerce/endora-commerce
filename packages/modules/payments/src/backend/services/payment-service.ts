@@ -2,6 +2,7 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES, type OrderReadPort, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { Payment } from '../entities/payment.entity.js';
 import { isGatewayUrl } from '../domain/gateway-url.js';
 import { paymentsErrorCodes } from '../../manifest.js';
@@ -189,6 +190,23 @@ export class PaymentService {
       { orderId, gatewayUrl: { $ne: null } },
       { gatewayUrl: null },
     );
+  }
+
+  /**
+   * The order's own payment status, beside its attempts: an operator who marks
+   * an order paid changes the order and no attempt (issue #3838).
+   */
+  async orderPaymentState(orderId: string): Promise<{ paymentStatus: string; changedAt: Date | null }> {
+    const order = await this.orderRead.findById(orderId);
+    if (!order) throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
+    // Every change made on the order itself runs the Command this names; `null` when none did, or
+    // the entry is no longer kept.
+    const entry = await this.emFactory().findOne(
+      AuditLogEntry,
+      { objectType: 'order', objectId: orderId, action: 'order.payment_status_transition' },
+      { orderBy: { actedAt: 'desc' } },
+    );
+    return { paymentStatus: order.paymentStatus, changedAt: entry?.actedAt ?? null };
   }
 
   async listForOrder(orderId: string): Promise<Payment[]> {
