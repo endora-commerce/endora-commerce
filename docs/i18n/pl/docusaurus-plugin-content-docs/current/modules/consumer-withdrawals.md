@@ -98,7 +98,9 @@ reklamację:
 
 1. Wyjaśnij klientowi, co zrobisz. Na stronie reklamacji zobaczy status *Anulowane*, a e-mail dostanie tylko wtedy, gdy
    ten status ma włączone powiadamianie klienta.
-2. Anuluj reklamację. Nie odrzucaj jej: odrzucenie mówi klientowi, że reklamacji nie uznano.
+2. Anuluj reklamację. Nie odrzucaj jej: odrzucenie mówi klientowi, że reklamacji nie uznano. Reklamację, która jest już
+   *Odebrana*, można anulować tylko wtedy, gdy **Zwroty → Workflow** pozwala przejść z *Odebrane* do *Anulowane*, a
+   standardowe ustawienia na to nie pozwalają. Najpierw dodaj tam to przejście.
 3. Zgłoś te same sztuki jako zwrot, [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) i rozlicz.
 
 Po rozliczeniu reklamacji platforma nie odda już tych kwot. Wypłać je poza platformą i wystaw korektę ręcznie.

@@ -398,7 +398,7 @@
   "detail.settlement.earlierComplaint": "Reklamację {reference} rozliczono już kwotą {amount} za tę pozycję.",
   "detail.settlement.earlierComplaintLower": "Jeśli wraca sztuka, której dotyczyła reklamacja, obniż zatwierdzoną kwotę.",
   "detail.settlement.earlierComplaintTaken": "Kwota nie obejmuje już obniżek ceny za wracające sztuki.",
-  "detail.settlement.chargesNotReturned": "Zwrot całej ceny w tej reklamacji oznacza zwrot całego zamówienia, ale bez {amount} za dostawę i dopłatę. Aby oddać także to, anuluj reklamację, zgłoś te same sztuki jako zwrot i oznacz go jako odstąpienie konsumenta.",
+  "detail.settlement.chargesNotReturned": "Zwrot całej ceny w tej reklamacji oznacza zwrot całego zamówienia, ale bez {amount} za dostawę i dopłatę. Aby oddać także to, anuluj reklamację (Zwroty → Workflow musi na to pozwalać z tego statusu), zgłoś te same sztuki jako zwrot i oznacz go jako odstąpienie konsumenta.",
   "detail.settlement.maxRefund": "Możesz zatwierdzić najwyżej {amount}.",
   "detail.settlement.opensInNewTab": "(otwiera się w nowej karcie)",
   "detail.purchaseCard": "Zakup",

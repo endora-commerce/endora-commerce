@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ReturnCaseDetail, SettlementPrefill, SubmitWithdrawalResult, WithdrawalAvailability } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Order, Organization } from '../../helpers/package-entities.js';
@@ -61,6 +61,15 @@ describe('905 — withdrawing after a complaint', () => {
   const dataOf = <T>(res: { json: () => unknown }): T => (res.json() as { data: T }).data;
   const admin = (method: 'GET' | 'POST', id: string, path = '', payload?: object) =>
     h.app.inject({ method, url: `/api/v1/admin/returns/${id}${path}`, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
+  let standard: Array<{ fromStatusCode: string; toStatusCode: string }> | null = null;
+  const workflow = async (transitions: NonNullable<typeof standard>) => {
+    const res = await h.app.inject({ method: 'PUT', url: '/api/v1/admin/returns/transitions', cookies: ADMIN_COOKIE, payload: { transitions } });
+    expect(res.statusCode, res.body).toBe(200);
+  };
+  afterEach(async () => {
+    if (standard) await workflow(standard);
+    standard = null;
+  });
   const file = async (kind: 'return' | 'complaint', line: number, quantity: number, member = consumer): Promise<string> => {
     const res = await asMember(h, member, 'POST', '/api/v1/returns', {
       kind,
@@ -164,10 +173,20 @@ describe('905 — withdrawing after a complaint', () => {
     expect(await refunded(await withdrawn())).toBe(67.5);
   });
 
-  it('gives delivery and surcharge back when the last complaint is cancelled and its unit is withdrawn from', async () => {
+  it.each([false, true])('gives delivery and surcharge back when the last complaint is cancelled and its unit is withdrawn from (received: %s)', async (isReceived) => {
     const complaint = await file('complaint', 1, 1);
     expect(await refunded(await withdrawn())).toBe(300);
-    expect((await admin('POST', complaint, '/transition', { to: 'cancelled' })).statusCode).toBe(200);
+    const cancel = () => admin('POST', complaint, '/transition', { to: 'cancelled' });
+    if (isReceived) {
+      await receive(complaint);
+      // The standard workflow has no such step, so the guide says to add it.
+      expect((await cancel()).statusCode).toBe(409);
+      const { transitions } = ((await admin('GET', 'statuses')).json() as { data: { transitions: Array<{ fromStatusCode: string; toStatusCode: string }> } }).data;
+      standard = transitions.map(({ fromStatusCode, toStatusCode }) => ({ fromStatusCode, toStatusCode }));
+      await workflow([...standard, { fromStatusCode: 'received', toStatusCode: 'cancelled' }]);
+    }
+    const res = await cancel();
+    expect(res.statusCode, res.body).toBe(200);
     expect(await refunded(await withdrawn())).toBe(67.5);
   });
 

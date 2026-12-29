@@ -99,7 +99,9 @@ too, before you settle the complaint:
 
 1. Explain to the customer what you are about to do. The page of the complaint will say *Cancelled*, and they get an
    e-mail about it only when that status is set to notify them.
-2. Cancel the complaint. Do not reject it: a rejection tells the customer that you refused their complaint.
+2. Cancel the complaint. Do not reject it: a rejection tells the customer that you refused their complaint. A complaint
+   that is already *Received* can be cancelled only when **Returns → Workflow** allows the step from *Received* to
+   *Cancelled*, which the standard workflow does not. Add the step there first.
 3. File the same units as a return, [mark it as a consumer withdrawal](#withdrawal-mark) and settle it.
 
 Once the complaint is settled, the platform can no longer give these amounts back. Pay them outside the platform and

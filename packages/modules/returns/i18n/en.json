@@ -398,7 +398,7 @@
   "detail.settlement.earlierComplaint": "Complaint {reference} was already settled with {amount} on this line.",
   "detail.settlement.earlierComplaintLower": "If the unit coming back is the one a complaint was about, lower the approved amount.",
   "detail.settlement.earlierComplaintTaken": "The amount already leaves out the price reductions of the units coming back.",
-  "detail.settlement.chargesNotReturned": "A full refund of this complaint gives the whole order back, but not the {amount} paid for delivery and the surcharge. To give that back too, cancel the complaint, file the same units as a return and mark it as a consumer withdrawal.",
+  "detail.settlement.chargesNotReturned": "A full refund of this complaint gives the whole order back, but not the {amount} paid for delivery and the surcharge. To give that back too, cancel the complaint (Returns → Workflow must allow it from this status), file the same units as a return and mark it as a consumer withdrawal.",
   "detail.settlement.maxRefund": "You may approve up to {amount}.",
   "detail.settlement.opensInNewTab": "(opens in a new tab)",
   "detail.purchaseCard": "Purchase",

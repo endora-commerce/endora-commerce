@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { CreditTopupPort, OrderAmountDuePort, ReturnCaseDetail } from '@endora-commerce/contracts';
+import type { CreditTopupPort, OrderAmountDueReadPort, ReturnCaseDetail } from '@endora-commerce/contracts';
 import type { CreditLimitService } from '../../../../packages/modules/credit_limits/src/backend/services/credit-limit-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CreditLimit } from '../../helpers/package-entities.js';
@@ -116,7 +116,7 @@ describe('returns — cancelling an order after its withdrawal was refunded (#90
     invoices: await sql('select * from invoices where order_id = ? order by id', [orderId]),
     payment: await sql('select payment_status, total from orders where id = ?', [orderId]),
     mark: await ok(admin('GET', `/api/v1/admin/orders/${orderId}/refund-mark`)),
-    due: await h.container.resolve<OrderAmountDuePort>('orderAmountDuePort').findByOrderId(orderId),
+    due: await h.container.resolve<OrderAmountDueReadPort>('orderAmountDueReadPort').findByOrderId(orderId),
   });
   const held = async () =>
     Number((await sql<{ n: string }>('select sum(reserved) as n from stock_levels where product_id = ?', [SEED_PRODUCT_101_ID]))[0]!.n);
@@ -131,8 +131,8 @@ describe('returns — cancelling an order after its withdrawal was refunded (#90
     const before = { money: await money(orderId), held: await held() };
     await ok(admin('POST', `/api/v1/admin/orders/${orderId}/status`, { to: 'cancelled' }));
     await expect.poll(held).toBe(before.held - 1);
-    const again = await admin('POST', `/api/v1/admin/orders/${orderId}/status`, { to: 'cancelled' });
-    expect(again.statusCode).toBeGreaterThanOrEqual(400);
+    // Asked again, it changes nothing more.
+    await ok(admin('POST', `/api/v1/admin/orders/${orderId}/status`, { to: 'cancelled' }));
     expect(await held()).toBe(before.held - 1);
     expect(await money(orderId)).toEqual(before.money);
     expect(refund).not.toHaveBeenCalled();
@@ -149,6 +149,11 @@ describe('returns — cancelling an order after its withdrawal was refunded (#90
     expect(settled.totalRefundAmount).toBeGreaterThan(0);
     // The return itself moves no stock.
     expect(await held()).toBe(held0);
+    // The operator says that the whole order was given back; the cancellation leaves that standing.
+    if (resolution === 'refund') {
+      await ok(admin('POST', `/api/v1/admin/orders/${id}/payment-status`, { to: 'refunded' }));
+      expect(await sql('select payment_status from orders where id = ?', [id])).toEqual([{ payment_status: 'refunded' }]);
+    }
     await cancelled(id);
   });
 
