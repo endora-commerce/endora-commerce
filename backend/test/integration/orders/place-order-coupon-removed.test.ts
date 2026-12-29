@@ -9,7 +9,7 @@ import {
   SEED_DELIVERY_METHOD_ID,
   SEED_PAYMENT_METHOD_ID,
 } from '../../helpers/seed-commerce.js';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { OTHER_TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 
 /**
@@ -84,6 +84,14 @@ describe('an order whose coupon stopped counting', () => {
     expect((await readCart()).discount?.code).toBe(CODE);
   }
   const limit = (column: string) => sql(`update "promotions" set "${column}" = 1 where "id" = ?`, [promotion]);
+  /** Restricts the promotion to somebody else: an organization or a customer group the buyer is not in. */
+  async function meantFor(column: 'organization_id' | 'customer_group_id', table: 'organizations' | 'customer_groups'): Promise<void> {
+    const other = randomUUID();
+    if (table === 'customer_groups') {
+      await sql(`insert into "customer_groups" ("id", "code", "name", "created_at", "updated_at") values (?, ?, 'Other', now(), now())`, [other, other]);
+    }
+    await sql(`update "promotions" set "${column}" = ? where "id" = ?`, [table === 'organizations' ? OTHER_TEST_ORGANIZATION_ID : other, promotion]);
+  }
   const used = (scope: string, key: string) =>
     sql(`insert into "promotion_usage_counters" ("id", "scope_type", "scope_key", "count") values (?, ?, ?, 1)`, [randomUUID(), scope, key]);
 
@@ -92,6 +100,8 @@ describe('an order whose coupon stopped counting', () => {
     ['its promotion was switched off', 'invalid_code', () => sql(`update "promotions" set "is_active" = false where "id" = ?`, [promotion])],
     ['its minimum spend rose', 'below_min_spend', () => sql(`update "promotions" set "min_cart_subtotal" = 100000 where "id" = ?`, [promotion])],
     ['it left the sales channel', 'wrong_channel', () => sql(`delete from "sales_channel_promotions" where "promotion_id" = ?`, [promotion])],
+    ['it became one for another organization', 'wrong_organization', () => meantFor('organization_id', 'organizations')],
+    ['it became one for another customer group', 'wrong_customer_group', () => meantFor('customer_group_id', 'customer_groups')],
     [
       'everybody together used it up',
       'usage_limit_reached',
@@ -218,7 +228,27 @@ describe('an order whose coupon stopped counting', () => {
     expect(placed.statusCode, placed.body).toBe(201);
   });
 
-  it.each([CASES[3]!, CASES[4]!, CASES[7]!])('cannot be entered on the cart either because %s: %s', async (_why, reason, stop, own) => {
+  it('stays on the cart, and counts, while it is meant for the buyer’s own organization and group', async () => {
+    const own = randomUUID();
+    await sql(`insert into "customer_groups" ("id", "code", "name", "created_at", "updated_at") values (?, ?, 'Own', now(), now())`, [own, own]);
+    const [account] = await sql<{ group: string | null }>(`select "customer_group_id" as "group" from "customer_accounts" where "id" = ?`, [TEST_CUSTOMER_ID]);
+    await sql(`update "customer_accounts" set "customer_group_id" = ? where "id" = ?`, [own, TEST_CUSTOMER_ID]);
+    try {
+      await offer();
+      await sql(`update "promotions" set "organization_id" = ?, "customer_group_id" = ? where "id" = ?`, [TEST_ORGANIZATION_ID, own, promotion]);
+      await cartWithCoupon();
+      expect(await readCart()).toMatchObject({ couponDroppedThisRead: null, discount: { code: CODE } });
+      expect((await place()).statusCode).toBe(201);
+      // The buyer leaves the group: the next cart says why the coupon went.
+      await cartWithCoupon();
+      await sql(`update "customer_accounts" set "customer_group_id" = ? where "id" = ?`, [account!.group, TEST_CUSTOMER_ID]);
+      await refusedAndPlacedAgain(await place(), 'wrong_customer_group');
+    } finally {
+      await sql(`update "customer_accounts" set "customer_group_id" = ? where "id" = ?`, [account!.group, TEST_CUSTOMER_ID]);
+    }
+  });
+
+  it.each(CASES.filter(([, reason]) => /^(wrong_|usage_)/.test(reason)))('cannot be entered on the cart either because %s: %s', async (_why, reason, stop, own) => {
     await offer(own);
     await emptyCustomerBasket(h, { customerAccountId: TEST_CUSTOMER_ID, salesChannelId: channel.id });
     await call('POST', '/api/v1/cart/items', { productId: SEED_PRODUCT_101_ID, quantity: 1 });

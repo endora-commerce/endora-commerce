@@ -31,6 +31,9 @@ interface FakeAsset {
 
 const SANDBOX_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
+/** What the route counted, in order. */
+const openings: Array<[string, string]> = [];
+
 let app: FastifyInstance;
 let baseDir: string;
 const assets = new Map<string, FakeAsset>();
@@ -103,6 +106,7 @@ beforeAll(async () => {
     adapters: { getForBackend: async () => local } as unknown as AdapterRegistry,
     emFactory: () => em,
     signer: () => signer,
+    counter: { record: (id, kind) => void openings.push([id, kind]) },
   });
   await app.ready();
 });
@@ -373,5 +377,48 @@ describe('GET /assets/file — permalinks and the private answer by form (featur
     expect(conditional.headers['content-security-policy']).toBe(byId.headers['content-security-policy']);
     expect(conditional.headers['x-content-type-options']).toBe('nosniff');
     expect(conditional.headers['cross-origin-resource-policy']).toBe('cross-origin');
+  });
+});
+
+describe('counting direct openings (specs/225-asset-qr-codes FR-012)', () => {
+  async function counted(path: string, headers: Record<string, string> = {}, method: 'GET' | 'HEAD' = 'GET') {
+    openings.length = 0;
+    const r = await app.inject({ method, url: path, headers });
+    return { status: r.statusCode, openings: [...openings] };
+  }
+
+  it('counts the link without a version, answered with the file or not modified', async () => {
+    const a = await addAsset('a.pdf', 'application/pdf', { permalink: 'docs/a.pdf' });
+    expect(await counted(`/assets/file/${a.id}`)).toEqual({ status: 200, openings: [[a.id, 'direct']] });
+    expect(await counted('/assets/file/docs/a.pdf')).toEqual({ status: 200, openings: [[a.id, 'direct']] });
+    expect(await counted(`/assets/file/${a.id}`, { 'if-none-match': `"${a.id}-${a.contentVersion}"` })).toEqual({
+      status: 304,
+      openings: [[a.id, 'direct']],
+    });
+  });
+
+  it('counts the redirect of a permalink to a bucket', async () => {
+    const a = await addAsset('b.pdf', 'application/pdf', {
+      storageBackend: 'legacy',
+      storageLocator: 'https://files.example.test/b.pdf',
+    });
+    expect(await counted(`/assets/file/${a.id}`)).toEqual({ status: 302, openings: [[a.id, 'direct']] });
+  });
+
+  it('does not count what a page embeds, nor where a QR code leads', async () => {
+    const a = await addAsset('c.pdf', 'application/pdf');
+    expect((await counted(`/assets/file/${a.id}?v=${a.contentVersion}`)).openings).toEqual([]);
+    expect((await counted(`/assets/file/${a.id}?v=stale`)).openings).toEqual([]);
+  });
+
+  it('does not count HEAD, a later part of a file, a private file, or a refusal', async () => {
+    const a = await addAsset('d.mp4', 'video/mp4');
+    expect((await counted(`/assets/file/${a.id}`, {}, 'HEAD')).openings).toEqual([]);
+    expect((await counted(`/assets/file/${a.id}`, { range: 'bytes=1000-' })).openings).toEqual([]);
+    expect((await counted(`/assets/file/${a.id}`, { range: 'bytes=0-' })).openings).toHaveLength(1);
+    const hidden = await addAsset('e.pdf', 'application/pdf', { visibility: 'private' });
+    expect(await counted(`/assets/file/${hidden.id}?${signedQuery(hidden.id)}`)).toEqual({ status: 200, openings: [] });
+    const gone = await addAsset('f.pdf', 'application/pdf', { deletedAt: new Date() });
+    expect(await counted(`/assets/file/${gone.id}`)).toEqual({ status: 410, openings: [] });
   });
 });

@@ -44,6 +44,16 @@ export interface RecordAdminNotificationInput {
   audience: AdminNotificationAudience;
   /** Required when `audience` is `admin_user`; rejected otherwise. */
   targetAdminUserId?: string | null;
+  /**
+   * With `audience: 'all_admins'`: only the administrators who hold this permission code see the
+   * entry (issue #2909). It is asked when the bell is read, never when the entry is written: whoever
+   * is given the permission later sees it, and whoever loses it does not any more. A role with every
+   * permission (`*`) has it, and `admin:read`, which the other `all_admins` entries need, is not asked.
+   *
+   * Name the code that opens the screen in `linkPath`. Needs a `sourceModuleId`, so that a module that
+   * is off notifies nobody; refused with `admin_user`, whose reader is named already.
+   */
+  requiredPermission?: string | null;
   kind: string;
   subjectType?: string | null;
   subjectId?: string | null;
@@ -77,6 +87,8 @@ export interface AdminNotificationRecord {
   body: string | null;
   linkPath: string | null;
   createdAt: Date;
+  /** The permission its readers need, `null` when it names none. Optional for the reason `titleMessage` is. */
+  requiredPermission?: string | null;
   /**
    * Optional in the type so that an implementation written before the field
    * existed — a test double, another package's fake — still satisfies the
@@ -99,7 +111,7 @@ export interface RemoveAdminNotificationsBySubjectInput {
   targetAdminUserId?: string;
   /** The calling module's id: only the entries it wrote (`sourceModuleId`) are removed. */
   sourceModuleId: string;
-  /** Remove the `all_admins` entries about the subject too. Default: personal entries only. */
+  /** Remove the `all_admins` entries about the subject too, with or without a `requiredPermission`. Default: personal entries only. */
   includeBroadcasts?: boolean;
 }
 

@@ -39,6 +39,12 @@ export class ReturnReimbursementService {
    */
   async setReceivedAt(id: string, input: WithdrawalReceivedAtRequest): Promise<void> {
     await this.#onWithdrawal(id, 'return_case.withdrawal_received_at.set', async (rc) => {
+      // Its day is part of the mark (issue #3722).
+      if (rc.withdrawalMarkedAt) {
+        throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The day a marked withdrawal was received is changed with its mark.', {
+          code: 'withdrawal_marked',
+        });
+      }
       const receivedAt = new Date(input.receivedAt);
       if (receivedAt.getTime() > rc.submittedAt.getTime()) {
         throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The withdrawal cannot be received after the return was filed.', {
@@ -130,7 +136,8 @@ export async function reimbursementDetailOf(
     state: open?.state ?? reimbursementState({ ...caseFacts(rc), ...at }, at.now),
     dueAt: rc.reimbursementDueAt.toISOString(),
     pastDue: open?.pastDue ?? false,
-    receivedAt: (rc.withdrawalReceivedAt ?? rc.submittedAt).toISOString(),
+    // Erased with the customer's data on a marked case (issue #3722).
+    receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
     receivedNote: rc.withdrawalReceivedNote ?? null,
     goodsNotExpected: rc.withdrawnBeforeCompletion && !rc.goodsReceivedAt && !rc.returnProofAt,
     excluded: rc.reimbursementExcludedAt

@@ -214,7 +214,7 @@ describe('SavedViewsControl — save dialog', () => {
       visibleColumns: CURRENT.visibleColumns,
     });
     expect(api.get.mock.calls.length).toBeGreaterThan(getsBefore);
-    expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus());
     expect(screen.getByRole('combobox', { name: 'Saved views' })).toHaveValue('');
   });
 

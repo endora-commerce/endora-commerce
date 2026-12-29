@@ -1,5 +1,7 @@
+import { useState, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import type { TranslationEntry } from '@endora-commerce/contracts';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
@@ -304,6 +306,41 @@ describe('Settings → Translations — the editor (spec 206 WP-4)', () => {
       expect(field(/^Text/).value).toBe('Hej, {name}');
       fireEvent.click(screen.getByRole('button', { name: 'Load current text' }));
       await waitFor(() => expect(field(/^Text/).value).toBe('Siema, {name}'));
+    });
+
+    it('moves focus to the findings when Save is pressed as soon as the list behind has been read', async () => {
+      let answer: () => void = () => undefined;
+      function OverTheList(): ReactNode {
+        const [read, setRead] = useState(false);
+        answer = () => setRead(true);
+        return (
+          <>
+            {read ? <p>The list is read</p> : null}
+            <TranslationEditor
+              target={{ surface: 'platform', namespace: 'customer_accounts', key: 'greeting' }}
+              language="pl"
+              scope="instance"
+              languages={LANGUAGES}
+              onClose={onClose}
+              onChanged={onChanged}
+            />
+          </>
+        );
+      }
+      entrySpy.mockResolvedValue(withOverride(messageEntry(), 'pl', 'current'));
+      renderWithSession(<OverTheList />, {
+        session: adminSession({ permissions: ['translations:read', 'translations:write'] }),
+        presence: modulePresence({ present: everyDeclaredModule() }),
+        bundle: EN,
+      });
+      await waitFor(() => expect(field(/^Text/).value).toBe('Cześć, {name}'));
+      fireEvent.change(field(/^Text/), { target: { value: '' } });
+      await pressOnCommit({
+        after: () => setTimeout(answer, 5),
+        ready: () => screen.queryByText('The list is read'),
+        press: saveButton,
+        then: () => expect(document.activeElement).toBe(screen.getByTestId('translation-findings-errors')),
+      });
     });
 
     it('shows the old and new default of a needs-review override and marks it reviewed (US9)', async () => {

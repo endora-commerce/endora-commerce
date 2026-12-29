@@ -89,7 +89,7 @@ describe('RowActionMenu', () => {
     // Escape returns focus to the trigger — the operator never loses their place.
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it('runs the item that was chosen, and only that one', async () => {

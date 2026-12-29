@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter } from 'react-router-dom';
 import type { EmailBranding, EmailBrandingField, PutEmailBrandingRequest } from '@endora-commerce/contracts';
@@ -277,6 +278,14 @@ describe('EmailBrandingPage', () => {
       expect(putBranding).not.toHaveBeenCalled();
       expect(await screen.findByRole('status')).toHaveProperty('textContent', en['branding.saved']);
       expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('moves focus to Save when it is pressed as soon as the channel is read', async () => {
+      await pressOnCommit({
+        after: () => openChannel(),
+        ready: () => screen.queryByRole('button', { name: en['branding.inherit.action'] }),
+        then: () => expect(document.activeElement).toBe(saveButton()),
+      });
     });
 
     it('is not offered without the write permission', async () => {

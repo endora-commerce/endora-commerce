@@ -223,6 +223,17 @@ export class OrderReadService implements OrderReadPort {
     return orders.map((order) => order.id);
   }
 
+  async findIdsByBusinessId(businessId: string): Promise<string[]> {
+    const trimmed = businessId.trim();
+    if (!trimmed) return [];
+    const orders = await this.emFactory().find(
+      Order,
+      { businessId: { $ilike: escapeLikePattern(trimmed) } },
+      { fields: ['id'], orderBy: { placedAt: 'desc' } },
+    );
+    return orders.map((order) => order.id);
+  }
+
   async salesChannelIdsForCustomer(customerAccountId: string): Promise<string[]> {
     const orders = await this.emFactory().find(
       Order,

@@ -25,7 +25,7 @@ export class ProjectRole {
   @Unique()
   code!: string;
 
-  /** Names per admin language, e.g. `{ en: 'Sales Rep', pl: 'Handlowiec' }`, read with `pickLocalized`. */
+  /** Names per translation language, e.g. `{ en: 'Sales Rep', pl: 'Handlowiec' }`, read with `pickOperatorText`. */
   @Property({ type: 'json' })
   name: Record<string, string> = {};
 

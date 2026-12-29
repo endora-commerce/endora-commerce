@@ -205,7 +205,8 @@ Moduł dodaje dwie pozycje w sekcji **Katalog** menu bocznego; obie można też 
   zgłoszeniem nadużycia, od najczęściej zgłaszanych.
 
 Listy można przeszukiwać po tytule, tekście i nazwie publicznej oraz filtrować według kanału
-sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. Na każdej zakładce poza *Oczekujące* można
+sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. W części *Więcej filtrów* jest też filtr
+według produktu, dla administratora z uprawnieniem **Wyświetlanie katalogu**. Na każdej zakładce poza *Oczekujące* można
 też filtrować i sortować według oceny; *Oczekujące* nie oferuje ani jednego, ani drugiego, więc kolejki
 nie da się przeglądać według oceny.
 
@@ -387,6 +388,33 @@ opinii o samym sklepie. Dlatego produkt bez opinii nie ma oceny, podobnie jak ob
 `Organization` sklepu. Moduł nie obiecuje gwiazdek w wynikach
 wyszukiwania: o tym, czy się pojawią, decyduje Google.
 
+### Sortowanie po ocenie {#sorting-by-rating}
+
+Te same listy można sortować według **Najwyżej oceniane**, gdy kanał oferuje opinie, a ustawienie
+**Średnia na listach produktów** jest włączone. Porządek liczy te opinie, z których są gwiazdki: opinie
+kanału albo kanałów, z którymi dzieli opinie, we wszystkich językach albo w języku strony, zależnie
+od ustawień.
+
+O kolejności nie decyduje sama średnia. Inaczej jedna opinia z pięcioma gwiazdkami stawiałaby produkt nad
+innym, który ma pięćdziesiąt opinii ze średnią 4,8. Każdy produkt jest liczony tak, jakby miał jeszcze
+pięć opinii po 3,5 gwiazdki, więc kilka opinii waży mało, a wiele rozstrzyga:
+
+| Opinie | Pokazana średnia | Liczone jako |
+| --- | --- | --- |
+| 50 | 4,8 | 4,68 |
+| 4 | 5,0 | 4,17 |
+| 1 | 5,0 | 3,75 |
+| 9 | 1,0 | 1,89 |
+
+Lista może więc pokazać produkt z 4,8 gwiazdki nad produktem z 5. Tej liczby używa tylko kolejność:
+gwiazdki pokazują zwykłą średnią. Produkty bez opinii są na końcu, od najnowszych. Pięć opinii i 3,5
+gwiazdki to wartości stałe, a nie ustawienie.
+
+Nowo opublikowana opinia i zmiana ustawień liczą się w kolejności od razu; sklep przechowuje listę
+najwyżej minutę. Gdy ktoś otworzy zapisany adres posortowanej listy w kanale, który nie daje już tego
+porządku, zobaczy porządek domyślny. Adres sortowany po ocenie wyszukiwarki traktują według tych samych
+zasad co adres sortowany po cenie: jego adresem kanonicznym jest sama lista.
+
 ### Własny sklep internetowy {#custom-storefront}
 
 Własny sklep internetowy odczytuje te same odpowiedzi z [API sklepu](#storefront-api). Musi:
@@ -421,6 +449,11 @@ Konta klientów, *Zgody na e-maile*.
 - **W Moich opiniach** (`/account/reviews`) klient w każdej chwili wyraża albo wycofuje zgodę.
 - **Każdy e-mail ma link**, który wycofuje zgodę bez logowania, a strona **Zgody na e-maile** na koncie
   klienta ją pokazuje. Jedno i drugie działa także przy wyłączonym module.
+- **Działa też przycisk wypisania w programie pocztowym.** Każdy e-mail ma nagłówki
+  `List-Unsubscribe` oraz, gdy adres sklepu zaczyna się od `https`, `List-Unsubscribe-Post`
+  (RFC 8058). Przycisk wycofuje tę samą zgodę co link, od razu i bez logowania; adres sklepu
+  `/consent/withdraw/one-click` robi to tylko na żądanie POST programu pocztowego.
+  Samo otwarcie tego adresu niczego nie wycofuje: prowadzi na stronę linku z jej przyciskiem.
 
 Treść przy polu wymienia nadawcę i sklep. Zmienisz ją w **Ustawieniach → Tłumaczenia** (`requestConsent.text`);
 zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę w danym

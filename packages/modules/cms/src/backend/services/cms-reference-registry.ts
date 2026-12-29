@@ -1,5 +1,6 @@
 import type { CmsReference, CmsExternalReferenceScanner } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { walkBlockEmbeds, walkTemplateEmbeds } from './content-tree-walker.js';
 
 /**
@@ -32,9 +33,28 @@ export class CmsReferenceRegistry {
     return this.externalScanners.map((scanner) => scanner.ownerModuleId);
   }
 
-  /** Pages and modules that point at the Page with this id. */
+  /** Issue #3044 — the channels whose footer lists the Page. The row a deleted channel left behind blocks nothing. */
+  private async findFooters(pageId: string): Promise<CmsReference[]> {
+    const em = this.emFactory();
+    const listed = JSON.stringify([pageId]);
+    const rows = (await em.execute(
+      `select sales_channel_id::text as id from cms_footer_pages
+       where support_page_ids @> ?::jsonb or legal_page_ids @> ?::jsonb`,
+      [listed, listed],
+    )) as Array<{ id: string }>;
+    if (rows.length === 0) return [];
+    // The kernel's own entity, the sanctioned access to its table (D-87).
+    const channels = await em.find(
+      SalesChannel,
+      { id: { $in: rows.map(({ id }) => id) } },
+      { fields: ['id', 'code'], orderBy: { code: 'asc' } },
+    );
+    return channels.map(({ id, code }) => ({ kind: 'cms_footer', entityId: id, label: code }));
+  }
+
+  /** Footers and modules that point at the Page with this id. */
   async findPageReferences(pageId: string): Promise<CmsReference[]> {
-    const out: CmsReference[] = [];
+    const out: CmsReference[] = await this.findFooters(pageId);
     for (const scanner of this.externalScanners) {
       if (scanner.findPageReferences) {
         out.push(...(await scanner.findPageReferences(pageId)));

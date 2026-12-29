@@ -60,6 +60,12 @@ normalized to the same row model and validated against the catalog:
   sheet has more than **10 000** rows below its header:
   `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`,
   `expanded_bytes` or `rows`. A workbook row is read up to its 256th column.
+- The storefront's quick order page sends the pasted list, or the file as
+  base64, through a server action, whose body Next refuses past 1 MB. So the
+  page measures that body in the browser first and sends nothing past
+  **900 KiB**: it says how large a file (about 674 KB, as base64 is a third
+  larger) or a pasted list (about 899 KB) may be, asks the buyer to split it,
+  and keeps the file or the text.
 
 `POST /api/v1/quick-order/build` turns the confirmed recognized rows into a
 **Cart** (`CartService`) or a **Quote Request** (`RfqService`), priced at the
@@ -106,9 +112,11 @@ rejected for another reason count toward no total.
   still builds it — into a quote request as is, into a cart subject to the
   cart's check.
 
-**The build.** A build of more than **200** items is refused whole with
-`422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum: 200 }`,
-before anything else, for both targets and for buyer and operator alike.
+**The build.** A build to the cart of more than **200** items, or to a quote
+request of more than **1,000** (issue #943), is refused whole with
+`422 VALIDATION_FAILED`, `details: { code: 'too_many_items', maximum }`, where
+`maximum` is the target's bound, before anything else, for buyer and operator
+alike. Up to 1,000 lines become one quote request.
 
 - Target `cart` adds the items as one batch judged together with the cart. It
   adds **every line it can** and reports each other line in `rejected[]`, in
@@ -170,7 +178,7 @@ one who makes the request; nothing is inferred from the kind of call.
   `variant_not_resolved`. An administrator who sees no products gets every row with a SKU
   back as unknown.
 - The **build** (`/api/v1/admin/quick-order/build`) checks every line, for both
-  targets, after the 200-item bound and before the basket or the quote request
+  targets, after the item bound and before the basket or the quote request
   is asked. When any line is outside the category the whole build is refused
   with `422 PRODUCT_NOT_IN_VISIBILITY_CATEGORY`, each refused line named
   `{ path: 'items.<i>' }` by its index in `items`, and nothing is written: the
@@ -221,10 +229,12 @@ preview need only the session.
   accepted even when the setting has been lowered below the stored preview.
 - A body over 2 MiB is refused `413`, whatever the setting. A refused write
   leaves the previous preview as it was.
-- **Building takes at most 200 lines.** When a preview has more than 200
-  recognised lines (rejected rows are not built and do not count), the
-  storefront says so above the actions and disables *Send as quote request*
-  until lines are removed or the file is split. The build's own
+- **A cart build takes at most 200 lines, a quote request 1,000.** When a
+  preview has more than 200 recognised lines (rejected rows are not built and
+  do not count), the cart is built in steps (below), and *Send as quote
+  request* still sends every line as one quote request (issue #943). Past 1,000
+  lines the storefront says so above the actions and disables *Send as quote
+  request* until lines are removed or the file is split. The build's own
   `too_many_items` refusal stays as the guard.
 - **Past 200 lines the cart is built in steps** (issue #943). A buyer who may
   build a cart is offered *Add the next 200 to cart* in place of *Add all to
@@ -242,11 +252,12 @@ preview need only the session.
   holds at most the count the address carries, and *+N more* counts the lines
   it cannot name. Once 200 or fewer
   lines remain, *Add all to cart* is back and builds the rest. A buyer who may
-  only request quotes sees the notice and no step. The admin *Quick order on
-  behalf* screen works the same way: past 200 lines *Add the next 200 to cart*
-  replaces *Build cart*, the screen says how many lines remain and lists the
-  lines that step did not add, and *Build quote request* is disabled with a
-  notice. When every line left is one an earlier step left out, *Build cart* is
+  only request quotes sees no step, and no notice until the list is past 1,000
+  lines. The admin *Quick order on behalf* screen works the same way: past 200
+  lines *Add the next 200 to cart* replaces *Build cart*, and the screen says
+  how many lines remain and lists the lines that step did not add. *Build quote
+  request* builds up to 1,000 lines and is disabled with a notice past that.
+  When every line left is one an earlier step left out, *Build cart* is
   disabled and the notice says to correct the file and import it again.
 - **An answer that does not come back** (issue #943). When a cart build's
   answer does not come back (a network failure, a timeout, an answer that

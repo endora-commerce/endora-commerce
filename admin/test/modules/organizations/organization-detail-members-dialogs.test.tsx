@@ -387,14 +387,14 @@ describe('OrganizationDetail — one Members section (SALES-14)', () => {
       }));
       await screen.findByText('bea@acme.test');
       await removeAndReread('bea@acme.test', BEA);
-      expect(screen.getByRole('button', { name: own('members.row.edit', { email: 'cal@acme.test' }) })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole('button', { name: own('members.row.edit', { email: 'cal@acme.test' }) })).toHaveFocus());
     });
 
     it('lands on the previous row\'s Edit when the last row is removed', async () => {
       renderDetail();
       await screen.findByText('bea@acme.test');
       await removeAndReread('bea@acme.test', BEA);
-      expect(screen.getByRole('button', { name: own('members.row.edit', { email: 'ada@acme.test' }) })).toHaveFocus();
+      await waitFor(() => expect(screen.getByRole('button', { name: own('members.row.edit', { email: 'ada@acme.test' }) })).toHaveFocus());
     });
 
     it('lands on Add member in the empty state when the only member is removed', async () => {

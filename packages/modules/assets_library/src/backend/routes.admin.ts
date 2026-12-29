@@ -38,7 +38,9 @@ import type { AssetsLibraryService } from './services/assets-library.service.js'
 import type { FoldersService } from './services/folders.service.js';
 import type { AdapterRegistry } from './services/storage/adapter-registry.js';
 import type { AssetVisibility } from './services/asset-visibility.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { AssetQrCodeService } from './services/asset-qr-code.service.js';
+import { registerAssetQrCodeAdminRoutes } from './routes.qr-code.js';
 import { multipartFileSizeLimit, type UploadPolicy } from './services/upload-pipeline.js';
 
 export interface AdminRoutesDeps {
@@ -54,6 +56,8 @@ export interface AdminRoutesDeps {
    * for the multipart parser's file size limit (issue #2515).
    */
   loadUploadPolicy: () => Promise<Pick<UploadPolicy, 'maxFileSizeMb'>>;
+  /** The QR code and the access counts (`specs/225-asset-qr-codes/`). */
+  qrCodes: AssetQrCodeService;
 }
 
 /**
@@ -151,6 +155,8 @@ export async function registerAssetsLibraryAdminRoutes(
   /** The service answering this administrator: the records using an asset are named in their language. */
   const serviceFor = async (req: FastifyRequest) => service.inLanguage(await req.responseLanguage());
 
+  registerAssetQrCodeAdminRoutes(app, { qrCodes: deps.qrCodes, requireAdmin: deps.requireAdmin, requireVisibleAsset });
+
   // — POST /assets (multipart upload) -----------------------------------------
   app.post(
     '/api/v1/admin/assets',
@@ -207,6 +213,7 @@ export async function registerAssetsLibraryAdminRoutes(
           }
         }
       } catch (err) {
+        rethrowIfModuleDisabled(err);
         if (!(asset && isExtraFilePart(err))) throw err;
       }
 

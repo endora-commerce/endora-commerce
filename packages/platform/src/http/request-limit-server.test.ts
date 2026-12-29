@@ -104,6 +104,31 @@ describe('buildServer request limit', () => {
     expect(warned).toEqual([]);
   });
 
+  // Issue #3742 — the admin is another origin (`VITE_API_BASE_URL`), and `Retry-After` is not a
+  // CORS-safelisted response header: unexposed, a browser hides from the admin the very pause a
+  // refusal asks for, and a screen that retries can only guess it.
+  it('lets a cross-origin client read the Retry-After of a refusal', async () => {
+    app = await buildServer({
+      sessionCookieSecret: 'test-secret-do-not-use-in-production',
+      openApi: { title: 'request limit test', version: 'test', serverUrl: 'http://localhost' },
+      rateLimitMax: 1,
+      modules: [
+        (instance): void => {
+          instance.get('/test-limit', async () => ({ ok: true }));
+        },
+      ],
+    });
+    const origin = 'http://localhost:3002';
+    await app.inject({ method: 'GET', url: '/test-limit', headers: { origin } });
+    const refused = await app.inject({ method: 'GET', url: '/test-limit', headers: { origin } });
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers['retry-after']).toBeDefined();
+    const exposed = String(refused.headers['access-control-expose-headers'] ?? '')
+      .split(',')
+      .map((name) => name.trim().toLowerCase());
+    expect(exposed).toContain('retry-after');
+  });
+
   describe('a given option wins over both variables', () => {
     beforeEach(() => {
       vi.stubEnv('BACKEND_RATE_LIMIT_MAX', '7');

@@ -94,6 +94,8 @@ const COMMERCE_API_ERROR_KEYS = {
   'ONE_CLICK_UNAVAILABLE.setting_disabled': 'commerce.error.ONE_CLICK_UNAVAILABLE.setting_disabled',
   'ONE_CLICK_UNAVAILABLE.missing_defaults': 'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults',
   'VALIDATION_FAILED.too_many_items': 'commerce.error.VALIDATION_FAILED.too_many_items',
+  // Issue #943 — a quote request past its size limit: shorten the notes or split the quote.
+  QUOTE_REQUEST_TOO_LARGE: 'commerce.error.QUOTE_REQUEST_TOO_LARGE',
   // A quick-order import refused before the file is read; the token names the limit it is over.
   QUICK_ORDER_IMPORT_TOO_LARGE: 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE',
   'QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes': 'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes',
@@ -146,6 +148,24 @@ export const CHECKOUT_ERRORS = defineUrlErrors({
   },
   generic: 'FAILED',
 });
+
+/**
+ * The placement refusals after which the cart is not what the checkout showed: its coupon or a promotion
+ * is gone, its prices were brought up to date, or it was changed elsewhere meanwhile.
+ */
+const CART_CHANGED_REFUSALS: ReadonlySet<string> = new Set([
+  'ORDER_COUPON_REMOVED',
+  'ORDER_CART_APPROVAL_REQUIRED.cart_approval_coupon_dropped',
+  'PROMOTION_USAGE_LIMIT_REACHED',
+  'CART_PRICE_CHANGED',
+  'VERSION_CONFLICT.cart_changed',
+  'VERSION_CONFLICT.cart_organization_changed',
+]);
+
+/** Whether the refusal `code` of an order leaves the buyer another cart than the one they ordered from. */
+export function refusalChangedCart(code: string | undefined): boolean {
+  return code !== undefined && CART_CHANGED_REFUSALS.has(code);
+}
 
 /** `/quick-order?problem=<code>` — the page's own refusals and the import's and build's. */
 export const QUICK_ORDER_ERRORS = defineUrlErrors({

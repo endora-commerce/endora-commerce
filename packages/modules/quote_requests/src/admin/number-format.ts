@@ -55,11 +55,18 @@ export function rfqNumberFormat(locale: string): RfqNumberFormat {
     return magnitude;
   };
   const signed = (n: number): string => withSign(n, numbers.format(Math.abs(n)));
-  const unitAmount = (n: number): string =>
-    new Intl.NumberFormat(locale, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: Number.isFinite(n) ? unitPriceFractionDigits(n) : 2,
-    }).format(n);
+  // Issue #943 — one formatter per number of places, built once: a 1,000-line quote formats
+  // thousands of unit prices a render, and building a formatter costs about 30 µs each time.
+  const unitFormatters = new Map<number, Intl.NumberFormat>();
+  const unitAmount = (n: number): string => {
+    const places = Number.isFinite(n) ? unitPriceFractionDigits(n) : 2;
+    let formatter = unitFormatters.get(places);
+    if (!formatter) {
+      formatter = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: places });
+      unitFormatters.set(places, formatter);
+    }
+    return formatter.format(n);
+  };
   return {
     amount,
     money: (n, currency) => `${amount(n)} ${currency}`,

@@ -105,10 +105,10 @@ function contentOf(entity: FormLayoutOverride | null | undefined): FormLayoutRow
   };
 }
 
-/** The content one input asks for; `null` when it sets nothing, which deletes the row. */
+/** The content one input asks for, a language left empty not stored; `null` when it sets nothing, which deletes the row. */
 function contentFromInput(input: FormLayoutFieldInput): FormLayoutRowContent | null {
   const text = (value: Partial<Record<string, string>> | undefined): Record<string, string> | null =>
-    value === undefined ? null : (Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => entry[1] !== undefined)) as Record<string, string>);
+    value === undefined ? null : Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => (entry[1] ?? '').trim() !== ''));
   const position = input.position;
   const content: FormLayoutRowContent = {
     labels: text(input.labels),

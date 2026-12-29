@@ -13,8 +13,9 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  * Issue #943 — an operator's preview may hold far more lines than one build takes (200). Past 200
  * the on-behalf screen offers *Add the next 200 to cart* in place of *Build cart*: it sends the
  * first 200 lines in preview order, the preview then holds the rest, and the screen says what was
- * added and how many lines remain. *Build quote request* waits, described by a notice that says
- * why. Once 200 or fewer remain, *Build cart* is back. The bundle is the module's shipped one.
+ * added and how many lines remain. Once 200 or fewer remain, *Build cart* is back. A quote request
+ * takes up to 1,000 lines, so *Build quote request* sends the whole preview as one request; past
+ * 1,000 it waits, described by a notice that says why. The bundle is the module's shipped one.
  */
 
 const getSpy = vi.fn();
@@ -73,17 +74,20 @@ const P = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}
 const CUSTOMER_ID = '00000000-0000-4000-8000-0000000000c1';
 const ORG_ID = '00000000-0000-4000-8000-0000000000a1';
 
-const IMPORT = {
-  recognized: Array.from({ length: 450 }, (_, index) => ({
-    line: index + 2,
-    sku: `SKU-${index}`,
-    productId: P(index),
-    variantId: null,
-    quantity: 1,
-  })),
-  rejected: [],
-  summary: { recognizedCount: 450, rejectedCount: 0, mergedCount: 0, truncated: false },
-};
+function importOf(lines: number) {
+  return {
+    recognized: Array.from({ length: lines }, (_, index) => ({
+      line: index + 2,
+      sku: `SKU-${index}`,
+      productId: P(index),
+      variantId: null,
+      quantity: 1,
+    })),
+    rejected: [],
+    summary: { recognizedCount: lines, rejectedCount: 0, mergedCount: 0, truncated: false },
+  };
+}
+let IMPORT = importOf(450);
 
 type Item = { productId: string; variantId: string | null; quantity: number };
 
@@ -94,6 +98,7 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
   beforeEach(() => {
     builds.length = 0;
     report = () => [];
+    IMPORT = importOf(450);
     getSpy.mockReset();
     postSpy.mockReset();
     getSpy.mockResolvedValue({ data: [] });
@@ -101,7 +106,7 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
       if (path === '/api/v1/admin/quick-order/import') return Promise.resolve({ data: IMPORT });
       if (path === '/api/v1/admin/quick-order/build') {
         builds.push(body.items);
-        if (body.items.length > 200) return Promise.reject(new Error('more than a build takes'));
+        if (body.items.length > (body.target === 'cart' ? 200 : 1000)) return Promise.reject(new Error('more than a build takes'));
         const rejected = report(body.items);
         return Promise.resolve({
           data: { target: body.target, cartId: 'cart-1', addedCount: body.items.length - rejected.length, rejected },
@@ -141,16 +146,33 @@ describe.each<Language>(['en', 'pl'])('Quick order on behalf — a large preview
 
   const stepName = () => tr(language, 'onBehalf.action.buildCartStep', { count: 200 });
 
-  it('past 200 lines: the step replaces Build cart, and the quote request waits with its notice', async () => {
-    await renderWithPreview();
+  it('past 200 lines: the step replaces Build cart, described by its notice; the quote request takes them all', async () => {
+    const user = await renderWithPreview();
     expect(screen.queryByRole('button', { name: tr(language, 'onBehalf.action.buildCart') })).toBeNull();
     const step = screen.getByRole('button', { name: stepName() });
     expect((step as HTMLButtonElement).disabled).toBe(false);
+    const notice = document.getElementById(step.getAttribute('aria-describedby') ?? '');
+    expect(notice?.textContent).toBe(tr(language, 'onBehalf.buildLimit.notice', { count: 450, max: 200 }));
+    // Issue #943 — a quote request takes up to 1,000 lines: one request, every line.
+    const quote = screen.getByRole('button', { name: tr(language, 'onBehalf.action.buildQuoteRequest') }) as HTMLButtonElement;
+    expect(quote.disabled).toBe(false);
+    expect(quote.hasAttribute('aria-describedby')).toBe(false);
+    await user.click(quote);
+    await waitFor(() => expect(builds).toHaveLength(1));
+    expect(builds[0]).toHaveLength(450);
+  });
+
+  it('past 1,000 lines: the quote request waits, and the notice says why', async () => {
+    IMPORT = importOf(1001);
+    await renderWithPreview();
     const quote = screen.getByRole('button', { name: tr(language, 'onBehalf.action.buildQuoteRequest') }) as HTMLButtonElement;
     expect(quote.disabled).toBe(true);
     const notice = document.getElementById(quote.getAttribute('aria-describedby') ?? '');
-    expect(notice?.textContent).toBe(tr(language, 'onBehalf.buildLimit.notice', { count: 450, max: 200 }));
-  });
+    expect(notice?.textContent).toBe(
+      `${tr(language, 'onBehalf.buildLimit.notice', { count: 1001, max: 200 })} ${tr(language, 'onBehalf.buildLimit.quote', { quoteMax: 1000 })}`,
+    );
+    expect(screen.getByRole('button', { name: stepName() })).toBeTruthy();
+  }, 60_000);
 
   it('builds in steps of 200 until the rest fits one build, never sending more than 200', async () => {
     const user = await renderWithPreview();

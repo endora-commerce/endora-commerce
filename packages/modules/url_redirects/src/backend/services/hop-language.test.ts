@@ -51,6 +51,13 @@ describe('hopLanguages (ruling Q1)', () => {
     expect(hopLanguages('/c/x', { urlLanguages: [], aliases: [] })).toEqual([null]);
   });
 
+  // The three segments a copy of the storefront's list once lacked (#2707).
+  it.each(['/gone', '/sitemap.xml', '/seo-sitemaps/sitemap-product-1.xml'])('gives %s no language, as the storefront does', (path) => {
+    for (const prefixDefault of [true, false]) {
+      expect(hopLanguages(path, languagesOf(['en', 'de'], 'en', prefixDefault))).toEqual([null]);
+    }
+  });
+
   it('parses the path without its trailing slash, as the middleware does', () => {
     const c = languagesOf(['en', 'de'], 'en', true);
     expect(hopLanguages('/de/c/x/', c)).toEqual([{ code: 'de', prefix: '/de', logicalPath: '/c/x' }]);

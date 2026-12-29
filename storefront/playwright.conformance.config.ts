@@ -28,7 +28,7 @@ export default defineConfig({
    *
    *   * `read-only` — `test/conformance/`, which changes no setting;
    *   * `writes` — `test/conformance-writes/` (`specs/213-url-redirects/` T152), which saves
-   *     rules, switches a module, closes a channel, creates products and signs a buyer in, and
+   *     rules, switches modules, closes a channel, creates products, writes a review and signs a buyer in, and
    *     puts back what it changed in `afterAll`. Its own output directory, because Playwright
    *     empties a project's output directory when the project starts, and the read-only run's
    *     findings file is in `test-results/`.

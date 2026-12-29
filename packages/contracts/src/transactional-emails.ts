@@ -5,6 +5,7 @@
 // Puck data; their email-safe component set is owned by @endora-commerce/email-components.
 
 import { z } from 'zod';
+import type { EmailListUnsubscribe } from './email.js';
 
 // ---------------------------------------------------------------------------
 // Shared primitives
@@ -363,6 +364,12 @@ export interface TransactionalEmailSendInput {
    * was written for — rather than only by a recipient and a message id.
    */
   document?: { type: string; id: string };
+  /**
+   * Issue #3029 — the address of the mail program's own unsubscribe button, for an e-mail sent
+   * under a consent the recipient can withdraw. Handed to the transport as it is
+   * (`EmailMailerSendInput.listUnsubscribe`); a sender names the address, never a header.
+   */
+  listUnsubscribe?: EmailListUnsubscribe;
   meta?: Record<string, unknown>;
 }
 

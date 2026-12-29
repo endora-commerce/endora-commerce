@@ -89,7 +89,15 @@ export async function removeAnalyticsOpportunities(em: EntityManager, ids: reado
 /** `GET /analytics/<figure>` with a query; the raw response, for the caller to judge. */
 export function getCrmAnalytics(
   h: BackendServerHandle,
-  figure: 'handling-time' | 'time-in-status' | 'rep-effectiveness' | 'top-opportunities' | 'average-value',
+  figure:
+    | 'handling-time'
+    | 'time-in-status'
+    | 'rep-effectiveness'
+    | 'top-opportunities'
+    | 'average-value'
+    | 'stalled-now'
+    | 'stall-trend'
+    | 'stall-outcomes',
   query: Record<string, string | readonly string[] | number | undefined>,
   cookies: Record<string, string>,
 ) {

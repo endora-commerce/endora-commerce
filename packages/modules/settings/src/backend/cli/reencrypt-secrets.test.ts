@@ -1,11 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ModuleCliCommandContext } from '@endora-commerce/contracts';
+import type { ModuleCliCommandContext, SecretReencryptionStore } from '@endora-commerce/contracts';
 import {
   EncryptionKeyRing,
   encryptSecretValue,
   type ModuleContext,
 } from '@endora-commerce/platform/kernel';
+import { SecretReencryptionRegistry } from '../services/secret-reencryption-registry.js';
 import { reencryptSecrets } from './reencrypt-secrets.js';
 
 const OLD_KEY = randomBytes(32).toString('base64');
@@ -34,6 +35,7 @@ function previousFormat(plaintext: string, key: string) {
 async function run(
   argv: string[],
   globalValue: unknown = encryptSecretValue('v', GLOBAL, OLD_KEY),
+  registry = new SecretReencryptionRegistry(),
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -44,6 +46,7 @@ async function run(
   let flushes = 0;
   const ctx = {
     cradle: () => ({
+      secretReencryptionRegistry: registry,
       emFactory: () => ({
         find: async (_entity: unknown, where: Record<string, unknown>) =>
           'valueType' in where ? settings : [],
@@ -115,5 +118,61 @@ describe('settings reencrypt-secrets', () => {
     const second = await run([], upgraded);
     expect(second.code).toBe(0);
     expect(second.out.join('\n')).toMatch(/re-encrypted:\s+0/);
+  });
+
+  describe('the stores other modules register', () => {
+    const store = (own: Partial<SecretReencryptionStore> = {}): SecretReencryptionStore => ({
+      contributorModuleId: 'probe',
+      subject: 'probe addresses',
+      reencrypt: vi.fn(async () => ({
+        keyId: 'probe-key',
+        counts: { reencrypted: 3, alreadyCurrent: 0, unreadable: 0 },
+        unreadable: [],
+      })),
+      ...own,
+    });
+    const registryOf = (one: SecretReencryptionStore, present = true) => {
+      const registry = new SecretReencryptionRegistry({ presenceOf: () => present } as never);
+      registry.register(one);
+      return registry;
+    };
+    const withKeys = () => {
+      vi.stubEnv('SETTINGS_SECRET_ENCRYPTION_KEY', NEW_KEY);
+      vi.stubEnv('SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS', OLD_KEY);
+    };
+
+    it('are re-encrypted after the settings, with the same options and a report of their own', async () => {
+      withKeys();
+      const probe = store();
+      const result = await run(['--dry-run'], undefined, registryOf(probe));
+      expect(result.code).toBe(0);
+      expect(probe.reencrypt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ dryRun: true }));
+      const text = result.out.join('\n');
+      expect(text.indexOf('secret setting values')).toBeLessThan(text.indexOf('probe addresses'));
+      expect(text).toMatch(/3/);
+    });
+
+    it('make the run fail when one of their values cannot be read', async () => {
+      withKeys();
+      const unreadable = store({
+        reencrypt: async () => ({
+          keyId: 'probe-key',
+          counts: { reencrypted: 0, alreadyCurrent: 0, unreadable: 1 },
+          unreadable: ['probe 7: no key'],
+        }),
+      });
+      const result = await run([], undefined, registryOf(unreadable));
+      expect(result.code).toBe(1);
+      expect(result.out.join('\n')).toContain('probe 7: no key');
+    });
+
+    it('are left alone and named when their module is off, so that the previous key is not removed too early', async () => {
+      withKeys();
+      const probe = store();
+      const result = await run([], undefined, registryOf(probe, false));
+      expect(result.code).toBe(1);
+      expect(probe.reencrypt).not.toHaveBeenCalled();
+      expect(result.err.join('\n')).toContain('probe addresses');
+    });
   });
 });

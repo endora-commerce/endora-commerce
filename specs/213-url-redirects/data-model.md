@@ -84,7 +84,8 @@ hide the page), `target_moved` (a path target equal to an automatic rule's sourc
 research R-12 step 6), `automatic_overflow` (a channel-level warning, no rule id: the number of
 moves the reconcile could not record because the channel is at its 100 000-rule cap; their known
 rows are left unchanged so a later pass retries them, research R-8), `target_unavailable`, `target_missing`, `language_not_served`,
-`channel_inactive`, `dropped_loop`, `unsafe_target`. How a rule's tier and health are read from
+`channel_inactive`, `dropped_loop`, `unsafe_target`, `source_protected` (the source lies in an area
+the storefront needs, protected since the rule was saved: the rule is in neither map). How a rule's tier and health are read from
 the last compile, and `kept_by_owner` for the read-only former-key rows, is `contracts/admin-api.md` §1
 (PR-5a, T154, T155).
 

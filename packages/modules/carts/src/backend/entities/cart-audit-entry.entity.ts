@@ -86,6 +86,7 @@ export type CartAuditAction =
   | 'approval_approved'
   | 'approval_rejected'
   | 'approval_policy_reset'
+  | 'approval_auto_granted'
   | 'approval_resubmission_required'
   | 'coupon_applied'
   | 'coupon_dropped'
@@ -110,6 +111,7 @@ export const CART_AUDIT_ACTIONS: readonly CartAuditAction[] = [
   'approval_approved',
   'approval_rejected',
   'approval_policy_reset',
+  'approval_auto_granted',
   'approval_resubmission_required',
   'coupon_applied',
   'coupon_dropped',

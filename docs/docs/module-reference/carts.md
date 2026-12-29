@@ -47,6 +47,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `carts:approval_limit:write` | Set the amount up to which an organization's carts need no approval | `customers:read` |
 | `carts:read` | View customer carts | — |
 | `carts:reject` | Reject a cart pending organization approval | — |
 
@@ -55,6 +56,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | Action | Opens | Permission |
 | --- | --- | --- |
 | `open-carts` | `/carts` | `carts:read` |
+| `set-cart-approval-limit` | `/organizations` | `carts:approval_limit:write` |
 
 ## Settings
 

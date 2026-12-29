@@ -7,8 +7,9 @@ sidebar_label: Encryption keys
 # Encryption keys and re-encryption
 
 The platform stores some values encrypted with AES-256-GCM: secret settings, the secret fields of
-credential configurations, the stored copy of each product feed's link token, and every enrolled
-second-factor (TOTP) secret. They sit under two keys, each set in the backend's environment. This
+credential configurations, the stored copy of each product feed's link token, the e-mail address
+kept with the proof of an anonymised customer's consent, and every enrolled second-factor (TOTP)
+secret. They sit under two keys, each set in the backend's environment. This
 page explains how a stored value names its key, how the keys are configured, how to change a key
 and re-encrypt what is stored, and what to back up.
 
@@ -24,6 +25,7 @@ one upgrade.
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Secret settings, platform-wide and per sales channel | `settings.global_value`, `setting_values.value` | `settings reencrypt-secrets` |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Secret fields of credential configurations | `credential_configurations` | `credentials reencrypt-secrets` |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | The stored copy of each product feed's link token | `product_feeds` | `product_feeds reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | The e-mail address kept with the proof of an [anonymised customer's consent](../modules/customer_accounts.md#consent-proofs) | `customer_communication_consent_proofs.address_envelope` | `settings reencrypt-secrets` |
 | `MFA_SECRET_ENCRYPTION_KEY` | Every enrolled TOTP secret, administrators' and customers' alike | `mfa_enrolments.secret_ciphertext`, `secret_iv`, `secret_auth_tag` | `mfa reencrypt-secrets` |
 
 Secret settings are a kernel store (`packages/platform/src/kernel/settings/`); the `settings`
@@ -32,8 +34,9 @@ belong to the `mfa` module. The administrator screens of the
 `admin_users` module only report whether `MFA_SECRET_ENCRYPTION_KEY` is configured; they store no
 ciphertext of their own.
 
-Three modules share `SETTINGS_SECRET_ENCRYPTION_KEY`. Changing it means running all three of their
-commands, not only `settings reencrypt-secrets`.
+Four modules store values under `SETTINGS_SECRET_ENCRYPTION_KEY`, and three commands re-encrypt them:
+`settings reencrypt-secrets` also covers the values other modules register with it, today those of
+`customer_accounts`. Changing the key means running all three.
 
 ## How a stored value names its key {#key-id}
 
@@ -191,7 +194,7 @@ Any other argument is refused: `Unknown argument: <arg>. Accepted: --dry-run, --
 
 | Command | Declared by |
 | --- | --- |
-| `settings reencrypt-secrets` | The `settings` module; the body is `packages/platform/src/kernel/settings/secret-reencryption.ts` |
+| `settings reencrypt-secrets` | The `settings` module; the body is `packages/platform/src/kernel/settings/secret-reencryption.ts`, followed by every store registered in `secretReencryptionRegistry` |
 | `credentials reencrypt-secrets` | The `credentials` module |
 | `product_feeds reencrypt-secrets` | The `product_feeds` module |
 | `mfa reencrypt-secrets` | The `mfa` module |
@@ -223,7 +226,10 @@ same environment variables as the backend, so run it with the environment the ba
   boot backfill in `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts` does. An
   empty value is skipped and not counted. For secret settings, the platform-wide values are handled
   in one batch; `--batch-size` applies to the per-channel rows.
-- A feed with no stored token is skipped and not counted.
+- After the secret settings, `settings reencrypt-secrets` prints the same report for every other store it
+  covers. A store whose module is switched off is named and left as it is, and the command exits `1`: keep
+  the previous key until the module is on and the command has run again.
+- A feed with no stored token, and a proof kept without an address, are skipped and not counted.
 - Each batch is committed before the next one is loaded. There is no transaction around the whole
   run.
 
