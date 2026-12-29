@@ -374,6 +374,14 @@ export const assetQrCodeImageQuerySchema = z.object({
 export const checkAssetQrCodeRequestSchema = z.object({ channelId: uuidSchema }).strict();
 
 /**
+ * `GET /api/v1/storefront/asset-codes/:code`. It refuses nothing: any value but `0`, a repeated one
+ * included, counts the opening, and a scan never fails for its query.
+ */
+export const resolveAssetCodeQuerySchema = z.object({
+  count: z.string().optional().catch(undefined).describe('`0` asks where the code leads without counting an opening.'),
+});
+
+/**
  * What the shop answered when the server opened the code's address once:
  *
  * - `opens` — our own answer, leading to a file;

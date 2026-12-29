@@ -115,7 +115,7 @@ export async function registerTransactionalEmailsAdminRoutes(
   });
 
   // Issue #3776 — every block and template as a send would draw it, for the editor's preview.
-  app.get(`${base}/embeds`, { preHandler: requireAdmin(READ) }, async (request) => {
+  app.get(`${base}/embeds`, { preHandler: requireAdmin(READ), config: { request: { query: emailEmbedPreviewQuerySchema } } }, async (request) => {
     const q = emailEmbedPreviewQuerySchema.parse(request.query);
     return { data: await service.previewEmbeds(q) };
   });

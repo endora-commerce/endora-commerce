@@ -7843,8 +7843,8 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     run: { kind: 'tsx', path: 'scripts/check-route-requests.ts', args: [] },
     // **New** (issue #3432). Every backend source of the application and of each module, and the
     // route registrations read out of them.
-    files: 3774,
-    sites: 1512,
+    files: 3823,
+    sites: 1533,
     sources: ['manifest-index'],
   },
   'backend/scripts/check-text-budget.ts': {
