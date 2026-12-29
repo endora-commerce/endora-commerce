@@ -55,6 +55,16 @@ function editableLanguagesOf(detail: TransactionalEmailDetail | null, current: s
 }
 
 /**
+ * The languages a template saved from this canvas starts in: the e-mail's own, and the one on
+ * screen, under which the canvas is saved (issue #3776).
+ */
+function templateLanguagesOf(detail: TransactionalEmailDetail | null, current: string): string[] {
+  const own = detail?.languages ?? [];
+  const active = current || 'en-US';
+  return own.includes(active) ? [...own] : [...own, active];
+}
+
+/**
  * The editor of one transactional e-mail, in the shell every Page Builder
  * editor shares — and the one shape of it with **no settings panel**.
  *
@@ -310,12 +320,15 @@ export function EmailEditor(): React.ReactElement {
             readOnly={!canWrite}
             salesChannelId={channelId}
             previewLanguage={language || null}
+            fallbackLanguage={detail?.languages[0] ?? null}
             onSaveAsTemplate={async (meta, canvasData) => {
               await saveCanvasAsEmailTemplate({
                 ...meta,
                 data: canvasData,
                 salesChannelIds: channelId ? [channelId] : [],
-                languages: detail?.languages?.length ? detail.languages : [language || 'en-US'],
+                // Issue #3776 — named with the language being saved, which the e-mail may be
+                // written in but the template's channel need not offer.
+                languages: templateLanguagesOf(detail, language),
                 activeLanguage: language || null,
               });
             }}

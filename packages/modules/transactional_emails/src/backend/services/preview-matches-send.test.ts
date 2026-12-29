@@ -64,7 +64,7 @@ describe('the preview of an e-mail and its send', () => {
 describe('the embeds the admin preview draws', () => {
   it('are every block and template, picked as a send picks them', async () => {
     const { service, asked } = harness();
-    const embeds = await service.previewEmbeds({ salesChannelId: null, language: 'de-DE', fallbackLanguage: 'pl-PL' });
+    const embeds = await service.previewEmbeds({ language: 'de-DE', fallbackLanguage: 'pl-PL' });
     expect(asked).toEqual([{ salesChannelId: null, language: 'de-DE', fallbackLanguage: 'pl-PL' }]);
     expect(embeds).toEqual({ blocks: { footer: { content: body, language: 'pl-PL' } }, templates: {} });
   });

@@ -3,6 +3,8 @@ import {
   createEmailBlockRequestSchema,
   createEmailTemplateRequestSchema,
   emailBlockDetailSchema,
+  emailEmbedPreviewQuerySchema,
+  emailEmbedPreviewSchema,
   emailTemplateDetailSchema,
   emailVariableDescriptorSchema,
 } from '../src/transactional-emails.js';
@@ -61,5 +63,25 @@ describe('e-mail blocks and templates — the languages they may be written in',
     const parsed = schema.parse({ ...detail, editableLanguages: ['en-US', 'pl-PL', 'de-DE'] });
     expect(parsed.editableLanguages).toEqual(['en-US', 'pl-PL', 'de-DE']);
     expect(() => schema.parse(detail)).toThrow();
+  });
+});
+
+// Issue #3776 — the editor's preview asks for the embeds a send would draw, and is told the
+// language each is drawn in.
+describe('the embeds an e-mail preview draws', () => {
+  it('are asked for in a language, on an optional channel, with an optional safety net', () => {
+    expect(emailEmbedPreviewQuerySchema.parse({ language: 'de-DE' })).toEqual({ language: 'de-DE' });
+    expect(() => emailEmbedPreviewQuerySchema.parse({})).toThrow();
+    expect(() => emailEmbedPreviewQuerySchema.parse({ language: 'de-DE', salesChannelId: 'web' })).toThrow();
+  });
+
+  it('carry the language each is drawn in', () => {
+    const tree = { root: { props: {} }, content: [] };
+    const parsed = emailEmbedPreviewSchema.parse({
+      blocks: { footer: { content: tree, language: 'pl-PL' } },
+      templates: {},
+    });
+    expect(parsed.blocks['footer']?.language).toBe('pl-PL');
+    expect(() => emailEmbedPreviewSchema.parse({ blocks: { footer: { content: tree } }, templates: {} })).toThrow();
   });
 });

@@ -50,6 +50,31 @@ logika biznesowa podstawia w chwili wysyłki.
   `DELETE /api/v1/admin/transactional-emails/templates/:id` odpowiada
   `409 TRANSACTIONAL_EMAIL_SYSTEM_TEMPLATE` (`details`: `templateId`, `templateCode`), z komunikatem
   w języku operatora. Do zgłoszenia #638 obie były odpowiedzią `409 VALIDATION_FAILED`.
+
+  **Języki bloku lub szablonu.** Blok lub szablon pisze się w językach treści kanałów sprzedaży,
+  w których można go użyć, według tej samej zasady co e-mail: kanałów, z którymi jest powiązany,
+  albo wszystkich kanałów, gdy nie jest powiązany z żadnym; każdy język zostaje na liście, dopóki
+  jest włączony na ekranie Języki. Sam ekran Języki nie dodaje do listy żadnego języka. Nowy blok
+  lub szablon zaczyna w tych językach, najpierw w językach domyślnego kanału sklepu, a gdy kanały
+  nie oferują żadnego — w domyślnym języku platformy (domyślnym języku domyślnego kanału, a w jego
+  braku `en-US`). Integrator nadal może podać języki w `POST …/blocks` lub `POST …/templates`.
+  Odpowiedź ze szczegółami podaje języki, w których można go pisać, jako `editableLanguages`. Zapis
+  treści w nowym języku dodaje ten język, a języki, które blok lub szablon już ma, zostają; zapis
+  w języku, którego nie ma i w którym nie można go pisać, jest odrzucany z `422 VALIDATION_FAILED`,
+  tak jak w przypadku e-maila.
+
+  **Osadzony blok lub szablon w języku e-maila.** Osadzenie jest wyszukiwane w tej samej kolejności
+  co treść e-maila powyżej: język odbiorcy, potem angielski, potem pierwszy język e-maila. Gdy
+  w żadnym z nich nie ma treści, osadzenie jest pokazywane w swoim pierwszym języku, który ma treść,
+  więc blok napisany tylko po polsku nadal pojawia się w e-mailu niemieckim, po polsku. Moduł
+  zapisuje wtedy w logu jedno ostrzeżenie na wiadomość z kodami bloków i szablonów pokazanych we
+  własnym języku oraz osadzeń, których nie da się pokazać wcale, i z żądanym językiem; nie ma w nim
+  danych odbiorcy. Podgląd pokazuje osadzenia tak, jak renderuje je wysyłka: podgląd na serwerze
+  szuka ich w tym samym języku co wysyłka, a podgląd w edytorze e-maila rysuje to, co wybiera
+  `GET /api/v1/admin/transactional-emails/embeds` (parametr `language`, opcjonalnie
+  `salesChannelId` i `fallbackLanguage`). Nad obszarem roboczym edytor e-maila wymienia każdy blok
+  lub szablon pokazany w innym języku niż wybrany. Dostarczone domyślne nagłówek i stopka
+  przyjmują nowy język jak każdy inny blok; nie zawierają tekstu niemieckiego.
 - **Oznakowanie marki (Branding)** — logo w nagłówku, kolor wyróżniający oraz kody domyślnych bloków
   nagłówka i stopki, ustalane dla każdego zakresu przez moduł ustawień (`transactional_emails.*`).
   Ustalone logo jest dostępne w każdym e-mailu jako `{{var branding.logoUrl}}`.
@@ -80,7 +105,12 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   e-maila i szablonu e-maila tak samo otwierają się w języku administratora. Inaczej niż
   w edytorach CMS i bloga nie ma tu zwijanego panelu ustawień — te trzy pola mówią, która wiadomość
   jest w obszarze roboczym, albo są jej częścią, więc nigdy nie są ukrywane. Edytory bloku e-maila
-  i szablonu e-maila korzystają z tego samego układu z samym polem **Język**.
+  i szablonu e-maila korzystają z tego samego układu z samym polem **Język**. Ich lista **Język**
+  oferuje języki, w których można pisać blok lub szablon (zob. *Języki bloku lub szablonu* wyżej),
+  i każdy inny język, który już ma, nazwane w języku administratora. Język bez tekstu otwiera się
+  z pustym obszarem roboczym i informacją, że zapis go doda; tekst innego języka nigdy nie jest do
+  niego kopiowany. Zmiana języka przy niezapisanych zmianach najpierw pyta, tak jak opuszczenie
+  strony.
 - Paleta Puck bezpieczna dla e-maili z `@endora-commerce/email-components` (bez punktów przełamania
   CMS i bez responsywnego układania elementów jeden pod drugim). **Row** otwiera wybór układu kolumn
   (1–6 kolumn), tak jak w CMS; kolumny w chwili wysyłki tworzą stałą tabelę, a w obszarze roboczym —
