@@ -67,6 +67,7 @@ import {
   localizedTextToSave,
   useContentLanguageOffer,
   useUnsavedChangesGuard,
+  type UnsavedChangesAsk,
   type UnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { AppLanguageContext, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -82,7 +83,7 @@ import { ArchivedPill, ProductStatusPill } from '../components/ProductStatusPill
 import { ProductScopeBar } from '../components/ProductScopeBar.js';
 import { ProductEditorSaveAction } from '../components/ProductEditorSaveAction.js';
 import { DetailsTab, FormLayoutTabNotice, useProductContentFormController } from '../components/editor/DetailsTab.js';
-import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue } from '../components/editor/editor-context.js';
+import { EditorField, ProductEditorContextProvider, fieldDomId, type ProductEditorContextValue, type StockDrafts } from '../components/editor/editor-context.js';
 import {
   ProductContentFormProvider,
   changedSlotCount,
@@ -548,6 +549,31 @@ function ScopedProductEditor({
     [productId, setSearchParams, t, adminLanguage, announce, onScopeOpened],
   );
 
+  /**
+   * Issue #3558 — what is typed on the Inventory tab and not applied. Its rows write by themselves,
+   * so the one Save neither counts nor sends it; leaving the product asks about it. A scope switch
+   * keeps it.
+   */
+  const [stockDrafts, setStockDrafts] = useState<StockDrafts>(new Map());
+  /** The open question is about a scope switch, not about leaving. */
+  const askingScopeRef = useRef(false);
+  const askScopeSwitch = useCallback((action: () => void, ask: UnsavedChangesAsk): void => {
+    askingScopeRef.current = true;
+    confirmLeaveRef.current(
+      () => {
+        askingScopeRef.current = false;
+        action();
+      },
+      {
+        ...ask,
+        onStay: () => {
+          askingScopeRef.current = false;
+          ask.onStay?.();
+        },
+      },
+    );
+  }, []);
+
   /** The host's staged cells plus every participant's changes (FR-010, FR-030). */
   const hasUnsaved = useCallback((): boolean => stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current > 0, []);
 
@@ -581,7 +607,7 @@ function ScopedProductEditor({
     if (!skipGuardRef.current && loadedKeyRef.current !== null && hasUnsaved()) {
       const target = urlScope;
       const field = searchParams.get('field');
-      confirmLeaveRef.current(
+      askScopeSwitch(
         () => {
           skipGuardRef.current = false;
           void load(target, { field });
@@ -679,7 +705,7 @@ function ScopedProductEditor({
         return;
       }
       if (hasUnsaved()) {
-        confirmLeaveRef.current(() => go(next, note, field, tab), {
+        askScopeSwitch(() => go(next, note, field, tab), {
           message: plural('productEditor.guard.body', stateRef.current.staged.size + sessionRef.current.dirtyCount + slotCountRef.current),
         });
         return;
@@ -1046,9 +1072,22 @@ function ScopedProductEditor({
   // Back link included; the scope switches and the browser's Back / Forward between scopes ask
   // through `confirm`, each worded for the switch.
   const unsavedGuard = useUnsavedChangesGuard({
-    dirty: totalUnsaved > 0,
-    onSave: async (): Promise<boolean> => {
+    dirty: totalUnsaved + stockDrafts.size > 0,
+    onSave: totalUnsaved === 0 ? undefined : async (): Promise<boolean> => {
+      const leaving = !askingScopeRef.current;
+      askingScopeRef.current = false;
       const ok = await save();
+      if (ok && leaving && stockDrafts.size > 0) {
+        // Saved, but leaving would drop what is typed on the Inventory tab: show it instead.
+        setFormError({ kind: 'message', text: t('productEditor.guard.stockLeft') });
+        setSearchParams((prev) => {
+          const sp = new URLSearchParams(prev);
+          sp.set('tab', 'inventory');
+          return sp;
+        });
+        setTimeout(() => document.getElementById('product-save-error')?.focus(), 0);
+        return false;
+      }
       if (!ok) {
         // The summary focuses itself when it has something to say; else the form error.
         setTimeout(() => {
@@ -1062,8 +1101,11 @@ function ScopedProductEditor({
       sessionRef.current.discardAll();
       declaredRef.current.discardSlots();
     },
-    title: t('productEditor.guard.title', { scope: words(state.scope) }),
-    message: plural('productEditor.guard.bodyLeave', totalUnsaved),
+    title: totalUnsaved === 0 ? t('productEditor.guard.stockTitle') : t('productEditor.guard.title', { scope: words(state.scope) }),
+    message: [
+      ...(totalUnsaved > 0 ? [plural('productEditor.guard.bodyLeave', totalUnsaved)] : []),
+      ...(stockDrafts.size > 0 ? [plural('productEditor.guard.stock', stockDrafts.size)] : []),
+    ].join(' '),
   });
   confirmLeaveRef.current = unsavedGuard.confirm;
 
@@ -1364,8 +1406,10 @@ function ScopedProductEditor({
       afterCopy,
       reloadDiscarding: () => reloadDiscardingRef.current(),
       saveSession: session.handle,
+      stockDrafts,
+      setStockDrafts,
     }),
-    [productId, state, readOnly, scopeLabel, parentLabel, requestScope, refreshFamily, missingText, afterCopy, session.handle],
+    [productId, state, readOnly, scopeLabel, parentLabel, requestScope, refreshFamily, missingText, afterCopy, session.handle, stockDrafts],
   );
 
   const archivedAt = archivedOverride !== undefined ? archivedOverride : (data?.product.archivedAt ?? null);
@@ -1502,8 +1546,8 @@ function ScopedProductEditor({
       case 'inventory':
         return (
           // Issue #1488 (CAT-06): one card per tab, its sections inside it, a rule between them.
-          // Feature 180 (FR-025): the product-row settings save with the one Save; only the
-          // per-warehouse table applies immediately, and its section carries the badge.
+          // Feature 180 (FR-025): the product-row settings save with the one Save; the tables
+          // *Stock by warehouse* and *Stock by variant* apply immediately, and their sections carry the badge.
           <div className="space-y-(--section-gap)">
             {atGlobal ? null : globalOnlyNotice}
             {structuralReadOnly ? (
@@ -1894,7 +1938,7 @@ function ScopedProductEditor({
           >
             <p id="product-whole-confirm-body" className="text-sm">
               {t(wholeProductDialog === 'duplicate' ? 'productEditor.duplicateConfirm' : 'productEditor.deleteConfirm')}
-              {stagedCount > 0
+              {stagedCount + stockDrafts.size > 0
                 ? ` ${t(wholeProductDialog === 'duplicate' ? 'productEditor.duplicateUnsaved' : 'productEditor.deleteUnsaved')}`
                 : null}
             </p>

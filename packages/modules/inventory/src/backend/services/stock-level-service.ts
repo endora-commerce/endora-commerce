@@ -4,11 +4,11 @@ import type {
   CatalogCategoryRecord,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
-import type { ShareProductStockResponse } from '@endora-commerce/contracts';
+import type { ProductVariantLevelsResponse, ShareProductStockResponse, SplitProductStockResponse } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { makeAdjustStockLevelCommand, makeShareProductStockCommand } from '../commands/stock-level.commands.js';
+import { makeAdjustStockLevelCommand, makeShareProductStockCommand, makeSplitProductStockCommand } from '../commands/stock-level.commands.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 import type { VisibilityPredicate } from '@endora-commerce/contracts';
 import { NO_PRODUCT_PREDICATE, clauseSql, productClause } from './admin-product-visibility.js';
@@ -22,6 +22,7 @@ export interface InventoryAdjustedEvent {
   before: number;
   after: number;
 }
+import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse, DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { InventoryThreshold } from '../entities/inventory-threshold.entity.js';
 import {
@@ -33,7 +34,7 @@ import {
   resolveDisplayBand,
   type DisplayBand,
 } from './display-band-resolver.js';
-import { countedRows, perVariantProducts, withStableStockMode, type ProductStockMode } from './stock-scope.js';
+import { countedRows, perVariantProducts, productStockMode, withStableStockMode, type ProductStockMode } from './stock-scope.js';
 
 export interface PerWarehouseStockRow {
   warehouseId: string;
@@ -77,6 +78,7 @@ export interface SetOnHandInput {
   warehouseId: string;
   variantId?: string | null;
   onHand: number;
+  expectedStockMode?: ProductStockMode;
 }
 
 export interface SetOnHandResult {
@@ -528,6 +530,7 @@ export class StockLevelService {
           warehouseId: input.warehouseId,
           variantId: input.variantId ?? null,
           onHand: input.onHand,
+          ...(input.expectedStockMode ? { expectedStockMode: input.expectedStockMode } : {}),
         }),
       ),
     );
@@ -537,6 +540,52 @@ export class StockLevelService {
       productId: change.productId,
       warehouseId: change.warehouseId,
       variantId: change.variantId,
+    };
+  }
+
+  /** The variants of a product with the stock each has (issue #3558). `visible` is the caller's product predicate over `"x"."product_id"`. */
+  async listVariantLevels(
+    productId: string,
+    language: string,
+    visible: VisibilityPredicate = NO_PRODUCT_PREDICATE,
+  ): Promise<ProductVariantLevelsResponse['data']> {
+    const product = isUuidShape(productId) ? await this.catalogProducts.findById(productId, { liveOnly: true }) : null;
+    const em = this.emFactory();
+    const only = clauseSql(visible, 'and');
+    const seen =
+      product !== null &&
+      ((await em.execute(`select 1 from (select ?::uuid as product_id) x where true${only.sql}`, [product.id, ...only.params])) as unknown[]).length > 0;
+    if (!seen) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+
+    const variants = await this.catalogProducts.listVariantsByProductIds([product.id]);
+    const described = await this.catalogProducts.describeVariants(variants.map((variant) => variant.id), [language]);
+    const labelById = new Map(described.map((variant) => [variant.variantId, variant.labels[language]]));
+    const levels = await em.find(
+      StockLevel,
+      { productId: product.id, variantId: { $in: variants.map((variant) => variant.id) } },
+      { orderBy: { warehouseId: 'asc' } },
+    );
+    const byVariant = new Map<string, StockLevel[]>();
+    for (const level of levels) byVariant.set(level.variantId!, [...(byVariant.get(level.variantId!) ?? []), level]);
+    const stockMode = await productStockMode(em, product.id);
+    const movable =
+      stockMode === 'per_variant'
+        ? []
+        : ((await em.execute(
+            `select sum(a.quantity)::int as n from stock_allocations a join stock_levels sl on sl.id = a.stock_level_id
+              where sl.product_id = ? and sl.variant_id is null and a.variant_id is not null and a.released_at is null`,
+            [product.id],
+          )) as Array<{ n: number | null }>);
+    return {
+      productId: product.id,
+      stockMode,
+      variants: variants.map((variant) => ({
+        variantId: variant.id,
+        sku: variant.sku,
+        label: labelById.get(variant.id) ?? variant.sku,
+        levels: (byVariant.get(variant.id) ?? []).map(({ warehouseId, onHand, reserved }) => ({ warehouseId, onHand, reserved })),
+      })),
+      movableReserved: Number(movable[0]?.n ?? 0),
     };
   }
 
@@ -551,6 +600,31 @@ export class StockLevelService {
       makeShareProductStockCommand({ productId: product.id, productSku: product.sku, levels }),
     );
     return { productId: product.id, stockMode: 'shared', changed, zeroedWarehouses };
+  }
+
+  /** Gives each variant of a product its own stock, all quantities at once (issue #3558). */
+  async splitProductStock(
+    productId: string,
+    levels: ReadonlyArray<{ variantId: string; warehouseId: string; onHand: number }>,
+  ): Promise<SplitProductStockResponse['data']> {
+    const product = isUuidShape(productId) ? await this.catalogProducts.findById(productId, { liveOnly: true }) : null;
+    if (!product) throw new HttpError(404, 'PRODUCT_NOT_FOUND', 'Product not found');
+    const variantsNow = () => this.catalogProducts.listVariantsByProductIds([product.id]);
+    const variants = await variantsNow();
+    const named = new Set(levels.map((level) => level.variantId.toLowerCase()));
+    if (variants.some((variant) => !named.has(variant.id))) {
+      throw new HttpError(422, 'VALIDATION_FAILED', 'Give a quantity for every variant of the product; some are missing.');
+    }
+    if (named.size > variants.length) throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
+    const { zeroedWarehouses } = await this.commandBus.run(
+      makeSplitProductStockCommand({
+        productId: product.id,
+        productSku: product.sku,
+        levels,
+        variantIds: async () => (await variantsNow()).map((variant) => variant.id),
+      }),
+    );
+    return { productId: product.id, stockMode: 'per_variant', zeroedWarehouses };
   }
 
   /**

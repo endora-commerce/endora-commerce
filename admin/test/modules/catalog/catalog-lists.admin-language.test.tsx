@@ -138,6 +138,8 @@ describe('AttachmentsSection — admin language (#2602)', () => {
       afterCopy: vi.fn(),
       reloadDiscarding: vi.fn(),
       saveSession: {} as never,
+      stockDrafts: new Map(),
+      setStockDrafts: vi.fn(),
     };
 
     renderInGerman(

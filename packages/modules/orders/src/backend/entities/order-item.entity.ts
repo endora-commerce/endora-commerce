@@ -63,8 +63,14 @@ export class OrderItem {
   @Property({ type: 'uuid', nullable: true })
   variantId?: string | null;
 
+  /**
+   * Issue #3558 — the variant's own SKU and its label as they stood at placement, written once:
+   * `label` in the language the order was placed in, `labels` in every language of its channel, by
+   * language tag. `productSnapshot.sku` stays the product's. `null` on a line without a variant,
+   * and on a line placed before the two were recorded.
+   */
   @Property({ type: 'json', nullable: true })
-  variantSnapshot?: { sku: string; label: string } | null;
+  variantSnapshot?: { sku: string; label: string; labels?: Record<string, string> } | null;
 
   /**
    * Feature 043 — set when the line was ordered as a packaging unit. The unit
