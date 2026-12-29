@@ -359,6 +359,7 @@ export * from './custom-fields.js';
 export * from './credentials.js';
 export * from './invoice-ledger.js';
 export * from './product-feeds.js';
+export * from './rule-values.js';
 export * from './pim-connector.js';
 export * from './erp-connector.js';
 export { canonicalisePimFieldPath, isValidPimFieldPath } from './pim-field-path.js';

@@ -94,7 +94,9 @@ fails its run naming each one, rather than publishing a file with holes.
 ### Narrowing a feed to part of the catalogue
 
 The **Criteria** region on the Settings tab is the same rule builder promotions use. An empty rule means "every eligible product of this channel". A category criterion includes
-the whole subtree.
+the whole subtree. An amount takes a comma or a dot as its decimal sign, *between* has two fields, and
+a list is separated with semicolons; when you leave a field, the line below it says how the value was
+read. A feed uses only the first value of *is*, *is not*, *contains* and *starts with*, so these take one.
 
 The panel shows a **live match count** as you edit. That number is computed from the same prices and
 the same channel scoping the next run will use, so it is the number of items the run will consider —
@@ -681,6 +683,12 @@ the field, and the operator reads it in their own language:
 All three were `400 VALIDATION_FAILED` with an English `field: message` text until issue #631. The
 module declares these three codes itself. Its older `PRODUCT_FEED_*` codes are declared by
 `catalog`.
+
+Selection criteria whose values do not fit their operator are answered
+`400 PRODUCT_FEED_RULE_VALUES_INVALID` on the same two routes. `details` carries
+`field: "selectionRule"`, `code` (`too_many_values`, `two_values_needed` or `not_a_number`),
+`ruleField` and `op`. A `PATCH` that sends back the criteria a feed already holds, unchanged, is
+accepted.
 
 A schedule that can never run (see [Scheduling](#scheduling)) is answered
 `400 PRODUCT_FEED_SCHEDULE_INVALID` on `POST /api/v1/admin/product-feeds` and `PATCH …/:id`. The
