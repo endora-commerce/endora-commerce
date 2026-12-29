@@ -15,7 +15,9 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { CHECKOUT_ERRORS, refusalChangedCart } from '../../../../lib/commerce-errors';
+import { refusalChangedCart } from '../../../../lib/commerce-errors';
+import { checkoutSections } from '../../../../lib/checkout/sections/compose';
+import { placementErrors } from '../../../../lib/checkout/sections/host';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
 import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
@@ -83,7 +85,9 @@ export default async function CheckoutFailurePage({
         : null;
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
-      : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
+      : (couponText ??
+        // Issue #2681 — a checkout section words its own module's refusal codes.
+        urlErrorText(placementErrors(checkoutSections()), fallbackReason, { ...figures, currency }, locale));
     return (
       <FailurePanel
         reason={text}

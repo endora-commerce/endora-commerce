@@ -263,6 +263,8 @@ export interface DeclaredFormController {
   /** Map a refused save onto the fields. `false` when the error is not one the form can place. */
   applyError(error: unknown): boolean;
   clearErrors(): void;
+  /** Clears the errors of these field keys or slot wire keys only — a host that wrote them itself. */
+  clearErrorsOf(keys: readonly string[]): void;
   /**
    * Drops every staged slot value and its error, so the slots show the host
    * read's values again — the host's Discard, or a context switch whose guard
@@ -857,6 +859,10 @@ export function useDeclaredForm<F extends AdminFormDeclaration>(options: UseDecl
     check,
     applyError,
     clearErrors: () => setErrors({}),
+    clearErrorsOf: (keys: readonly string[]) => {
+      const drop = new Set(keys);
+      setErrors((current) => (Object.keys(current).some((key) => drop.has(key)) ? Object.fromEntries(Object.entries(current).filter(([key]) => !drop.has(key))) : current));
+    },
     discardSlots: () => {
       setStaged({});
       const wires = new Set(formSlots.map(wireOf));

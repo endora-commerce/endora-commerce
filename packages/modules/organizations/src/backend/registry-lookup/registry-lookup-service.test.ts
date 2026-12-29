@@ -327,3 +327,44 @@ describe('Polish sources, per mode (FR-003, FR-003a, FR-026a, FR-026b)', () => {
     expect(t.gus.calls).toHaveLength(1);
   });
 });
+
+describe('an operator lookup draws on a capped share of the budgets (admin New organization form)', () => {
+  const adminKey = (provider: RegistryProvider): string =>
+    `${REGISTRY_LOOKUP_REDIS_PREFIX}budget-admin:${provider}:${budgetWindow(provider, Date.now()).id}`;
+
+  it('counts an operator lookup against its own share and the whole budget', async () => {
+    const t = setup({ mode: 'mf', credential: null });
+    expect(await t.service.lookup({ taxId: NIP, country: 'PL' }, { origin: 'admin' })).toMatchObject({ status: 'found', source: 'mf' });
+    expect(t.values.get(adminKey('mf_pl'))).toBe('1');
+    expect(t.budgetIncrs('mf_pl')).toBe(1);
+  });
+
+  it('answers unavailable once the share is spent, uncached, and registrations keep the rest', async () => {
+    const t = setup({ mode: 'mf', credential: null });
+    // A third of the White List's 60 a day.
+    t.values.set(adminKey('mf_pl'), '20');
+
+    expect(await t.service.lookup({ taxId: NIP, country: 'PL' }, { origin: 'admin' })).toMatchObject({ status: 'unavailable', company: null });
+    expect(t.mf.calls).toHaveLength(0);
+
+    // The registration that follows is neither refused nor served the operator's refusal from cache.
+    expect(await t.service.lookup({ taxId: NIP, country: 'PL' })).toMatchObject({ status: 'found', source: 'mf' });
+    expect(t.mf.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['GUS found, the White List share spent ⇒ found with VAT status unknown', 'mf_pl', 'found'],
+    ['the White List not found, the GUS share spent ⇒ not_found', 'gus_pl', 'not_found'],
+  ] as const)('gus_mf: %s, not cached, so a registration asks again', async (_case, spent, status) => {
+    const t = setup({ mode: 'gus_mf' });
+    if (status === 'not_found') t.mf.behaviour = 'not_found';
+    t.values.set(adminKey(spent), '100');
+
+    expect(await t.service.lookup({ taxId: NIP, country: 'PL' }, { origin: 'admin' })).toMatchObject({ status });
+    const spentClient = spent === 'mf_pl' ? t.mf : t.gus;
+    expect(spentClient.calls).toHaveLength(0);
+
+    await t.service.lookup({ taxId: NIP, country: 'PL' });
+    expect(spentClient.calls).toHaveLength(1);
+  });
+});
