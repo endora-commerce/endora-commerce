@@ -23,7 +23,7 @@ describe('isAlreadyGone', () => {
   });
 });
 
-/** Issue #905 (owner ruling of 2026-12-29) — the comment sent with a withdrawal is erased like the other free text. */
+/** Issue #905 — the comment sent with a withdrawal is erased like the other free text. */
 describe('what the erasure of an account names', () => {
   it('names the comment sent with a withdrawal', () => {
     expect(ERASED_FIELDS).toContain('withdrawalComment');

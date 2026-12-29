@@ -9,9 +9,18 @@ import { format } from '../../../../lib/i18n/format';
 import { getPaidOrder } from '../../../../lib/api/related-payers';
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { PaidOrderDetailView } from '../../../../components/account/PaidOrders';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed: an authenticated surface (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const [session, { ctx }] = await Promise.all([getSessionCookie(), getServerContext()]);
+    const order = session ? await getPaidOrder(session, ctx, id) : null;
+    return order ? ['account.paidOrders.heading.detail', { number: order.businessId }] : null;
+  }, 'account.paidOrders.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /**
  * `specs/182-related-payers/` FR-071 — one order billed to this Organization, read-only, with

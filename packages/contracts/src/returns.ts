@@ -226,6 +226,8 @@ export const returnCaseItemSchema = z.object({
   productName: z.string(),
   quantity: z.number().int().positive(),
   reasonId: uuidSchema.nullable(),
+  /** Issue #3800 — the reason in the buyer's language, one switched off since included. The buyer's view only. */
+  reasonLabel: z.string().optional(),
   description: z.string().nullable(),
   inspectionOutcome: inspectionOutcomeSchema.nullable(),
   defaultRefundAmount: z.number().finite(),
@@ -277,7 +279,32 @@ export const returnCaseSummarySchema = z.object({
   orderId: uuidSchema.nullable(),
   statusCode: returnStatusCodeSchema,
   statusLabel: z.string(),
+  /** What the settlement refunded or credited. 0 until `resolutionType` is set, and then not an amount to show. */
   totalRefundAmount: z.number().finite(),
+  /** Issue #3800 — how the case was settled; `null` until it is. Optional on the wire, so an older producer still parses. */
+  resolutionType: resolutionTypeSchema.nullable().optional(),
+  /**
+   * Issue #3800 — on an open case that is not settled: what its lines, and the order's delivery and surcharge,
+   * are expected to refund. Absent when that is nothing. The settlement decides the amount.
+   */
+  expectedRefundAmount: z.number().finite().positive().optional(),
+  /**
+   * Issue #905 — on an open withdrawal of a consumer that is not settled: the shop has received nothing for
+   * the order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
+   */
+  nothingOwed: z.literal(true).optional(),
+  /**
+   * Issue #905 — on a settled case, when part or all of `totalRefundAmount` was not given back but
+   * lowered what the customer has to pay for the order (`amount_due`) or their debt on a credit
+   * limit (`debt`). `givenBack` is the rest: paid out, or a credit; `0` when nothing was.
+   */
+  refundLowered: z
+    .object({
+      amount: z.number().finite().positive(),
+      what: z.enum(['amount_due', 'debt']),
+      givenBack: z.number().finite().nonnegative(),
+    })
+    .optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema,
   /**
@@ -551,6 +578,11 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   goodsStatement: z
     .object({ at: isoDateTimeSchema, notExpected: z.boolean(), reason: z.string(), by: z.string().nullable() })
     .nullable(),
+  /**
+   * The shop has received no money for the order, so `state` is `null` and no deadline runs. Money
+   * that arrives later brings it back, with the same `dueAt`.
+   */
+  nothingOwed: z.literal(true).optional(),
   /** An operator took the case out of the deadline. `by` is `null` for an administrator who no longer exists. */
   // `reason` is empty once the customer's personal data was erased.
   excluded: z.object({ at: isoDateTimeSchema, reason: z.string(), by: z.string().nullable() }).nullable(),
@@ -622,7 +654,7 @@ export const withdrawalAcknowledgementFailureSchema = z.enum([
 export type WithdrawalAcknowledgementFailure = z.infer<typeof withdrawalAcknowledgementFailureSchema>;
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — how the acknowledgement of a statement went, as far as
+ * Issue #905 — how the acknowledgement of a statement went, as far as
  * the platform knows: how many passes of the retry failed, when it was last tried, by the retry or
  * an operator, and why it did not go out then. `hasAddress` is whether there is an address to send
  * it to; `addressErased`, that the customer's personal data took it away. The operator's view only.
@@ -668,8 +700,8 @@ export const withdrawalStatementSchema = z.object({
 export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
 
 /**
- * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue #905, owner ruling of
- * 2026-12-29) — the operator's *Send the confirmation again*: whether it went out now, and why not.
+ * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue
+ * #905) — the operator's *Send the confirmation again*: whether it went out now, and why not.
  * One already sent answers `sent: true` and is not sent again.
  */
 export const withdrawalAcknowledgementSendResultSchema = z.object({
@@ -750,6 +782,8 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   consumerWithdrawal: z.boolean().nullable(),
   /** Issue #3722 — set when an operator marked the return as a consumer's withdrawal. The operator's view only. */
   withdrawalMark: consumerWithdrawalMarkSchema.optional(),
+  /** Issue #905 — the IANA zone the shop counts this case's periods in, to show its dates in. Admin view only. */
+  timeZone: z.string().optional(),
   /**
    * Issue #2787 — the operator marked the case *Parcel refused — never
    * delivered*: a return whose goods never reached the buyer. Settable until
@@ -795,6 +829,13 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * case is not authorized — and on the buyer's view, which names no operator.
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /**
+   * Issue #3791 — who filed the case and for which organization, within the reader's reach. `null`
+   * for a guest, an erased account and one the reader may not see. The operator's view only.
+   */
+  customer: z.object({ id: uuidSchema, name: z.string() }).nullable().optional(),
+  /** `hasPage`: whether the admin still has a page for it; a deleted organization has none. */
+  organization: z.object({ id: uuidSchema, name: z.string(), hasPage: z.boolean() }).nullable().optional(),
   // --- 180 phase B (contracts/admin-api.md §B2) ---
   /** The purchase as the customer stated it; `null` on order cases. */
   purchase: z.object({ proofNumber: z.string().nullable(), date: calendarDateSchema }).nullable(),
@@ -896,6 +937,8 @@ export const withdrawalAvailabilitySchema = z.object({
   periodStartsAt: isoDateTimeSchema.nullable(),
   /** The end of the statutory 14 days; `null` while they have not started. */
   periodEndsAt: isoDateTimeSchema.nullable(),
+  /** The end of the shop's own longer return period; `null` while it has not started, or when it is no longer than the statutory one. */
+  shopPeriodEndsAt: isoDateTimeSchema.nullable(),
   /** The last instant a withdrawal is accepted: the longer free-return window and the grace included. */
   availableUntil: isoDateTimeSchema.nullable(),
   /** The IANA zone the period is counted in: the dates above, and the receipt, are shown in it. */
@@ -904,7 +947,14 @@ export const withdrawalAvailabilitySchema = z.object({
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
-  lines: z.array(returnableLineSchema),
+  lines: z.array(
+    returnableLineSchema.extend({
+      /** Units in a complaint that is not settled yet: the shop has to be asked about them. */
+      underComplaintQty: z.number().int().positive().optional(),
+      /** Units whose whole price a complaint already gave back. */
+      refundedQty: z.number().int().positive().optional(),
+    }),
+  ),
   /** What the account already withdrew from, the newest first; a cancelled one too. */
   sent: z.array(sentWithdrawalSchema).optional(),
 });
@@ -1406,6 +1456,8 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   correctionToIssue: z.literal(true).optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
   reimbursement: returnReimbursementSchema.optional(),
+  /** The IANA zone `reimbursement.dueAt` is counted and shown in; present exactly when `reimbursement` is. */
+  timeZone: z.string().optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
 
@@ -1640,6 +1692,11 @@ export const settlementPrefillSchema = z.object({
    * (`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED`).
    */
   resolutionOptions: z.array(resolutionTypeSchema),
+  /**
+   * Issue #905 — on an open complaint about the last products of an order the consumer has otherwise
+   * withdrawn from: what they paid for delivery and the surcharge. A complaint gives back neither.
+   */
+  chargesNotReturned: z.object({ delivery: z.number().finite(), surcharge: z.number().finite() }).optional(),
   /** The resolution the form starts on (issue #905): `refund`. */
   defaultResolution: resolutionTypeSchema,
   /**
@@ -1667,6 +1724,11 @@ export const settlementPrefillSchema = z.object({
       productName: z.string(),
       quantity: z.number().int().positive(),
       defaultRefundAmount: z.number().finite(),
+      /**
+       * Issue #905 — the most that may be approved, where it is more than the default: a consumer
+       * withdraws from units whose price was reduced, and the default leaves the reduction out.
+       */
+      maxRefundAmount: z.number().finite().optional(),
       approvedRefundAmount: z.number().finite(),
       /**
        * Issue #921 — on an open return: the complaints of the same order line that
@@ -2325,6 +2387,11 @@ export interface OrderReturnRefund {
    */
   amountDueLowered?: string;
   /**
+   * Issue #3764 — the part of `amount` that lowered what was still owed for the order on a credit
+   * limit, and so was never received or given back. A two-place decimal string. Absent: none.
+   */
+  creditDebtLowered?: string;
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2355,10 +2422,10 @@ export interface OrderReturnRefund {
  * gateway. A gateway order's money refund is already on its payment, and one
  * still waiting for a person has not happened. The invoice and the figures of
  * the *refunded* mark (issue #2904) count the same refunds by this one rule.
- * One that only lowered the amount to pay gave nothing back (issue #3757).
+ * What only lowered the amount to pay or a debt was never given back (issues #3757, #3764).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
@@ -2366,22 +2433,31 @@ export function refundsOutsidePayments(
       .filter(
         (refund) =>
           refund.settlementState === 'issued' &&
-          refund.amountDueLowered === undefined &&
           (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
-      .map((refund) => refund.amount),
+      .map(amountGivenBack),
   );
 }
 
+/** What a settled return lowered instead of giving it back: the amount to pay (issue #3757) or a debt on a credit limit (issue #3764). */
+export function amountLowered(refund: Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneySum([refund.amountDueLowered ?? '0.00', refund.creditDebtLowered ?? '0.00']);
+}
+
+/** The rest of {@link amountLowered}: what is paid out, or raises a credit limit. */
+export function amountGivenBack(refund: Pick<OrderReturnRefund, 'amount' | 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneyDifference(refund.amount, amountLowered(refund));
+}
+
 /**
- * Issue #3757 — an order's total less what its settled returns lowered the amount to pay by, never
- * below 0. An order marked as paid with no captured payment received this much.
+ * Issue #3757 — an order's total less what its settled returns lowered the amount to pay or its debt by,
+ * never below 0. An order marked as paid with no captured payment received this much.
  */
 export function totalLessLowered(
   total: string | number,
-  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>[],
 ): string {
-  const left = moneyDifference(total, moneySum(refunds.map((refund) => refund.amountDueLowered ?? '0.00')));
+  const left = moneyDifference(total, moneySum(refunds.map(amountLowered)));
   return compareDecimals(left, 0) > 0 ? left : '0.00';
 }
 

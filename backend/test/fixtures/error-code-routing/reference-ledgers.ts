@@ -1484,6 +1484,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
+  PRODUCT_FEED_RULE_VALUES_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3808 for a selection condition whose values do not fit its operator: more ' +
+      'than the one a feed reads, other than two for *between*, or a price that is no number ' +
+      '(`details.code`). Raised by `product-feed.service.ts`.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
@@ -3593,6 +3600,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'is not flagged usable in promotion rules — configuration the operator can change, so a ' +
       'refusal; an attribute that names nothing stays `VALIDATION_FAILED`.',
   },
+  PROMOTION_RULE_VALUES_INVALID: {
+    to: 'promotions',
+    reason:
+      'Minted by issue #3808 for a condition whose values do not fit its operator: more than the ' +
+      'one the engine reads, other than two for *between*, or a cart total that is no number ' +
+      '(`details.code`). Raised by the module\'s promotion and named-rule Commands.',
+  },
   NEWSLETTER_AUTOMATION_ACTIVE: {
     to: 'newsletter',
     reason:
@@ -3845,6 +3859,18 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by `specs/219-erp-stock-sync/` for a stock synchronisation id no session holds (404). ' +
       'The noun is the stock synchronisation, which `inventory` owns and raises.',
+  },
+  STOCK_MODE_CHANGED: {
+    to: 'inventory',
+    reason:
+      'Minted by issue #3558 for a quantity or a split written by a caller who saw the product count ' +
+      'its stock another way (409, `details.stockMode`). The noun is the stock, which `inventory` owns and raises.',
+  },
+  STOCK_VARIANTS_CHANGED: {
+    to: 'inventory',
+    reason:
+      'Minted by issue #3558 for a split of the stock among variants that are no longer the ones the ' +
+      'product has (409). The noun is the stock being split, which `inventory` owns and raises.',
   },
   STOCK_SYNC_NOT_OPEN: {
     to: 'inventory',

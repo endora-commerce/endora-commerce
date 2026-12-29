@@ -147,6 +147,8 @@ export const manifest = defineModuleManifest({
     { code: 'PROMOTION_RULE_NAME_TAKEN' },
     { code: 'PROMOTION_RULE_IN_USE' },
     { code: 'PROMOTION_ATTRIBUTE_NOT_ELIGIBLE' },
+    // Issue #3808 — every raise carries the `RuleValueProblemCode` as its token.
+    { code: 'PROMOTION_RULE_VALUES_INVALID', tokens: ['too_many_values', 'two_values_needed', 'not_a_number'] },
   ],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },

@@ -443,7 +443,8 @@ Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano c
 Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
 może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
 
-- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile otrzymano: pobrane płatności albo, gdy opłacenie zapisała osoba, wartość zamówienia
+  pomniejszona o to, co zwroty odjęły od kwoty do zapłaty albo od długu w limicie kredytowym;
 - ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
   przelew potwierdzono; każdy zwrot liczy się raz;
 - ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
@@ -586,6 +587,28 @@ angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_s
 `catalogue`, `buyer` albo `sale`, czyli krok wyceny w cennikach (albo uzgodnienie z oferty), który
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.
+
+### Wariant pozycji {#line-variant}
+
+Pozycja produktu sprzedawanego w wariantach mówi, który wariant zamówiono:
+
+| Pole | Co zawiera |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | Dane produktu, jak dotychczas |
+| `variantId` | Zamówiony wariant |
+| `variantSnapshot` | `{ sku, label }`, które wariant miał przy złożeniu zamówienia, na przykład `Kolor: Czerwony · Rozmiar: M`; `null` dla produktu bez wariantów i w zamówieniu złożonym, zanim wariant był zapisywany |
+| `variantCurrent` | Tylko w odpowiedzi ze szczegółami jednego zamówienia i tylko w pozycji, która wskazuje wariant, ale go nie zapisała: `{ sku, label }`, które wariant ma **dzisiaj**, albo `null`, gdy go usunięto. W zamówieniu nic się nie zapisuje |
+
+Etykieta wymienia atrybuty wariantu w kolejności z zestawu atrybutów produktu, z nazwami ich opcji.
+Jest zachowana w każdym języku kanału zamówienia, a `variantSnapshot.label` jest w języku
+zamówienia. Późniejsza zmiana nazwy albo usunięcie wariantu jej nie zmienia.
+
+Ekrany zamówienia w sklepie i w panelu pokazują etykietę i SKU wariantu; w starszym zamówieniu
+pokazują obecne i mówią o tym. W e-mailu z potwierdzeniem zamówienia nazwa każdej pozycji kończy się
+etykietą, a jej SKU jest SKU wariantu; własny szablon może podać je osobno jako `productName`,
+`productSku` i `variantLabel` każdego elementu `order.items`. Faktura i zwrot nazywają pozycję tak
+samo. Zdarzenia
+i webhooki `order.*` nie zawierają pozycji, przesyłka także nie.
 
 ## Emitowane zdarzenia
 

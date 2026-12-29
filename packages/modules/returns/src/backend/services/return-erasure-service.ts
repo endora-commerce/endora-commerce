@@ -304,7 +304,7 @@ export function eraseReturnPersonalDataCommand(
 }
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — the comment a consumer sent with the withdrawal function
+ * Issue #905 — the comment a consumer sent with the withdrawal function
  * is free text of theirs, so it goes with the name and the address. It is stored as the case's first
  * comment, written by the account in the Command that wrote the statement, before the statement: the
  * account's comments on the case up to the statement's own creation. Later replies, and the comment of

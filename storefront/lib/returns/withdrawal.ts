@@ -234,3 +234,12 @@ export function withdrawalDate(iso: string, locale: string, timeZone: string, wi
 export function isPastStatutoryPeriod(availability: Pick<WithdrawalAvailability, 'periodEndsAt'>, now = new Date()): boolean {
   return availability.periodEndsAt !== null && now.getTime() > Date.parse(availability.periodEndsAt);
 }
+
+/** The end of the shop's own, longer return period while it runs after the statutory one; nobody is late in it. */
+export function runningShopPeriod(
+  availability: Pick<WithdrawalAvailability, 'periodEndsAt' | 'shopPeriodEndsAt'>,
+  now = new Date(),
+): string | null {
+  const endsAt = availability.shopPeriodEndsAt;
+  return endsAt && isPastStatutoryPeriod(availability, now) && now.getTime() <= Date.parse(endsAt) ? endsAt : null;
+}

@@ -167,7 +167,7 @@ describe('the admin bell for a guest’s case', () => {
   });
 });
 
-/** Issue #905 (owner ruling of 2026-12-29) — a refund account number the hourly pass could not clear. */
+/** Issue #905 — a refund account number the hourly pass could not clear. */
 describe('the admin bell for an account number not cleared', () => {
   it('tells the returns readers, with the case and never the number, in the returns scope', async () => {
     const { bell, recorded } = harness();

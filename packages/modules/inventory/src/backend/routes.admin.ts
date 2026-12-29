@@ -9,6 +9,7 @@ import {
   setProductWarehouseLowStockThresholdsRequestSchema,
   setStockLevelRequestSchema,
   shareProductStockRequestSchema,
+  splitProductStockRequestSchema,
   updateWarehouseRequestSchema,
   type CatalogProductReadPort,
   type VisibilityPredicate,
@@ -174,12 +175,28 @@ export async function registerInventoryAdminRoutes(
           warehouseId: body.warehouseId,
           ...(body.variantId ? { variantId: body.variantId } : {}),
           onHand: body.onHand,
+          ...(body.expectedStockMode ? { expectedStockMode: body.expectedStockMode } : {}),
         },
       );
       return { data };
     },
   );
 
+  // Issue #3558 — the stock of each variant, for the product's *Inventory* tab.
+  app.get<{ Params: { productId: string } }>(
+    '/api/v1/admin/inventory/products/:productId/variant-levels',
+    { preHandler: requireAdmin('inventory:read') },
+    async (request) => ({
+      data: await stockLevelService.listVariantLevels(
+        request.params.productId,
+        await request.responseLanguage(),
+        await visibleOf(request, '"x"."product_id"'),
+      ),
+    }),
+  );
+
+  // The two writes below and `PUT …/levels` are addressed by product id and not narrowed to the
+  // products the administrator may see (spec 202, FR-038); no refusal names a variant either.
   // Issue #3558 — the product's own stock serves all its variants again, with the quantities given
   // here. The variants' quantities are set to 0; the audit entry keeps them.
   app.post<{ Params: { productId: string } }>(
@@ -188,6 +205,16 @@ export async function registerInventoryAdminRoutes(
     async (request) => {
       const { levels } = shareProductStockRequestSchema.parse(request.body);
       return { data: await stockLevelService.shareProductStock(request.params.productId, levels) };
+    },
+  );
+
+  // Issue #3558 — each variant gets its own stock, with the quantities of all of them given here.
+  app.post<{ Params: { productId: string } }>(
+    '/api/v1/admin/inventory/products/:productId/split-stock',
+    { preHandler: requireAdmin('inventory:write'), schema: { body: splitProductStockRequestSchema } },
+    async (request) => {
+      const { levels } = splitProductStockRequestSchema.parse(request.body);
+      return { data: await stockLevelService.splitProductStock(request.params.productId, levels) };
     },
   );
 

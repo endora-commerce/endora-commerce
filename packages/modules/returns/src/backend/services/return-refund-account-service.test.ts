@@ -6,7 +6,7 @@ import type { BellOutcome } from './notifications/admin-bell.js';
 import { ReturnRefundAccountService } from './return-refund-account-service.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — an account number the hourly pass could not clear after
+ * Issue #905 — an account number the hourly pass could not clear after
  * its 30 days is told to the administrators through the bell, not only the log, and once per case:
  * not at every pass that fails again.
  */

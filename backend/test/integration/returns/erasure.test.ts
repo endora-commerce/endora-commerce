@@ -74,6 +74,10 @@ describe('returns — erasing a customer’s personal data', () => {
         withdrawalReceivedNote: "Ewa's e-mail",
         reimbursementExcludedAt: STATED_AT,
         reimbursementExcludedReason: 'Ewa runs a shop',
+        goodsNotExpected: true,
+        goodsStatedAt: STATED_AT,
+        goodsStatedByAdminUserId: STATED_BY,
+        goodsNotExpectedReason: 'Ewa kept the parcel',
         reimbursementExcludedByAdminUserId: STATED_BY,
         alternativeConsentResolution: 'credit',
         alternativeConsentAt: STATED_AT,
@@ -93,11 +97,13 @@ describe('returns — erasing a customer’s personal data', () => {
     expect(rc.returnAddress ?? null).toBeNull();
     expect(rc.personalDataErasedAt).toBeInstanceOf(Date);
     // Issue #905 — what the operator wrote goes; when, who and what was agreed stay.
-    for (const note of [rc.withdrawalReceivedNote, rc.reimbursementExcludedReason, rc.alternativeConsentNote]) expect(note ?? null).toBeNull();
+    for (const note of [rc.withdrawalReceivedNote, rc.reimbursementExcludedReason, rc.goodsNotExpectedReason, rc.alternativeConsentNote]) expect(note ?? null).toBeNull();
     expect(rc).toMatchObject({
       withdrawalReceivedAt: STATED_AT,
       reimbursementExcludedAt: STATED_AT,
       reimbursementExcludedByAdminUserId: STATED_BY,
+      goodsStatedAt: STATED_AT,
+      goodsStatedByAdminUserId: STATED_BY,
       alternativeConsentResolution: 'credit',
       alternativeConsentAt: STATED_AT,
       alternativeConsentByAdminUserId: STATED_BY,

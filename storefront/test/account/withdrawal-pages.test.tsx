@@ -39,6 +39,7 @@ const AVAILABLE: WithdrawalAvailability = {
   available: true,
   periodStartsAt: '2999-01-01T00:00:00.000Z',
   periodEndsAt: '2999-01-15T22:59:59.999Z',
+  shopPeriodEndsAt: null,
   availableUntil: '2999-01-22T22:59:59.999Z',
   timeZone: 'Europe/Warsaw',
   prefill: { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-7' },
@@ -72,7 +73,7 @@ describe('the form', () => {
   it('starts with what the shop knows, the whole order, and says until when', async () => {
     const html = await form();
     expect(html).toContain('ZAM-7');
-    expect(html).toContain('You have until January 15, 2999.');
+    expect(html).toContain('You have until January 15, 2999, counted from the day we completed the order. If you received the goods later, you have longer: contact us.');
     expect(html).toContain('value="Ewa Nowak"');
     expect(html).toMatch(/value="whole_order"[^>]*checked|checked[^>]*value="whole_order"/);
     expect(html).toContain(`action="/orders/${ORDER}/withdraw/submit"`);
@@ -95,13 +96,36 @@ describe('the form', () => {
     expect(await form()).toContain('You can withdraw now.');
     available({ periodEndsAt: '2020-01-15T22:59:59.999Z' });
     const html = await form();
-    expect(html).toContain('The 14 days ended on January 15, 2020.');
+    expect(html).toContain('The 14 days, counted from the day we completed the order, ended on January 15, 2020. If you received the goods later, you have longer.');
     expect(html).toContain('Check and confirm');
+    // The shop's own longer period still runs: nobody is late in it.
+    available({ periodEndsAt: '2020-01-15T22:59:59.999Z', shopPeriodEndsAt: '2999-01-31T22:59:59.999Z' });
+    const inShopPeriod = await form();
+    expect(inShopPeriod).toContain('without giving a reason until January 31, 2999');
+    expect(inShopPeriod).not.toMatch(/ended on|in time/);
+  });
+
+  it('names what is in an open complaint and what was refunded after one, and sends to the shop (#905)', async () => {
+    const line = (over: object) => ({ productId: ORDER, purchasedQty: 2, remainingReturnableQty: 1, paidUnitAmount: 10, currency: 'PLN', returnable: true, ...over });
+    available({
+      lines: [
+        line({ orderItemId: ORDER, name: 'Drill', underComplaintQty: 1 }),
+        line({ orderItemId: OTHER, name: 'Lamp', remainingReturnableQty: 0, refundedQty: 2 }),
+      ] as never,
+    });
+    const html = await form();
+    expect(html).toContain('Drill — in a complaint that is not settled yet (1). To withdraw from it, contact the shop.');
+    expect(html).toContain('Lamp — already refunded after a complaint');
+    expect(html).not.toContain('The whole order');
+    available({ available: false, reason: 'nothing_to_withdraw', lines: [line({ orderItemId: ORDER, name: 'Drill', remainingReturnableQty: 0, underComplaintQty: 2 })] as never });
+    const none = await form();
+    expect(none).toContain('is in a complaint that is not settled yet: Drill.');
+    expect(none).toContain('mailto:help@shop.example');
   });
 
   it.each([
     ['not_consumer', 'This form is for orders placed by private customers', '/returns/new?orderId='],
-    ['period_ended', 'We accepted withdrawals from this order until January 22, 2999.', '/returns/new?orderId='],
+    ['period_ended', 'We accepted withdrawals from this order until January 22, 2999, counted from the day we completed it. If you received the goods later, contact us.', '/returns/new?orderId='],
     ['order_cancelled', 'This order is cancelled', `/orders/${ORDER}`],
     ['nothing_to_withdraw', 'nothing left to withdraw from', 'href="/returns"'],
   ] as const)('says why it is not offered (%s) and where to go', async (reason, sentence, href) => {

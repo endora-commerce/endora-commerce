@@ -138,6 +138,13 @@ export interface NotificationStore {
   loadStatement(returnCaseId: string): Promise<NotificationStatement | null>;
   /** The acknowledgement, or its `copy`, reached the mail server at `at`; the first moment is kept. */
   markAcknowledged(statementId: string, copy: boolean, at: Date): Promise<void>;
+  /**
+   * Issue #905 — claims the acknowledgement for one try until `until`: `false` while another try
+   * holds it. A claim of its own, never inside a transaction.
+   */
+  claimAcknowledgement(statementId: string, now: Date, until: Date): Promise<boolean>;
+  /** Lets go of the claim, whatever the try came to. */
+  releaseAcknowledgement(statementId: string): Promise<void>;
   loadGuestVerification(verificationId: string): Promise<NotificationGuestVerification | null>;
   loadComment(returnCaseCommentId: string): Promise<NotificationComment | null>;
   loadStatus(code: string): Promise<NotificationStatus | null>;
@@ -216,9 +223,16 @@ export type MessageStatus =
  * What one try of a withdrawal's acknowledgement came to (issue #905): out, or why not — the
  * sender's answer, `no_recipient` when there is no address, `gone` when the case or the statement is.
  */
+/**
+ * How a try of an acknowledgement ended. `busy`: another try holds it right now, and this one sent
+ * nothing — never a failure, and never shown as one.
+ */
 export type AcknowledgementOutcome =
   | { readonly sent: true }
-  | { readonly sent: false; readonly reason: Exclude<MessageStatus, 'sent'> | 'gone' };
+  | { readonly sent: false; readonly reason: Exclude<MessageStatus, 'sent'> | 'gone' | 'busy' };
+
+/** How long one try may hold the acknowledgement: past a mail server's timeout, and short of the next pass. */
+export const ACKNOWLEDGEMENT_CLAIM_MS = 2 * 60_000;
 
 export interface MessageOutcome {
   readonly code: NotificationCode;
@@ -314,14 +328,27 @@ export class ReturnsNotificationDispatch {
       this.deps.store.loadStatement(returnCaseId),
     ]);
     if (!rc || !statement) return { sent: false, reason: 'gone' };
-    const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
-    const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
-    return this.sendAcknowledgement(run, rc, statement, language, timeZone);
+    if (statement.acknowledgementSentAt !== null && statement.copySentAt !== null) return { sent: true };
+    // One try at a time: two presses, or a press and the hourly pass, send one message.
+    const now = this.deps.now ? this.deps.now() : new Date();
+    if (!(await this.deps.store.claimAcknowledgement(statement.id, now, new Date(now.getTime() + ACKNOWLEDGEMENT_CLAIM_MS)))) {
+      return { sent: false, reason: 'busy' };
+    }
+    try {
+      // Read again under the claim: a try that held it until now may have sent it.
+      const current = await this.deps.store.loadStatement(returnCaseId);
+      if (!current) return { sent: false, reason: 'gone' };
+      const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
+      const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
+      return await this.sendAcknowledgement(run, rc, current, language, timeZone);
+    } finally {
+      await this.deps.store.releaseAcknowledgement(statement.id);
+    }
   }
 
   /**
    * The acknowledgement as plain text, for the operator to send or print when the e-mail cannot go
-   * out (issue #905, owner ruling of 2026-12-29): the same content, language and time of receipt as
+   * out (issue #905): the same content, language and time of receipt as
    * the e-mail. `null` when the case or its statement is gone. Sends nothing.
    */
   async acknowledgementText(returnCaseId: string): Promise<WithdrawalAcknowledgementText | null> {

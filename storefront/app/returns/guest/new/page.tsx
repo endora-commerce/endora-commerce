@@ -13,9 +13,12 @@ import { getServerContext } from '../../../../lib/server-context';
 import { getReturnsGuestSession, getSessionCookie } from '../../../../lib/session';
 import { OffPlatformForm } from '../../../../components/returns/OffPlatformForm';
 import { GuestDisabledNotice } from '../../../../components/returns/GuestNotices';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.elsewhere.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The guest's complaint form, `/returns/guest/new` (`specs/181-guest-complaints/` US1

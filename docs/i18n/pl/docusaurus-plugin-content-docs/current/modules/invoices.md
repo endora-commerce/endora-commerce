@@ -116,7 +116,8 @@ tylko po polsku, jak dotąd.
 
 `name` i `unit` pozycji są w języku głównym, a `secondaryName` i `secondaryUnit` w drugim. Produkt,
 jednostka opakowania i metoda płatności mają nazwy, które zamówienie zachowało przy złożeniu dla języków
-swojego kanału, nigdy dzisiejsze. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
+swojego kanału, nigdy dzisiejsze. Pozycja produktu sprzedawanego w wariantach kończy się etykietą
+wariantu, `Koszulka — Kolor: Czerwony · Rozmiar: M`, w tym samym języku. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
 zachowywane, albo w kanale, który tego języka nie oferuje) ma na fakturze swoją jedyną nazwę, w `name`,
 i nie ma drugiej. Dostawa, dopłata za płatność, rabat, domyślne jednostki i sformułowania korekty
 pochodzą z tłumaczeń tego modułu.
@@ -152,6 +153,13 @@ próbę płatności pomniejszoną o wszystkie zwroty. Zamówienie oznaczone jako
 płatności (potwierdzony przelew) albo przy braku modułu `payments` otrzymano w zapisanej kwocie
 całkowitej. Zamówienie z odroczonym terminem płatności (kredyt kupiecki) w chwili fakturowania jest
 z założenia niezapłacone i nic z niego nie liczy się jako zapłacone.
+
+Tego, o co rozliczony zwrot obniżył kwotę do zapłaty albo dług zamówienia w limicie kredytowym,
+nigdy nie otrzymano, więc jest odejmowane od tej kwoty i nie jest zwrotem pieniędzy. Na przykład
+zamówienie na 1000,00 kupiono na limit kredytowy, zwrot na 300,00 obniżył dług, a klient zapłacił
+pozostałe 700,00: faktura podaje 700,00 jako zapłacone. Zwrot rozliczony przed 0.118.0 też jest tak
+liczony, jeśli zapisał, ile odjął od długu; to, czego starszy zwrot nie zapisał, nadal liczy się
+jako otrzymane.
 
 Każdy zwrot liczy się raz, niezależnie od tego, jak go wykonano:
 

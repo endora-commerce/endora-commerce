@@ -67,3 +67,13 @@ describe(`a return of ${ORDER_LINE_ITEMS_MAX} lines of an order`, () => {
     expect(body.lines[ORDER_LINE_ITEMS_MAX - 1]).toEqual({ orderItemId: id(ORDER_LINE_ITEMS_MAX), quantity: 2, reasonId: REASON });
   });
 });
+
+describe('the lines on a phone (issue #3800)', () => {
+  it('names the quantity and the reason where the column headings are gone, and stays a table', () => {
+    const model = returnFormModel({ ...returnable, lines: returnable.lines.slice(0, 1) }, 'en-US');
+    const html = renderToString(<ReturnFormLines lines={model.lines} reasons={[{ id: REASON, label: { en: 'Damaged' } }]} locale="en-US" />);
+    expect(html).toContain('b2b-return-lines');
+    expect(html.match(/data-label="[^"]+"/g)).toHaveLength(2);
+    expect([html.match(/role="table"/g), html.match(/role="row"/g), html.match(/role="columnheader"/g), html.match(/role="cell"/g)].map((m) => m?.length)).toEqual([1, 2, 4, 4]);
+  });
+});

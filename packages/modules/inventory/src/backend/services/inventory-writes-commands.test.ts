@@ -66,6 +66,8 @@ function memoryEms(stored: { warehouses?: Row[]; assignments?: Row[]; levels?: R
     find: async (entity: unknown, where: Row) => table(entity).filter((row) => matches(row, where)),
     count: async (entity: unknown, where: Row) =>
       table(entity).filter((row) => matches(row, where)).length,
+    // The totals per product a file reports (#3589); `stock-import-notices.test.ts` in `backend/test` has them.
+    execute: async (): Promise<Row[]> => [],
   };
   const write = {
     create: (entity: new () => object, data: Row) => Object.assign(new entity(), data) as Row,
@@ -207,7 +209,7 @@ function harness(stored: Parameters<typeof memoryEms>[0] = {}) {
     Object.assign(em, products),
     { ...products, run },
     { emit },
-    { emit, ...handPort },
+    { announce: async () => undefined },
   );
   return {
     warehouses,

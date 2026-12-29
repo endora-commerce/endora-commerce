@@ -17,6 +17,11 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations). T
 case page offers *Authorize*, *Reject* and *Move to …* only where the status graph
 allows the move, and without `returns:write` it is read-only. It links the order for
 a holder of `orders:read` and the corrective invoice for a holder of `invoices:read`.
+It names the customer and the organization the case was filed for, and links them for a
+holder of `customers:read`. An administrator who may not see the account gets no name, and
+neither does anyone once the account's personal data is erased. Under each product it shows
+the reason in the administrator's language (one switched off since included), the
+description as the customer wrote it, and the serial number, each only when there is one.
 A case is rejected with *Reject* only, which asks for the reason, and a case the
 settlement form is shown for is resolved by settling it: neither has a *Move to …* button.
 
@@ -407,9 +412,9 @@ tracking link stops working.
   guest returns and complaints** (`returns:erase_personal_data`, which requires
   `returns:read`); grant it under **Admin roles** to whoever handles data-subject
   requests.
-- **Module switched off** — the daily `returns-maintenance` pass does not run while
-  `returns` is off, so an erasure that falls due then is postponed; it runs at the first
-  pass after the module is back on.
+- **Module switched off** — an erasure that falls due while `returns` is off is postponed
+  to the first daily `returns-maintenance` pass after the module is back on; see *Personal
+  data in a switched-off module* in the *Module lifecycle* guide.
 - **Anonymising a customer account does not touch guest cases** that carry the same
   e-mail address: they are not that account's. Erase them separately, as above.
 - **Verification records** — the addresses entered on the storefront are deleted 7 days
@@ -499,7 +504,8 @@ once it is back on, and does the same for one stated after the erasure. The audi
 records it as `payment.erase_refund_statement_reason`. A debit note already
 issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
-daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
+daily `returns-maintenance` pass catches up once it is back on (see *Personal data in a
+switched-off module* in the *Module lifecycle* guide). Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 
@@ -556,7 +562,22 @@ from it only the files that no row of `return_case_attachments` still names.
   authorization, unique and never reused.
 - **Partial / repeat returns** — per-line quantity up to the remaining
   returnable amount, excluding quantities already covered by non-rejected /
-  non-cancelled cases.
+  non-cancelled cases. A consumer's withdrawal may also name units a complaint
+  left with the customer: see
+  [Withdrawals and complaints](./consumer-withdrawals.md#complaints).
+- **The refund on the lists** (issue #3800) — until a case is settled, the buyer's
+  *Returns* and the admin's list show what it is expected to refund: its lines and, for a
+  withdrawal from the whole order, the delivery and the payment surcharge, marked
+  *(expected)*. A dash stands where there is no amount: a case that ended without a
+  settlement, or one that refunds nothing. A consumer's withdrawal from an order nothing was
+  paid for says so instead of an amount (`nothingOwed`). Once settled, the lists show what was
+  given back. A settlement that paid out nothing says what it lowered instead: the amount to pay
+  for the order, or a debt on a credit limit. When it did both, the lists show only what was given
+  back (`refundLowered`). The CSV export leaves `totalRefundAmount` empty until the settlement;
+  after it the column holds the whole settled amount. In the API, `resolutionType` is `null` and `expectedRefundAmount`
+  carries the amount; `totalRefundAmount` is 0 until then.
+- **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
+  their language, the serial number and the description they gave.
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what
@@ -672,7 +693,8 @@ from it only the files that no row of `return_case_attachments` still names.
   back, so the settlement form of a return names, under the product, each earlier
   complaint that paid money back on the same line, with the amount and a link: if the
   defective unit the complaint compensated is the one coming back, lower the
-  amount by hand.
+  amount by hand. On a consumer's withdrawal the proposed amount already leaves
+  the price reductions out.
 - **A consumer's withdrawal refunds the delivery and the payment surcharge**
   (Directive 2011/83/EU art. 13(1), Polish Consumer Rights Act art. 32 ust. 1).
   The case that brings back the last returned unit of a B2C order (the order's
@@ -681,7 +703,8 @@ from it only the files that no row of `return_case_attachments` still names.
   - the case is a return, not a complaint;
   - with this case, every unit of every order line has come back in a return
     settled with a refund or a credit. An order with a line that could not be
-    returned can never be withdrawn in full, so it never refunds them;
+    returned can never be withdrawn in full, so it never refunds them. On a
+    consumer's withdrawal a unit a complaint refunded in full counts as back;
   - the case is settled as a refund or a credit. A replacement or a repair
     refunds neither charge, and an amount above 0 sent for one is refused.
 
@@ -1197,8 +1220,10 @@ that they were sent back, arrive (art. 13(3)).
   | `settlement_unfinished` | a settlement was started and not finished, for example because a gateway did not confirm the refund. The money may have moved: finish the settlement before sending any |
   | `reimbursed` | a gateway sent the refund, its payout is confirmed, or the case was settled another way. The list shows nothing |
 
-  A case rejected, cancelled or closed without a settlement has no deadline.
-- **The goods arrived** when the case first enters `received`, or an inbound shipment is marked
+  A case rejected, cancelled or closed without a settlement has no deadline. Nor has one whose order
+  has no recorded payment: nothing is owed, by the same rule the settlement goes by. When a payment
+  is recorded, the deadline is back with the same date; the list and the bell follow within an hour.
+- **The goods arrived** when the case first enters `received` while goods are expected, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
   the first inbound shipment recorded with a tracking reference.
 - **No goods are expected** when nothing had left the shop. Such a case does not wait: it is on the
@@ -1311,7 +1336,9 @@ Shipments off changes nothing about either window.
   (an IANA name, settable per sales channel; one the runtime does not know is
   refused) is used instead. The day of completion itself is not counted.
 - **Weekends.** A last day on a Saturday or Sunday moves to the following
-  Monday. Public holidays are not modelled: there is no holiday calendar.
+  Monday. Public holidays are not counted: there is no holiday calendar.
+  When the last day is a public holiday, accept a statement made on the next working
+  day; the 7-day grace keeps the withdrawal open for it.
 - **The statutory period** is 14 days, whatever `returns.free_return_days` says
   — a channel set to `0` or to fewer days cannot shorten it.
 - **A 7-day grace.** An operator may complete an order before the parcel
@@ -1321,6 +1348,13 @@ Shipments off changes nothing about either window.
   withdrawal** panel of the open case says when the 14 days ended, for the
   operator to judge (see [Consumer withdrawals: a guide for the
   shop](./consumer-withdrawals.md)).
+- **What the customer reads.** The page of the order, the form and the e-mail about
+  a cancelled withdrawal say that the date counts from the day the shop completed
+  the order, and that a customer who received the goods later has longer. While the
+  shop's own longer period runs, the form names its end instead of saying that the
+  14 days ended (`shopPeriodEndsAt`).
+- **What the operator reads.** The dates of the case that concern its deadlines are
+  shown in the zone the period is counted in, with its name (`timeZone`).
 
 In earlier releases the free-return window ended exactly `free_return_days × 24 h`
 after the order's last edit. It now ends up to a day later (up to three over a
@@ -1502,7 +1536,8 @@ A consumer can withdraw from the contract on their own, without an operator
   address was erased; the operator's view of the statement carries it as
   `acknowledgementDelivery`. **Send the confirmation again** (`returns:write`,
   `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) tries it once through
-  the same send as the pass; the audit log records it as
+  the same send as the pass, one try at a time, so two presses at once send one message; the audit
+  log records it as
   `return_case.withdrawal_acknowledgement.send`, with whether it went out and never the
   address. When it cannot go out, **Show the text to send yourself** (`returns:read`,
   `GET …/withdrawal-acknowledgement/text`) gives the acknowledgement in the statement's

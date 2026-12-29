@@ -1,7 +1,7 @@
 import { RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING } from '../../email-templates/transactional-defaults.js';
 
 /**
- * The acknowledgement of a withdrawal as plain text (issue #905, owner ruling of 2026-12-29): what
+ * The acknowledgement of a withdrawal as plain text (issue #905): what
  * the operator is offered to send or print when the e-mail cannot go out. The wording the e-mail
  * comes with, in the statement's language — Polish for a Polish one, English for any other — with
  * its `{{if name}}…{{/if}}` and `{{var name}}` filled from the same variables the e-mail gets. A

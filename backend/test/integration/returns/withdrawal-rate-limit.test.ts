@@ -49,7 +49,7 @@ describe('905 — the limit of confirmations of a withdrawal', () => {
     expect(read.statusCode, 'reading is not limited').toBe(404);
   });
   /**
-   * Owner ruling of 2026-12-29 — the consumer who lost the answer and tries again gets the statement
+   * Issue #905 — the consumer who lost the answer and tries again gets the statement
    * back, however often: a repetition mails nobody. Only their own submission of the same content is
    * let through; another id, other content or another account's id is counted as before.
    */

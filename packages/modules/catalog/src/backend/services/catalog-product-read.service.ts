@@ -11,6 +11,7 @@ import type {
   CatalogProductRecord,
   CatalogProductValueOverrideRecord,
   CatalogValueOverrideLookupOptions,
+  CatalogVariantDescription,
   CatalogProductVariantRecord,
   CatalogSkuMatch,
   CatalogSkuMatchOptions,
@@ -22,11 +23,14 @@ import type {
 } from '@endora-commerce/contracts';
 import { isUuidShape } from '@endora-commerce/contracts';
 import { lazyEntityExtensionReads, type EntityExtensionReads } from '@endora-commerce/platform/kernel';
+import type { CatalogAttributeReadService } from './catalog-attribute-read.service.js';
+import { AttributeSetAttribute } from '../entities/attribute-set-attribute.entity.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductLink } from '../entities/product-link.entity.js';
 import { ProductPackagingUnit } from '../entities/product-packaging-unit.entity.js';
 import { ProductValueOverride } from '../entities/product-value-override.entity.js';
 import { ProductVariant } from '../entities/product-variant.entity.js';
+import { describeVariant, type DescribedAttribute, type YesNo } from './variant-description.js';
 import { uuidArrayLiteral } from './sql-id-arrays.js';
 import { isPublicLinkKind, publicLinkKindWhere } from './public-link-kinds.js';
 import { predicateClause, requireVisibility, SYSTEM_PRODUCT_SCOPE, type CatalogAdminProductVisibility } from './admin-product-visibility.js';
@@ -81,12 +85,20 @@ export class CatalogProductReadService implements CatalogProductReadPort {
        * admin-name page. Without it a narrowed scope refuses, never widens.
        */
       visibility?: CatalogAdminProductVisibility;
+      /** Issue #3558 — what a variant's label is made of; absent in a hand-built service, whose labels are the stored keys and values. */
+      variantLabels?: {
+        readonly attributes: Pick<CatalogAttributeReadService, 'listByKeys'>;
+        readonly yesNo: (language: string) => Promise<YesNo>;
+      };
     } = {},
   ) {
     this.#sparseSearchLimit = options.sparseSearchLimit ?? SPARSE_SEARCH_LIMIT;
     this.#extensionReads = options.extensionReads ?? lazyEntityExtensionReads(() => undefined);
     this.#visibility = options.visibility;
+    this.#variantLabels = options.variantLabels;
   }
+
+  readonly #variantLabels: { attributes: Pick<CatalogAttributeReadService, 'listByKeys'>; yesNo: (language: string) => Promise<YesNo> } | undefined;
 
   readonly #visibility: CatalogAdminProductVisibility | undefined;
 
@@ -237,6 +249,45 @@ export class CatalogProductReadService implements CatalogProductReadPort {
       { orderBy: { sku: 'asc' } },
     );
     return variants.map(toCatalogProductVariantRecord);
+  }
+
+  async describeVariants(
+    variantIds: readonly string[],
+    languages: readonly string[],
+  ): Promise<CatalogVariantDescription[]> {
+    const ids = [...new Set(variantIds)].filter(isUuidShape);
+    if (ids.length === 0) return [];
+    const em = this.emFactory();
+    const variants = await em.find(ProductVariant, { id: { $in: ids } });
+    if (variants.length === 0) return [];
+    const [views, products] = await Promise.all([
+      this.#variantLabels?.attributes.listByKeys([...new Set(variants.flatMap((v) => Object.keys(v.variantAttributeValues ?? {})))]) ?? [],
+      em.find(Product, { id: { $in: [...new Set(variants.map((v) => v.parentProductId))] } }, { fields: ['id', 'attributeSetId'] }),
+    ]);
+    const setOf = new Map(products.map((product) => [product.id, product.attributeSetId]));
+    const members = await em.find(AttributeSetAttribute, { attributeSetId: { $in: [...new Set(setOf.values())] } });
+    const attributesOf = new Map<string, Map<string, DescribedAttribute>>();
+    for (const setId of new Set(setOf.values())) {
+      const positions = new Map(
+        members.filter((m) => m.attributeSetId === setId).map((m) => [m.customFieldDefinitionId, m.position]),
+      );
+      attributesOf.set(
+        setId,
+        new Map(
+          views.map((view) => [
+            view.key,
+            { ...view, position: positions.get(view.customFieldDefinitionId) ?? Number.MAX_SAFE_INTEGER },
+          ]),
+        ),
+      );
+    }
+    const spoken = new Map<string, YesNo>();
+    for (const language of languages) {
+      spoken.set(language, (await this.#variantLabels?.yesNo(language)) ?? { yes: 'Yes', no: 'No' });
+    }
+    return variants.map((variant) =>
+      describeVariant(variant, attributesOf.get(setOf.get(variant.parentProductId) ?? '') ?? new Map(), spoken),
+    );
   }
 
   /**

@@ -22,8 +22,9 @@ import type { PaymentService } from './payment-service.js';
  * whose card was declined had the page in their history or nothing; and going
  * back through `/checkout` would have placed a **second** order for goods the
  * first one still has allocated. The four redirect-mode gateways had not even
- * that: the gateway URL is returned once, in the place-order response's
- * `nextAction`, which is a virtual column and is never persisted.
+ * that: the gateway URL was returned once, in the place-order response's
+ * `nextAction`. It is kept on the open attempt now, so a buyer who left the
+ * gateway's page is sent back to it.
  *
  * ### What this decides on, and what it deliberately does not
  *
@@ -83,7 +84,16 @@ export async function assertAmountNotLowered(orderAmountDue: OrderAmountDueReadP
   );
 }
 
+function adapterUnavailable(): HttpError {
+  return new HttpError(
+    409,
+    paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE,
+    'The payment method this order was placed with is no longer available.',
+  );
+}
+
 export interface PaymentRetryDeps {
+  readonly log: { warn(details: object, message: string): void };
   orderRead: OrderReadPort;
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: OrderAmountDueReadPort;
@@ -175,12 +185,19 @@ export class PaymentRetryService {
     const { payment, opened } = await this.deps.paymentService.openRetry(order.id);
     if (!opened) {
       // An attempt is already open. Contacting the provider again would be a
-      // second object against one attempt — see `PaymentRetryResult`.
+      // second object against one attempt — see `PaymentRetryResult`. The buyer
+      // goes back to the page that attempt was started on, when it is known:
+      // everything above was checked as for a new attempt.
+      const url = payment.gatewayUrl;
+      if (url) {
+        const key = order.paymentMethodSnapshot.adapter;
+        if (!key || !this.deps.paymentAdapterRegistry().get(key)) throw adapterUnavailable();
+      }
       return {
         paymentId: payment.id,
         attemptNo: payment.attemptNo,
         opened: false,
-        nextAction: { kind: 'none' },
+        nextAction: url ? { kind: 'redirect', url } : { kind: 'none' },
       };
     }
 
@@ -196,11 +213,7 @@ export class PaymentRetryService {
       // session because the adapter the method names is not registered any
       // more. The buyer's move is to ask the shop, and the shop's is to repair
       // a configuration — neither of the other two sentences says that.
-      throw new HttpError(
-        409,
-        paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE,
-        'The payment method this order was placed with is no longer available.',
-      );
+      throw adapterUnavailable();
     }
 
     const buyer = await this.deps.customerAccountRead.findById(order.placedByCustomerAccountId);
@@ -239,6 +252,17 @@ export class PaymentRetryService {
         error instanceof Error ? error.message : 'The payment could not be started.',
       );
       throw error;
+    }
+
+    if (started.kind === 'redirect') {
+      try {
+        await this.deps.paymentService.keepGatewayUrl(payment.id, started.url);
+      } catch (error) {
+        // The gateway's page is open and the buyer can pay on it: a lost address only means that
+        // they cannot come back to it. The address itself is never logged.
+        rethrowIfModuleDisabled(error);
+        this.deps.log.warn({ paymentId: payment.id }, 'payments: the address of a started payment was not kept');
+      }
     }
 
     return {

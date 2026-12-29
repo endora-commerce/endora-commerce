@@ -6,7 +6,7 @@ import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
-import { returnStatusName } from '../labels.js';
+import { localizedText, returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
@@ -15,7 +15,7 @@ import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { PaymentNotRecorded } from '../components/PaymentNotRecorded.js';
 import { ReimbursementCard } from '../components/ReimbursementCard.js';
-import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { UNFINISHED_SETTLEMENT_CARD_ID, UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
@@ -35,6 +35,7 @@ import type {
   CorrectionReplacement,
   PaymentNotRecordedChoice,
   ReturnCaseDetail,
+  ReturnReasonDto,
   ReturnStatusDto,
   ReturnTransitionDto,
   SettlementPrefill,
@@ -110,12 +111,12 @@ export function refundMethodChoices(input: {
  * yet".
  */
 export function authorizedText(
-  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy'>,
+  rc: Pick<ReturnCaseDetail, 'authorizedAt' | 'authorizedBy' | 'timeZone'>,
   tr: (key: string, params?: Record<string, string | number>) => string,
   language: string,
 ): string {
   if (!rc.authorizedAt) return tr('detail.notAuthorized');
-  const at = formatDateTime(rc.authorizedAt, language);
+  const at = formatDateTime(rc.authorizedAt, language, rc.timeZone);
   if (!rc.authorizedBy?.adminUserId) return tr('detail.authorizedUnknown', { at });
   if (rc.authorizedBy.name === null) return tr('detail.authorizedByFormer', { at });
   return tr('detail.authorizedBy', { at, name: rc.authorizedBy.name });
@@ -158,6 +159,8 @@ export function ReturnDetail(): ReactNode {
   const { isPresent } = useModulePresence();
   const canWrite = hasPermission('returns:write');
   const canOpenOrder = hasPermission('orders:read');
+  const canOpenCustomer = hasPermission('customers:read') && isPresent('customers');
+  const canOpenOrganization = hasPermission('customers:read') && isPresent('organizations');
   const canOpenInvoice = hasPermission('invoices:read') && isPresent('invoices');
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
@@ -176,6 +179,8 @@ export function ReturnDetail(): ReactNode {
   const [shipments, setShipments] = useState<ReturnShipmentRow[]>([]);
   // Issue #1472 — transitions are named by their target status, in the operator's language.
   const [statuses, setStatuses] = useState<ReturnStatusDto[]>([]);
+  // Issue #3791 — every reason, a switched-off one included, to name the one of each line.
+  const [reasons, setReasons] = useState<ReturnReasonDto[]>([]);
   // `undefined` while loading or for a case without an order; `null` when the order cannot be read.
   const [orderNumber, setOrderNumber] = useState<string | null | undefined>(undefined);
   const [prefill, setPrefill] = useState<SettlementPrefill | null>(null);
@@ -198,6 +203,15 @@ export function ReturnDetail(): ReactNode {
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const focusOnceRendered = useFocusOnceRendered();
+  // The card and the form take each other's place, with the button that was pressed.
+  const settleAnew = (): void => {
+    setSettlingAnew(true);
+    focusOnceRendered(() => document.querySelector<HTMLElement>('input[name="resolution"]:checked'));
+  };
+  const backToStarted = (): void => {
+    setSettlingAnew(false);
+    focusOnceRendered(() => document.getElementById(UNFINISHED_SETTLEMENT_CARD_ID));
+  };
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -261,11 +275,13 @@ export function ReturnDetail(): ReactNode {
     setHeldBy([]);
     setLoadFailed(false);
     try {
-      const [detail, graph, ship] = await Promise.all([
+      const [detail, graph, ship, reasonList] = await Promise.all([
         returnsClient.get(id),
         returnsClient.statuses(),
         returnsClient.shipments(id).catch(() => []),
+        returnsClient.reasons().catch(() => []),
       ]);
+      setReasons(reasonList);
       setRc(detail);
       setTransitions(graph.transitions.filter((t) => t.fromStatusCode === detail.statusCode));
       setStatuses(graph.statuses);
@@ -632,6 +648,7 @@ export function ReturnDetail(): ReactNode {
           submittedAt={rc.submittedAt}
           marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
+          timeZone={rc.timeZone}
           canWrite={canWrite}
           onChanged={refresh}
         />
@@ -726,8 +743,26 @@ export function ReturnDetail(): ReactNode {
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
+            {rc.customer && (
+              <>
+                <dt className="text-muted-foreground">{tr('detail.customer')}</dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere]">
+                  <NameLink to={canOpenCustomer ? `/customers/${rc.customer.id}` : null}>{rc.customer.name}</NameLink>
+                </dd>
+              </>
+            )}
+            {rc.organization && (
+              <>
+                <dt className="text-muted-foreground">{tr('detail.organization')}</dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere]">
+                  <NameLink to={canOpenOrganization && rc.organization.hasPage ? `/organizations/${rc.organization.id}` : null}>
+                    {rc.organization.name}
+                  </NameLink>
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
-            <dd>{formatDateTime(rc.submittedAt, language)}</dd>
+            <dd>{formatDateTime(rc.submittedAt, language, rc.timeZone)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
             <dd>{authorizedText(rc, tr, language)}</dd>
             {rc.creditDebt && (
@@ -789,6 +824,7 @@ export function ReturnDetail(): ReactNode {
                   <TableCell>
                     {it.productName}
                     {it.returnableAtPurchase === false ? notReturnableBadge : null}
+                    <LineStatement item={it} reasons={reasons} />
                     {it.deduction && (
                       // Issue #2787 (PR 3) — what the settlement withheld on the line, and why.
                       <p className="text-xs text-muted-foreground">
@@ -851,7 +887,7 @@ export function ReturnDetail(): ReactNode {
             await refresh();
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
-          onRefundNotMade={() => setSettlingAnew(true)}
+          onRefundNotMade={settleAnew}
           onSettleAnew={() => {
             // From the decided amounts: a corrective invoice may have been issued at them.
             const { items, deliveryRefundAmount, surchargeRefundAmount } = prefill.decision!;
@@ -860,7 +896,7 @@ export function ReturnDetail(): ReactNode {
               ...(prefill.charges?.delivery ? { delivery: deliveryRefundAmount } : {}),
               ...(prefill.charges?.surcharge ? { surcharge: surchargeRefundAmount } : {}),
             });
-            setSettlingAnew(true);
+            settleAnew();
           }}
           onTakenBack={async () => {
             setError(null);
@@ -1027,6 +1063,15 @@ export function ReturnDetail(): ReactNode {
                 )}
               </div>
             )}
+            {movesMoney && prefill.chargesNotReturned && (
+              <Alert variant="warning">
+                <AlertDescription>
+                  {tr('detail.settlement.chargesNotReturned', {
+                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency),
+                  })}
+                </AlertDescription>
+              </Alert>
+            )}
             {resolution === 'refund' && !nothingToPayOut && refundMethodNote && (
               <>
                 <Alert variant="warning" live="polite" id={refundWarningId}>
@@ -1078,7 +1123,13 @@ export function ReturnDetail(): ReactNode {
                                 </Link>
                               </p>
                             ))}
-                            <p>{tr('detail.settlement.earlierComplaintLower')}</p>
+                            <p>
+                              {rc.consumerWithdrawal === true
+                                ? tr('detail.settlement.earlierComplaintTaken')
+                                : tr('detail.settlement.earlierComplaintLower')}
+                              {it.maxRefundAmount !== undefined &&
+                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency) })}`}
+                            </p>
                           </div>
                         </div>
                       )}
@@ -1255,7 +1306,7 @@ export function ReturnDetail(): ReactNode {
               </div>
             )}
             {settlingAnew && (
-              <Button size="sm" variant="outline" className="mr-2" onClick={() => setSettlingAnew(false)}>
+              <Button size="sm" variant="outline" className="mr-2" onClick={backToStarted}>
                 {tr('detail.refundUnconfirmed.back')}
               </Button>
             )}
@@ -1418,6 +1469,7 @@ export function ReturnDetail(): ReactNode {
           caseId={id}
           payout={rc.refundPayout}
           currency={rc.currency}
+          timeZone={rc.timeZone}
           canWrite={canWrite}
           accountGone={Boolean(rc.personalDataErasedAt) && !rc.refundAccount?.accountNumberMasked}
           onChanged={refresh}
@@ -1964,6 +2016,40 @@ function AttachmentLink({ rc, attachment }: { rc: ReturnCaseDetail; attachment: 
     >
       {tr('attachments.open', { filename: attachment.filename })}
     </a>
+  );
+}
+
+/** A name that leads to its own page, or plain text when `to` is `null`. */
+function NameLink({ to, children }: { to: string | null; children: string }): ReactNode {
+  if (to === null) return children;
+  return (
+    <Link to={to} className="underline underline-offset-2">
+      {children}
+    </Link>
+  );
+}
+
+/** What the customer said about a line (issue #3791): the reason, the description as typed, the serial number. */
+function LineStatement({ item, reasons }: { item: ReturnCaseDetail['items'][number]; reasons: readonly ReturnReasonDto[] }): ReactNode {
+  const { language } = useTranslationContext();
+  const tr = useTranslation('returns');
+  const reason = localizedText(reasons.find((r) => r.id === item.reasonId)?.label, language, '');
+  const facts = [
+    { key: 'reason', value: reason },
+    { key: 'description', value: item.description?.trim() ?? '' },
+    { key: 'serialNumber', value: item.serialNumber?.trim() ?? '' },
+  ].filter((fact) => fact.value !== '');
+  if (facts.length === 0) return null;
+  return (
+    // The minimum keeps the text readable on a phone, where the table scrolls sideways.
+    <dl className="mt-1 min-w-48 max-w-prose space-y-1 text-sm">
+      {facts.map((fact) => (
+        <div key={fact.key}>
+          <dt className="inline text-muted-foreground">{tr(`detail.line.${fact.key}`)}:</dt>{' '}
+          <dd className="inline whitespace-pre-wrap [overflow-wrap:anywhere]">{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

@@ -88,7 +88,7 @@ function busless(options: { failCommit?: boolean } = {}) {
 
 const writes = {
   create: (s: CatalogAdminService) =>
-    s.createVariant(PRODUCT_ID, { sku: 'PARENT-BLUE', variantAttributeValues: { color: 'blue' }, stockLevel: 2 }),
+    s.createVariant(PRODUCT_ID, { sku: 'PARENT-BLUE', variantAttributeValues: {}, stockLevel: 2 }),
   update: (s: CatalogAdminService) => s.updateVariant(PRODUCT_ID, VARIANT_ID, { stockLevel: 7 }),
   delete: (s: CatalogAdminService) => s.deleteVariant(PRODUCT_ID, VARIANT_ID),
 } as const;

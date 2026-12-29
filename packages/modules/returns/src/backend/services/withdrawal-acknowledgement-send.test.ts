@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LockMode } from '@mikro-orm/core';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
@@ -11,9 +12,9 @@ import {
 import type { AcknowledgementOutcome } from './notifications/dispatch.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — the operator's *Send the confirmation again*: one
- * Command, through the same send as the hourly retry, audited with names and structure only — no
- * address and nothing else of the consumer (`specs/conventions/audit-state.md`).
+ * Issue #905 — the operator's *Send the confirmation again*: one try through the same send as the
+ * hourly retry, outside any transaction, then one Command that records it, audited with names and
+ * structure only — no address and nothing else of the consumer (`specs/conventions/audit-state.md`).
  */
 const CASE_ID = '3f9a21c0-7b1e-4d2a-9c3b-0123456789ab';
 const EMAIL = 's905-ack@example.test';
@@ -28,7 +29,15 @@ interface Recorded {
   skipAudit?: boolean;
 }
 
-function harness(opts: { statement?: Record<string, unknown> | null; rc?: object | null; outcome?: AcknowledgementOutcome } = {}) {
+function harness(
+  opts: {
+    statement?: Record<string, unknown> | null;
+    rc?: object | null;
+    outcome?: AcknowledgementOutcome;
+    outcomes?: AcknowledgementOutcome[];
+    recordFails?: boolean;
+  } = {},
+) {
   const statement =
     opts.statement === null
       ? null
@@ -42,26 +51,45 @@ function harness(opts: { statement?: Record<string, unknown> | null; rc?: object
           ...opts.statement,
         };
   const update = vi.fn(async () => 1);
+  const locked: unknown[] = [];
   const em = {
-    findOne: vi.fn(async (entity: unknown) => {
+    findOne: vi.fn(async (entity: unknown, _where: unknown, options?: { lockMode?: unknown }) => {
       if (entity === ReturnCase) return opts.rc === undefined ? { id: CASE_ID } : opts.rc;
-      if (entity === ReturnWithdrawalStatement) return statement;
+      if (entity === ReturnWithdrawalStatement) {
+        if (options?.lockMode !== undefined) locked.push(options.lockMode);
+        return statement;
+      }
       return null;
     }),
     nativeUpdate: update,
   };
   const recorded: Recorded[] = [];
+  // Whether the Command's transaction is open: the send must never run inside it.
+  let inTransaction = false;
   const commandBus = {
     run: vi.fn(async (command: { action: string; objectType: string; objectId: string; run: (ctx: unknown) => Promise<Record<string, unknown>> }) => {
-      const out = await command.run({ em, actor: {} });
-      recorded.push({ action: command.action, objectType: command.objectType, objectId: command.objectId, ...out });
-      return out['result'];
+      inTransaction = true;
+      try {
+        if (opts.recordFails) throw new Error('could not serialize access');
+        const out = await command.run({ em, actor: {} });
+        recorded.push({ action: command.action, objectType: command.objectType, objectId: command.objectId, ...out });
+        return out['result'];
+      } finally {
+        inTransaction = false;
+      }
     }),
   };
-  const acknowledge = vi.fn(async (): Promise<AcknowledgementOutcome> => opts.outcome ?? { sent: false, reason: 'failed' });
+  const sentInTransaction: boolean[] = [];
+  const queue = [...(opts.outcomes ?? [])];
+  const acknowledge = vi.fn(async (): Promise<AcknowledgementOutcome> => {
+    sentInTransaction.push(inTransaction);
+    return queue.shift() ?? opts.outcome ?? { sent: false, reason: 'failed' };
+  });
+  const log = { warn: vi.fn() };
+  const sleep = vi.fn(async () => undefined);
   const now = new Date('2026-12-03T12:00:00Z');
-  const deps = { commandBus: commandBus as never, acknowledge, now: () => now };
-  return { deps, recorded, update, acknowledge, now, em };
+  const deps = { emFactory: () => em as never, commandBus: commandBus as never, acknowledge, log, sleep, now: () => now };
+  return { deps, recorded, update, acknowledge, now, em, locked, sentInTransaction, log, sleep, commandBus };
 }
 
 describe('return_case.withdrawal_acknowledgement.send', () => {
@@ -94,7 +122,42 @@ describe('return_case.withdrawal_acknowledgement.send', () => {
     const h = harness({ statement: { acknowledgementSentAt: new Date() } });
     await expect(sendAcknowledgementByOperator(h.deps, CASE_ID)).resolves.toEqual({ sent: true, reason: null });
     expect(h.acknowledge).not.toHaveBeenCalled();
-    expect(h.recorded[0]!.skipAudit).toBe(true);
+    expect(h.commandBus.run).not.toHaveBeenCalled();
+  });
+
+  it('sends with no transaction open, then records under a lock of the statement', async () => {
+    const h = harness({ outcome: { sent: true } });
+    await sendAcknowledgementByOperator(h.deps, CASE_ID);
+    expect(h.sentInTransaction).toEqual([false]);
+    expect(h.locked).toEqual([LockMode.PESSIMISTIC_WRITE]);
+    expect(h.recorded).toHaveLength(1);
+  });
+
+  it('answers sent when the recording fails after the message went out, and logs it without the address', async () => {
+    const h = harness({ outcome: { sent: true }, recordFails: true });
+    await expect(sendAcknowledgementByOperator(h.deps, CASE_ID)).resolves.toEqual({ sent: true, reason: null });
+    expect(h.log.warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(h.log.warn.mock.calls)).not.toContain(EMAIL);
+    expect(JSON.stringify(h.log.warn.mock.calls)).not.toContain(NAME);
+  });
+
+  it('passes on a recording that fails when nothing went out', async () => {
+    const h = harness({ recordFails: true });
+    await expect(sendAcknowledgementByOperator(h.deps, CASE_ID)).rejects.toThrow('could not serialize access');
+  });
+
+  it('waits for a send already under way and answers what it came to, sending nothing twice', async () => {
+    const h = harness({ outcomes: [{ sent: false, reason: 'busy' }, { sent: false, reason: 'busy' }, { sent: true }] });
+    await expect(sendAcknowledgementByOperator(h.deps, CASE_ID)).resolves.toEqual({ sent: true, reason: null });
+    expect(h.acknowledge).toHaveBeenCalledTimes(3);
+    expect(h.sleep).toHaveBeenCalledTimes(2);
+    expect(h.recorded).toHaveLength(1);
+  });
+
+  it('refuses as a conflict when the send under way does not end in time, recording nothing', async () => {
+    const h = harness({ outcome: { sent: false, reason: 'busy' } });
+    await expect(sendAcknowledgementByOperator(h.deps, CASE_ID)).rejects.toMatchObject({ statusCode: 409 });
+    expect(h.commandBus.run).not.toHaveBeenCalled();
   });
 
   it('refuses a case out of reach or without a statement as not found', async () => {

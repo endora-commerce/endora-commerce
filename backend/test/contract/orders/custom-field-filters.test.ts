@@ -245,7 +245,7 @@ describe('admin Orders list — custom-field filters', () => {
       const query = param({ [S]: { in: ['b'] } });
       const listed = (await list(`${query}&pageSize=50`)).data.map((row) => row.businessId).sort();
       const csv = await get(`${ORDERS}/export?${query}`);
-      const [header, ...rows] = csv.body.split('\r\n').filter((line) => line.length > 0);
+      const [header, ...rows] = csv.body.replace(/^\uFEFF/, '').split('\r\n').filter((line) => line.length > 0);
       const column = header!.split(',').indexOf('businessId');
       expect(rows.map((row) => row.split(',')[column]).sort()).toEqual(listed);
     });

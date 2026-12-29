@@ -31,7 +31,7 @@ import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFix
 import { captureReturnsNotificationJobs, type CapturedReturnsJob } from './notification-jobs.js';
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — the acknowledgement of a withdrawal does not give up:
+ * Issue #905 — the acknowledgement of a withdrawal does not give up:
  * hourly for the first day after the statement, then once a day, until it is sent or the address is
  * erased. The administrators are told once, after the fifth failure.
  */
@@ -42,7 +42,10 @@ const DAY = 24 * HOUR;
 /** A mail server that can be down. */
 class SwitchableMailer extends InMemoryMailer {
   down = false;
+  /** Runs while the mail server is being asked: what the database looks like then. */
+  during: (() => Promise<void>) | null = null;
   override async send(input: MailerSendInput): Promise<MailerSendOutcome> {
+    if (this.during) await this.during();
     if (this.down) throw new Error('mail server down');
     return super.send(input);
   }
@@ -79,6 +82,7 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
 
   beforeEach(() => {
     mailer.down = false;
+    mailer.during = null;
   });
 
   /** A withdrawal whose `case_submitted` job never ran: the acknowledgement is the hourly pass's. */
@@ -107,15 +111,14 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
   const bells = (id: string) => h.em().fork().count(AdminNotification, { kind: UNSENT_ACKNOWLEDGEMENT_BELL_KIND, subjectId: id }, { filters: false });
   const pass = (at: Date) => runReturnsHousekeepingJob(h.container.resolve('returnsHousekeepingDeps') as ReturnsHousekeepingJobDeps, at);
 
-  it('sends again one that gave up under the five-pass rule, without a data migration', async () => {
+  it('sends one with five failed attempts and no time of the last one at once', async () => {
     const { id } = await filed();
-    // What 0.117 left behind: five failures, no time of the last one, not sent.
     await setStatement(id, { acknowledgementAttempts: 5 });
     await pass(new Date(Date.now() + 10 * MIN));
     expect(mails(id)).toHaveLength(1);
     const row = await statementOf(id);
     expect(row.acknowledgementSentAt).toBeInstanceOf(Date);
-    expect(await bells(id), 'the administrators were told under the old rule already').toBe(0);
+    expect(await bells(id), 'the administrators are told at the fifth failure, not after it').toBe(0);
   });
 
   it('keeps trying while the mail server is down, tells the administrators once, and sends when it is back', async () => {
@@ -220,6 +223,46 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
       const entries = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
       expect(entries).toHaveLength(2);
       expectNoAuditValues(entries, [consumer.email, 'Ewa Nowak', consumer.organizationId, consumer.id]);
+    });
+
+    it('holds no transaction open while the mail server answers', async () => {
+      const { id } = await filed();
+      const open: string[] = [];
+      mailer.during = async () => {
+        const rows = await h
+          .em()
+          .fork()
+          .getConnection()
+          .execute<Array<{ state: string }>>(
+            `select state from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and state like 'idle in transaction%'`,
+          );
+        open.push(...rows.map((r) => r.state));
+      };
+      const res = await admin('POST', `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`);
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(res)).toEqual({ sent: true, reason: null });
+      expect(mails(id)).toHaveLength(1);
+      expect(open, 'a transaction waited on the mail server').toEqual([]);
+    });
+
+    it('two operators pressing at once send one message, and record at most two entries', async () => {
+      const { id } = await filed();
+      mailer.during = () => new Promise((resolve) => setTimeout(resolve, 400));
+      const url = `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`;
+      const [a, b] = await Promise.all([admin('POST', url), admin('POST', url)]);
+      expect([a.statusCode, b.statusCode], `${a.body} ${b.body}`).toEqual([200, 200]);
+      expect([dataOf<WithdrawalAcknowledgementSendResult>(a), dataOf<WithdrawalAcknowledgementSendResult>(b)]).toEqual([
+        { sent: true, reason: null },
+        { sent: true, reason: null },
+      ]);
+      // One message to the mail server. The injected mailer writes no `email_deliveries` row (see
+      // `setupBackendServer`'s `organizationsMailer`), so the database side is the statement and the log.
+      expect(mails(id)).toHaveLength(1);
+      const row = await statementOf(id);
+      expect(row.acknowledgementClaimedUntil ?? null, 'the claim is let go').toBeNull();
+      const entries = await h.em().fork().count(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
+      expect(entries).toBeGreaterThanOrEqual(1);
+      expect(entries).toBeLessThanOrEqual(2);
+      expect(row.acknowledgementSentAt).toBeInstanceOf(Date);
     });
 
     it('gets the text to send itself when it cannot go out, in the statement’s language', async () => {

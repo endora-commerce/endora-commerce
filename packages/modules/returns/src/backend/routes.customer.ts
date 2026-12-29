@@ -103,7 +103,7 @@ function isSupportSession(request: FastifyRequest): boolean {
 export const WITHDRAWAL_RATE_LIMIT_MAX = 10;
 
 /**
- * Issue #905 (owner ruling of 2026-12-29) — whether a confirmation is a repetition of the account's
+ * Issue #905 — whether a confirmation is a repetition of the account's
  * own statement, which the limit lets through: a consumer who lost the answer and tries again gets
  * their statement back however often, and a repetition mails nobody, which is what the limit is for.
  *

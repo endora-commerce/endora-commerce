@@ -605,6 +605,7 @@ function ActivationCell({
       t={t}
       onError={onError}
       disabledReason={canActivate ? undefined : t('platform.modules.activation.noPermission')}
+      keepsPersonalDataWhileOff={item.keepsPersonalDataWhileOff === true}
     />
   );
 }

@@ -38,26 +38,32 @@ describe('offersPaymentRetry', () => {
    */
   it('offers a retry on a gateway order whose payment failed', () => {
     expect(
-      offersPaymentRetry({ paymentStatus: 'failed', paymentMethod: { kind: 'gateway' } }),
+      offersPaymentRetry({ status: 'on_hold', paymentStatus: 'failed', paymentMethod: { kind: 'gateway' } }),
     ).toBe(true);
   });
 
   it('offers a retry on a gateway order that is still awaiting payment', () => {
     expect(
-      offersPaymentRetry({ paymentStatus: 'awaiting_payment', paymentMethod: { kind: 'gateway' } }),
+      offersPaymentRetry({ status: 'on_hold', paymentStatus: 'awaiting_payment', paymentMethod: { kind: 'gateway' } }),
     ).toBe(true);
+  });
+
+  it.each(['cancelled', 'completed'])('offers nothing on an order that is over (%s)', (status) => {
+    for (const paymentStatus of ['awaiting_payment', 'failed']) {
+      expect(offersPaymentRetry({ status, paymentStatus, paymentMethod: { kind: 'gateway' } })).toBe(false);
+    }
   });
 
   // Issue #3757 — a new attempt would take the full total.
   it('offers nothing once a return lowered what is left to pay', () => {
     expect(
-      offersPaymentRetry({ paymentStatus: 'failed', paymentMethod: { kind: 'gateway' }, amountDue: { lowered: 100 } }),
+      offersPaymentRetry({ status: 'on_hold', paymentStatus: 'failed', paymentMethod: { kind: 'gateway' }, amountDue: { lowered: 100 } }),
     ).toBe(false);
   });
 
   it('offers nothing once the order is paid', () => {
     expect(
-      offersPaymentRetry({ paymentStatus: 'paid', paymentMethod: { kind: 'gateway' } }),
+      offersPaymentRetry({ status: 'on_hold', paymentStatus: 'paid', paymentMethod: { kind: 'gateway' } }),
     ).toBe(false);
   });
 
@@ -70,7 +76,7 @@ describe('offersPaymentRetry', () => {
    */
   it('offers nothing for a payment settled by arrangement or reversed', () => {
     for (const paymentStatus of ['deferred', 'refunded']) {
-      expect(offersPaymentRetry({ paymentStatus, paymentMethod: { kind: 'gateway' } })).toBe(false);
+      expect(offersPaymentRetry({ status: 'on_hold', paymentStatus, paymentMethod: { kind: 'gateway' } })).toBe(false);
     }
   });
 
@@ -82,13 +88,18 @@ describe('offersPaymentRetry', () => {
   it('offers nothing for a method the buyer cannot pay online', () => {
     for (const kind of ['bank_transfer', 'pickup', 'credit_limit']) {
       for (const paymentStatus of ['awaiting_payment', 'failed']) {
-        expect(offersPaymentRetry({ paymentStatus, paymentMethod: { kind } })).toBe(false);
+        expect(offersPaymentRetry({ status: 'on_hold', paymentStatus, paymentMethod: { kind } })).toBe(false);
       }
     }
   });
 });
 
 describe('paymentRetryDestination', () => {
+  it('sends the buyer back to the page of an attempt that is still open', () => {
+    const url = 'https://psp.example/pay/1';
+    expect(paymentRetryDestination(result({ opened: false, nextAction: { kind: 'redirect', url } }))).toBe(url);
+  });
+
   it('sends the buyer to the gateway when the adapter returned one', () => {
     const target = paymentRetryDestination(
       result({ nextAction: { kind: 'redirect', url: 'https://psp.example/pay' } }),

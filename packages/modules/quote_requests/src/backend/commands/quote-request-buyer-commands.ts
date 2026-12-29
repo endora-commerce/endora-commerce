@@ -83,6 +83,7 @@ export type QuoteRequestBuyerLine = Pick<
       QuoteRequestItem,
       | 'productSlug'
       | 'variantId'
+      | 'variantLabel'
       | 'packagingUnitId'
       | 'packagingUnitName'
       | 'packagingUnitBaseQuantity'

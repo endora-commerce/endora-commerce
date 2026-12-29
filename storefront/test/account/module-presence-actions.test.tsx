@@ -199,7 +199,7 @@ describe('order detail — module presence of its actions (issue #672)', () => {
     expect(out).toContain(REORDER);
     // Issue #905 — the consumer's withdrawal, with its deadline in the shop's zone.
     expect(out).toContain(`href="/orders/${order.id}/withdraw"`);
-    expect(out).toContain('until January 15, 2999');
+    expect(out).toContain('until January 15, 2999, counted from the day we completed the order. If you received the goods later, you have longer: contact us.');
   });
 
   it('drops the return, and does not ask returns about the order, while returns is off', async () => {

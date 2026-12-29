@@ -64,7 +64,8 @@ export const EntityExtensionsInputSchema = z
   .record(extensionModuleIdSchema, z.unknown())
   .refine((extensions) => Object.keys(extensions).length <= ENTITY_EXTENSIONS_INPUT_MAX, {
     message: `At most ${ENTITY_EXTENSIONS_INPUT_MAX} module keys.`,
-  });
+  })
+  .describe('Values of the fields other modules add to this record: module id to an object of field key to value.');
 export type EntityExtensionsInput = z.infer<typeof EntityExtensionsInputSchema>;
 
 /**

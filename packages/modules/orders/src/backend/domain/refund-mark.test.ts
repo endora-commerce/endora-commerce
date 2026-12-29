@@ -42,6 +42,11 @@ describe('refundMarkOf (issue #2904)', () => {
     expect(mark({ order: { paymentKind }, refunds, payments })).toMatchObject({ received: '100.00', refunded: '0.00', markAdds: '100.00' });
   });
 
+  it('counts what a return took off a debt on a credit limit as less received (#3764)', () => {
+    const refunds = [{ resolutionType: 'refund', amount: '30.00', settlementState: 'issued', creditDebtLowered: '20.00' }] as const;
+    expect(mark({ order: { paymentKind: 'credit_limit' }, refunds })).toMatchObject({ received: '80.00', refunded: '10.00', markAdds: '70.00' });
+  });
+
   it('adds fees over the returned lines', () => {
     const row = { orderItemId: 'other', quantity: 1, discount: '0.00' };
     expect(mark({ returned: [{ ...row, retained: '5.10' }, { ...row, retained: '0.20', deliveryRefused: true }, row] }).keptFees).toBe('5.30');

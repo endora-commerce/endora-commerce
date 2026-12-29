@@ -6,7 +6,7 @@ import type { WithdrawalAcknowledgementFailure, WithdrawalAcknowledgementText, W
 import { returnsClient } from '../api/returns-client.js';
 
 /**
- * The acknowledgement of a consumer's withdrawal (issue #905, owner ruling of 2026-12-29): whether
+ * The acknowledgement of a consumer's withdrawal (issue #905): whether
  * it went out, and when it did not, why as far as the platform knows — how often it was tried, the
  * last answer, an address erased. With `returns:write` the operator sends it again, through the same
  * send as the hourly retry. When it cannot go out, the card offers the text the shop has to send,

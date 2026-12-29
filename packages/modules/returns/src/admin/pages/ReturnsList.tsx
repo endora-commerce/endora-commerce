@@ -65,6 +65,32 @@ const REIMBURSEMENTS: readonly ReimbursementFilter[] = [
 const DUE_FIRST = 'reimbursementDueAt:asc';
 const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => REIMBURSEMENTS.filter((s) => values.includes(s));
 
+/** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
+function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const t = useTranslation('returns');
+  // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
+  if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  const lowered = row.refundLowered;
+  if (lowered && lowered.givenBack === 0) {
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;
+  }
+  if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
+    return (
+      <span>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t(row.offPlatform ? 'list.notApplicable' : 'list.noAmount')}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="tabular-nums">
+      {row.expectedRefundAmount === undefined
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
+    </span>
+  );
+}
+
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
   const { language } = useTranslationContext();
@@ -436,15 +462,7 @@ export function ReturnsList(): ReactNode {
     {
       id: 'refund',
       header: t('returns.col.refund'),
-      render: (r) =>
-        r.offPlatform ? (
-          <span>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">{tr('list.notApplicable')}</span>
-          </span>
-        ) : (
-          <span className="tabular-nums">{formatMoney(r.totalRefundAmount, r.currency)}</span>
-        ),
+      render: (r) => <RefundCell row={r} />,
     },
     {
       // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
@@ -458,7 +476,7 @@ export function ReturnsList(): ReactNode {
         return (
           <span className="flex flex-col items-start gap-1">
             <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
-            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language, r.timeZone)}</span>
           </span>
         );
       },

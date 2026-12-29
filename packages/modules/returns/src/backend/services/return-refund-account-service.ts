@@ -48,7 +48,7 @@ export interface ReturnRefundAccountServiceDeps {
   readonly graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
   readonly now?: () => Date;
   /**
-   * Issue #905 (owner ruling of 2026-12-29) — tells the administrators of a number the hourly pass
+   * Issue #905 — tells the administrators of a number the hourly pass
    * could not clear, once per case. Absent: the log alone says it.
    */
   readonly bell?: Pick<AdminBell, 'announceRefundAccountNotCleared'>;

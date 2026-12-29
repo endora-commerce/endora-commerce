@@ -528,10 +528,11 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     const email = await this.loadEmailOrThrow(em, code);
     const channels = this.salesChannels ? await this.salesChannels() : [];
     const editableLanguages = editableContentLanguages(email.languages, channels);
+    const contentLanguages = await this.contentResolver.storedLanguages(em, email, salesChannelId);
     const lang =
       language ??
       openingContentLanguage(
-        await this.contentResolver.storedLanguages(em, email, salesChannelId),
+        contentLanguages,
         editableLanguages,
         reader,
         channels.find((channel) => (salesChannelId === null ? channel.systemDefault : channel.id === salesChannelId))
@@ -550,11 +551,14 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     const defaultContentTree =
       (email.defaultContent as { languages?: Record<string, unknown> }).languages?.[lang] ?? { root: { props: {} }, content: [] };
 
+    // Issue #3779 — the language that answered goes out with the text: a language with no text is
+    // answered with the send's fallback, which an editor must not show under the language's name.
     const effective: ResolvedEmailContent = {
       subject: resolved.subject,
       content: resolved.content,
       source: resolved.source,
       version: resolved.version,
+      language: resolved.language,
     };
 
     const declared = await this.declaredFor(email, reader);
@@ -567,6 +571,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       active: email.active,
       languages: email.languages,
       editableLanguages,
+      contentLanguages,
       variables: await this.localizedVariables(email, lang),
       scope: { salesChannelId, language: lang },
       effective,
@@ -640,7 +645,13 @@ export class TransactionalEmailService implements TransactionalEmailSender {
       language: scope.language,
       ...(fallbackLanguage ? { fallbackLanguage } : {}),
     });
-    return { subject: resolved.subject, content: resolved.content, source: resolved.source, version: resolved.version };
+    return {
+      subject: resolved.subject,
+      content: resolved.content,
+      source: resolved.source,
+      version: resolved.version,
+      language: resolved.language,
+    };
   }
 
   // --- Admin: preview -----------------------------------------------------

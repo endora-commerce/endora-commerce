@@ -38,6 +38,11 @@ po prefiksie odpowiada na pytania „podrzędne X” i „nadrzędne X” — be
   przedstawiciel handlowy nie sięga, to `{ name, outOfReach: true }`: nazwa, bez identyfikatora,
   statusu i głębokości. Organizacja spoza zasięgu, która nie leży powyżej tej, o którą pytasz, nie
   jest pokazana wcale.
+- **Odczyt organizacji** — lista, `GET /api/v1/admin/organizations/:id` i odpowiedzi zapisów podają
+  `parentId` i `path` według tej samej zasady. Organizacja nadrzędna, do której przedstawiciel
+  handlowy nie sięga, to `parentId: null` z `parentOutOfReach: true`, a `path` pomija organizacje
+  spoza zasięgu, więc zaczyna się od najwyższej, do której sięga. Administrator platformy dostaje
+  całą ścieżkę.
 - **Usunięcie jest zablokowane** — organizacji, która ma jakąkolwiek organizację podrzędną, nie
   można usunąć (`DELETE /api/v1/admin/organizations/:id`, usunięcie miękkie z odpowiedzią `204`,
   jest odrzucane z `409 ORGANIZATION_HAS_CHILDREN` i `details.code: 'has_children'`), co zabezpiecza

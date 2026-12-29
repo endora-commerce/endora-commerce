@@ -284,7 +284,15 @@ export const manifest = defineModuleManifest({
   settings,
   // Constitution XVII — the operator's activation control. Off by default (FR-002): an instance that
   // upgrades shows no review anywhere until an operator decides to collect them.
-  activation: { settingCode: 'product_reviews.enabled', default: false },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily maintenance are gated by presence, so an erasure that falls
+  // due while this module is off waits for its next pass after it is switched on again,
+  // and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'product_reviews.enabled',
+    default: false,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/189-command-middleware/` D-296.13 — the erasure of an anonymised account's reviews
    * (FR-070), run from `customer_account.anonymized.v1` and the maintenance reconciliation, with no

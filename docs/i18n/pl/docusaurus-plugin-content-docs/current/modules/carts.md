@@ -268,6 +268,10 @@ akceptacji. Bez limitu nic się nie zmienia.
 - **Kiedy jest sprawdzany.** Przy każdym odczycie koszyka i ponownie przy składaniu zamówienia.
   Koszyk, który przekroczy limit z powodu nowej pozycji, ceny lub utraconego kuponu, od tej chwili
   wymaga akceptacji, a zamówienie z niego jest odrzucane z `409 ORDER_CART_APPROVAL_REQUIRED`.
+- **Gdy nie da się go sprawdzić.** Koszyk, którego wartości nie można wyliczyć, bo ceny, VAT albo
+  promocje nie odpowiadają, nadal można odczytać, a jego stan akceptacji się nie zmienia.
+  Przekazanie go do akceptacji i złożenie zamówienia kończą się błędem, a żaden akceptujący nie
+  dostaje e-maila.
 - **Zmiana limitu.** Koszyk, który już czeka na akceptację, czeka dalej po podniesieniu limitu;
   kupujący wycofuje go, zmieniając go, i może go wtedy zamówić. Obniżony limit nie dotyczy złożonych
   zamówień. Po scaleniu organizacji ta, która pozostaje, zachowuje swój limit, a jeśli go nie miała,
@@ -409,7 +413,9 @@ Pozycja koszyka jest zamawiana po zapisanej cenie `unit_price`, dlatego ta cena 
   usunięto później, zostaje w nim i jest oznaczona (`unavailableReason` `variant_required` albo
   `variant_unavailable`): kupujący wybiera wariant na stronie produktu i usuwa starą pozycję. Gdy
   produkt nie ma już żadnego wariantu, powodem jest `no_variants` i pozycję można tylko usunąć. Koszyk
-  nigdy sam nie wybiera wariantu. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
+  nigdy sam nie wybiera wariantu. Pozycja z wariantem zwraca jego SKU i etykietę (`variantSku`,
+  `variantLabel`) w języku żądania, obok `productSku` produktu; pokazują je koszyk, kasa i ekran
+  akceptacji. Przy pozycji z ceną z oferty powodem jest `awaiting_seller`:
   wariant ustala sprzedawca w ofercie.
 - Pozycja wypełniona z zaakceptowanego zapytania ofertowego zachowuje uzgodnioną cenę tylko przy
   uzgodnionej ilości. Przy każdej innej ilości jest wyceniana z cenników, a po powrocie do
