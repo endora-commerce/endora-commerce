@@ -150,7 +150,7 @@ export class GaCustomEventsService {
 
   private async toDto(row: GaCustomEvent): Promise<GaCustomEventResponse> {
     const salesChannelCode =
-      row.salesChannelId === null ? null : await this.channels.codeById(row.salesChannelId);
+      row.salesChannelId == null ? null : await this.channels.codeById(row.salesChannelId);
     return {
       id: row.id,
       salesChannelCode,
