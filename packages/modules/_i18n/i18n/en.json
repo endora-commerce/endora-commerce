@@ -2389,6 +2389,7 @@
   "rfqCreate.warnings.title": "Quote request created with warnings",
   "ruleBuilder.values.label": "Value",
   "ruleBuilder.values.placeholder": "Any value",
+  "ruleBuilder.values.selected": "{count} chosen",
   "ruleBuilder.values.search": "Search values…",
   "ruleBuilder.values.input": "Values, separated by commas",
   "ruleBuilder.values.unlisted": "Not in the list (for example, you have no access to it or it no longer exists)",

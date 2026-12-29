@@ -101,6 +101,13 @@ describe('PromotionRulesPage — the values of a condition', () => {
     expect(definition.children.map((child) => child.values)).toEqual([['org-300', 'org-301'], ['typed-by-hand']]);
   });
 
+  it('says how many values are chosen when there is more than one', async () => {
+    const [organization] = await edit();
+    await userEvent.click(organization!);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Acme' }));
+    expect(organization!.textContent).toBe(EN['ruleBuilder.values.selected']!.replace('{count}', '2'));
+  });
+
   it('names a value of another list that was typed by hand, and lets it be taken off', async () => {
     const group = (await edit())[1]!;
     expect(group.textContent).toBe(EN['ruleBuilder.values.unlisted']);

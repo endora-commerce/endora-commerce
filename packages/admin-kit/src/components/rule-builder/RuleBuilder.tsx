@@ -493,6 +493,7 @@ function ConditionRow({
   disabled: boolean;
   onRemove: () => void;
 }): ReactNode {
+  const t = useTranslation('core');
   const numeric = isNumericField(condition.field, builtinFields);
   const ops = opsForField(condition.field, builtinFields);
   const options = condition.field.kind === 'builtin' ? fieldOptions[condition.field.key] : undefined;
@@ -566,6 +567,7 @@ function ConditionRow({
           searchPlaceholder={labels.valuesSearchPlaceholder}
           // A stored value the reader's list does not hold stays in the condition.
           unlistedLabel={labels.valuesUnlisted}
+          selectedSummary={(count) => t('ruleBuilder.values.selected', { count })}
           {...(search ? { onSearchChange: search.onSearch, searchState: search.state } : {})}
         />
       ) : (

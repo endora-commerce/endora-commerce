@@ -393,6 +393,7 @@ function CriterionView(props: {
   const { node, disabled, pickers, ensurePicker, onChange, onDelete } = props;
   const t = useTranslation('pwa');
   const [open, setOpen] = useState(false);
+  const valuesRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     void ensurePicker(node.type);
@@ -431,10 +432,12 @@ function CriterionView(props: {
         </Select>
         <span className="text-xs text-muted-foreground">{t('audience.valueIn')}</span>
         <Button
+          ref={valuesRef}
           type="button"
           variant="outline"
           size="sm"
-          className="min-w-0 flex-1 justify-start text-left"
+          // Below 10rem it takes a line of its own, so a narrow screen shows the values.
+          className="min-w-40 flex-1 justify-start text-left"
           disabled={disabled}
           aria-expanded={open}
           onClick={(): void => {
@@ -443,7 +446,7 @@ function CriterionView(props: {
           }}
         >
           {node.values.length === 0 ? (
-            <span className="text-muted-foreground">{t('audience.pickValues')}</span>
+            <span className="truncate text-muted-foreground">{t('audience.pickValues')}</span>
           ) : (
             <span className="truncate">
               {node.values
@@ -472,7 +475,11 @@ function CriterionView(props: {
         <ValuePicker
           values={node.values}
           cache={cache}
-          onClose={(): void => setOpen(false)}
+          onClose={(): void => {
+            setOpen(false);
+            // The panel held the focus, and it goes away.
+            valuesRef.current?.focus();
+          }}
           onChange={(values): void => onChange({ ...node, values })}
         />
       ) : null}
@@ -535,7 +542,15 @@ function ValuePicker(props: {
   };
 
   return (
-    <div className="mt-2 rounded-md border bg-muted p-2">
+    <div
+      className="mt-2 rounded-md border bg-muted p-2"
+      onKeyDown={(event): void => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }}
+    >
       <div className="relative mb-1.5">
         <Search
           aria-hidden="true"
@@ -569,7 +584,7 @@ function ValuePicker(props: {
         <p role="alert" className="text-xs text-destructive">
           {cache.error}
         </p>
-      ) : cache.loading || (searchState === 'searching' && filtered.length === 0) ? null : filtered.length === 0 ? (
+      ) : cache.loading || (searchState !== 'idle' && filtered.length === 0) ? null : filtered.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t('audience.noOptions')}</p>
       ) : (
         // Each option is a labelled kit checkbox: reachable by Tab, toggled by Space, and the

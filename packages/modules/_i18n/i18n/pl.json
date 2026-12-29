@@ -2391,6 +2391,7 @@
   "rfqCreate.warnings.title": "Zapytanie ofertowe utworzone z ostrzeżeniami",
   "ruleBuilder.values.label": "Wartość",
   "ruleBuilder.values.placeholder": "Dowolna wartość",
+  "ruleBuilder.values.selected": "Wybrano: {count}",
   "ruleBuilder.values.search": "Szukaj wartości…",
   "ruleBuilder.values.input": "Wartości rozdzielone przecinkami",
   "ruleBuilder.values.unlisted": "Spoza listy (na przykład nie masz do tego dostępu albo już nie istnieje)",

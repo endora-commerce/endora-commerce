@@ -82,6 +82,22 @@ describe.each(['organization', 'customer'] as const)('push audience: %s', (type)
     expect(await screen.findByRole('button', { name: `Name 240, ${pwa['audience.unlisted']}, Name 249` })).toBeInTheDocument();
   });
 
+  it('returns the focus to the values when the panel closes', async () => {
+    mount(type, []);
+    const values = await screen.findByRole('button', { name: pwa['audience.pickValues']! });
+    const cancel = (): Promise<void> => userEvent.click(screen.getByRole('button', { name: core['common.action.cancel']! }));
+    const apply = (): Promise<void> =>
+      userEvent.click(screen.getByRole('button', { name: pwa['audience.apply']!.replace('{count}', '0') }));
+    for (const close of [cancel, apply, () => userEvent.keyboard('{Escape}')]) {
+      await userEvent.click(values);
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+      await close();
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      expect(values).toHaveFocus();
+    }
+    expect(latest.values).toEqual([]);
+  });
+
   it('says that a search failed', async () => {
     mount(type, []);
     await userEvent.click(await screen.findByRole('button', { name: pwa['audience.pickValues']! }));
@@ -89,5 +105,6 @@ describe.each(['organization', 'customer'] as const)('push audience: %s', (type)
     get.mockRejectedValueOnce(new Error('down'));
     await userEvent.type(screen.getByRole('searchbox'), '249');
     expect(await screen.findByRole('alert')).toHaveTextContent(core['common.multiSelect.searchFailed']!);
+    expect(screen.queryByText(pwa['audience.noOptions']!)).toBeNull();
   });
 });
