@@ -69,6 +69,9 @@ async function writeOnHand(
     warehouseId: target.warehouseId,
     variantId: target.variantId,
   });
+  // Issue #3793 — the row of a deleted variant counts nowhere, so a quantity put there would be
+  // stored and never sold. The variant was deleted while the write waited for its lock.
+  if (row?.retiredAt) throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
   const before = row?.onHand ?? 0;
   if (row) {
     row.onHand = onHand;

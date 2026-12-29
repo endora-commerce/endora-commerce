@@ -8,12 +8,14 @@ import type {
 } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { Warehouse } from '../entities/warehouse.entity.js';
 import { DEFAULT_WAREHOUSE_ID } from '../entities/warehouse.entity.js';
 import { importedProducts, type ImportedProduct, type ImportedQuantity, type StockImportNotifier } from './stock-import-notices.js';
 import { lockStockLevels } from './stock-level-locks.js';
 import { lockProductsForReading, perVariantProducts, productLockBucket, switchToPerVariant, withStableStockMode } from './stock-scope.js';
+import { retireSwitchedProducts } from './retired-variants.js';
 
 /**
  * Bulk import of stock levels (feature 075, D-74).
@@ -54,6 +56,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
      * knows the answer.
      */
     private readonly products: CatalogProductReadPort,
+    /** Issue #3793 — for retiring the rows of deleted variants once a part that switched products committed. */
+    private readonly emFactory: () => EntityManager,
     private readonly log?: Pick<PlatformLogger, 'error'>,
     /** Issue #3589 — one low-stock message for the call, and the customers who wait. */
     private readonly notifier?: Pick<StockImportNotifier, 'announce'>,
@@ -141,6 +145,8 @@ export class InventoryStockImportService implements InventoryStockImportPort {
       errors.push(...part.errors);
       switched.push(...part.switched);
       changed.push(...part.changed);
+      // Issue #3793 — committed: a deleted variant's reservation moved to a row of its own, which counts nowhere.
+      await retireSwitchedProducts(this.emFactory, this.products, part.switched, this.log);
     }
     // Also after a run that broke off: for what it stored.
     await this.notifier?.announce(changed, products, operationId);
@@ -249,6 +255,12 @@ function makeStockLevelsImportCommand(
       for (const row of stored) {
         const { productId, variantId, warehouseId, onHand } = row;
         const existing = byKey.get(levelKey(productId, variantId, warehouseId));
+        // Issue #3793 — the row of a variant deleted while the file waited counts nowhere: a
+        // quantity put there would be stored and never sold.
+        if (existing?.retiredAt) {
+          errors.push({ index: row.index, reason: `unknown variant_id: ${variantId}` });
+          continue;
+        }
         if (row.switchedOff) {
           // Read under the row's lock: what the warehouse holds, a missing row holding 0.
           const holds = existing?.onHand ?? 0;
