@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Truck,
 } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -282,6 +282,10 @@ export function OrderDetail(): ReactNode {
   const { hasPermission } = useAuth();
   // Both status writes are gated on `orders:write` server-side (`routes.ts`).
   const canWrite = hasPermission('orders:write');
+  // What of this page another module serves goes with that module (#3845).
+  const { isPresent } = useModulePresence();
+  const invoicesPresent = isPresent('invoices');
+  const deliveryShown = isPresent('shipments');
   const { id = '' } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -354,8 +358,8 @@ export function OrderDetail(): ReactNode {
   const contributedIds = useMemo(() => contributed.tabs.map((item) => item.id), [contributed.tabs]);
   // The tab is the address (RT12, FR-013): one of the screen's own or a contributed one the reader
   // can see now; anything else — no `?tab=`, a hidden or unknown id, Payment while nothing fills
-  // it — opens Overview and the address is left as it is.
-  const tab = orderTabOf(searchParams.get('tab'), paymentContributions.length > 0, contributedIds);
+  // it, Delivery without `shipments` — opens Overview and the address is left as it is.
+  const tab = orderTabOf(searchParams.get('tab'), { payment: paymentContributions.length > 0, delivery: deliveryShown }, contributedIds);
   const navigationState: unknown = location.state;
   // Selecting a tab replaces the history entry, keeps every other parameter (`returnTo`) and the
   // navigation state; Overview is the bare address.
@@ -428,6 +432,7 @@ export function OrderDetail(): ReactNode {
   // Invoices issued for this order, newest first; drives the "Invoice PDF"
   // download link (the PDF endpoint is keyed by invoice id, not order id).
   const loadInvoices = useCallback(async (): Promise<void> => {
+    if (!invoicesPresent) return;
     try {
       const res = await apiClient.get<{ data: OrderInvoiceRow[] }>(
         `/api/v1/admin/invoices?filter[orderId]=${id}`,
@@ -440,7 +445,7 @@ export function OrderDetail(): ReactNode {
     } finally {
       setInvoicesLoaded(true);
     }
-  }, [id]);
+  }, [id, invoicesPresent]);
 
   useEffect(() => {
     void loadInvoices();
@@ -681,10 +686,12 @@ export function OrderDetail(): ReactNode {
                 <RotateCcw aria-hidden="true" />
                 {t('orderDetail.reorder.action')}
               </RowActionMenuItem>
-              <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
-                <FileText aria-hidden="true" />
-                {t('orderDetail.cloneToQuote.action')}
-              </RowActionMenuItem>
+              {isPresent('quote_requests') ? (
+                <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
+                  <FileText aria-hidden="true" />
+                  {t('orderDetail.cloneToQuote.action')}
+                </RowActionMenuItem>
+              ) : null}
               {offersProforma ? (
                 <RowActionMenuItem onSelect={(): void => void handleIssueProforma()}>
                   <FileText aria-hidden="true" />
@@ -754,7 +761,7 @@ export function OrderDetail(): ReactNode {
             ...(paymentContributions.length > 0
               ? [{ value: 'payment' as const, label: t('orderDetail.tabs.payment'), icon: <CreditCard /> }]
               : []),
-            { value: 'delivery', label: t('orderDetail.tabs.delivery'), icon: <Truck /> },
+            ...(deliveryShown ? [{ value: 'delivery' as const, label: t('orderDetail.tabs.delivery'), icon: <Truck /> }] : []),
             // Issue #1545 (SALES-21) — the tab says how much it holds, so an order
             // with a conversation is told apart from one without before opening it.
             { value: 'comments', label: t('orderDetail.tabs.comments'), icon: <MessageSquare />, count: comments.length },
