@@ -15,7 +15,7 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 import { cartWritePortOf, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
-import { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
+import type { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import { InventoryStockImportService, STOCK_IMPORT_BROKE_OFF } from '../../../../packages/modules/inventory/src/backend/services/stock-import.service.js';
 import { LowStockAlertService } from '../../../../packages/modules/inventory/src/backend/services/low-stock-alert-service.js';

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -18,7 +17,6 @@ import { Product } from '../../helpers/package-entities.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
-import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 
 /**
  * The container's own registrations — feature 075, Phase C. The worker takes
