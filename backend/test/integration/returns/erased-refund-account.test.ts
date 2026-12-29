@@ -6,6 +6,10 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { Order, Organization, Refund, ReturnCase, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
+
+interface SweepHandle {
+  handle(): { anonymizationSweepWorker: { sweep(now?: Date): Promise<number> } };
+}
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
@@ -165,6 +169,30 @@ describe('905 — the refund account number of an erased account', () => {
     expect(await numberOf(id)).toBeNull();
   });
 
+  /**
+   * Issue #905 — the name for the transfer is the order's: its address snapshots stay after the account is
+   * anonymised, through the real retention sweep and the erasure it announces.
+   */
+  it('leaves the order its recipient name after the account is anonymised, and the case its number', async () => {
+    const placer = await customer('Recipient905');
+    const id = await withdraw(placer);
+    const { orderId } = await stored(id);
+    const billing = { recipientName: 'Ewa Nowak', street: 'ul. Prosta 1', city: 'Łódź', postalCode: '90-001', country: 'PL' };
+    await h.em().fork().nativeUpdate(Order, { id: orderId! }, { billingAddress: billing } as never, { filters: false });
+    await h
+      .em()
+      .getConnection()
+      .execute(`update "customer_accounts" set "deleted_at" = ? where "id" = ?`, [new Date(Date.now() - 3 * 365 * DAY_MS), placer.id]);
+    await withSystemScope('test: run the customers retention sweep', () =>
+      (h.container.resolve('customers') as SweepHandle).handle().anonymizationSweepWorker.sweep(new Date()),
+    );
+    await vi.waitFor(async () => expect((await stored(id)).personalDataErasedAt).toBeInstanceOf(Date), { timeout: 10_000 });
+    expect(await numberOf(id)).toBe(IBAN);
+    const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}`, cookies: ADMIN_COOKIE });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(dataOf<{ billingAddress: { recipientName: string } }>(res).billingAddress.recipientName).toBe('Ewa Nowak');
+  });
+
   it('takes no number on such a case, and the case page says until when it is kept', async () => {
     const placer = await customer('Shown905');
     const open = await withdraw(placer);
@@ -178,6 +206,8 @@ describe('905 — the refund account number of an erased account', () => {
       const refused = await putNumber(id);
       expect(refused.statusCode, refused.body).toBe(409);
       expect((refused.json() as { error: { details: { code: string } } }).error.details.code).toBe('customer_erased');
+      // Issue #905 — the refusal says what the operator can still do.
+      expect((refused.json() as { error: { message: string } }).error.message).toMatch(/still make the transfer and mark the refund as paid out/);
     }
     expect(await numberOf(open)).toBe(IBAN);
     expect(await numberOf(cleared)).toBeNull();

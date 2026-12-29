@@ -64,5 +64,12 @@ describe('CustomerDeleteRefundAccount', () => {
     await vi.waitFor(() => expect(getSpy).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(SENTENCE)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says it when it cannot be read, as the newsletter’s question beside it does', async () => {
+    getSpy.mockRejectedValue(new ApiError(500, { error: { code: 'INTERNAL', message: 'No.' } } as never));
+    show();
+    expect(await screen.findByText(en['customerDelete.refundAccountReadFailed'])).toHaveAttribute('role', 'alert');
   });
 });

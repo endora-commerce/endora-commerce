@@ -111,6 +111,9 @@ describe('RefundAccountField', () => {
   ])('says, of an erased customer’s kept number, that it is kept %s, and offers no change', (_what, until, text) => {
     show({ account: { ...ON_RECORD, keptAfterErasure: { until } }, erased: true, settled: true });
     expect(screen.getByText(text)).toBeInTheDocument();
+    // Issue #905 — the name for the transfer.
+    expect(screen.getByText(en['refundAccount.keptAfterErasureName'])).toBeInTheDocument();
+    expect(en['refundAccount.keptAfterErasureName']).toMatch(/on the order/);
     expect(screen.queryByRole('button', { name: 'Change the account number' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Show the whole number' })).toBeInTheDocument();
   });
