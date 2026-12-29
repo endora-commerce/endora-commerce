@@ -159,7 +159,8 @@ describe('adding', () => {
     });
     expect(api.get.mock.calls.filter(([path]) => path === BASE)).toHaveLength(2);
     expect(onChanged).toHaveBeenCalledTimes(1);
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    // The dialog reports it from an effect, which can run after the message is on the screen.
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
   });
 });
 
