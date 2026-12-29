@@ -221,6 +221,11 @@ selected; see the Newsletter module's documentation. If the account is deleted b
 dialog stays open, says so and offers to try again. If the question itself cannot be loaded, the dialog says so
 and deletes the account only when you confirm once more.
 
+With the Returns module on, and only when a refund is still owed to the customer, the dialog also tells you to
+let the customer know that the bank account number given for that refund is kept until 30 days after it is paid
+out. The rest of their data in returns goes when the account is anonymised; see *The account of the refund* in the
+Returns module's documentation. Only operators who may read returns see this note.
+
 A module adds such a question through the admin zone `customer.delete.choices`, which hands it
 `{ customerId, saveSession }`. `saveSession` is the dialog's own: a choice staged with `useSaveParticipant` is
 written after the deletion, through the module's own route, and not at all if the deletion is refused.
