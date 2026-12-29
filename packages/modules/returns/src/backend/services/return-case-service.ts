@@ -94,7 +94,7 @@ import {
   nonReturnableRequestedLines,
   returnableVerdict,
 } from './return-eligibility.js';
-import { refundAccountFields, refundAccountOf } from './return-refund-account-service.js';
+import { refundAccountFields, refundAccountOf, refundAccountRefusal } from './return-refund-account-service.js';
 import {
   notIncludedLines,
   returnableLines,
@@ -1648,6 +1648,8 @@ export class ReturnCaseService {
           })
         : null,
       refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts, refund),
+      // Issue #905 — whether the operator may record or change the number, by the rule the PUT refuses by.
+      ...(opts.customerView ? {} : { refundAccountWritable: refundAccountRefusal(rc, graph.isTerminal(rc.statusCode), refund) === null }),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,
       authorizedBy,

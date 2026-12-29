@@ -1018,6 +1018,7 @@
   "errors.INVALID_TRANSITION.case_closed": "This case is closed, so its consent can no longer change.",
   "errors.INVALID_TRANSITION.consent_frozen": "The return is settled, so the consumer's consent it was settled under can no longer change.",
   "errors.INVALID_TRANSITION.customer_erased": "The customer deleted their account, so no account number can be added or changed on this case. You can still make the transfer and mark the refund as paid out without recording a number.",
+  "errors.INVALID_TRANSITION.no_refund_owed": "No refund is owed on this case, or it has been paid out, so no account number can be added or changed. You can still delete the number on record.",
   "errors.INVALID_TRANSITION.corrective_invoice_not_pending": "This case has no corrective invoice waiting to be issued.",
   "errors.INVALID_TRANSITION.debit_note_not_pending": "This case has no debit note waiting to be issued.",
   "errors.INVALID_TRANSITION.delivery_refused_closed": "This case is closed, so whether its parcel was refused can no longer change.",

@@ -14,7 +14,13 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../domain/case-reference.js';
 import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
-import { KEPT_FOR_PAYOUT_SQL, erasedRefundAccountKeptUntil, keepsRefundAccountOnErasure, keptForPayoutCutoff } from '../domain/erased-refund-account.js';
+import {
+  KEPT_FOR_PAYOUT_SQL,
+  erasedRefundAccountKeptUntil,
+  keepsRefundAccountOnErasure,
+  keptForPayoutCutoff,
+  refundMayStillBeOwed,
+} from '../domain/erased-refund-account.js';
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
@@ -87,27 +93,9 @@ export class ReturnRefundAccountService {
       objectId: id,
       run: async ({ em, actor }) => {
         const rc = await loadLocked(em, id);
-        if (rc.consumerWithdrawal !== true) {
-          throw invalid('An account number is recorded only on a consumer withdrawal.', 'not_consumer_withdrawal');
-        }
-        // Issue #905 — nobody adds or changes the number of a customer who deleted their account; the one
-        // that is kept for a payout stays as the customer gave it. The transfer can still be made, and
-        // marked as paid out, without one.
-        if (rc.personalDataErasedAt) {
-          throw new HttpError(
-            409,
-            ERROR_CODES.INVALID_TRANSITION,
-            'The customer deleted their account, so no account number can be added or changed on this case. You can still make the transfer and mark the refund as paid out without recording a number.',
-            { code: 'customer_erased' },
-          );
-        }
-        // A refund that is settled may still wait for its transfer; a case that ended without one never does.
         const closed = (await this.deps.graphService.loadGraph()).isTerminal(rc.statusCode);
-        if (closed && rc.resolutionType !== 'refund') {
-          throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so its account number can no longer change.', {
-            code: 'case_closed',
-          });
-        }
+        const refusal = refundAccountRefusal(rc, closed, (await lockLastRefunds(em, [id])).get(id) ?? null);
+        if (refusal) throw REFUSALS[refusal]();
         const before = refundAccountSnapshot(rc);
         const sameAccount = rc.refundAccountNumber === accountNumber;
         if (input.consent) {
@@ -294,6 +282,50 @@ function expired(now: Date): WorkRows {
     params: [cutoff, cutoff, cutoff, keptForPayoutCutoff(now)],
   };
 }
+
+/** Why a case takes no refund account number now; `null` when it does. */
+export type RefundAccountRefusal = 'not_consumer_withdrawal' | 'customer_erased' | 'case_closed' | 'no_refund_owed';
+
+/**
+ * Whether an operator may record or change the refund account number of a case (issue #905): on a
+ * consumer's withdrawal whose customer has not deleted their account, while a refund is owed or can
+ * still be owed — {@link refundMayStillBeOwed}, the rule the clearing keeps a number by. `closed`: the
+ * case's status is terminal in the configured graph.
+ */
+export function refundAccountRefusal(
+  rc: Pick<ReturnCase, 'consumerWithdrawal' | 'personalDataErasedAt' | 'resolutionType' | 'closedAt' | 'nothingOwed'>,
+  closed: boolean,
+  lastRefund: Pick<Refund, 'payoutDue' | 'paidOutAt'> | null,
+): RefundAccountRefusal | null {
+  if (rc.consumerWithdrawal !== true) return 'not_consumer_withdrawal';
+  // Issue #905 — nobody adds or changes the number of a customer who deleted their account; the one
+  // that is kept for a payout stays as the customer gave it.
+  if (rc.personalDataErasedAt) return 'customer_erased';
+  if (closed && rc.resolutionType !== 'refund') return 'case_closed';
+  return refundMayStillBeOwed(rc, lastRefund) ? null : 'no_refund_owed';
+}
+
+const REFUSALS: Record<RefundAccountRefusal, () => HttpError> = {
+  not_consumer_withdrawal: () => invalid('An account number is recorded only on a consumer withdrawal.', 'not_consumer_withdrawal'),
+  customer_erased: () =>
+    new HttpError(
+      409,
+      ERROR_CODES.INVALID_TRANSITION,
+      'The customer deleted their account, so no account number can be added or changed on this case. You can still make the transfer and mark the refund as paid out without recording a number.',
+      { code: 'customer_erased' },
+    ),
+  case_closed: () =>
+    new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'This case is closed, so its account number can no longer change.', {
+      code: 'case_closed',
+    }),
+  no_refund_owed: () =>
+    new HttpError(
+      409,
+      ERROR_CODES.INVALID_TRANSITION,
+      'No refund is owed on this case, or it has been paid out, so no account number can be added or changed. You can still delete the number on record.',
+      { code: 'no_refund_owed' },
+    ),
+};
 
 /** The last attempt of each case's refund. */
 function lastRefundOf(refunds: readonly Refund[]): Map<string, Refund> {

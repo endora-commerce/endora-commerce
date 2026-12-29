@@ -27,12 +27,21 @@ export interface ErasedRefundFacts {
   readonly paidOutAt?: Date | null;
 }
 
-/** Whether an erased case keeps its refund account number at `now`. */
-export function keepsRefundAccountOnErasure(rc: ErasedCaseFacts, lastRefund: ErasedRefundFacts | null, now: Date): boolean {
+/**
+ * Issue #905 — whether a consumer's refund is owed, or can still be owed, by a transfer: the withdrawal
+ * is not settled yet and not marked as owing nothing, or its refund is one a person sends and is not
+ * marked as paid out. While it holds, the case takes a refund account number, and the erasure keeps one.
+ */
+export function refundMayStillBeOwed(rc: ErasedCaseFacts, lastRefund: ErasedRefundFacts | null): boolean {
   if (rc.consumerWithdrawal !== true) return false;
   if (rc.resolutionType == null && rc.closedAt == null && rc.nothingOwed !== true) return true;
-  if (!lastRefund?.payoutDue) return false;
-  if (lastRefund.paidOutAt == null) return true;
+  return lastRefund?.payoutDue === true && lastRefund.paidOutAt == null;
+}
+
+/** Whether an erased case keeps its refund account number at `now`: while a refund may still be owed, and 30 days after its payout. */
+export function keepsRefundAccountOnErasure(rc: ErasedCaseFacts, lastRefund: ErasedRefundFacts | null, now: Date): boolean {
+  if (refundMayStillBeOwed(rc, lastRefund)) return true;
+  if (rc.consumerWithdrawal !== true || !lastRefund?.payoutDue || lastRefund.paidOutAt == null) return false;
   return lastRefund.paidOutAt.getTime() > now.getTime() - ERASED_REFUND_ACCOUNT_DAYS * DAY_MS;
 }
 

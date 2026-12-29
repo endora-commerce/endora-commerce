@@ -815,6 +815,11 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   refundAccount: refundAccountViewSchema.nullable().optional(),
   /**
+   * Issue #905 — the operator's view: whether `PUT /api/v1/admin/returns/:id/refund-account` takes a
+   * number now, which it does only while a refund is owed or can still be owed. Absent in the buyer's view.
+   */
+  refundAccountWritable: z.boolean().optional(),
+  /**
    * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
    * order held when it was placed, `null` when there was none or nothing recorded it. A personal
    * account may withdraw either way; the operator sees that the purchase may have been a business one.
