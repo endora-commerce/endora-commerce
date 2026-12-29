@@ -12,8 +12,9 @@ import { isWithdrawalAvailableAt, type WithdrawalPeriod } from './withdrawal-per
  * period, the channel's longer free-return window, and the grace after both
  * (`withdrawal-period.ts`). A personal Organization's return filed after that is
  * a commercial return under the shop's own policy. The answer is stored on the
- * case when it is filed, which is when the law fixes the case's nature, so
- * every later rule reads one column. `null` on that column is a case filed
+ * case when it is filed, so every later rule reads one column. An operator can
+ * set that column on any other return (issue #3722): a statement that came by
+ * e-mail or letter is one the platform cannot know of. `null` on that column is a case filed
  * before the classification existed, and is read as `false`.
  *
  * **What it settles as.** A consumer who withdraws is reimbursed by the same
@@ -87,10 +88,32 @@ export function refundMethodDiffers(
 /** Why a consent dated `consentGivenAt` cannot be recorded, or `null` when it can. */
 export function consentDateRefusal(
   consentGivenAt: Date,
-  submittedAt: Date,
+  statedAt: Date,
   now: Date,
 ): 'consent_in_future' | 'consent_before_submission' | null {
   if (consentGivenAt.getTime() > now.getTime()) return 'consent_in_future';
-  if (consentGivenAt.getTime() < submittedAt.getTime()) return 'consent_before_submission';
+  if (consentGivenAt.getTime() < statedAt.getTime()) return 'consent_before_submission';
   return null;
+}
+
+/**
+ * When the consumer withdrew, for every rule that counts from it. A marked case
+ * (issue #3722) was stated before or after it was filed, on the day the operator
+ * gave; any other was stated by filing it.
+ */
+export function withdrawalStatedAt(rc: {
+  submittedAt: Date;
+  withdrawalMarkedAt?: Date | null;
+  withdrawalReceivedAt?: Date | null;
+}): Date {
+  return (rc.withdrawalMarkedAt && rc.withdrawalReceivedAt) || rc.submittedAt;
+}
+
+/** Why a statement cannot have been received on `receivedOn`, or `null`. Every day is `YYYY-MM-DD` in the shop's zone. */
+export function markDateRefusal(
+  receivedOn: string,
+  { orderedOn, today }: { orderedOn: string; today: string },
+): 'received_in_future' | 'received_before_order' | null {
+  if (receivedOn > today) return 'received_in_future';
+  return receivedOn < orderedOn ? 'received_before_order' : null;
 }

@@ -2629,6 +2629,16 @@ quantity — then resolved again once the quantity is valid. Changing the
 customer clears every price that was not typed by hand and resolves it again
 for the new customer, so such a price may become empty.
 
+**A price that could not be fetched is not "no price".** When the server refuses
+a price request because too many requests were made (`429`), the screen waits as
+long as the answer's `Retry-After` asks — and sends no other price request in
+the meantime, since they share one budget — then asks again. A server fault or a
+lost connection is asked again after 1, 2, 4 and 8 seconds. Each line is asked
+at most four more times; then it says *The price could not be loaded.* and offers
+**Try again** for that line. Any other refusal goes straight to that state. Until the
+line has a price, **Create and share** stays disabled and says that some
+prices could not be loaded.
+
 **Two buttons create the quote**: **Save without sharing** creates it unshared, and
 **Create and share** creates it and shares it with the customer — see
 *Unshared quotes and sharing*.

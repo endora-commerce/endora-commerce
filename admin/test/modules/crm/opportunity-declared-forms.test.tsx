@@ -366,7 +366,7 @@ describe('the Opportunity screen — the declared form opportunity.edit', () => 
     await userEvent.click(await slotPencil());
     fireEvent.change(await screen.findByLabelText('ERP deal number'), { target: { value: 'bad' } });
     await saveSlot();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Use the ERP format.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Use the ERP format.'));
     expect(screen.getByLabelText('ERP deal number')).toHaveValue('bad');
     expect(screen.getByLabelText('ERP deal number')).toHaveAttribute('aria-invalid', 'true');
   });

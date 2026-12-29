@@ -26,4 +26,7 @@ export const CARTS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'loserId',
   'moved',
   'ids',
+  // `cart.approval_limit_set`: whether the Organization has a limit, and which of its fields changed.
+  'isSet',
+  'changedFields',
 ]);

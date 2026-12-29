@@ -87,6 +87,10 @@ tego, kto dokonał zmiany:
 | `approved` | Systemu: aktualizacja ceny pozycji po odrzuceniu zamówienia, usunięcie kuponu, który już nie obowiązuje | `pending` | Akceptujący, od razu e-mailem — jednym na zmianę, niezależnie od liczby pozycji — oraz kupujący na stronie koszyka |
 | `pending` | Każda z powyższych | `not_required` | Kupujący, który ponownie widzi **Zgłoś do akceptacji** |
 
+[Limit akceptacji](#approval-limit) organizacji zmienia drugi wiersz: gdy obejmuje koszyk w postaci,
+w jakiej zostawił go system, koszyk trafia do `not_required`, w jego historii pojawia się
+`approval_policy_reset` i nikt nie jest pytany.
+
 To, co zostawia koszyk bez zmian, niczego nie przesuwa: zapisanie tej samej ilości, kupon lub
 płatnik, który koszyk już ma, ceny, które okazują się aktualne. Koszyk, który wrócił do
 `not_required`, znika z listy oczekujących, a jego akceptacja lub odrzucenie zwraca
@@ -107,7 +111,7 @@ albo wysłany ponownie:
 | --- | --- |
 | `cart_changed` | Kupujący zmienił koszyk albo jego płatnika nie można już użyć (informuje o tym wtedy `buyingForReset`) |
 | `prices_updated` | System zaktualizował jego ceny |
-| `coupon_dropped` | System usunął kupon, bo kupon wygasł, został wycofany albo koszyk nie osiąga już jego minimalnej wartości. Odpowiedź podaje jego `code` i powód (`reason`) |
+| `coupon_dropped` | System usunął kupon, bo kupon już nie obowiązuje (zobacz *Stosowanie kuponów*). Odpowiedź podaje jego `code` i powód (`reason`) |
 
 Wykonawcą wpisu w historii o zmianie dokonanej przez system jest `system`. Kupon, który nie
 obowiązuje już w chwili akceptacji, jest usuwany razem z nią, a koszyk pozostaje `approved`. Liczy
@@ -147,7 +151,8 @@ niektórych członków, nadaj im rolę bez *Składania zamówień bez akceptacji
   'submit_for_approval'` dla koszyka jeszcze nieprzekazanego, `awaiting_approval` dla przekazanego i
   `checkout` dla zaakceptowanego; wszyscy pozostali widzą `checkout`. Przekazanie koszyka do akceptacji,
   gdy rola ma to uprawnienie, jest odrzucane z `422 CART_APPROVAL_NOT_REQUIRED` (także dla
-  administratora).
+  administratora). Tak samo odrzucane jest przekazanie koszyka mieszczącego się w
+  [limicie akceptacji](#approval-limit).
 - Osoba z uprawnieniem *Akceptowanie i odrzucanie koszyków współpracowników* wyświetla listę,
   szczegóły, akceptuje i odrzuca koszyki wszystkich członków swojej organizacji, tak jak wcześniej
   administrator; zamówienie z zaakceptowanego koszyka składa członek, do którego koszyk należy. Koszyk
@@ -233,7 +238,7 @@ nieprzekazany, czekający na akceptującego albo odrzucony — zostaje odrzucony
 zamówienia z kodem `409 ORDER_CART_APPROVAL_REQUIRED`, zanim cokolwiek zostanie zarezerwowane lub
 zapisane; koszyk pozostaje bez zmian. Reguła jest ta sama, którą stosuje przekazanie do akceptacji,
 sprawdzana w chwili składania zamówienia: właściciel koszyka nie ma uprawnienia *Składanie zamówień
-bez akceptacji*. Obowiązuje
+bez akceptacji*, a koszyk nie mieści się w [limicie akceptacji](#approval-limit). Obowiązuje
 niezależnie od tego, co pokazuje storefront — zarówno dla `POST /api/v1/orders`, jak i dla strony
 kasy. Strona modułu zamówień, w części *Akceptacja koszyka przy składaniu zamówienia*, wymienia
 komunikaty.
@@ -246,6 +251,42 @@ pozycjach lub innym płatniku zostaje odrzucony w ten sam sposób, z kodem
 kupon i odsyła koszyk do akceptującego. Koszyk zaakceptowany przed wydaniem 0.115.0 nie ma tego zapisu,
 więc aktualizacja przeniosła każdy taki koszyk, z którego można jeszcze złożyć zamówienie, z powrotem
 do `pending`, aby akceptujący zaakceptował go ponownie.
+
+### Automatyczna akceptacja do kwoty {#approval-limit}
+
+Organizacja może ustawić jeden limit — kwotę i walutę — do którego koszyki jej członków nie wymagają
+akceptacji. Bez limitu nic się nie zmienia.
+
+- **Co jest porównywane.** Wartość netto towarów po wszystkich rabatach, po cenach, po których można
+  je teraz zamówić. Dostawa i opłata za płatność się nie liczą. Koszyk o wartości równej limitowi
+  mieści się w nim. Koszyk z pozycją w innej walucie albo z pozycją bez ceny wymaga akceptacji; nic
+  nie jest przeliczane.
+- **Co widzi kupujący.** Koszyk w limicie prowadzi od razu do zamówienia: jego stan akceptacji
+  pozostaje `not_required`, nikt nie dostaje e-maila i nie można go przekazać do akceptacji.
+  Kupujący, którego rola wymaga akceptacji, widzi limit na stronie koszyka: *„Koszyki do 500,00 zł
+  netto nie wymagają akceptacji.”*
+- **Kiedy jest sprawdzany.** Przy każdym odczycie koszyka i ponownie przy składaniu zamówienia.
+  Koszyk, który przekroczy limit z powodu nowej pozycji, ceny lub utraconego kuponu, od tej chwili
+  wymaga akceptacji, a zamówienie z niego jest odrzucane z `409 ORDER_CART_APPROVAL_REQUIRED`.
+- **Zmiana limitu.** Koszyk, który już czeka na akceptację, czeka dalej po podniesieniu limitu;
+  kupujący wycofuje go, zmieniając go, i może go wtedy zamówić. Obniżony limit nie dotyczy złożonych
+  zamówień. Po scaleniu organizacji ta, która pozostaje, zachowuje swój limit, a jeśli go nie miała,
+  nie ma żadnego.
+- **Co jest zapisywane.** W historii koszyka zamówionego tylko dzięki limitowi pojawia się
+  `approval_auto_granted` z limitem, kwotą i walutą. Każda zmiana limitu trafia do dziennika audytu
+  jako `cart.approval_limit_set`; wpis podaje zmienione pola, nie kwotę.
+
+Limit ustawia członek, który ma oba uprawnienia: *Akceptowanie i odrzucanie koszyków
+współpracowników* oraz *Składanie zamówień bez akceptacji* — w sklepie, na stronie koszyków organizacji. Członek, który
+akceptuje koszyki, ale którego własne koszyki wymagają akceptacji, widzi tam limit i nie może go
+zmienić. Limit ustawia też operator z uprawnieniem `carts:approval_limit:write`,
+na karcie **Handel** organizacji w panelu administracyjnym. Wartość jest jedna i obowiązuje ostatnia
+zmiana.
+
+Limit dotyczy pojedynczego koszyka: członek może podzielić zakup na kilka mniejszych koszyków, z
+których każdy się w nim mieści. Strona koszyków organizacji pokazuje je wszystkie, także zamówione.
+Limitu nie używają członkowie, którzy zamawiają bez akceptacji, zamówienia złożone przez
+operatora lub przez API zamówień ani zakupy jednym kliknięciem.
 
 ### E-maile o akceptacji
 
@@ -276,7 +317,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
-| `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
+| `GET /api/v1/cart` | Aktywny koszyk kanału sprzedaży żądania (tworzony przy pierwszym odczycie); odpowiedź zawiera `status`, `approvalStatus`, `salesChannelId`, `grandTotal`, `discount`, `primaryCta`, `droppedLines`, `couponDroppedThisRead`, `lastActivityAt`, `previousRejection`, `approvalReturn`, `approvalLimit`, `vat` (zobacz *Ceny pozycji*). Nie wymaga żadnego uprawnienia |
 | `POST /api/v1/cart/items` | Dodanie pozycji (limit 200 pozycji); odpowiada pozycjami w zapisanych cenach, bez rabatu i VAT, które pokazuje dopiero następne `GET /api/v1/cart` — `carts.create` dla zalogowanego członka; gość nie jest sprawdzany |
 | `POST /api/v1/cart/items/batch` | Dodanie kilku pozycji razem (`lines`, każda jak wyżej) — składników produktu grupowanego albo zestawu. Pozycja, której nie można zamówić, odrzuca wszystkie i nic nie zostaje dodane; na więcej niż 200 pozycji odpowiedzią jest `422 CART_LINE_CAP_EXCEEDED`, zanim którakolwiek zostanie sprawdzona; odpowiedź i uprawnienie jak wyżej |
 | `PATCH /api/v1/cart/items/:itemId` | Zmiana ilości (`0` usuwa pozycję); odpowiada koszykiem tak jak `GET /api/v1/cart`, razem z rabatem i VAT — uprawnienie jak wyżej |
@@ -289,7 +330,7 @@ Każdy krok akceptacji wysyła e-mail, gdy krok zostanie już zapisany:
 | `POST /api/v1/cart/convert-to-quote-request` | Koszyk → zapytanie ofertowe; koszyk źródłowy przechodzi w stan `completed` z ustawionym `converted_to_quote_request_id` — `quote_requests.create` |
 | `POST /api/v1/cart/from-quote-request/:qrId` | Zapytanie ofertowe → koszyk; ceny pozycji są wyznaczane ponownie według bieżących cen klienta — `carts.create`. Oferta, której operator nie udostępnił jeszcze klientowi, odpowiada `404`, tak samo jak nieznana |
 | `POST /api/v1/cart/from-shopping-list/:listId` | Lista zakupów → koszyk; ceny są wyznaczane ponownie — `shopping_lists.convert`, sprawdzane najpierw, oraz `carts.create` |
-| `POST /api/v1/cart/submit-for-approval` | Kupujący przekazuje koszyk do akceptacji. Odrzucane z `422 CART_APPROVAL_NOT_REQUIRED`, gdy rola kupującego ma `carts.order_without_approval`, z `422 CART_APPROVAL_ALREADY_SUBMITTED` dla koszyka już przekazanego oraz dla koszyka poniżej minimum — zob. *Minimalne ilości zamówienia* |
+| `POST /api/v1/cart/submit-for-approval` | Kupujący przekazuje koszyk do akceptacji. Odrzucane z `422 CART_APPROVAL_NOT_REQUIRED`, gdy rola kupującego ma `carts.order_without_approval` albo koszyk mieści się w limicie akceptacji, z `422 CART_APPROVAL_ALREADY_SUBMITTED` dla koszyka już przekazanego oraz dla koszyka poniżej minimum — zob. *Minimalne ilości zamówienia* |
 
 Odmowa z powodu brakującego uprawnienia to `403 ORGANIZATION_PERMISSION_REQUIRED` z kodem uprawnienia
 w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel`.
@@ -299,9 +340,11 @@ w `details.permission` i jego przetłumaczoną nazwą w `details.permissionLabel
 | Metoda i ścieżka | Przeznaczenie |
 | --- | --- |
 | `GET /api/v1/organization/carts` | Lista wszystkich koszyków w organizacji wywołującego |
-| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) |
+| `GET /api/v1/organization/carts/:id` | Szczegóły koszyka członka organizacji wraz z pozycjami (`items`: nazwa, SKU, ilość, cena jednostkowa i wartość pozycji w zapisanej wysokości) oraz kwotami: `total` (wartość netto pozycji), `discount` z kodem kuponu, `grandTotal` (wartość netto po rabacie) i `vat`, obliczonymi tak jak w koszyku kupującego. `vat.grandTotalGross` to kwota do zapłaty bez kosztów dostawy i płatności |
 | `POST /api/v1/organization/carts/:id/approve` | Akceptacja oczekującego koszyka; koszyk, który nie oczekuje na akceptację, daje `422 CART_APPROVAL_NOT_PENDING`, własny oczekujący koszyk — `422 CART_APPROVAL_SELF_APPROVE` |
 | `POST /api/v1/organization/carts/:id/reject` | Odrzucenie oczekującego koszyka z wymaganym powodem; odmowy jak przy akceptacji |
+| `GET /api/v1/organization/cart-approval-limit` | Limit akceptacji organizacji (`limit`, `null`, gdy go nie ma) i czas ostatniej zmiany |
+| `PUT /api/v1/organization/cart-approval-limit` | Ustawienie limitu albo jego usunięcie przez `limit: null`. Wymaga też `carts.order_without_approval` |
 
 Dostęp do każdej trasy `organization/*` wymaga uprawnienia organizacji `carts.approve`. Koszyki innej
 organizacji zwracają 404 (tak samo jak nieistniejące, by nie ujawniać ich istnienia). Przełącznik
@@ -318,6 +361,7 @@ role.
 | `GET /api/v1/admin/carts/:id` | `carts:read` | Szczegóły koszyka tylko do odczytu. `total` to kwota netto po rabacie, jak `grandTotal` koszyka; `totalGross` to kwota, którą płaci kupujący, jak `vat.grandTotalGross` koszyka, albo `null`, gdy nie da się ustalić stawki pozycji. `total` na liście to wartość netto pozycji przed rabatem |
 | `GET /api/v1/admin/carts/:id/audit` | `carts:read` | Historia zmian koszyka |
 | `POST /api/v1/admin/carts/:id/reject` | `carts:reject` | Awaryjne, ostateczne odrzucenie (wymaga powodu); koszyk zrealizowany lub odrzucony daje `422 CART_ALREADY_TERMINAL` |
+| `GET`, `PUT /api/v1/admin/organizations/:id/cart-approval-limit` | `carts:approval_limit:write` | Odczyt, ustawienie lub usunięcie limitu akceptacji organizacji |
 
 ## Encje
 
@@ -326,6 +370,7 @@ role.
 - `CartItem` (pozycja z ceną `unit_price` — ceną, po której pozycja jest zamawiana — zapamiętanymi
   kolumnami `recomputed_*` oraz kolumnami `agreed_*` pozycji wypełnionej z zaakceptowanego zapytania
   ofertowego).
+- `CartApprovalLimit` (`cart_approval_limits`, najwyżej jeden na organizację).
 - `CartAuditEntry` (typowana historia zmian każdego koszyka; indeks na `(cart_id, occurred_at DESC)`).
   Każda zmiana stanu trafia też do istniejącej tabeli `audit_log_entries`, na wspólną oś czasu
   audytu platformy: zmiany wykonywane jako polecenia (przekazanie do akceptacji, akceptacja,
@@ -622,10 +667,11 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
 `PromotionService.applyToCart(snapshot)`. Metoda `CartCouponService.apply(cart, code)`:
 
 1. Wyszukuje wiersz `Promotion` o podanej nazwie.
-2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, zgodność organizacji, kanał sprzedaży,
-   limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
+2. Wykonuje sprawdzenia wstępne (czy istnieje, okres ważności, organizacja, grupa klientów,
+   kanał sprzedaży, limity użyć, minimalna wartość koszyka) i przy pierwszym niespełnionym zwraca typowany
    `CouponDropReason`: `wrong_channel` dla kuponu, którego kanał koszyka nie oferuje,
-   `usage_limit_reached` dla kuponu już wykorzystanego.
+   `usage_limit_reached` dla kuponu już wykorzystanego, `wrong_organization`
+   i `wrong_customer_group` dla kuponu przeznaczonego dla kogoś innego.
 3. Gdy sprawdzenia przejdą, wywołuje `applyToCart` i weryfikuje, że wskazana promocja jest w zwróconym
    `appliedPromotions[]`.
 4. Po powodzeniu: zapisuje `cart.applied_promotion_code = code`, zapisuje w audycie
@@ -634,7 +680,8 @@ Moduł koszyków nigdy nie zawiera logiki promocji — przekazuje kod kuponu kup
    koszyka.
 
 `GET /api/v1/cart` wywołuje `reevaluateOnRead(cart, items)`: kod, który już nie obowiązuje (wygasł,
-jego limit użyć jest wykorzystany, kanał już go nie oferuje albo po usunięciu pozycji koszyk spadł
+jego limit użyć jest wykorzystany, kanał już go nie oferuje, jest
+przeznaczony dla innej organizacji lub grupy klientów albo po usunięciu pozycji koszyk spadł
 poniżej jego minimalnej wartości), jest usuwany, odpowiedź
 zawiera `couponDroppedThisRead`, a zaakceptowany koszyk wraca do akceptującego (zobacz
 *Cykl życia*). Regułę zawiera `CartCouponCheck`; pytają o nią także decyzja

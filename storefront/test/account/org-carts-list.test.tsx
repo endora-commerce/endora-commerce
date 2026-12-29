@@ -20,7 +20,7 @@ vi.mock('../../lib/session', () => ({
   getAnonCartCookie: async () => null,
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale, ctx: { locale } }),
+  getServerContext: async () => ({ locale, ctx: { locale }, config: { currencies: [] }, defaultCurrency: 'PLN' }),
 }));
 vi.mock('../../lib/i18n/navigation', () => ({
   localeRedirect: async (to: string) => {
@@ -43,6 +43,11 @@ vi.mock('../../lib/api/cart', () => ({
     if (listFailure) throw listFailure;
     return { data: carts, meta: { page: 1, pageSize: 20, totalCount: carts.length } };
   },
+}));
+
+vi.mock('../../lib/api/cart-approval-limit', () => ({
+  getCartApprovalLimit: async () => null,
+  setCartApprovalLimit: async () => undefined,
 }));
 
 const { default: OrganizationCartsPage } = await import('../../app/(account)/organization/carts/page');

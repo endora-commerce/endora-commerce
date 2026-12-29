@@ -52,6 +52,11 @@ sprawdzane względem katalogu:
   po rozpakowaniu ma ponad **50 MB** albo gdy arkusz ma ponad **10 000** wierszy pod nagłówkiem:
   `413 QUICK_ORDER_IMPORT_TOO_LARGE`, `details.code` `file_bytes`, `expanded_bytes` lub `rows`.
   Wiersz skoroszytu jest czytany do 256. kolumny.
+- Strona szybkiego zamówienia w sklepie wysyła wklejoną listę albo plik (jako base64) przez akcję
+  serwerową, której treść Next odrzuca powyżej 1 MB. Dlatego strona najpierw mierzy tę treść
+  w przeglądarce i powyżej **900 KiB** niczego nie wysyła: podaje, jak duży może być plik (około
+  674 KB, bo base64 jest o jedną trzecią większy) albo wklejona lista (około 899 KB), prosi
+  o podzielenie go i zostawia plik lub tekst.
 
 `POST /api/v1/quick-order/build` zamienia potwierdzone, rozpoznane wiersze w **koszyk**
 (`CartService`) albo **zapytanie ofertowe** (`RfqService`), z bieżącymi cenami kupującego z

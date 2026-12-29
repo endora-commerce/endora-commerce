@@ -209,10 +209,13 @@ describe('organization.detail.after — two real contributors, one switchable', 
     expect(locked.weight).toBeLessThan(quick.weight);
   });
 
-  it('no longer has carts among its contributors: the cart-approval policy panel is gone (170, OR-3)', () => {
+  it('has no cart-approval policy panel of carts (170, OR-3)', () => {
     // `specs/170-organization-roles/` WP-04, T071 — approval is a role's
     // `carts.order_without_approval` now; there is no Organization switch to show.
-    expect((carts.contributions.zones ?? []).filter((zone) => zone.zone === ZONE)).toEqual([]);
+    // Its one panel is the approval limit (`specs/225-cart-approval-limit/`).
+    expect((carts.contributions.zones ?? []).filter((zone) => zone.zone === ZONE).map((zone) => zone.requiredPermission)).toEqual([
+      'carts:approval_limit:write',
+    ]);
   });
 
   it('renders both panels, in weight order, each chunk loaded once', async () => {
