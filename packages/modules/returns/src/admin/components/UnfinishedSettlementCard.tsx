@@ -111,7 +111,12 @@ export function UnfinishedSettlementCard({
       </CardHeader>
       <CardContent className="space-y-3">
         <Alert variant="warning">
-          <AlertDescription>{tr(`detail.unfinishedSettlement.${decision.moneyState}.${decision.resolutionType}`)}</AlertDescription>
+          <AlertDescription>{
+              // Issue #3757 — no money is to move, so none went out.
+              decision.lowersAmountDue
+                ? tr('detail.paymentMissing.unfinished')
+                : tr(`detail.unfinishedSettlement.${decision.moneyState}.${decision.resolutionType}`)
+            }</AlertDescription>
         </Alert>
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-muted-foreground">{tr('detail.unfinishedSettlement.decidedAt')}</dt>
@@ -134,6 +139,12 @@ export function UnfinishedSettlementCard({
           )}
           <dt className="text-muted-foreground">{tr('detail.unfinishedSettlement.total')}</dt>
           <dd className="font-medium tabular-nums">{money(decision.totalRefundAmount)}</dd>
+          {decision.lowersAmountDue && (
+            <>
+              <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
+              <dd>{tr('detail.paymentMissing.done', { amount: money(decision.totalRefundAmount) })}</dd>
+            </>
+          )}
           {decision.creditDebt && (
             <>
               <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>

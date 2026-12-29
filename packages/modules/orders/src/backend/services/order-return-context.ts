@@ -120,6 +120,8 @@ export function returnContextFrom(
     paymentMethodId: order.paymentMethodId ?? null,
     // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.
     owedOnCreditLimit: mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid',
+    // Issue #3757 — `deferred` is a credit-limit order, which `owedOnCreditLimit` speaks for.
+    paymentRecorded: order.paymentStatus !== 'awaiting_payment' && order.paymentStatus !== 'failed',
     // Every method since 0.108.0 is VAT per rate on the sum of the nets.
     vatMethod: order.vatMethod ? 'per_rate' : null,
     chargeLines: order.chargeLines ?? null,

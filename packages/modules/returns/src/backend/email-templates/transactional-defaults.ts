@@ -645,6 +645,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Your refund: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Your credit for future orders: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}What you have to pay for the order is lower by {{var amountDueLowered}}. Nothing is paid out, because we have no payment for the order. {{/if}}',
             '{{if debtLowered}}What you owe for the order on your credit limit is lower by {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}To be paid out to you: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Your credit for future orders: {{var remainingCredit}}. {{/if}}',
@@ -662,6 +663,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Zwrot pieniędzy: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Kredyt na przyszłe zamówienia: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}Kwota do zapłaty za zamówienie jest niższa o {{var amountDueLowered}}. Nic nie wypłacamy, bo nie mamy wpłaty za to zamówienie. {{/if}}',
             '{{if debtLowered}}Kwota do zapłaty za zamówienie na limicie kredytowym jest niższa o {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}Do wypłaty: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Kredyt na przyszłe zamówienia: {{var remainingCredit}}. {{/if}}',

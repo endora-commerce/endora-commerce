@@ -12,7 +12,7 @@ import {
 /** The statuses in which the goods of an order have left the seller, as the lifecycle is seeded. */
 const SENT: ReadonlySet<string> = new Set(['shipment_sent', 'completed']);
 
-const CAPTURED: ReadonlySet<PaymentRecord['status']> = new Set(['paid', 'partially_refunded', 'refunded']);
+export const CAPTURED: ReadonlySet<PaymentRecord['status']> = new Set(['paid', 'partially_refunded', 'refunded']);
 
 /**
  * Whether a payment record says that the whole payment went back. The order's

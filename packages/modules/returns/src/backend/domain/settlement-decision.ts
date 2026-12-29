@@ -46,6 +46,11 @@ export const settlementDecisionSchema = z.strictObject({
    * be marked as paid before the settlement is finished.
    */
   lowersDebt: z.boolean().default(false),
+  /**
+   * Issue #3757 — a refund of an order with no recorded payment that pays nothing out: what the
+   * customer has to pay for the order goes down by all of it.
+   */
+  lowersAmountDue: z.boolean().default(false),
   /** With `lowersDebt`: what is left to pay out, as the operator confirmed it (issue #3395). */
   payout: money.optional(),
   /** The settlement's moment, which its documents name and the case is resolved at. */
@@ -78,6 +83,8 @@ export const settlementDecisionSchema = z.strictObject({
     nothingEarlierStatedFor: z.array(settlementWitnessSchema),
     /** The operator stated that this case's unconfirmed refund was not made. */
     refundStatedNotMade: z.literal(true).optional(),
+    /** Issue #3757 — no payment was recorded, and the operator stated that the money did arrive. */
+    paymentStatedReceived: z.literal(true).optional(),
   }),
 });
 export type SettlementDecision = z.infer<typeof settlementDecisionSchema>;
@@ -152,6 +159,34 @@ export function payoutMismatch(currency: string, requested: number, split: { low
   );
 }
 
+/** The refusal of a refund or a credit of an order with no recorded payment that does not say what became of the money (issue #3757). */
+export function paymentNotRecorded(resolutionType: 'refund' | 'credit'): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.RETURN_PAYMENT_NOT_RECORDED,
+    resolutionType === 'refund'
+      ? 'No payment is recorded for this order. Say whether the refund lowers what is left to pay (`amount_due_lowered`) or the money did arrive (`payment_received`).'
+      : 'No payment is recorded for this order. A credit can be given only when the money did arrive (`payment_received`).',
+    { code: resolutionType },
+  );
+}
+
+/** The refusal of a settlement that pays nothing out, of an order that has been paid since (issue #3757). */
+export function paymentRecordedSince(rc: DecidedCase): HttpError {
+  return new HttpError(409, ERROR_CODES.RETURN_PAYMENT_RECORDED, 'The order has been paid since. Reload the return and settle it again.', {
+    returnCaseId: rc.id,
+  });
+}
+
+/** Issue #3757 — a debit note says that its damages were deducted from the refund, and nothing is paid out here. */
+export function damagesWithoutPayout(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.RETURN_DAMAGES_WITHOUT_PAYOUT,
+    'Damages cannot be withheld from a refund that pays nothing out. Withhold a fee if that is correct, or record the payment of the order first.',
+  );
+}
+
 /** Why a case is not closed without its correction, or keeps the one it waits for (issue #3412). */
 export type CorrectionWaiverRefusal = 'not_started' | 'correction_possible' | 'money_not_moved' | 'future_date' | 'not_to_issue';
 
@@ -207,7 +242,9 @@ export function isSameSettlement(
   },
 ): boolean {
   if (input.resolutionType !== decision.resolutionType) return false;
-  if (input.resolutionType === 'refund' && (input.refundPaymentMethodId ?? null) !== decision.refundPaymentMethodId) return false;
+  // Issue #3757 — a repeat may leave the choice out: it is on record.
+  if (input.paymentNotRecorded !== undefined && (input.paymentNotRecorded === 'amount_due_lowered') !== decision.lowersAmountDue) return false;
+  if (input.resolutionType === 'refund' && !decision.lowersAmountDue && (input.refundPaymentMethodId ?? null) !== decision.refundPaymentMethodId) return false;
   if (context.createCorrection !== decision.createCorrection) return false;
 
   const asked = new Map(input.lines.map((l) => [l.returnCaseItemId, l]));

@@ -191,7 +191,8 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
 - **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
-  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
+  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, o ile spadła kwota do zapłaty za nieopłacone
+  zamówienie, kwota, o którą zmniejszył się dług na limicie
   kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
   łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
   kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
@@ -529,7 +530,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
   zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
   z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
-  potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
+  potrącone pozostają należne. Zwrot pieniędzy za nieopłacone zamówienie pyta, co dzieje się z
+  pieniędzmi (zob. [Zamówienie bez zapisanej wpłaty](#order-not-paid)). Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
   możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
@@ -974,6 +976,48 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 
 Usunięcie danych osobowych klienta usuwa powody z otwartej decyzji; rozliczenie nadal można dokończyć.
 
+## Zamówienie bez zapisanej wpłaty {#order-not-paid}
+
+Zamówienie, które *oczekuje na płatność* albo którego płatność *się nie powiodła*, nie ma zapisanej
+wpłaty, więc zwrot pieniędzy za jego towary wypłacałby kwotę, której sklep nie dostał (zgłoszenie
+#3757). Formularz rozliczenia mówi o tym, a operator wybiera, co dzieje się z pieniędzmi:
+
+- **Nic nie jest wypłacane, a kwota do zapłaty maleje.** Sprawa jest rozliczona, faktura korygująca
+  powstaje jak przy każdym zwrocie, a kwota do zapłaty za zamówienie jest niższa o rozliczoną kwotę:
+  produkty oraz dostawę i dopłatę, jeśli sprawa je zwraca. Gdy firma zwraca wszystkie produkty,
+  dostawa i dopłata nadal są do zapłaty. Zamówienie zachowuje swoją sumę i status płatności. Niższą
+  kwotę pokazują strona zamówienia w panelu i w sklepie, dane do przelewu, strona sprawy i e-mail o
+  rozliczeniu.
+- **Pieniądze wpłynęły, więc są zwracane.** Rozliczenie przebiega jak przy opłaconym zamówieniu, a
+  wpis audytu zapisuje ten wybór. Zamówienie *nie* zostaje przez to oznaczone jako opłacone: zrób to
+  na stronie zamówienia.
+
+Kredyt wymaga, aby pieniądze wpłynęły. Wymiana i naprawa o nic nie pytają, podobnie jak zamówienie
+kupione na limit kredytowy, przy którym maleje dług. Sprawy rozliczone przed wersją 0.118.0 nie
+zmieniają się.
+
+- **Odszkodowania** nie można potrącić, gdy nic nie jest wypłacane, bo nota obciążeniowa mówi, że
+  potrącono je ze zwrotu. Rozlicz sprawę niższą kwotą uznaną albo opłatą, jeśli to właściwe; w
+  przeciwnym razie najpierw zapisz wpłatę za zamówienie.
+- **Opłacone w międzyczasie.** Gdy zamówienie zostanie oznaczone jako opłacone między otwarciem
+  formularza a końcem rozliczenia, nic nie jest rozliczane: `409 RETURN_PAYMENT_RECORDED`, a operator
+  rozlicza sprawę ponownie jak przy opłaconym zamówieniu. Sprawa już rozliczona zachowuje swój wynik,
+  a późniejszy zwrot tego samego zamówienia jest wypłacany.
+- **Reszty nie można zapłacić online.** Nowa płatność online objęłaby pełną sumę, więc *Zapłać
+  ponownie* nie jest dostępne, a `payments` jej odmawia (`PAYMENT_AMOUNT_LOWERED`); sklep uzgadnia z
+  klientem, jak zapłacić resztę. Płatność otwarta przed rozliczeniem może jeszcze objąć pełną sumę.
+  Strona sprawy i strona zamówienia mówią wtedy, ile klient zapłacił i ile mu się należy, według
+  kwoty samej płatności. Zwróć tę kwotę poza platformą. Zamówienie oznaczone przez operatora jako
+  opłacone nie pokazuje takiej kwoty, bo nikt nie zapisał, ile wpłynęło.
+- **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
+  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- Gdy moduł `returns` jest wyłączony, zamówienie pokazuje jako kwotę do zapłaty swoją pełną sumę.
+
+W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
+`paymentNotRecorded: true`, a `POST` przyjmuje `paymentNotRecorded`: `amount_due_lowered` albo
+`payment_received`. Zwrot pieniędzy lub kredyt bez tego pola jest odrzucany z kodem
+`422 RETURN_PAYMENT_NOT_RECORDED`. Odczyty zamówienia niosą `amountDue` (`lowered`, `due`, a dla
+administratora także `overpaid`), a sprawa `amountDueLowered`.
 ## Zwrot wypłacany przez człowieka {#refund-payout}
 
 Rozliczenie od razu odnotowuje zwrot pieniędzy, ale samodzielnie wysyła je tylko bramka
@@ -1071,6 +1115,9 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYMENT_NOT_RECORDED` | `422` | trasa rozliczenia — zwrot pieniędzy lub kredyt za zamówienie bez zapisanej wpłaty, bez pola `paymentNotRecorded`; kredyt wymaga `payment_received` | `code`: `refund` albo `credit` |
+| `RETURN_PAYMENT_RECORDED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a zamówienie zostało w międzyczasie opłacone | `returnCaseId` |
+| `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | trasa rozliczenia — potrącone odszkodowanie, gdy nic nie jest wypłacane | — |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`), `POST …/refund-statement` i `PUT …/refund-payout` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` albo `reported_after_statement`), `returnCaseId`, przy `partly_reported` i `reported_after_statement` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |

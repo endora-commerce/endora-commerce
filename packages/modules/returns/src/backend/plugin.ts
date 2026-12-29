@@ -11,6 +11,7 @@ import type {
   TransactionalEmailStatePort,
   CreditTopupPort,
   OrderReadPort,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -79,6 +80,8 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
+  orderAmountDue: OrderAmountDueReadPort;
   /**
    * `orders`' customer-scoped order reader: the order a buyer starts a return
    * from must be one they may read (`specs/170-organization-roles/` FR-054).
@@ -266,6 +269,7 @@ export function returnsModule(
 
   const caseService = new ReturnCaseService({
     emFactory,
+    orderAmountDue: options.orderAmountDue,
     graphService,
     transitions,
     orderContext,

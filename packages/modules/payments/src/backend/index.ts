@@ -6,6 +6,7 @@ import type {
   EmailDefaultsRegistryPort,
   GatewayRefundRegistryPort,
   OrderEmailLanguagePort,
+  OrderAmountDueReadPort,
   OrderReadPort,
   OrderCommandPort,
   PaymentAdapterRegistryPort,
@@ -191,6 +192,7 @@ export function registerModule(ctx: ModuleContext): void {
         () =>
           new PaymentRetryService({
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
             customerAccountRead: lazyPort<CustomerAccountReadPort>(
               ctx,
               'customerAccountReadPort',
@@ -447,6 +449,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     const { requireAdmin } = ctx.cradle<PaymentsCradle>();
     await registerPaymentsRoutes(app, {
+      orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
       requireAdmin,
       // Lazily, even though the module owns both ports: route *registration*
       // runs inside `buildServer` whatever the module's effective state is, so

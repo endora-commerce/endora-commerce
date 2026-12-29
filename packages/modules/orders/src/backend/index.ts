@@ -42,6 +42,7 @@ import type {
   OrganizationPermissionPort,
   OrganizationRestrictionPort,
   RelatedPayerPolicyPort,
+  OrderAmountDueReadPort,
   PaidOrderReadPort,
   PaymentEmailRendererPort,
   PaymentReadPort,
@@ -104,6 +105,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { OrderPaymentStatusApplyPort } from '../ports/index.js';
 import { commerceModule, type OrdersModuleOptions } from './plugin.js';
+import { OrderAmountDueService } from './services/order-amount-due-service.js';
+import type { OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import { OrderCustomFieldCarryReceiver } from './services/order-custom-field-carry-receiver.js';
 import { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import { CheckoutDraftStore } from './services/checkout-draft-store.js';
@@ -613,6 +616,14 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   });
 
+  // Issues #2904, #3757 — both `degrades-without`: with either off, the figures
+  // leave out what only it knows.
+  const refundMarkFacts: OrderRefundMarkFacts = {
+    payments: () => (effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null),
+    returns: () =>
+      effectiveState.isPresent('returns') ? lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort') : null,
+  };
+
   ctx.di.register({
     orders: ctx
       .asFunction(
@@ -633,14 +644,7 @@ export function registerModule(ctx: ModuleContext): void {
             redis,
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
-            // Issue #2904 — both `degrades-without`: with either off, the figures
-            // leave out what only it knows.
-            refundMarkFacts: {
-              payments: () =>
-                effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null,
-              returns: () =>
-                effectiveState.isPresent('returns') ? lazyPort<ReturnRefundReadPort>(ctx, 'returnRefundReadPort') : null,
-            },
+            refundMarkFacts,
             log: ctx.log,
             translate: (key, language, params, options) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
@@ -982,6 +986,14 @@ export function registerModule(ctx: ModuleContext): void {
             customFieldCarry: lazyPort<CustomFieldCarryPort>(ctx, 'customFieldCarryPort'),
           }),
       )
+      .singleton(),
+  );
+
+  // Issue #3757 — what settled returns left to pay for an order; asked by `payments` and `returns`.
+  ctx.di.providePort<OrderAmountDueReadPort>(
+    'orderAmountDueReadPort',
+    ctx
+      .asFunction(({ emFactory }: OrdersCradle) => new OrderAmountDueService({ emFactory, facts: refundMarkFacts }))
       .singleton(),
   );
 

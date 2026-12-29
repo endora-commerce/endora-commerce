@@ -476,6 +476,8 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     const res = await admin('POST', `/api/v1/admin/returns/${detail.id}/settlement`, {
       resolutionType: 'refund',
       refundPaymentMethodId: randomUUID(),
+      // Issue #3757 — said for the partly paid order; a paid one ignores it.
+      paymentNotRecorded: 'payment_received',
       lines: [
         { returnCaseItemId: widgetItem, approvedRefundAmount: 10, deductionKind: 'fee', deductionReason: 'Opened packaging' },
         { returnCaseItemId: gadgetItem, approvedRefundAmount: 15, deductionKind: 'damages', deductionReason: 'Scratched housing' },

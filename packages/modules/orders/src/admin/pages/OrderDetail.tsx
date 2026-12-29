@@ -19,6 +19,7 @@ import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admi
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
+import { AmountDueBeforePaid, AmountDueRows, OverpaidNotice } from '../components/AmountDue.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
@@ -35,6 +36,7 @@ import {
   type LineGroup,
   type OrderCommentSystemNote,
   type OrderPendingEffect,
+  type OrderAmountDue,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
 import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
@@ -114,6 +116,8 @@ interface OrderDetail extends OrderAmounts {
   items: OrderItem[];
   appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
   currency: string;
+  /** Issue #3757 — what settled returns left to pay; absent when none lowered it. */
+  amountDue?: OrderAmountDue;
   customerNote: string | null;
   placedAt: string;
   /**
@@ -863,6 +867,7 @@ export function OrderDetail(): ReactNode {
                           </td>
                         </tr>
                       ))}
+                      {order.amountDue ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
                     </tfoot>
                   </Table>
                 </Section>
@@ -1001,6 +1006,7 @@ export function OrderDetail(): ReactNode {
                 </Section>
 
                 <Section title={t('orderDetail.sections.status')}>
+                  {order.amountDue?.overpaid ? <OverpaidNotice overpaid={order.amountDue.overpaid} currency={order.currency} /> : null}
                   <div className="grid gap-4 md:grid-cols-2">
                     <StatusChangeControl
                       label={t('orderDetail.fields.orderStatus')}
@@ -1030,7 +1036,13 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handlePaymentStatus}
                       consequence={(to): string => t(paymentStatusConsequenceKey(to))}
-                      confirmDetails={(to) => (to === 'refunded' ? <RefundMarkFigures orderId={order.id} /> : null)}
+                      confirmDetails={(to) => 
+                        to === 'refunded' ? (
+                          <RefundMarkFigures orderId={order.id} />
+                        ) : to === 'paid' && order.amountDue ? (
+                          <AmountDueBeforePaid amountDue={order.amountDue} total={order.total} currency={order.currency} />
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.paymentChange')
                       }

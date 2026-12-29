@@ -208,7 +208,8 @@ The shop's own copy (*New return or complaint*) is always in the channel's defau
   *Rejected* cannot be marked: they send their own e-mail, so a customer gets one
   e-mail per transition.
 - **Settlement** (issue #3284) — settling a case always sends one e-mail that says
-  how: the refund or the credit, what lowered a debt on a credit limit and what is
+  how: the refund or the credit, what lowered the amount to pay for an order nobody
+  has paid, what lowered a debt on a credit limit and what is
   left to be paid out, a replacement, a repair, or a settlement outside the shop,
   and what was withheld in total. A credit for an organization without a credit
   limit is not promised: the e-mail and the buyer's page say that the shop settles
@@ -576,7 +577,8 @@ from it only the files that no row of `return_case_attachments` still names.
   says the same once the case is settled. When the order is paid for between the
   decision and the payout, nothing moves: the settlement is refused with
   `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
-  Money withheld stays owed. While
+  Money withheld stays owed. A refund of an order that is not paid asks what
+  becomes of the money (see [An order with no recorded payment](#order-not-paid)). While
   `credit_limits` is switched off, neither resolution is possible: switch it on, or
   mark the order as paid if it was (see *Credit limits*). A corrective
   invoice (`invoices` kind `correction`) is requested for money/credit settlements.
@@ -1104,6 +1106,46 @@ issued, and the day. Closing the case clears it.
 Erasing the customer's personal data removes the reasons from an open decision;
 the settlement still finishes.
 
+## An order with no recorded payment {#order-not-paid}
+
+An order that is *awaiting payment*, or whose payment *failed*, has no recorded payment, so a
+refund of its goods would pay out money the shop never received (issue #3757). The settlement form
+says so, and the operator chooses what becomes of the money:
+
+- **Nothing is paid out, and the amount to pay goes down.** The case is settled, its corrective
+  invoice is issued as for any refund, and what the customer has to pay for the order is lower by
+  the amount settled: the products, and the delivery and surcharge where the case refunds them. A
+  company's return of every product still leaves the delivery and the surcharge to pay. The order
+  keeps its total and its payment status. The order page in the panel and in the shop, the bank
+  transfer details, the case page and the settlement e-mail show the lower amount.
+- **The money did arrive, so it is given back.** The settlement goes on as for a paid order, and the
+  audit entry records the choice. The order is *not* marked as paid by it: do that on the order page.
+
+A credit needs the money to have arrived. A replacement or a repair asks nothing, nor does an order
+bought on a credit limit, whose debt is lowered instead. Cases settled before 0.118.0 are not
+changed.
+
+- **Damages** cannot be withheld when nothing is paid out, because the debit note says that they
+  were deducted from the refund. Settle with a lower approved amount or a fee if that is correct;
+  otherwise record the payment of the order first.
+- **Paid meanwhile.** When the order is marked as paid between opening the form and the end of the
+  settlement, nothing is settled: `409 RETURN_PAYMENT_RECORDED`, and the operator settles again as
+  for a paid order. A case already settled keeps its result, and a later return of the same order is
+  paid out.
+- **The rest is not paid online.** A new online payment would take the full total, so *Pay again* is
+  not offered and `payments` refuses it (`PAYMENT_AMOUNT_LOWERED`); the shop agrees with the customer
+  how to pay the rest. A payment opened before the settlement can still take the full total. The case
+  and the order page then say how much the customer paid and how much is owed to them, from the
+  payment's own amount. Return it outside the platform. An order that an operator marked as paid
+  shows no such amount, because nobody recorded how much arrived.
+- **A consumer's withdrawal** settled this way ends its deadline to reimburse and leaves *Refunds due
+  to consumers*, as nothing is owed to the consumer.
+- While `returns` is switched off, the order shows its full total as the amount to pay.
+
+Through the API, `GET /api/v1/admin/returns/:id/settlement` answers `paymentNotRecorded: true` for such
+an order, and `POST` takes `paymentNotRecorded`: `amount_due_lowered` or `payment_received`. A refund
+or a credit without it is refused with `422 RETURN_PAYMENT_NOT_RECORDED`. The order's reads carry
+`amountDue` (`lowered`, `due`, and for the admin `overpaid`), and the case `amountDueLowered`.
 ## A refund that a person pays out {#refund-payout}
 
 A settlement records a refund at once, but only a payment gateway sends the money by
@@ -1202,6 +1244,9 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYMENT_NOT_RECORDED` | `422` | the settlement route — a refund or a credit of an order with no recorded payment, without `paymentNotRecorded`; a credit needs `payment_received` | `code`: `refund` or `credit` |
+| `RETURN_PAYMENT_RECORDED` | `409` | the settlement route — nothing was to be paid out, and the order has been paid since | `returnCaseId` |
+| `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | the settlement route — damages withheld while nothing is paid out | — |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | the same route — the payment gateway refused the refund; nothing is settled. With `code` `unconfirmed`, nothing confirms that no money moved, and the settlement stays open | `code`, `settlementState`, `failureReason` (the gateway's words), `providerDetails` |

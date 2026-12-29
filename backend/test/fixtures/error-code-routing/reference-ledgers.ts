@@ -1584,6 +1584,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
   },
+  RETURN_PAYMENT_NOT_RECORDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3757 for a refund or a credit of an order with no recorded payment (tokens name ' +
+      'which). New with the code: such a return was paid out as if the order had been paid.',
+  },
+  RETURN_PAYMENT_RECORDED: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for a settlement that pays nothing out, of an order paid since. New with the code.',
+  },
+  RETURN_DAMAGES_WITHOUT_PAYOUT: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for damages withheld from a refund that pays nothing out. New with the code.',
+  },
   RETURN_CORRECTION_WAIVER_REFUSED: {
     to: 'returns',
     reason:
@@ -2089,6 +2103,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by !1159 so a buyer retrying a payment that is no longer due reads a sentence ' +
       'instead of a generic refusal. The noun is a payment, which `payments` owns (D-121 T1).',
+  },
+  PAYMENT_AMOUNT_LOWERED: {
+    to: 'payments',
+    reason: 'Minted by issue #3757 for a new payment of an order whose amount to pay a return lowered. New with the code.',
   },
   PAYMENT_ORDER_CLOSED: {
     to: 'payments',

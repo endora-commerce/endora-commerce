@@ -428,6 +428,14 @@ zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmie
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
 
+### Kwota do zapłaty po zwrocie {#the-amount-to-pay-after-a-return}
+
+Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
+zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
+Pod nią strona zamówienia pokazuje *Obniżone przez zwroty* i *Kwota do zapłaty*, okno oznaczania jako
+opłacone mówi, ile ma wpłynąć, a gdy płatność klienta objęła więcej, strona podaje kwotę, która mu
+się należy. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+zamówienie pokazuje tylko pełną sumę.
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.

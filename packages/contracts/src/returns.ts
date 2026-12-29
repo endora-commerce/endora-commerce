@@ -635,6 +635,17 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
+   * Issue #3757 — on a case settled as a refund while no payment was recorded for the order: nothing
+   * was paid out, and what the customer has to pay for the order is lower by this much.
+   */
+  amountDueLowered: z.number().finite().nonnegative().optional(),
+  /**
+   * Issue #3757 — with `amountDueLowered`: the customer paid more than was left to pay all the same,
+   * so this much is owed to them. From the payment's own amount; an order an operator marked as paid
+   * says nothing of it. The operator's view only.
+   */
+  owedAfterPayment: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
    * (Directive 2011/83 art. 13(1)) on the case that completes it. The approved
@@ -1357,6 +1368,8 @@ export const settlementDecisionViewSchema = z.object({
     }),
   ),
   moneyState: settlementMoneyStateSchema,
+  /** Issue #3757 — it pays nothing out, and lowers what is left to pay for an order without a recorded payment. */
+  lowersAmountDue: z.literal(true).optional(),
   /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
@@ -1475,6 +1488,14 @@ export const closedCaseRefundStatementRequestSchema = z.discriminatedUnion('outc
 ]);
 export type ClosedCaseRefundStatementRequest = z.infer<typeof closedCaseRefundStatementRequestSchema>;
 
+/**
+ * Issue #3757 — what a refund does on an order with no recorded payment:
+ * - `amount_due_lowered` — nothing is paid out, and what the customer has to pay for the order goes down;
+ * - `payment_received` — the operator states that the money did arrive, so it is refunded.
+ */
+export const paymentNotRecordedChoiceSchema = z.enum(['amount_due_lowered', 'payment_received']);
+export type PaymentNotRecordedChoice = z.infer<typeof paymentNotRecordedChoiceSchema>;
+
 export const settlementPrefillSchema = z.object({
   /**
    * Issue #2903 — present when this case's settlement was decided and not
@@ -1508,6 +1529,11 @@ export const settlementPrefillSchema = z.object({
    * settlement as a refund or a credit is then refused.
    */
   creditDebt: z.object({ owed: z.number().finite().nonnegative().nullable() }).optional(),
+  /**
+   * Issue #3757 — present on an open case whose order has no recorded payment, and is not owed on a
+   * credit limit. A settlement as a refund or a credit then has to say `paymentNotRecorded`.
+   */
+  paymentNotRecorded: z.literal(true).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1638,7 +1664,7 @@ export const settlementRequestSchema = z.object({
       });
     })
     .default([]),
-  /** Required for a refund, unless it only lowers a debt on a credit limit and pays nothing out (issue #3395). */
+  /** Required for a refund that pays something out (issues #3395, #3757). */
   refundPaymentMethodId: uuidSchema.optional(),
   /**
    * Issue #3395 — what the caller expects a refund to pay out: the return's value,
@@ -1648,6 +1674,15 @@ export const settlementRequestSchema = z.object({
    * settlement decided earlier is finished.
    */
   payoutAmount: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
+  /**
+   * Issue #3757 — required for a refund or a credit of an order with no recorded payment (the prefill
+   * says `paymentNotRecorded`); without it the settlement is refused `422 RETURN_PAYMENT_NOT_RECORDED`.
+   * `amount_due_lowered` is for a refund only: it takes no payment method, pays nothing out, and is
+   * refused with damages withheld. When the order has been paid since, it is refused `409
+   * RETURN_PAYMENT_RECORDED`. `payment_received` settles as on a paid order, and does not mark the
+   * order as paid. Ignored on an order whose payment is recorded or that is owed on a credit limit.
+   */
+  paymentNotRecorded: paymentNotRecordedChoiceSchema.optional(),
   /**
    * Issue #2903 — the operator checked that nothing was paid or issued for the
    * order's earlier returns by an attempt that did not finish. Asked for only
@@ -2170,6 +2205,12 @@ export interface OrderReturnRefund {
   amount: string;
   settlementState: 'issued' | 'pending_manual' | 'failed';
   /**
+   * Issue #3757 — the part of `amount` that was not paid out, because the order had no recorded
+   * payment: what the customer has to pay for the order is lower by it. A two-place decimal string.
+   * Absent: none.
+   */
+  amountDueLowered?: string;
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2628,6 +2669,12 @@ export interface OrderReturnContext {
    * Organization still owes for the order, so a return lowers that debt first.
    */
   owedOnCreditLimit: boolean;
+  /**
+   * Issue #3757 — whether the order's payment is recorded. `false` while it is *awaiting payment* or
+   * *failed*: a refund then pays nothing out unless the operator states that the money did arrive.
+   * Left out: it is recorded. Read after `owedOnCreditLimit`, which goes first.
+   */
+  paymentRecorded?: boolean;
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the

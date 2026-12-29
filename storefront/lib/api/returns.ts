@@ -77,6 +77,8 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   comments: ReturnCaseComment[];
   /** Issue #3395 — on a settled case that lowered a debt on a credit limit; the rest was paid out or credited. */
   creditDebt?: { lowered: number; rest: number; restOutstanding?: true };
+  /** Issue #3757 — settled as a refund with no recorded payment: what is left to pay for the order is lower by it. */
+  amountDueLowered?: number;
   /** Issue #3284 — the documents of a settled return. The backend opens them only to a reader of its order. */
   correctiveInvoice?: ContractReturnCaseDetail['correctiveInvoice'];
   debitNote?: ContractReturnCaseDetail['debitNote'];
