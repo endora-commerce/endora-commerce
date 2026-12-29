@@ -289,6 +289,12 @@ describe('custom_fields.form_layout.set (T056, D-300.44)', () => {
     expect(bus.entries[0]).toMatchObject({ action: FORM_LAYOUT_ACTIONS.set, objectId: 'widget.edit' });
   });
 
+  it('stores a text in any translation language beside English, a language left empty not at all (issue #2599)', async () => {
+    const { em, bus, registry } = harness();
+    await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: { en: 'Note', pl: ' ', de: 'Notiz' } }]));
+    expect(em.rowOf('widget.edit', 'note')).toMatchObject({ labels: { en: 'Note', de: 'Notiz' } });
+  });
+
   it('records each changed row’s values before and after, with the operationId (D-300.42)', async () => {
     const { em, bus, registry } = harness();
     await bus.run(setFormLayoutCommand(registry, 'widget.edit', [{ key: 'note', version: 0, labels: BOTH }]));
@@ -328,7 +334,7 @@ describe('custom_fields.form_layout.set (T056, D-300.44)', () => {
           { key: 'name', version: 0, hidden: true },
           { key: 'name', version: 0, readOnly: true } as never,
           { key: 'kind', version: 0, position: { section: 'nowhere' } },
-          { key: 'code', version: 0, labels: { en: 'Only English' } },
+          { key: 'code', version: 0, labels: { pl: 'Tylko po polsku' } },
           { key: 'code', version: 0, placeholders: { en: 'x'.repeat(201), pl: 'ok' } } as never,
         ]),
       ),
