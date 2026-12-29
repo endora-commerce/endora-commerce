@@ -286,6 +286,36 @@ describe('crm quote-led mode — what an operator may not do (US4)', () => {
     expect(open.statusCode, open.body).toBe(200);
   });
 
+  it('a move into the stage the `shared` trigger is mapped to, whichever it is, is the share’s to make (route, port)', async () => {
+    const mappingsUrl = `${CRM_API}/quote-trigger-mappings`;
+    const read = await h.app.inject({ method: 'GET', url: mappingsUrl, cookies: CRM_ADMIN });
+    const { mappings } = (read.json() as { data: { mappings: Array<{ triggerCode: string; opportunityStatusCode: string }> } }).data;
+    const save = async (next: typeof mappings) => {
+      const res = await h.app.inject({ method: 'PUT', url: mappingsUrl, cookies: CRM_ADMIN, payload: { mappings: next } });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    await save(mappings.map((m) => (m.triggerCode === 'shared' ? { ...m, opportunityStatusCode: 'proposal' } : m)));
+    try {
+      const workflow = await h.app.inject({ method: 'GET', url: `${CRM_API}/workflow`, cookies: CRM_ADMIN });
+      expect((workflow.json() as { data: { quoteSharedStatusCode: string } }).data.quoteSharedStatusCode).toBe('proposal');
+
+      const before = await snapshot(paired);
+      expectManaged(
+        await h.app.inject({
+          method: 'POST',
+          url: `${OPPORTUNITIES}/${paired}/transition`,
+          cookies: CRM_ADMIN,
+          payload: { to: 'proposal' },
+        }),
+        'shared_stage',
+      );
+      await expect(asSystem(() => port().transition(paired, { to: 'proposal' }))).rejects.toEqual(managed('shared_stage'));
+      expect(await snapshot(paired)).toEqual(before);
+    } finally {
+      await save(mappings);
+    }
+  });
+
   it('on → off → on keeps the pair and what was done while off; the limits apply again (FR-005, A-10)', async () => {
     const { quoteRequestId: quote, opportunityId } = await quoteOpportunity();
     const pairOf = () =>
