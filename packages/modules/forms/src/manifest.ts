@@ -123,7 +123,15 @@ export const manifest = defineModuleManifest({
   ],
   settings,
   // Constitution XVII — the operator's activation control.
-  activation: { settingCode: 'forms.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the maintenance reconciliation are gated by presence, so an erasure that falls
+  // due while this module is off waits for its next pass after it is switched on again,
+  // and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'forms.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * entries (FR-047), run from `customer_account.anonymized.v1` and the maintenance

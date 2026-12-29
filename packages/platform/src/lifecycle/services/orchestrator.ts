@@ -974,6 +974,9 @@ export class ModuleLifecycleOrchestrator {
         description: entry.manifest.description ?? null,
         // Issue #1809 — the lock reason, so the list can carry it translated.
         nonDeactivatableReason: activation && 'nonDeactivatable' in activation ? activation.reason : null,
+        // The switch-off confirmation's erasure sentence (module-activation.md).
+        keepsPersonalDataWhileOff:
+          activation !== undefined && 'settingCode' in activation && activation.keepsPersonalDataWhileOff === true,
         version: {
           registered: row?.version ?? null,
           onDisk: entry.manifest.version,
@@ -994,6 +997,7 @@ export class ModuleLifecycleOrchestrator {
         name: id,
         description: null,
         nonDeactivatableReason: null,
+        keepsPersonalDataWhileOff: false,
         version: {
           registered: row.version,
           onDisk: null,

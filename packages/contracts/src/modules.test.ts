@@ -359,6 +359,47 @@ describe('defineModuleManifest — erasure actions (189 D-296.13, FR-066, #2189)
   });
 });
 
+describe('defineModuleManifest — personal data kept while off (module-activation.md)', () => {
+  it('accepts the declaration on a switchable module and keeps it', () => {
+    const m = manifest({
+      id: 'widgets',
+      activation: { ...activation('widgets'), keepsPersonalDataWhileOff: true },
+    });
+    expect(m.activation).toEqual({
+      settingCode: 'widgets.activation',
+      default: false,
+      keepsPersonalDataWhileOff: true,
+    });
+  });
+
+  it('is optional: a switchable module that omits it declares nothing', () => {
+    const m = manifest({ id: 'widgets', activation: activation('widgets') });
+    expect(m.activation).not.toHaveProperty('keepsPersonalDataWhileOff');
+  });
+
+  it('refuses a value other than true through the schema', () => {
+    expect(() =>
+      manifest({
+        id: 'widgets',
+        activation: { ...activation('widgets'), keepsPersonalDataWhileOff: false as unknown as true },
+      }),
+    ).toThrow();
+  });
+
+  it('refuses it on a non-deactivatable module, which is never off, naming the module', () => {
+    expect(() =>
+      manifest({
+        id: 'widgets',
+        activation: {
+          nonDeactivatable: true,
+          reason: 'Always here.',
+          keepsPersonalDataWhileOff: true,
+        } as unknown as ModuleManifest['activation'],
+      }),
+    ).toThrow(/widgets.*keepsPersonalDataWhileOff/);
+  });
+});
+
 describe('defineModuleManifest — hookable actions (176 T020, FR-010)', () => {
   const declaration = { action: 'widget.create', objectType: 'widget', phases: ['beforeCommit' as const] };
 
