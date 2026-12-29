@@ -21,6 +21,7 @@ import type {
   InventoryStockImportPort,
   InventoryStockReadPort,
   OrderExternalReferencePort,
+  OrderReadPort,
   PromptActionToolRegistryPort,
 } from '@endora-commerce/contracts';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
@@ -267,6 +268,8 @@ export function registerModule(ctx: ModuleContext): void {
           // throw as "every warehouse is allowed" (T138).
           // `specs/219-erp-stock-sync/` FR-016 — `orders` is a declared dependency.
           orderReferences: lazyPort<OrderExternalReferencePort>(ctx, 'orderExternalReferencePort'),
+          // Issue #3841 — `orders` is a declared dependency; no `catch` around it (a refusal answers 503).
+          orderReads: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           // FR-020, FR-024 — `api_keys`' gate, resolved per request: the
           // manifest declares it `refuses-without`, so with `api_keys` off the
           // resolution throws and the stock synchronisation answers 503. Not

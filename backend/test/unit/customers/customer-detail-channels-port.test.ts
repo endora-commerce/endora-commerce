@@ -86,6 +86,7 @@ function readPort(
     isTerminal: unreachable('isTerminal') as unknown as OrderReadPort['isTerminal'],
     listPurchasesOfProductForCustomer:
       unreachable('listPurchasesOfProductForCustomer') as unknown as OrderReadPort['listPurchasesOfProductForCustomer'],
+    sumSentQuantities: unreachable('sumSentQuantities') as unknown as OrderReadPort['sumSentQuantities'],
   };
 }
 

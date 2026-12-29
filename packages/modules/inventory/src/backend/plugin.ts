@@ -32,6 +32,7 @@ import type {
   DictionaryValidator,
   EmailMailerPort,
   OrderExternalReferencePort,
+  OrderReadPort,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -132,6 +133,11 @@ export interface InventoryModuleOptions {
    * (FR-016). Resolved per use.
    */
   orderReferences: OrderExternalReferencePort;
+  /**
+   * Issue #3841 — `orders`' read port, which the stock screens ask how many reserved pieces belong
+   * to orders already sent. Resolved per use.
+   */
+  orderReads: Pick<OrderReadPort, 'sumSentQuantities'>;
   /** Issue #3589 — tells what a warehouse's stock file changed. */
   stockImportNotifier?: Pick<StockImportNotifier, 'announce'>;
   /**
@@ -226,6 +232,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.catalogCategories,
       options.commandBus,
+      options.orderReads,
     );
     const thresholdAdminService = new ThresholdAdminService(
       options.emFactory,

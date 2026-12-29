@@ -8,6 +8,8 @@ import type {
   OrderProductPurchase,
   OrderReadPort,
   OrderRecord,
+  OrderSentQuantities,
+  OrderSentQuantityEntry,
   OrderStatusDefinitionRecord,
   WithEntityExtensions,
 } from '@endora-commerce/contracts';
@@ -20,6 +22,7 @@ import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderAccessService } from './order-access-service.js';
 import { loadArrangedLinesForOrders, loadArrangedOrderLines } from './order-line-order.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
+import { sentStatusCodes } from '../domain/sent-statuses.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -55,6 +58,9 @@ const PURCHASES_LIMIT_MAX = 20;
 const PURCHASE_PAYMENT_STATUSES: ReadonlyArray<Order['paymentStatus']> = ['paid', 'deferred'];
 /** The one more a caller may ask for: money given back says nothing about who kept the goods. */
 const REFUNDED: Order['paymentStatus'] = 'refunded';
+
+/** Lines read per statement by {@link OrderReadService.sumSentQuantities}, as `listItemsSyncedBy` reads them. */
+const SENT_ITEMS_CHUNK = 1000;
 
 export class OrderReadService implements OrderReadPort {
   readonly #access: OrderAccessService;
@@ -185,6 +191,52 @@ export class OrderReadService implements OrderReadPort {
       const lines = linesByOrder.get(order.id);
       return lines ? [{ orderId: order.id, placedAt: order.placedAt, refunded: order.paymentStatus === REFUNDED, lines }] : [];
     });
+  }
+
+  /**
+   * Issue #3841 — two set-based reads per thousand lines, both under the caller's tenant filter:
+   * the lines, then which of their orders are in a sent status. `OrderItem` is transitively scoped
+   * through its order, so a raw join of the two tables would read past the `Order` filter.
+   */
+  async sumSentQuantities(entries: readonly OrderSentQuantityEntry[]): Promise<OrderSentQuantities> {
+    const counted = entries.filter((entry) => isUuidShape(entry.orderItemId) && Number.isInteger(entry.quantity) && entry.quantity > 0);
+    const ids = [...new Set(counted.map((entry) => entry.orderItemId.toLowerCase()))];
+    const byKey = new Map<string, number>();
+    const byLine = new Map<string, { productId: string; variantId: string | null; warehouseId: string; quantity: number }>();
+    if (ids.length === 0) return { byKey: [], byLine: [] };
+    const em = this.emFactory();
+    const statuses = [...sentStatusCodes()];
+    const sentLines = new Map<string, { productId: string; variantId: string | null }>();
+    for (let start = 0; start < ids.length; start += SENT_ITEMS_CHUNK) {
+      const items = await em.find(
+        OrderItem,
+        { id: { $in: ids.slice(start, start + SENT_ITEMS_CHUNK) } },
+        { fields: ['id', 'orderId', 'productId', 'variantId'] },
+      );
+      if (items.length === 0) continue;
+      const sent = await em.find(
+        Order,
+        { id: { $in: [...new Set(items.map((item) => item.orderId))] }, status: { $in: statuses } },
+        { fields: ['id'] },
+      );
+      const sentOrderIds = new Set(sent.map((order) => order.id));
+      for (const item of items) {
+        if (sentOrderIds.has(item.orderId)) sentLines.set(item.id, { productId: item.productId, variantId: item.variantId ?? null });
+      }
+    }
+    for (const entry of counted) {
+      const line = sentLines.get(entry.orderItemId.toLowerCase());
+      if (!line) continue;
+      if (entry.key !== null) {
+        byKey.set(entry.key, (byKey.get(entry.key) ?? 0) + entry.quantity);
+        continue;
+      }
+      const at = `${line.productId}|${line.variantId ?? ''}|${entry.warehouseId}`;
+      const sum = byLine.get(at) ?? { ...line, warehouseId: entry.warehouseId, quantity: 0 };
+      sum.quantity += entry.quantity;
+      byLine.set(at, sum);
+    }
+    return { byKey: [...byKey].map(([key, quantity]) => ({ key, quantity })), byLine: [...byLine.values()] };
   }
 
   async findByIds(

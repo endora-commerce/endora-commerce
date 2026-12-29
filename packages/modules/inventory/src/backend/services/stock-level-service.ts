@@ -3,6 +3,7 @@ import type {
   CatalogCategoryReadPort,
   CatalogCategoryRecord,
   CatalogProductReadPort,
+  OrderReadPort,
 } from '@endora-commerce/contracts';
 import type { ProductVariantLevelsResponse, ShareProductStockResponse, SplitProductStockResponse } from '@endora-commerce/contracts';
 import { escapeLikePattern } from '@endora-commerce/contracts';
@@ -35,12 +36,18 @@ import {
   type DisplayBand,
 } from './display-band-resolver.js';
 import { countedRows, perVariantProducts, productStockMode, withStableStockMode, type ProductStockMode } from './stock-scope.js';
+import { cumulativeFigures, splitReserved, type SentRow } from './stock-figures.js';
+import { readSentReservations } from './sent-reservations.js';
 
 export interface PerWarehouseStockRow {
   warehouseId: string;
   warehouseCode: string;
   onHand: number;
   reserved: number;
+  /** Issue #3841 — `reserved` split by whether the order is already sent, and `onHand − reserved`. */
+  reservedNotSent: number;
+  reservedSent: number;
+  available: number;
   /** Effective low-stock threshold resolved per-warehouse (see roster docs). */
   lowStockThreshold: number | null;
 }
@@ -55,6 +62,10 @@ export interface StockLevelRow {
   lowStockThresholdMode: 'cumulative' | 'per_warehouse';
   perWarehouse: PerWarehouseStockRow[];
   cumulativeOnHand: number;
+  cumulativeReserved: number;
+  cumulativeReservedNotSent: number;
+  cumulativeReservedSent: number;
+  cumulativeAvailable: number;
   stockMode: ProductStockMode;
   displayBand: DisplayBand;
   isLowStock: boolean;
@@ -113,6 +124,12 @@ export class StockLevelService {
     private readonly catalogCategories: CatalogCategoryReadPort,
     /** Issue #2474 — the bus `setOnHand` runs on. */
     private readonly commandBus: Pick<CommandBus, 'run'>,
+    /**
+     * Issue #3841 — `orderReadPort`, owned by `orders`, a declared dependency: which reserved
+     * pieces belong to orders already sent. Resolved per use. Absent (a composition that reads no
+     * roster), {@link listRoster} and {@link listVariantLevels} answer 503 rather than "0 sent".
+     */
+    private readonly orderReads?: Pick<OrderReadPort, 'sumSentQuantities'>,
   ) {}
 
   /**
@@ -281,6 +298,17 @@ export class StockLevelService {
       [...productIds],
     )) as Array<{ product_id: string; warehouse_id: string; on_hand: string; reserved: string }>;
 
+    // Issue #3841 — the rows `reserved` sums above, one by one, and the sent pieces on them.
+    const reservedRows = (await em.execute(
+      `select x.id, x.product_id, x.variant_id, x.warehouse_id, x.reserved
+         from stock_levels x
+        where x.product_id in (${idPlaceholders})
+          and (${countedRows('x')} or not exists (
+            select 1 from inventory_per_variant_products pv where pv.product_id = x.product_id))`,
+      [...productIds],
+    )) as Array<{ id: string; product_id: string; variant_id: string | null; warehouse_id: string; reserved: number }>;
+    const sent = await this.sentByProductWarehouse(em, reservedRows, productIds);
+
     const products = await this.catalogProducts.findByIds(productIds);
     const productById = new Map(products.map((p) => [p.id, p]));
 
@@ -378,11 +406,12 @@ export class StockLevelService {
         const wh = warehouseById.get(r.warehouse_id);
         const resolved =
           explicit !== undefined ? explicit : wh?.defaultLowStockThreshold ?? null;
+        const onHand = Number(r.on_hand ?? 0);
         return {
           warehouseId: r.warehouse_id,
           warehouseCode: wh?.code ?? '',
-          onHand: Number(r.on_hand ?? 0),
-          reserved: Number(r.reserved ?? 0),
+          onHand,
+          ...splitReserved(onHand, Number(r.reserved ?? 0), sent.get(`${productId}:${r.warehouse_id}`) ?? 0),
           lowStockThreshold: resolved,
         };
       });
@@ -437,6 +466,7 @@ export class StockLevelService {
         lowStockThresholdMode: mode,
         perWarehouse: perWarehouseWithThreshold,
         cumulativeOnHand,
+        ...cumulativeFigures(perWarehouseWithThreshold),
         stockMode: perVariant.has(productId) ? 'per_variant' : 'shared',
         displayBand,
         isLowStock: product.manageStock && isLowStock,
@@ -445,6 +475,27 @@ export class StockLevelService {
     }
 
     return { items, page, pageSize, total };
+  }
+
+  /**
+   * Issue #3841 — the sent pieces of `rows`, by `<product id>:<warehouse id>`. Each row's sum is
+   * capped at the row's own `reserved` before the rows of a warehouse are added up.
+   */
+  private async sentByProductWarehouse(
+    em: EntityManager,
+    rows: ReadonlyArray<{ id: string; product_id: string; variant_id: string | null; warehouse_id: string; reserved: number }>,
+    productIds: readonly string[],
+  ): Promise<Map<string, number>> {
+    const sentRows: SentRow[] = rows.map((row) => ({ id: row.id, productId: row.product_id, variantId: row.variant_id, warehouseId: row.warehouse_id }));
+    const placed = await readSentReservations(em, this.orderReads, sentRows, new Set(productIds));
+    const out = new Map<string, number>();
+    for (const row of rows) {
+      const onRow = Math.min(placed.byRow.get(row.id) ?? 0, Number(row.reserved));
+      if (onRow <= 0) continue;
+      const key = `${row.product_id}:${row.warehouse_id}`;
+      out.set(key, (out.get(key) ?? 0) + onRow);
+    }
+    return out;
   }
 
   /**
@@ -568,6 +619,20 @@ export class StockLevelService {
     const byVariant = new Map<string, StockLevel[]>();
     for (const level of levels) byVariant.set(level.variantId!, [...(byVariant.get(level.variantId!) ?? []), level]);
     const stockMode = await productStockMode(em, product.id);
+    // Issue #3841 — every row of the product, the product's own included: while the variants share
+    // its stock, the pieces they reserve are on the product's row.
+    const allRows = (await em.execute(`select id, product_id, variant_id, warehouse_id from stock_levels where product_id = ?`, [product.id])) as Array<{
+      id: string;
+      product_id: string;
+      variant_id: string | null;
+      warehouse_id: string;
+    }>;
+    const placed = await readSentReservations(
+      em,
+      this.orderReads,
+      allRows.map((row) => ({ id: row.id, productId: row.product_id, variantId: row.variant_id, warehouseId: row.warehouse_id })),
+      new Set([product.id]),
+    );
     const movable =
       stockMode === 'per_variant'
         ? []
@@ -583,7 +648,17 @@ export class StockLevelService {
         variantId: variant.id,
         sku: variant.sku,
         label: labelById.get(variant.id) ?? variant.sku,
-        levels: (byVariant.get(variant.id) ?? []).map(({ warehouseId, onHand, reserved }) => ({ warehouseId, onHand, reserved })),
+        levels: (byVariant.get(variant.id) ?? []).map(({ id, warehouseId, onHand, reserved }) => ({
+          warehouseId,
+          onHand,
+          ...splitReserved(onHand, reserved, placed.byRow.get(id) ?? 0),
+        })),
+        sentByWarehouse: [...placed.byVariantWarehouse]
+          .flatMap(([key, quantity]) => {
+            const [variantId, warehouseId] = key.split(':');
+            return variantId === variant.id && warehouseId && quantity > 0 ? [{ warehouseId, quantity }] : [];
+          })
+          .sort((a, b) => a.warehouseId.localeCompare(b.warehouseId)),
       })),
       movableReserved: Number(movable[0]?.n ?? 0),
     };

@@ -54,6 +54,15 @@ interface SetStockResponse {
   data: { before: number; after: number; productId: string; warehouseId: string };
 }
 type ThresholdMode = 'cumulative' | 'per_warehouse';
+/** Issue #3841 — a warehouse's reserved pieces, split by whether their order is already sent. */
+interface Reserved {
+  reserved: number;
+  notSent: number;
+  sent: number;
+}
+const reservedOf = (row: StockLevelRow | undefined): Map<string, Reserved> =>
+  new Map((row?.perWarehouse ?? []).map((pw) => [pw.warehouseId, { reserved: pw.reserved, notSent: pw.reservedNotSent, sent: pw.reservedSent }]));
+const NONE_RESERVED: Reserved = { reserved: 0, notSent: 0, sent: 0 };
 /** Sentinel for the load failure without a server message; see `refresh`. */
 const LOAD_FAILED = Symbol('inventoryTab.error.load');
 
@@ -122,6 +131,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
   const [perWarehouseThreshold, setPerWarehouseThreshold] = useState<
     Map<string, number | null>
   >(new Map());
+  const [reserved, setReserved] = useState<Map<string, Reserved>>(new Map());
   const { stockDrafts, setStockDrafts } = editor;
   /** Each variant has its own stock, so a quantity set for the product would not count (issue #3558). */
   const [perVariant, setPerVariant] = useState(false);
@@ -162,6 +172,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
         }
       }
       setPerWarehouse(onHandMap);
+      setReserved(reservedOf(row));
       setPerWarehouseThreshold(thresholdMap);
       if (allowNegativeSetting) {
         const effective = allowNegativeSetting.globalValue ?? allowNegativeSetting.defaultValue;
@@ -187,6 +198,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
       const row = roster.items[0];
       setPerVariant(row?.stockMode === 'per_variant');
       setPerWarehouse(new Map((row?.perWarehouse ?? []).map((pw) => [pw.warehouseId, pw.onHand])));
+      setReserved(reservedOf(row));
     } catch {
       setError(LOAD_FAILED);
     }
@@ -204,6 +216,12 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
     for (const v of perWarehouse.values()) s += v;
     return s;
   }, [perWarehouse]);
+  const totalReserved = useMemo(() => {
+    let s = 0;
+    for (const v of reserved.values()) s += v.reserved;
+    return s;
+  }, [reserved]);
+  const productSent = useMemo(() => new Map([...reserved].map(([warehouseId, r]) => [warehouseId, r.sent])), [reserved]);
 
   const setFulfilment = (next: FulfilmentStrategyValue): void => {
     stage('fulfilmentStrategy', next.strategy);
@@ -381,8 +399,10 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
             {editable ? <ImmediateBadge /> : null}
           </>
         }
-        description={t('inventoryTab.summary.line', {
+        description={t('inventoryTab.summary.lineReserved', {
           onHand: totalOnHand.toLocaleString(),
+          reserved: totalReserved.toLocaleString(),
+          available: (totalOnHand - totalReserved).toLocaleString(),
           warehouses: String(warehouses.length),
         })}
         // Mounted before it has text, so the result of a row's Apply is announced (WCAG 4.1.3).
@@ -397,6 +417,9 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
               <TableHead>{t('inventoryTab.column.warehouse')}</TableHead>
               <TableHead>{t('inventoryTab.column.code')}</TableHead>
               <TableHead className="text-right">{t('inventoryTab.column.onHand')}</TableHead>
+              <TableHead className="text-right">{t('inventoryTab.column.reservedNotSent')}</TableHead>
+              <TableHead className="text-right">{t('inventoryTab.column.reservedSent')}</TableHead>
+              <TableHead className="text-right">{t('inventoryTab.column.available')}</TableHead>
               <TableHead className="text-right">{t('inventoryTab.column.newValue')}</TableHead>
               <TableHead className="w-[1%]" />
               {mode === 'per_warehouse' ? (
@@ -415,11 +438,21 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
               const onHandDraft = (perVariant ? undefined : stockDrafts.get(`stock:${w.id}`)) ?? onHandText(w.id);
               const stockChanged = onHandFromDraft(onHandDraft) !== current;
               const thresholdChanged = thresholdFromDraft(draftValue) !== resolvedThreshold;
+              const held = reserved.get(w.id) ?? NONE_RESERVED;
+              const available = current - held.reserved;
+              // Issue #3841 — what to type after counting the shelf, only where a quantity can be typed.
+              const hintId = !perVariant && held.sent > 0 ? `product-${productId}-sent-${w.id}` : null;
+              const describedBy = [perVariant ? `product-${productId}-per-variant` : null, hintId].filter(Boolean).join(' ');
               return (
                 <TableRow key={w.id}>
                   <TableCell>{w.name}</TableCell>
                   <TableCell className="font-mono text-xs">{w.code}</TableCell>
                   <TableCell className="text-right tabular-nums">{current.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{held.notSent.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{held.sent.toLocaleString()}</TableCell>
+                  <TableCell className={`text-right tabular-nums${available < 0 ? ' text-destructive' : ''}`}>
+                    {available.toLocaleString()}
+                  </TableCell>
                   <TableCell className="text-right">
                     <Input
                       className="ml-auto w-24 text-right"
@@ -428,11 +461,16 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                       aria-label={t('inventoryTab.column.newValueFor', { warehouse: w.name })}
                       value={onHandDraft}
                       disabled={perVariant}
-                      {...(perVariant ? { 'aria-describedby': `product-${productId}-per-variant` } : {})}
+                      {...(describedBy ? { 'aria-describedby': describedBy } : {})}
                       onChange={(e): void =>
                         setStockDrafts((previous) => withStockDraft(previous, `stock:${w.id}`, e.target.value, onHandText(w.id)))
                       }
                     />
+                    {hintId ? (
+                      <p id={hintId} className="ml-auto mt-1 max-w-56 text-xs text-muted-foreground">
+                        {t('inventoryTab.hint.shelfPlusSent', { count: held.sent.toLocaleString() })}
+                      </p>
+                    ) : null}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     <RowApplyButton
@@ -486,6 +524,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
           productId={productId}
           warehouses={warehouses}
           productOnHand={perWarehouse}
+          productSent={productSent}
           editable={editable}
           drafts={stockDrafts}
           setDrafts={setStockDrafts}

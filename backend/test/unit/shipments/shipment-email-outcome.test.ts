@@ -52,6 +52,7 @@ function orderReadPort(order: OrderRecord | null): OrderReadPort {
     findStatusDefinition: async () => null,
     isTerminal: async () => false,
     listPurchasesOfProductForCustomer: async () => [],
+    sumSentQuantities: async () => ({ byKey: [], byLine: [] }),
   };
 }
 
@@ -198,6 +199,7 @@ describe('shipments — the shipment-created notifier reports what happened (#78
       findStatusDefinition: async () => null,
       isTerminal: async () => false,
       listPurchasesOfProductForCustomer: async () => [],
+      sumSentQuantities: async () => ({ byKey: [], byLine: [] }),
     };
 
     const subject = new ShipmentEmailNotifier({
