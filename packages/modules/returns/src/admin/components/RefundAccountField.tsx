@@ -156,9 +156,13 @@ function KeptAfterErasure(props: { account: RefundAccountView | null; language: 
   return (
     <Alert>
       <AlertDescription>
-        {kept.until
-          ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language) })
-          : t('refundAccount.keptAfterErasureUntilPayout')}
+        <p>
+          {kept.until
+            ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language) })
+            : t('refundAccount.keptAfterErasureUntilPayout')}
+        </p>
+        {/* Issue #905 — the name goes with the erasure; the order keeps its address snapshots. */}
+        <p>{t('refundAccount.keptAfterErasureName')}</p>
       </AlertDescription>
     </Alert>
   );

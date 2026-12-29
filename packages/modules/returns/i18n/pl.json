@@ -189,6 +189,7 @@
   "refundAccount.clearExplanation": "Usuwamy oba wpisy razem z dowodem zgody. Dziennik audytu zachowa, kiedy były zapisane, ale bez numeru.",
   "refundAccount.keptAfterErasure": "Klient usunął konto. Numer rachunku przechowujemy do {date}.",
   "refundAccount.keptAfterErasureUntilPayout": "Klient usunął konto. Numer rachunku przechowujemy do 30 dni po wypłacie zwrotu.",
+  "refundAccount.keptAfterErasureName": "Nazwą odbiorcy przelewu jest odbiorca podany w zamówieniu. Jeśli rachunek należał do kogoś innego, zapytaj klienta.",
   "settlement.orderMethod": "{name} (metoda płatności zamówienia)",
   "settlement.orderMethodUnnamed": "Metoda płatności zamówienia",
   "settlement.chooseMethod": "Wybierz metodę płatności",
@@ -625,6 +626,8 @@
   "detail.refundPayout.paidOut": "Kwotę {amount} oznaczono jako wypłaconą {at}.",
   "detail.refundPayout.paidOutBy": "Kwotę {amount} oznaczono jako wypłaconą {at}. Potwierdzenie: {by}.",
   "detail.refundPayout.takeBack": "Cofnij potwierdzenie",
+  "detail.refundPayout.takeBackTitle": "Cofnąć potwierdzenie wypłaty?",
+  "detail.refundPayout.takeBackAccountGone": "Klient usunął konto, a numeru rachunku bankowego nie ma już w tej sprawie. Żeby wysłać zwrot ponownie, poproś klienta o numer.",
   "detail.refundPayout.marked": "Wypłata potwierdzona.",
   "detail.refundPayout.takenBack": "Potwierdzenie cofnięte. Zwrot czeka na wypłatę.",
   "detail.acknowledgement.title": "Potwierdzenie odstąpienia od umowy",
@@ -792,5 +795,8 @@
   "mark.refused.personal_data_erased": "Dane osobowe klienta usunięto, więc nie można zapisać nic więcej.",
   "mark.refused.mark_frozen": "Sprawę rozliczono lub pieniądze już zwrócono, więc oznaczenia nie można zmienić.",
   "mark.refused.case_closed": "Sprawa jest zamknięta, więc oznaczenia nie można zmienić.",
-  "customerDelete.refundAccountKept": "Powiedz klientowi, że numer rachunku bankowego do należnego mu zwrotu przechowujemy do 30 dni po jego wypłacie."
+  "customerDelete.refundAccountKept": "Powiedz klientowi, że numer rachunku bankowego do należnego mu zwrotu przechowujemy do 30 dni po jego wypłacie.",
+  "customerDelete.refundAccountPart": "Numer rachunku do należnego zwrotu",
+  "customerDelete.refundAccountFound": "Temu klientowi należy się jeszcze zwrot. Powiedz mu, że numer rachunku bankowego do niego przechowujemy do 30 dni po wypłacie, i potwierdź ponownie.",
+  "customerDelete.refundAccountReadFailed": "Nie udało się sprawdzić, czy temu klientowi należy się jeszcze zwrot. Jeśli usuniesz konto teraz, sprawdź jego sprawy w module Zwroty: numer rachunku do należnego zwrotu przechowujemy do 30 dni po wypłacie."
 }

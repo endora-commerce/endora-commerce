@@ -91,12 +91,13 @@ export class ReturnRefundAccountService {
           throw invalid('An account number is recorded only on a consumer withdrawal.', 'not_consumer_withdrawal');
         }
         // Issue #905 — nobody adds or changes the number of a customer who deleted their account; the one
-        // that is kept for a payout stays as the customer gave it.
+        // that is kept for a payout stays as the customer gave it. The transfer can still be made, and
+        // marked as paid out, without one.
         if (rc.personalDataErasedAt) {
           throw new HttpError(
             409,
             ERROR_CODES.INVALID_TRANSITION,
-            'The customer deleted their account, so the account number of this case can no longer be added or changed.',
+            'The customer deleted their account, so no account number can be added or changed on this case. You can still make the transfer and mark the refund as paid out without recording a number.',
             { code: 'customer_erased' },
           );
         }

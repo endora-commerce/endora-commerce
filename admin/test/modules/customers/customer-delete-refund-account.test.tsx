@@ -141,7 +141,7 @@ describe('deleting a customer to whom a refund is still owed (#905)', () => {
     const dialog = await openDialog();
     await waitFor(() => expect(keptReads()).toHaveLength(1));
     expect(within(dialog).queryByText(rt['customerDelete.refundAccountKept']!)).toBeNull();
-    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).queryByText(rt['customerDelete.refundAccountReadFailed']!)).toBeNull();
   });
 
   it('says it when it cannot be read, and still deletes', async () => {
