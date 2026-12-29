@@ -148,6 +148,13 @@ describe('errorFiguresQuery — the figures a refusal carries beside its code', 
     expect(readSku('x'.repeat(65))).toBeNull();
   });
 
+  it('a refusal for stock names the product by its SKU, and never says how many are left', () => {
+    const err = new StorefrontApiError(409, 'STOCK_UNAVAILABLE', 'x', undefined, {
+      sku: 'SHIRT-1', productName: 'Shirt', requestedQuantity: 5,
+    });
+    expect(errorFiguresQuery(err)).toBe('&sku=SHIRT-1');
+  });
+
   it('a minimum refusal carries the minimum, never the product name', () => {
     const err = new StorefrontApiError(422, 'PRODUCT_BELOW_MINIMUM_QUANTITY', '"Bolt" has a minimum…', undefined, {
       productName: 'Bolt',

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import {
   invalidateShoppingListMembership,
   loadShoppingListMembership,
+  membershipKey,
 } from '../lib/shoppingListMembership';
 import {
   addToDefaultListAction,
@@ -146,7 +147,7 @@ export function ProductCardActions(props: {
     let cancelled = false;
     const sync = (): void => {
       void loadShoppingListMembership().then((m) => {
-        if (!cancelled) setInList(m.byProduct.has(props.productId));
+        if (!cancelled) setInList(m.byLine.has(membershipKey(props.productId)));
       });
     };
     sync();
@@ -189,7 +190,7 @@ export function ProductCardActions(props: {
     setListState('busy');
     try {
       const membership = await loadShoppingListMembership();
-      const existingItemId = membership.byProduct.get(props.productId);
+      const existingItemId = membership.byLine.get(membershipKey(props.productId));
 
       if (existingItemId && membership.listId) {
         const res = await removeFromDefaultListAction({
@@ -201,7 +202,7 @@ export function ProductCardActions(props: {
           return;
         }
         if (!res.ok) throw new Error('list');
-        membership.byProduct.delete(props.productId);
+        membership.byLine.delete(membershipKey(props.productId));
         setInList(false);
       } else {
         const res = await addToDefaultListAction({ productId: props.productId, quantity: 1 });
@@ -214,7 +215,7 @@ export function ProductCardActions(props: {
         // membership map to learn it for a later removal.
         invalidateShoppingListMembership();
         const fresh = await loadShoppingListMembership(true);
-        setInList(fresh.byProduct.has(props.productId));
+        setInList(fresh.byLine.has(membershipKey(props.productId)));
       }
       window.dispatchEvent(new CustomEvent('b2b:shopping-list:changed'));
       setListState('idle');
@@ -268,8 +269,7 @@ export function ProductCardActions(props: {
           {chooseVariant}
         </LocalizedAnchor>
       ) : null}
-      {/* On the list already: taking it off needs no variant. */}
-      {visible.list && (!props.needsVariant || inList) ? (
+      {visible.list && !props.needsVariant ? (
         <WithTooltip label={labels.list}>
           <button
             type="button"

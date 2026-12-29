@@ -46,6 +46,7 @@ import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { droppedReasonOf, isCompositeProduct, refuseCompositeProduct } from './cart-composite-products.js';
+import type { CartLineStock } from './cart-line-stock.js';
 import { lineVariantCodes, refuseLineVariant } from './cart-line-variants.js';
 import { basketNamesAt, basketScopeLanguage, withBasketOrderRules } from './cart-availability.js';
 import type { CartRecomputeCache } from './cart-recompute-cache.js';
@@ -263,6 +264,8 @@ export class CartService {
      * Absent (rigs that never merge) fails closed: no guest basket is merged.
      */
     private readonly permissions?: Pick<OrganizationPermissionPort, 'can'>,
+    /** Which lines are sold out (`cart-line-stock.ts`). Absent (some rigs): none is left out for it. */
+    private readonly lineStock?: Pick<CartLineStock, 'shortagesFor'>,
   ) {
     this.#linePricing = new CartLinePricing(
       this.pricingService,
@@ -861,6 +864,27 @@ export class CartService {
       }
     }
 
+    // A reported batch (quick order, a saved list) leaves a sold-out line out and names it; the
+    // others go on. A line with fewer pieces than it asks for is added, and the basket says so.
+    let orderable = resolvedLines;
+    if (options.onLineError === 'report') {
+      const soldOut = await this.#soldOutLines(
+        { salesChannelId: this.#basketChannelOf(actor), organizationId: actor.customer?.organizationId },
+        resolvedLines.map(({ index, input, resolved }) => ({
+          key: String(index),
+          productId: resolved.product.id,
+          variantId: input.variantId ?? null,
+          quantity: resolved.effectiveQuantity,
+        })),
+      );
+      orderable = resolvedLines.filter(({ index, resolved }) => {
+        if (!soldOut.has(String(index))) return true;
+        const refusal = new HttpError(409, ERROR_CODES.STOCK_UNAVAILABLE, `Product ${resolved.product.id} is sold out.`);
+        outcomes.set(index, failedOutcome(index, refusal));
+        return false;
+      });
+    }
+
     // Kept apart, each line is created a millisecond after the one before it: the
     // basket is read back by creation time, and lines written within one
     // millisecond would otherwise fall back to their random ids.
@@ -870,7 +894,7 @@ export class CartService {
     let failure: unknown = null;
     // The lines still to be judged and written: all of them, and again the rest
     // of them each time the cart is closed before a line is written.
-    let remaining = resolvedLines;
+    let remaining = orderable;
     let written = 0;
     for (let turn = 1; ; turn += 1) {
       const em = this.emFactory();
@@ -975,6 +999,14 @@ export class CartService {
       ...(await this.#readBack(cart.id)),
       outcomes: Array.from(outcomes.values()).sort((a, b) => a.index - b.index),
     };
+  }
+
+  async #soldOutLines(
+    basket: Parameters<CartLineStock['shortagesFor']>[0],
+    lines: Parameters<CartLineStock['shortagesFor']>[1],
+  ): Promise<Set<string>> {
+    const shortages = (await this.lineStock?.shortagesFor(basket, lines)) ?? new Map<string, never>();
+    return new Set([...shortages].filter(([, shortage]) => shortage.soldOut).map(([key]) => key));
   }
 
   /**
@@ -1829,8 +1861,8 @@ export class CartService {
     em: EntityManager,
     customer: CustomerContext,
     items: CartItem[],
-    /** Issue #3558 — also answer the lines whose variant is missing or gone; the merge keeps them, so it does not ask. */
-    options: { judgeVariants?: boolean } = {},
+    /** Issue #3558 — also answer the lines whose variant is missing or gone; the merge keeps them, so it does not ask. `judgeStock`: and the sold-out ones. */
+    options: { judgeVariants?: boolean; judgeStock?: boolean } = {},
   ): Promise<Map<string, CartSeedUnorderableLine['reason']>> {
     const refused = new Map<string, CartSeedUnorderableLine['reason']>();
     if (items.length === 0) return refused;
@@ -1872,9 +1904,16 @@ export class CartService {
       }),
     );
     const variantCodes = options.judgeVariants ? await lineVariantCodes(this.catalogProducts, items, products) : new Map();
+    const soldOut = options.judgeStock
+      ? await this.#soldOutLines(
+          customer,
+          items.map((item) => ({ key: item.id, productId: item.productId, variantId: item.variantId ?? null, quantity: item.quantity })),
+        )
+      : new Set<string>();
     for (const item of items) {
       const answer = answers.get(item.id);
       if (!answer) continue;
+      if (soldOut.has(item.id)) refused.set(item.id, 'out_of_stock');
       if (!answer.ok) refused.set(item.id, answer.reason);
       // Issue #3376 — a set without its products: a reorder leaves it out, whatever it costs.
       const product = productById.get(item.productId);
