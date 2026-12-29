@@ -108,7 +108,8 @@ items additionally carry:
   the same price-book resolution as the cart (`null` when no price book prices
   the product for it);
 - `priceUnavailable: true` — marker when the org price could not be resolved;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, by the pieces an order on the bound channel
+  can still take: on hand less reserved, in the warehouses the Organization's orders take stock from.
 
 ### Incremental sync with `changedSince`
 

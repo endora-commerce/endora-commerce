@@ -1,3 +1,4 @@
+import type { InventoryStockReadPort } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
@@ -126,6 +127,9 @@ export interface OrderableStockRow {
   /** On hand less everything reserved there; below zero in a warehouse that owes pieces. */
   available: number;
 }
+
+/** The warehouses an order of an organization on a channel can draw from; none means that nothing can be ordered. */
+export type OrderWarehouses = InventoryStockReadPort['listOrderWarehouses'];
 
 /**
  * What `lockStockForPlacement` answers as `available`, for many products in one read and without its

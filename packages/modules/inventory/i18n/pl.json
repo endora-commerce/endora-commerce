@@ -11,6 +11,7 @@
   "actions.importStock.label": "Import stanów",
   "actions.importStock.description": "Zaktualizuj stany magazynowe z pliku CSV",
   "errors.STOCK_UNAVAILABLE": "Produkt „{productName}” ({sku}) nie jest dostępny w zamówionej ilości ({requestedQuantity}). Zmniejsz ilość albo usuń produkt z zamówienia.",
+  "errors.STOCK_UNAVAILABLE.no_warehouse_for_organization": "Produktu „{productName}” ({sku}) nie można zamówić: organizacja nie ma przypisanego żadnego magazynu tego kanału sprzedaży. Zmień przypisane magazyny na stronie organizacji.",
   "errors.WAREHOUSE_NOT_FOUND": "Nie znaleziono magazynu.",
   "errors.WAREHOUSE_CODE_TAKEN": "Magazyn o tym kodzie już istnieje. Wybierz inny kod.",
   "errors.WAREHOUSE_INVALID_CODE": "Kod magazynu jest nieprawidłowy.",

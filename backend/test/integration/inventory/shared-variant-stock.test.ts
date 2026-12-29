@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type InventoryAvailabilityPort, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
+import { releaseOrderAllocations } from '../../../../packages/modules/orders/src/backend/services/order-allocation-release.js';
 import {
   SEED_ADDRESS_BILLING_ID,
   SEED_ADDRESS_DELIVERY_ID,
@@ -13,7 +15,7 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 import { cartWritePortOf, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
-import { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
+import type { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import { InventoryStockImportService, STOCK_IMPORT_BROKE_OFF } from '../../../../packages/modules/inventory/src/backend/services/stock-import.service.js';
 import { LowStockAlertService } from '../../../../packages/modules/inventory/src/backend/services/low-stock-alert-service.js';
@@ -532,11 +534,17 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         const stock = await shown(shirt);
         const red = stock.variants?.find((variant) => variant.variantId === shirt.red) ?? stock;
         expect(red.showNotifyButton).toBe(!sold);
+        // Feeds and the external catalogue say the same as the page.
+        const { inventoryAvailabilityPort: elsewhere } = h.container.cradle as never as { inventoryAvailabilityPort: InventoryAvailabilityPort };
+        const whole = (await elsewhere.resolveAvailabilityBands([shirt.id], channelId)).get(shirt.id);
+        expect(whole).toEqual({ band: stock.displayBand, inStock: !stock.isOutOfStock });
+        const ofRed = await elsewhere.resolveVariantAvailability([{ productId: shirt.id, variantId: shirt.red }], channelId);
+        expect(ofRed.get(shirt.red)).toEqual({ inStock: !red.isOutOfStock });
         await basket(shirt, [{ variantId: shirt.red, quantity: 1 }]);
         const placed = await place();
         expect(placed.statusCode, placed.body).toBe(sold ? 201 : 409);
         // Whoever is offered the message can ask for it.
-        if (!sold && _name.startsWith('every piece')) {
+        if (!sold) {
           const asked = await h.app.inject({
             method: 'POST',
             url: '/api/v1/storefront/inventory/notify-when-available',
@@ -547,7 +555,6 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       });
     });
 
-    // The page alone: order placement does not look at the organization's list yet (#3840).
     it("counts only the organization's own warehouses, and nothing when the channel has none of them (#377)", async () => {
       const { warehouse, shirt } = await shelf(4);
       const other = await createWarehouse();
@@ -563,6 +570,27 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       try {
         expect(await soldOut(warehouse.id, other.id)).toBe(false);
         expect(await soldOut(other.id)).toBe(true);
+        const asked = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/storefront/inventory/notify-when-available',
+          cookies: CUSTOMER,
+          payload: { productId: shirt.id, email: `wait-${randomUUID().slice(0, 8)}@example.com` },
+        });
+        expect(asked.statusCode, asked.body).toBe(202);
+
+        // The external catalogue says so to a key of the organization, and the message waits for it.
+        const { inventoryAvailabilityPort, inventory } = h.container.cradle as never as {
+          inventoryAvailabilityPort: InventoryAvailabilityPort;
+          inventory: { handle: { availabilityWorker: AvailabilityWorker } };
+        };
+        const elsewhere = async (organizationId?: string) =>
+          (await inventoryAvailabilityPort.resolveAvailabilityBands([shirt.id], channelId, organizationId)).get(shirt.id)?.inStock;
+        expect(await elsewhere(TEST_ORGANIZATION_ID)).toBe(false);
+        expect(await elsewhere()).toBe(true);
+        const { availabilityWorker } = inventory.handle;
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+        expect(await soldOut(warehouse.id)).toBe(false);
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 1 });
       } finally {
         expect(await soldOut()).toBe(false);
       }
@@ -1560,8 +1588,9 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const after = productVariantLevelsResponseSchema.parse((await read(shirt)).json()).data;
       expect(after).toMatchObject({ stockMode: 'per_variant', movableReserved: 0 });
       expect(after.variants.map((variant) => variant.levels)).toEqual([
-        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0 }],
-        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2 }],
+        // Issue #3841 — and how many of the reserved pieces are of orders already sent: none here.
+        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 4 }],
+        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2, reservedNotSent: 2, reservedSent: 0, available: -2 }],
       ]);
     });
 
@@ -1851,43 +1880,102 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     });
   });
 
-  describe('back-in-stock notices', () => {
-    async function dispatchedBy(shirt: Shirt, change: { variantId: string | null; before: number; after: number }) {
-      const worker = new AvailabilityWorker(h.em, ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]));
-      const dispatch = vi.spyOn(worker, 'dispatchForStockIncrease').mockResolvedValue({ notified: 0 });
-      await worker.handleAdjusted({ productId: shirt.id, warehouseId: randomUUID(), ...change });
-      return dispatch.mock.calls.map(([input]) => input);
+  describe('back-in-stock notices, by what an order can take (#377)', () => {
+    /** One waiting request each for red, for blue and for no variant; `told` answers whose was answered. */
+    async function waiting(shirt: Shirt) {
+      const requests = new Map<string, string>();
+      for (const [name, variantId] of [['red', shirt.red], ['blue', shirt.blue], ['any', null]] as const) {
+        const id = randomUUID();
+        await sql(
+          `insert into availability_notifications (id, product_id, variant_id, email, status, sales_channel_id, language_code, requested_at)
+           values (?, ?, ?, ?, 'queued', ?, 'pl-PL', now())`,
+          [id, shirt.id, variantId, `${id}@example.test`, channelId],
+        );
+        requests.set(id, name);
+      }
+      const told = async (): Promise<string[]> =>
+        (await sql<{ id: string }>(`select id from availability_notifications where product_id = ? and status = 'notified'`, [shirt.id]))
+          .map(({ id }) => requests.get(id)!)
+          .sort();
+      return { told, toldSoon: (names: string[]) => vi.waitFor(async () => expect(await told()).toEqual(names), { timeout: 15_000, interval: 100 }) };
     }
+    const cradle = () =>
+      h.container.cradle as never as {
+        inventory: { handle: { availabilityWorker: AvailabilityWorker } };
+        inventoryReservationApplyPort: InventoryReservationApplyPort;
+      };
+    const worker = () => cradle().inventory.handle.availabilityWorker;
+    const orderIdOf = async (shirt: Shirt) =>
+      (await sql<{ order_id: string }>(`select order_id from order_items where product_id = ?`, [shirt.id]))[0]!.order_id;
 
     it('tells whoever waits for any variant when the shared stock returns', async () => {
-      const { shirt } = await shelf(5);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 0, after: 5 })).toEqual([{ productId: shirt.id, everyVariant: true }]);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 2, after: 5 })).toEqual([]);
+      const { warehouse, shirt } = await shelf(0);
+      const { toldSoon } = await waiting(shirt);
+      await setStock(shirt, warehouse.id, null, 5);
+      await toldSoon(['any', 'blue', 'red']);
     });
 
-    it('tells whoever waits for a variant that was given stock when the product was split', async () => {
+    it('tells nobody while new pieces only cover what is reserved, and everybody once one is free', async () => {
+      const { warehouse, shirt } = await shelf(7);
+      await sql(`update stock_levels set reserved = 9 where product_id = ?`, [shirt.id]);
+      const { told, toldSoon } = await waiting(shirt);
+      await setStock(shirt, warehouse.id, null, 9);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+      await setStock(shirt, warehouse.id, null, 10);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('tells them when a cancelled order gives its pieces back', async () => {
+      const { shirt } = await shelf(2);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const { told, toldSoon } = await waiting(shirt);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+      const { released } = await releaseOrderAllocations(h.em, cradle().inventoryReservationApplyPort, await orderIdOf(shirt));
+      expect(released).toBe(1);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('tells them when a stock synchronisation frees reservations and changes no quantity', async () => {
+      const { warehouse, shirt } = await shelf(2);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const { toldSoon } = await waiting(shirt);
+      const done = await (await stockSync(shirt, warehouse, 2)).complete();
+      expect(done.statusCode, done.body).toBe(200);
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 2, reserved: 0 }]);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('stays silent when an order is sent: on hand and reserved fall together', async () => {
+      const { warehouse, shirt } = await shelf(7);
+      await sql(`update stock_levels set reserved = 7 where product_id = ?`, [shirt.id]);
+      const { told } = await waiting(shirt);
+      await sql(`update stock_levels set on_hand = 4, reserved = 4 where product_id = ?`, [shirt.id]);
+      await worker().handleAdjusted({ productId: shirt.id, warehouseId: warehouse.id, variantId: null, before: 7, after: 4 });
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+    });
+
+    it('tells only those whose variant can be ordered when each has its own stock', async () => {
       const { warehouse, shirt } = await shelf(0);
-      const worker = new AvailabilityWorker(h.em, ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]));
-      const dispatch = vi.spyOn(worker, 'dispatchForStockIncrease').mockResolvedValue({ notified: 0 });
+      const { toldSoon } = await waiting(shirt);
       await split(shirt, [
         { variantId: shirt.red, warehouseId: warehouse.id, onHand: 0 },
         { variantId: shirt.blue, warehouseId: warehouse.id, onHand: 2 },
       ]);
-      await worker.handleProductStockSplit({ productId: shirt.id });
-      expect(dispatch.mock.calls.map(([input]) => input)).toEqual([
-        { productId: shirt.id, variantId: shirt.blue },
-        { productId: shirt.id, variantId: null },
-      ]);
+      await toldSoon(['any', 'blue']);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      await setStock(shirt, warehouse.id, shirt.red, 1);
+      await toldSoon(['any', 'blue', 'red']);
     });
 
-    it('tells only the subscribers of the variant that returned, and not through the product quantity', async () => {
-      const { warehouse, shirt } = await shelf(5);
-      await setStock(shirt, warehouse.id, shirt.red, 3);
-      await setStock(shirt, warehouse.id, shirt.blue, 2);
-      expect(await dispatchedBy(shirt, { variantId: shirt.blue, before: 0, after: 2 })).toEqual([
-        { productId: shirt.id, variantId: shirt.blue },
-      ]);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 0, after: 5 })).toEqual([]);
+    it('tells nobody of pieces in a warehouse their channel does not sell from', async () => {
+      const { shirt } = await shelf(0);
+      const { told } = await waiting(shirt);
+      await setStock(shirt, (await createWarehouse()).id, null, 4);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
     });
   });
 

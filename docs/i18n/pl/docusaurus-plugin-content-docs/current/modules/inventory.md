@@ -159,7 +159,7 @@ Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno 
 
 **Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
 
-**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
+**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami podzielonymi na [jeszcze niewysłane i wysłane](#counting-the-shelf), liczbą sztuk, które można zamówić, i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
 
 ## Flagi produktu
 
@@ -194,6 +194,10 @@ proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stan
 Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
 (każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
+Zewnętrzne API katalogu i feedy produktowe odpowiadają według tych samych sztuk dla swojego kanału, tak samo jak
+powiadomienie o dostępności opisane niżej. Klucz API powiązany z organizacją dostaje odpowiedź dla tej organizacji, a feed nie należy do
+żadnej, więc liczy wszystkie magazyny swojego kanału.
+
 ## Strategie realizacji
 
 Pięć strategii znajduje się w `fulfilment-strategy-resolver.ts`:
@@ -213,6 +217,23 @@ Składanie zamówienia zapisuje jeden wiersz `stock_allocations` dla każdej poz
 zamówienia oddaje ten stan: zwolnienie dla każdej alokacji zmniejsza `stock_levels.reserved`
 i zapisuje `released_at`. Co je uruchamia i co się dzieje, gdy nie może się zakończyć, opisuje
 następna sekcja.
+
+## Z których magazynów zamówienie bierze towar
+
+Jedno pytanie, na które odpowiada jedno miejsce: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. Aktywne magazyny przypisane do kanału sprzedaży zamówienia albo magazyn domyślny, gdy kanał nie ma żadnego.
+2. Z nich te, które są przypisane do organizacji zamówienia, jeśli ma ona jakieś przypisane.
+
+Gdy po kroku 2 nic nie zostaje, nie da się zamówić niczego, co ma stan magazynowy: składanie zamówienia
+odpowiada `409 STOCK_UNAVAILABLE` i podaje produkt. Administrator, który składa zamówienie, dostaje w
+`error.details.code` wartość `no_warehouse_for_organization` i komunikat, że powodem są przypisane magazyny;
+kupujący czyta komunikat taki, jak przy każdym braku towaru.
+
+O tę metodę pytają składanie zamówienia, koszyk, odpowiedź o stanie dla sklepu, powiadomienie o dostępności,
+zewnętrzne API katalogu i feedy produktowe. Moduł, który mówi kupującemu, ile może
+objąć zamówienie, też o nią pyta, a pustą odpowiedź czyta jako *nic*, nigdy jako *bez ograniczeń*.
+`listChannelWarehouses` odpowiada tylko na krok 1.
 
 ## Rezerwacja i zwolnienie
 
@@ -248,11 +269,28 @@ Sam zapis należy do tego modułu: `InventoryReservationApplyPort.releaseForOrde
 w transakcji otwartej przez wywołującego, więc zmniejszenie licznika i zapis `released_at` to
 jedna operacja. Jest idempotentny — już zwolnione wiersze są pomijane dzięki
 `released_at IS NULL`, więc ponowienie niczego nie zwalnia drugi raz — i nigdy nie sprowadza
-`reserved` poniżej zera.
+`reserved` poniżej zera. Po zatwierdzeniu tej transakcji moduł `orders` wywołuje `announceRelease`,
+które powiadamia klientów czekających na jeden z tych produktów.
 
 Dopóki moduł `inventory` jest wyłączony, nic nie jest zwalniane: wiersze alokacji i liczniki
 zostają dokładnie takie, jakie były, oczekiwanie nie liczy się jako nieudana próba, a zwolnienie
 wykonuje się w ciągu minuty od ponownego włączenia modułu.
+
+### Liczenie półki, gdy zamówienia wychodzą {#counting-the-shelf}
+
+Sztuki zamówienia są rezerwowane przy jego złożeniu i **dziś pozostają zarezerwowane, i liczone w polu *Na stanie*, także po wysłaniu lub zakończeniu zamówienia**. Nic nie zdejmuje ich ze stanu, gdy paczka wyjeżdża. Zwalniają je tylko dwie rzeczy: anulowanie oraz [synchronizacja stanów](#stock-synchronisation-from-an-erp), która podaje swój `sourceSystem` i ma to zamówienie w tym systemie. W sklepie bez takiej synchronizacji sztuki każdego wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*.
+
+*Na stanie* nie jest więc tym, co leży na półce. Ekrany stanów pokazują obok trzy liczby dla każdego magazynu:
+
+- **Zarezerwowane, jeszcze niewysłane** — sztuki zamówień, które nie opuściły magazynu. Leżą na półce.
+- **Zarezerwowane, wysłane lub zakończone** — sztuki zamówień w statusie *Przesyłka wysłana* lub *Zakończone*. Nie ma ich już na półce, ale *Na stanie* nadal je liczy.
+- **Można zamówić** — *Na stanie* minus wszystko, co zarezerwowane. Liczba ujemna oznacza sprzedaż na zamówienie (backorder).
+
+Obie liczby zarezerwowanych zawsze sumują się do wszystkich zarezerwowanych. Liczą zamówienia każdej organizacji, niezależnie od tego, które organizacje widzi administrator, bo stan magazynowy jest wspólny dla wszystkich.
+
+**Co wpisać po policzeniu półki.** Wpisz to, co jest na półce, **plus** sztuki już wysłane. Gdy w magazynie są takie sztuki, edytor produktu mówi o tym pod polem ilości: *Wpisz to, co jest na półce, plus N (już wysłane, nadal liczone na stanie).* Na przykład przy 8 sztukach na półce i 2 już wysłanych wpisz 10: *Można zamówić* pokaże wtedy to, co naprawdę jest wolne. Wpisanie samych 8 sztuk z półki odjęłoby 2 wysłane sztuki dwa razy, raz w polu *Na stanie* i raz w *Zarezerwowane*.
+
+Liczby zwracają `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` i `available` dla każdego magazynu oraz ich sumy `cumulative…`) i `GET /api/v1/admin/inventory/products/:productId/variant-levels` (to samo dla każdego poziomu oraz `sentByWarehouse` dla każdego wariantu). `inventory` pyta moduł `orders` o wysłane pozycje pokazanych produktów przez `orderReadPort.listSentLines` i sam sumuje otwarte rezerwacje tych pozycji; odpowiedzi zawierają wyłącznie sumy. Rezerwacja utworzona przed 0.118.0 nie zapisała wiersza stanu; jest liczona na wierszu produktu, wariantu i magazynu swojej pozycji, tak jak liczy ją zwolnienie rezerwacji. Gdy `orders` nie może odpowiedzieć, obie trasy odpowiadają `503`, zamiast pokazać 0 wysłanych sztuk.
 
 ## Synchronizacja stanów z ERP {#stock-synchronisation-from-an-erp}
 
@@ -333,7 +371,7 @@ zamówienie pozostaje odjęte do następnej synchronizacji: gdy czas jest niepew
 stan, nigdy go nie zawyża. Anulowanie zamówienia zwolnionego w ten sposób niczego nie oddaje na
 platformie; ERP przywróci tę ilość w kolejnych stanach. Bez `sourceSystem` nic nie jest zwalniane.
 Referencje zapisuje integracja przekazująca zamówienia do ERP przez
-`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania.
+`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania, a sztuki wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*: zob. [Liczenie półki, gdy zamówienia wychodzą](#counting-the-shelf).
 
 Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość, także 0 dla tego, co
 pominęła. Rezerwacje produktu, który liczy stan osobno dla każdego wariantu, a został wysłany tylko
@@ -344,8 +382,9 @@ stany.
 
 **Co jest zapisywane.** Zatwierdzenie, które zmieniło stan albo zwolniło alokację, zapisuje jeden wpis
 audytu, `stock_sync.complete`, z licznikami, bez pozycji, i po zatwierdzeniu transakcji emituje
-`inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności reagują
-jak na każdą zmianę stanu. Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
+`inventory.adjusted.v1` raz dla każdego zmienionego stanu, i powiadamia klientów czekających na
+produkt, którego ilość wzrosła albo którego rezerwacja została zwolniona (patrz *Powiadomienia o
+dostępności*). Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
 ustawia żadna inna zmiana. Sama synchronizacja zostaje zachowana — jej
 liczniki i najwyżej 100 nieznanych SKU — a ekran Magazyn pokazuje ostatnią zatwierdzoną; zakończone
 synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa, z wyjątkiem ostatniej
@@ -365,12 +404,17 @@ w treści żądania). Zapis jest
 odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
 idempotentny i zwraca istniejący wiersz.
 
-`AvailabilityWorker.attach(eventBus)` nasłuchuje zdarzeń `inventory.adjusted.v1`. Powiadomienia są
-rozsyłane tylko wtedy, gdy stan *łączny we wszystkich magazynach* zmienia się z 0 na > 0 — uzupełnienie
-jednego magazynu, które nie podnosi stanu łącznego powyżej zera, nigdy nie wywołuje e-maili. Gdy
-warianty produktu [dzielą stan](#variant-stock), powiadomienie dostaje każdy, kto czeka na produkt albo
-na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają je osoby czekające na wariant, który
-wrócił, a te, które nie wskazały wariantu, gdy wraca pierwszy z nich.
+Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
+tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,
+którego strona proponuje *Powiadom mnie*, przyjmuje więc zapis.
+
+Wiadomość wychodzi, gdy zamówienie znów może objąć produkt, bez względu na przyczynę: nowy towar, anulowane
+zamówienie albo synchronizację stanów, która zwalnia rezerwacje. Nikt nie jest powiadamiany, dopóki wszystkie
+sztuki są zarezerwowane, ani wtedy, gdy zamówienie zostaje wysłane, bo ilość na stanie i rezerwacja spadają wtedy
+razem. Każdy zapis jest oceniany w magazynach swojego kanału, a zapis sprzed zapamiętywania kanału — we wszystkich
+magazynach. Gdy warianty produktu [dzielą stan](#variant-stock), wiadomość dostaje każdy, kto czeka na produkt albo
+na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają ją osoby czekające na wariant, który można
+zamówić, a te, które nie wskazały wariantu, gdy można zamówić którykolwiek.
 
 Zanim cokolwiek zostanie wysłane, rozsyłka raz odczytuje produkt i sprawdza jego stan globalny:
 
@@ -405,7 +449,8 @@ subskrybentów: zapisy zostają zużyte i nic nie jest wysyłane — także żad
 **Po pliku ze stanami.** Plik ze stanami, ten z *Import / Eksport* i ten jednego magazynu, powiadamia
 czekających klientów według tych samych reguł, każdego raz. Import nie czeka na wiadomości: wstawia
 najwyżej dwa zadania do kolejki `inventory.stock-import-notices`, jedno z e-mailem o niskich stanach z
-tego pliku i jedno z e-mailami do klientów. Produkt, który w chwili wykonania tego drugiego znów jest
+tego pliku i jedno z e-mailami do klientów. Z tej samej kolejki korzystają synchronizacja
+stanów i anulowane zamówienie. Produkt, który w chwili wykonania tego drugiego znów jest
 wyprzedany, zostaje pominięty, a jego klienci czekają dalej. Zadanie, które się nie powiodło, jest
 ponawiane, najwyżej pięć razy w sumie. Klient jest oznaczany jako powiadomiony zaraz po swojej
 wiadomości, więc kolejna próba pisze tylko do pozostałych i nie wysyła ponownie e-maila o niskich
@@ -416,9 +461,9 @@ powiadamia o tym, co zapisał.
 Zdarzenie `inventory.adjusted.v1` z pliku jednego magazynu wskazuje plik w polu `importId`. Plik z
 *Import / Eksport* nie emituje tego zdarzenia.
 
-**Znane ograniczenie.** Rozsyłka uruchamia się tylko wtedy, gdy stan rośnie od zera. Jeśli produkt
-zostanie przywrócony albo ponownie włączony, gdy ma już stan, oczekujący subskrybenci dostaną
-powiadomienie dopiero przy następnym wzroście stanu od zera.
+**Znane ograniczenie.** Rozsyłka uruchamia się, gdy ilość wzrośnie albo zostanie zwolniona rezerwacja. Jeśli produkt
+zostanie przywrócony albo ponownie włączony, gdy ma już stan, albo magazyn z towarem zostanie włączony lub
+przypisany do kanału, oczekujący subskrybenci dostaną powiadomienie dopiero wtedy, gdy znów się to zdarzy.
 
 ## Alerty o niskim stanie
 

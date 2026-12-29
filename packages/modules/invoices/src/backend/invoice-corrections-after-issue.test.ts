@@ -114,6 +114,7 @@ const orders: OrderReadPort = {
   findStatusDefinition: async () => null,
   isTerminal: async () => false,
   listPurchasesOfProductForCustomer: async () => [],
+  listSentLines: async () => [],
 };
 
 const SELLER = {

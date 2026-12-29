@@ -403,6 +403,8 @@ export type StockSyncCompleteResult =
       variantTotals: Array<{ productId: string; before: number; after: number; ofVariants: true }>;
       /** The products this run made count stock per variant, whose deleted variants' rows are retired after the commit (issue #3793). */
       switched: string[];
+      /** The products a reservation of which was released. */
+      releasedProducts: string[];
     };
 
 /** What a run does with the products it named by the SKUs of their variants (issue #3558). */
@@ -585,7 +587,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       await lockWarehouse(em, { id: located[0].warehouse_id });
       const row = await lockSession(em, values.syncId);
       if (row.status === 'completed') {
-        return { result: { alreadyCompleted: true, changes: [], variantTotals: [], switched: [] }, skipAudit: true };
+        return { result: { alreadyCompleted: true, changes: [], variantTotals: [], switched: [], releasedProducts: [] }, skipAudit: true };
       }
       if (await expireIfDue(em, row, values.now)) {
         return { result: { refused: 'not_open', status: 'expired' }, skipAudit: true };
@@ -784,6 +786,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       // product that counts per variant and that the run named only by its own SKU: their quantity
       // was not used, they kept theirs, and the reservation goes on counting.
       let releasedAllocations = 0;
+      let releasedProducts: string[] = [];
       if (contained.length > 0) {
         const positions = (await em.execute(
           `select a."id", a."order_item_id", a."quantity", sl."product_id", sl."variant_id"
@@ -814,6 +817,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
           [values.now, JSON.stringify(releasable.map((a) => a.id))],
         )) as Array<{ id: string }>;
         releasedAllocations = released.length;
+        if (released.length > 0) releasedProducts = [...new Set(releasable.map((a) => a.product_id))];
         if (released.length > 0) {
           await em.execute(
             `update "stock_levels" sl
@@ -862,6 +866,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         changes,
         variantTotals,
         switched: switched.map((product) => product.productId),
+        releasedProducts,
       };
       if (changes.length === 0 && releasedAllocations === 0) return { result, skipAudit: true };
 

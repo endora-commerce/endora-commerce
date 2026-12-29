@@ -214,7 +214,7 @@ describe('the queue of the messages (real Redis and BullMQ)', () => {
   let producer: ReturnType<typeof createStockImportNoticesQueue>;
   const workers: Worker[] = [];
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
-  const notices = (): StockImportNotices => ({ importId: randomUUID(), lowered: [], restocked: [{ productId: randomUUID(), variantId: null }] });
+  const notices = (): StockImportNotices => ({ importId: randomUUID(), lowered: [], restocked: [{ productId: randomUUID() }] });
   const start = (deliver: (told: StockImportNotices) => Promise<unknown[]>, processRunsWorkers = true) =>
     startStockImportNotices({ processRunsWorkers, moduleQueueRedis: redis, deliver, log, attach: (worker) => void workers.push(worker) });
 

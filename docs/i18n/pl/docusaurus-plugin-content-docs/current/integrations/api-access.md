@@ -98,7 +98,9 @@ samo jak dla nieistniejących. Pozycje zwracane dla klucza powiązanego zawieraj
 - `price` — cenę jednostkową obowiązującą organizację przy ilości 1, obliczoną tą samą wyceną z
   cenników co w koszyku (`null`, gdy żaden cennik nie wycenia produktu dla tej organizacji);
 - `priceUnavailable: true` — znacznik, gdy nie udało się wyznaczyć ceny organizacji;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, według sztuk, które zamówienie w powiązanym kanale może
+  jeszcze objąć: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia tej
+  organizacji.
 
 ### Synchronizacja przyrostowa z `changedSince`
 

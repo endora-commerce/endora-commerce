@@ -8,6 +8,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { manifest as transactionalEmailsManifest } from '@endora-commerce/mod-transactional-emails';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { createMinimumProduct, minimumFixtureRun, type MinimumProductFixture } from '../../helpers/order-minimum-fixture.js';
 import { clearValueOverrides } from '../../helpers/product-scope-fixture.js';
@@ -123,9 +124,17 @@ describe('#696 — the back-in-stock e-mail names the product at the subscriptio
     return cradle['inventory']!.handle.availabilityWorker;
   }
 
+  async function restock(productId: string): Promise<{ notified: number }> {
+    await putOnShelf(h.em(), productId);
+    const told = await composedWorker().tellWhoCanOrder(productId);
+    // Sold out again, so that the shop takes the next request.
+    await putOnShelf(h.em(), productId, 0);
+    return told;
+  }
+
   type Sender = (productId: string, mail: InMemoryMailer) => Promise<{ notified: number }>;
   const senders: Array<[string, Sender]> = [
-    ['the composed stock worker', (productId) => composedWorker().dispatchForStockIncrease({ productId })],
+    ['the composed stock worker', (productId) => restock(productId)],
     [
       'the restock fan-out',
       (productId, mail) => {
@@ -135,6 +144,7 @@ describe('#696 — the back-in-stock e-mail names the product at the subscriptio
           catalogProducts,
           customerAccounts,
           catalogAvailability,
+          async () => [],
           mail,
           templateEmail,
         ).processRestockedFanOut({ productId });
@@ -315,7 +325,7 @@ describe('#696 — the back-in-stock e-mail names the product at the subscriptio
       ]);
 
       // Restored, the composed worker renders the template at that scope.
-      expect((await composedWorker().dispatchForStockIncrease({ productId: drill.id })).notified).toBe(1);
+      expect((await restock(drill.id)).notified).toBe(1);
       expect(mailer.sent[0]?.subject).toBe(`Ponownie dostępny: ${DRILL_CL}`);
     },
   );

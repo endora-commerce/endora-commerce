@@ -102,6 +102,7 @@ describe('overlapping stock releases of one order (spec 142)', () => {
     const real = h.container.resolve('inventoryReservationApplyPort') as ReleasePort;
     return {
       ...real,
+      announceRelease: (input) => real.announceRelease(input),
       releaseForOrderItems: async (em, input) => {
         const tx = em as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
         const method = at === 'before-flush' ? 'flush' : 'findOne';
