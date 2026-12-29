@@ -361,41 +361,50 @@ export interface StockLevelBulkImportValues {
  * `inventory.adjusted.v1` once the file has committed, and what the file changed
  * of each product (issue #3589).
  *
+ * A file writes the product's own row, which counts in no total once the
+ * product counts stock per variant (issue #3792). Such a product's lines are
+ * not written: their product ids come back in `perVariant`, read under the
+ * products' lock so that the answer holds until the file commits.
+ *
  * @param operationId the id the entry is recorded against: an import has no
  *   row of its own, so it is a fresh id per file, as before.
  */
 export function makeBulkImportStockLevelsCommand(
   values: StockLevelBulkImportValues,
   operationId: string,
-): Command<{ changes: StockLevelChange[]; products: ImportedProduct[] }> {
+): Command<{ changes: StockLevelChange[]; products: ImportedProduct[]; perVariant: string[] }> {
   return {
     action: STOCK_LEVEL_BULK_IMPORT_ACTION,
     objectType: 'bulk_operation',
     objectId: operationId,
     run: async ({ em }) => {
       const changes: StockLevelChange[] = [];
+      const productIds = [...new Set(values.lines.map((line) => line.productId))];
+      await lockProductsForReading(em, productIds);
+      const perVariant = await perVariantProducts(em, productIds);
+      const lines = values.lines.filter((line) => !perVariant.has(line.productId));
       // Every row first, in the shared order: the lines below write in the file's order.
       await lockStockLevels(em, {
-        productId: { $in: [...new Set(values.lines.map((line) => line.productId))] },
+        productId: { $in: [...new Set(lines.map((line) => line.productId))] },
         variantId: null,
         warehouseId: values.warehouseId,
       });
-      for (const line of values.lines) {
+      for (const line of lines) {
         const target = { productId: line.productId, warehouseId: values.warehouseId, variantId: null };
         const before = await writeOnHand(em, target, line.onHand);
         if (before !== line.onHand) changes.push({ ...target, before, after: line.onHand });
       }
       const warehouse = await em.findOne(Warehouse, { id: values.warehouseId });
       return {
-        result: { changes, products: await importedProducts(em, changes) },
+        result: { changes, products: await importedProducts(em, changes), perVariant: [...perVariant] },
         before: null,
         after: {
           warehouseId: values.warehouseId,
           warehouseCode: warehouse?.code ?? null,
           fileName: values.fileName,
-          rowsProcessed: values.lines.length,
-          rowsSkipped: values.rowsSkipped,
-          rowsErrored: values.rowsErrored,
+          rowsProcessed: lines.length,
+          rowsSkipped: values.rowsSkipped + values.lines.length - lines.length,
+          rowsErrored: values.rowsErrored + values.lines.length - lines.length,
         },
       };
     },

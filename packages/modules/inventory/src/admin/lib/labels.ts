@@ -1,4 +1,5 @@
 import { defineEnumLabels } from '@endora-commerce/admin-kit/lib';
+import type { StockImportError } from '@endora-commerce/contracts';
 
 /**
  * A back-in-stock subscription's status (issue #1434). The keys are `core`'s,
@@ -56,8 +57,10 @@ export function productInventoryHref(productId: string): string {
  * Why the stock import skipped a row (issue #1492). The wizard's error table
  * printed the raw reason (`product_not_found`); the keys are `core`'s.
  */
-export const importErrorReasonLabels = defineEnumLabels({
+export const importErrorReasonLabels = defineEnumLabels<StockImportError['reason']>({
   product_not_found: 'inventory.import.reason.product_not_found',
   invalid_quantity: 'inventory.import.reason.invalid_quantity',
   malformed_row: 'inventory.import.reason.malformed_row',
+  // Issue #3792.
+  stock_kept_per_variant: 'inventory.import.reason.stock_kept_per_variant',
 });
