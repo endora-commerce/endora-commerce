@@ -163,7 +163,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 {
   "data": [ /* produkty strony */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net", "ratingOrdering": true },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -226,7 +226,7 @@ Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/co
 
 Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
 jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
-żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen albo sortowanie po cenie).
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen, sortowanie po cenie albo po ocenie).
 `GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
 
 W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
@@ -454,6 +454,15 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
   porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
   Sklep wysyła `displayed`.
+- **Sortowanie po ocenie** {#sorting-by-rating} — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
+  porządku rosnącego nie ma. Wyniki podaje moduł, do którego należą oceny, w platformie
+  [Opinie o produktach](./product-reviews/index.md#sorting-by-rating). Najpierw są produkty z oceną,
+  a te z tym samym wynikiem w kolejności identyfikatora; po nich produkty bez oceny, od najnowszych.
+  `capabilities.ratingOrdering` mówi, czy lista daje ten porządek. Gdy go nie daje (moduł jest wyłączony
+  albo kanał nie pokazuje ocen na listach produktów), odpowiedź przychodzi w porządku domyślnym, a nie
+  z odmową, więc zapisany adres dalej działa. Porządek zawsze pochodzi z PostgreSQL, także przy
+  zapytaniu tekstowym, i jest liczony przy każdym żądaniu: koszt rośnie z liczbą ocenionych produktów.
+  Opinia opublikowana w trakcie przeglądania kolejnych stron może przenieść swój produkt na inną stronę.
 - **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
   porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
   a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
