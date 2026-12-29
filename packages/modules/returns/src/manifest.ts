@@ -733,7 +733,15 @@ export const manifest = defineModuleManifest({
       weight: 236,
     },
   ],
-  activation: { settingCode: 'returns.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily `returns-maintenance` pass are gated by presence, so an erasure
+  // that falls due while this module is off waits for its next pass after it is switched on
+  // again, and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'returns.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * return-case data (`specs/180-off-platform-complaints/` FR-B43), run from

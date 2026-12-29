@@ -1825,6 +1825,7 @@
   "commandOutbox.failure.permanent-failure": "Odbiorca trwale odrzucił dostarczenie.",
   "commandOutbox.failure.handler-failed": "Odbiorca zatrzymał się z nieoczekiwanym błędem.",
   "platform.modules.action.confirmDisable": "Wyłączyć „{name}”? Jego ekrany, API i zadania w tle przestaną działać. Żadne dane ani konfiguracja nie zostaną usunięte, a ponowne włączenie przywróci wszystko.",
+  "platform.modules.action.confirmDisableKeepsPersonalData": "Dane klientów, którzy usuną konto, pozostaną w tym module do jego ponownego włączenia. Aby je usunąć, włącz moduł i poczekaj na jego najbliższy przebieg usuwania danych.",
   "platform.modules.action.disable": "Wyłącz",
   "platform.modules.activation.alwaysOn": "Zawsze włączony",
   "platform.modules.activation.alwaysOnReason": "Jedyną powierzchnią tego modułu są sondy stanu, które nigdy nie podlegają bramkowaniu — nie ma więc czego wyłączać.",

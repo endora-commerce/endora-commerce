@@ -411,9 +411,9 @@ tracking link stops working.
   guest returns and complaints** (`returns:erase_personal_data`, which requires
   `returns:read`); grant it under **Admin roles** to whoever handles data-subject
   requests.
-- **Module switched off** — the daily `returns-maintenance` pass does not run while
-  `returns` is off, so an erasure that falls due then is postponed; it runs at the first
-  pass after the module is back on.
+- **Module switched off** — an erasure that falls due while `returns` is off is postponed
+  to the first daily `returns-maintenance` pass after the module is back on; see *Personal
+  data in a switched-off module* in the *Module lifecycle* guide.
 - **Anonymising a customer account does not touch guest cases** that carry the same
   e-mail address: they are not that account's. Erase them separately, as above.
 - **Verification records** — the addresses entered on the storefront are deleted 7 days
@@ -503,7 +503,8 @@ once it is back on, and does the same for one stated after the erasure. The audi
 records it as `payment.erase_refund_statement_reason`. A debit note already
 issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
-daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
+daily `returns-maintenance` pass catches up once it is back on (see *Personal data in a
+switched-off module* in the *Module lifecycle* guide). Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 
