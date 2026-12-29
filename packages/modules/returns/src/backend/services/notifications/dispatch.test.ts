@@ -3,6 +3,8 @@ import type { TransactionalEmailSendInput, TransactionalSendOutcome } from '@end
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { ReturnsNotificationDispatch, type DispatchDeps, type NotificationCase, type NotificationStatement } from './dispatch.js';
 import type { AdminBell } from './admin-bell.js';
+import { formatReceivedAt } from './messages.js';
+import { RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT } from '../../email-templates/transactional-defaults.js';
 import en from '../../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../../i18n/pl.json' with { type: 'json' };
 
@@ -45,6 +47,7 @@ function harness(
     debitNoteEmail?: DispatchDeps['debitNoteEmail'];
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
+    now?: () => Date;
   } = {},
 ) {
   const sent: TransactionalEmailSendInput[] = [];
@@ -109,6 +112,7 @@ function harness(
     shopContact: async () => 'help@shop.example',
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
+    ...(opts.now ? { now: opts.now } : {}),
   };
   return { dispatch: new ReturnsNotificationDispatch(deps), sent, send, log, bell, deps };
 }
@@ -194,6 +198,28 @@ describe('a withdrawal', () => {
     await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
     await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
     expect(h.to(), 'a late job repeats neither').toEqual(['filer@example.test', 'typo@example.test']);
+  });
+
+  it('sent three days after it was received states when it was received, never when it is sent', async () => {
+    const received = statement().submittedAt;
+    const late = new Date(received.getTime() + 3 * 86_400_000);
+    const h = harness({ rc, statement: statement(), now: () => late });
+    await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
+    const at = h.sent[0]!.variables['submittedAt'];
+    expect(at).toBe(formatReceivedAt(received, 'pl-PL', 'Europe/Warsaw'));
+    expect(at).toMatch(/13/);
+    expect(at).not.toMatch(/16/);
+    expect(h.deps.store.markAcknowledged).toHaveBeenCalledWith(statement().id, false, late);
+  });
+
+  it('reads right when it goes out days later: the time it was received, and nothing about now', () => {
+    const content = RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultContent as { languages: Record<string, unknown> };
+    const en = `${RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultSubject['en-US']} ${JSON.stringify(content.languages['en-US'])}`;
+    const pl = `${RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultSubject['pl-PL']} ${JSON.stringify(content.languages['pl-PL'])}`;
+    expect(en).toContain('We received your statement of withdrawal on {{var submittedAt}}');
+    expect(pl).toContain('oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}');
+    expect(en).not.toMatch(/\b(today|just now|right now|a moment ago|recently|just received|have just)\b/i);
+    expect(pl).not.toMatch(/(dziś|dzisiaj|właśnie|przed chwilą|teraz|niedawno)/i);
   });
 
   it('names what a withdrawal from the whole order did not include', async () => {
