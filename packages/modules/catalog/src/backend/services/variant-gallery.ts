@@ -47,6 +47,8 @@ export async function replaceGalleryItemVariants(
   const before = await variantsOfGalleryItem(em, itemId);
   const after = [...wanted, ...before.filter((id) => !seen.has(id))].sort();
   if (before.length === after.length && before.every((id, index) => id === after[index])) return null;
+  // command-coverage-ignore: a helper on the caller's `em`, run only inside the audited
+  // `product.media.update` Command of `GalleryService.setVariants`.
   await em.nativeDelete(VariantGalleryItem, { galleryItemId: itemId });
   if (after.length > 0) await em.insertMany(VariantGalleryItem, after.map((variantId) => ({ variantId, galleryItemId: itemId })));
   return { before, after };

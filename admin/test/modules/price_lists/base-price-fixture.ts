@@ -45,8 +45,8 @@ export function serveBasePrices(api: MockApi, answer: ProductBasePrices, books: 
     if (path === `/api/v1/admin/catalog/products/${P5}/variants`) {
       return {
         data: [
-          { id: P5B, parentProductId: P5, sku: 'P5B', variantAttributeValues: { color: 'blue' }, stockLevel: null, createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z', problems },
-          { id: P5R, parentProductId: P5, sku: 'P5R', variantAttributeValues: { color: 'red' }, stockLevel: null, createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z', problems },
+          { id: P5B, parentProductId: P5, sku: 'P5B', variantAttributeValues: { color: 'blue' }, stockLevel: null, galleryItemIds: [], createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z', problems },
+          { id: P5R, parentProductId: P5, sku: 'P5R', variantAttributeValues: { color: 'red' }, stockLevel: null, galleryItemIds: [], createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z', problems },
         ],
       };
     }
