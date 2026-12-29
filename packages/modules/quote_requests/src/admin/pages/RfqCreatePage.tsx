@@ -48,6 +48,7 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { createPricePrefillQueue, type PricePrefillQueue } from '../lib/price-prefill-queue';
+import { resolveCustomerPriceChunk } from '../reference-view.js';
 import { SectionSummary, sectionTotals, useQuoteLineGroupLabels, useSectionSummaryText } from '../line-groups.js';
 import { quoteNet } from '../quote-totals.js';
 import { useRfqNumberFormat } from '../number-format.js';
@@ -693,8 +694,10 @@ export function RfqCreatePage(): ReactNode {
 
   // ---- agreed-price prefill (FR-031…FR-033, research R-11)
   //
-  // Every question goes through one queue: at most four in flight, and an
-  // answer applied only while it is still the line's question. The answer is
+  // Every question goes through one queue, which batches them (issue #3742): the
+  // lines asked together go in one call of up to 200 lines, at most two calls in
+  // flight, and an answer is applied, by line key, only while it is still the
+  // line's question. The answer is
   // also refused here when the line's price has been typed by hand in the
   // meantime — the operator may type one while its question is in flight.
   const queueRef = useRef<PricePrefillQueue | null>(null);
@@ -723,17 +726,19 @@ export function RfqCreatePage(): ReactNode {
 
   useEffect(() => {
     const queue = createPricePrefillQueue({
-      fetch: async (q) => {
-        // Feature 160 — the price explanation, which replaced the per-product probe.
-        const res = await apiClient.post<{ data: Array<{ price: { amount: string } | null }> }>(
-          '/api/v1/admin/price-books/resolve',
+      fetch: async (batch) => {
+        // Feature 160 — the price explanation, through the quote detail page's chunk call
+        // (issue #943), naming the Organization beside the customer account. A failure
+        // rejects, for the queue to retry; the answers come back by line key.
+        const answers = await resolveCustomerPriceChunk(
           {
-            ...(q.salesChannelId ? { salesChannelId: q.salesChannelId } : {}),
-            buyer: { organizationId: q.organizationId, customerAccountId: q.customerId },
-            lines: [{ key: 'line', productId: q.productId, quantity: q.quantity }],
+            customerAccountId: batch.buyer.customerId,
+            organizationId: batch.buyer.organizationId,
+            salesChannelId: batch.buyer.salesChannelId ?? null,
           },
+          batch.lines,
         );
-        return res.data[0]?.price?.amount ?? null;
+        return new Map([...answers].map(([key, price]) => [key, price?.amount ?? null]));
       },
       onFailure: (key) => {
         markResolving(key, false);

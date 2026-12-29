@@ -1,3 +1,5 @@
+import { PRICE_BOOK_MAX_RESOLVE_LINES } from '@endora-commerce/contracts';
+
 /**
  * The agreed-price prefill queue of **Create quote request** (feature 145,
  * research R-11).
@@ -13,22 +15,30 @@
  * key: a line removed and added back with the same quantity and customer is a
  * new question, and the answer to the old one must not land on it.
  *
- * At most `maxInFlight` questions are asked at once, so a 200-product add does
- * not fire 200 simultaneous requests. A question superseded while still waiting
- * is never sent.
+ * **Questions travel in batches** (issue #3742, part 2). The questions asked within
+ * {@link PRICE_PREFILL_BATCH_WINDOW_MS} of each other — one *Add 200* confirm, a
+ * customer change re-asking every line — go out as one call of the many-line price
+ * explanation, at most {@link PRICE_PREFILL_MAX_LINES} lines per call and only lines of
+ * one buyer (customer, Organization and channel) in a call. At most `maxInFlight` calls
+ * are in flight at once; questions asked meanwhile wait, and go out together once a
+ * call settles. A 1,000-line quote is five calls where it was a thousand. A question
+ * superseded or forgotten while still waiting is never sent. The answers of a call are
+ * matched to its lines **by key, never by position**; a line the reply leaves out has
+ * no price — it is answered, not failed.
  *
  * **A failed question is not "no price"** (issue #3742). A rate-limit refusal
- * (`429`), a server fault (`5xx`) or a network failure is asked again, as the
- * same question — so a retry is superseded, forgotten and disposed of exactly as
- * the first attempt was. A `429` names its pause in `Retry-After` (seconds or an
- * HTTP date); the limiter's budget is shared by every request the page makes, so
- * that pause holds the whole queue, not only the refused line. Without a readable
- * `Retry-After` the pause doubles from {@link PRICE_PREFILL_RATE_LIMIT_FALLBACK_MS};
- * a server fault or a network failure waits a doubling
- * {@link PRICE_PREFILL_RETRY_BASE_MS} and holds only its own line. After
- * {@link PRICE_PREFILL_MAX_RETRIES} retries, or at once on any other refusal (a
- * `4xx` asks the same question no better the second time), `onFailure` reports
- * the line, which the page says and offers to try again.
+ * (`429`), a server fault (`5xx`) or a network failure is asked again — **as a batch**:
+ * the failed call is sent again with those of its lines whose question it still is, so
+ * a retry is superseded, forgotten and disposed of exactly as the first attempt was,
+ * and only those lines get its answer or its failure. A `429` names its pause in
+ * `Retry-After` (seconds or an HTTP date); the limiter's budget is shared by every
+ * request the page makes, so that pause holds the whole queue, not only the refused
+ * call. Without a readable `Retry-After` the pause doubles from
+ * {@link PRICE_PREFILL_RATE_LIMIT_FALLBACK_MS}; a server fault or a network failure
+ * waits a doubling {@link PRICE_PREFILL_RETRY_BASE_MS} and holds only its own call.
+ * After {@link PRICE_PREFILL_MAX_RETRIES} retries of a call, or at once on any other
+ * refusal (a `4xx` asks the same question no better the second time), `onFailure`
+ * reports each of its lines, which the page says and offers to try again.
  *
  * Pure on purpose: the page injects `fetch` (over
  * `POST /api/v1/admin/price-books/resolve`) and `onResult` (which must
@@ -36,10 +46,20 @@
  * while its question is in flight).
  */
 
-export const PRICE_PREFILL_MAX_IN_FLIGHT = 4;
+/** Calls in flight at once — as the quote detail page's `CUSTOMER_PRICE_CHUNKS_IN_FLIGHT` (issue #943). */
+export const PRICE_PREFILL_MAX_IN_FLIGHT = 2;
+
+/** Lines per call: as many as the price explanation takes. */
+export const PRICE_PREFILL_MAX_LINES = PRICE_BOOK_MAX_RESOLVE_LINES;
 
 /**
- * Retries of one question before its line is reported failed. The backend's limit is a
+ * How long questions are gathered before a call goes out, so the lines of one add (asked in
+ * one synchronous loop) and of adds landing a moment apart travel together.
+ */
+export const PRICE_PREFILL_BATCH_WINDOW_MS = 10;
+
+/**
+ * Retries of one call before its lines are reported failed. The backend's limit is a
  * fixed one-minute window, so one retry after `Retry-After` normally lands in a fresh one;
  * the further retries cover a window the page's other requests (a second large add) refill.
  * Four is also the count at which the fallback pauses (5 + 10 + 20 + 40 s) outlast a whole
@@ -65,6 +85,19 @@ export interface PricePrefillRequest {
   salesChannelId?: string | undefined;
 }
 
+/** Whose prices one call asks for: every line of a call shares its buyer. */
+export interface PricePrefillBuyer {
+  customerId: string;
+  organizationId: string;
+  salesChannelId?: string | undefined;
+}
+
+/** One call: a buyer and the lines asked for them, each under its line's key. */
+export interface PricePrefillBatch {
+  buyer: PricePrefillBuyer;
+  lines: ReadonlyArray<{ key: string; productId: string; quantity: number }>;
+}
+
 /** How a failed question is treated: given up, or asked again after a pause. */
 export type PricePrefillFailure =
   | { retry: false }
@@ -77,15 +110,21 @@ export type PricePrefillFailure =
     };
 
 export interface PricePrefillQueueOptions {
-  /** The resolved amount, or `null` when no price resolves. A rejection is a failure, see `classify`. */
-  fetch: (request: PricePrefillRequest) => Promise<string | null>;
+  /**
+   * The resolved amount of each line of the call, by line key; `null` or absent when no price
+   * resolves. A rejection is a failure of every line of the call, see `classify`.
+   */
+  fetch: (batch: PricePrefillBatch) => Promise<ReadonlyMap<string, string | null>>;
   /** Called with the answer to a line's current question only, by the line's `key`. */
   onResult: (key: string, amount: string | null) => void;
   /** Called when a line's current question failed for good: retries spent, or not retryable. */
   onFailure?: ((key: string) => void) | undefined;
   /** How a rejection of `fetch` is treated; {@link classifyPricePrefillError} by default. */
   classify?: ((error: unknown) => PricePrefillFailure) | undefined;
+  /** Calls in flight at once; {@link PRICE_PREFILL_MAX_IN_FLIGHT} by default. */
   maxInFlight?: number | undefined;
+  /** Lines per call; {@link PRICE_PREFILL_MAX_LINES} by default. */
+  maxLines?: number | undefined;
 }
 
 export interface PricePrefillQueue {
@@ -136,23 +175,37 @@ export function classifyPricePrefillError(error: unknown): PricePrefillFailure {
 
 interface Ticket {
   request: PricePrefillRequest;
+}
+
+/** One call's lines; asked again as a whole on a retryable failure. */
+interface Batch {
+  buyer: PricePrefillBuyer;
+  tickets: Ticket[];
   /** Retries made so far. */
   retries: number;
 }
 
+const buyerKeyOf = (request: PricePrefillRequest): string =>
+  JSON.stringify([request.customerId, request.organizationId, request.salesChannelId ?? null]);
+
 export function createPricePrefillQueue(options: PricePrefillQueueOptions): PricePrefillQueue {
   const maxInFlight = options.maxInFlight ?? PRICE_PREFILL_MAX_IN_FLIGHT;
+  const maxLines = Math.max(1, options.maxLines ?? PRICE_PREFILL_MAX_LINES);
   const classify = options.classify ?? classifyPricePrefillError;
   /** The current question per line — the only one whose answer is applied. */
   const latest = new Map<string, Ticket>();
-  const waiting: Ticket[] = [];
-  /** Timers of retries waiting out their pause, and of the queue's own pause. */
+  /** Questions not yet sent, in the order asked. */
+  let waiting: Ticket[] = [];
+  /** Failed calls whose pause is over, sent before any new question. */
+  const retries: Batch[] = [];
+  /** Timers of the gathering window, of retries waiting out their pause, and of the queue's own pause. */
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let inFlight = 0;
   let disposed = false;
   /** Until when nothing is sent: a `429` paused the whole queue. */
   let pausedUntil = 0;
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+  let gatherTimer: ReturnType<typeof setTimeout> | null = null;
 
   const isCurrent = (ticket: Ticket): boolean => latest.get(ticket.request.key) === ticket;
 
@@ -165,37 +218,81 @@ export function createPricePrefillQueue(options: PricePrefillQueueOptions): Pric
     return timer;
   };
 
-  const settle = (ticket: Ticket, amount: string | null): void => {
+  const settle = (batch: Batch, answers: ReadonlyMap<string, string | null>): void => {
     inFlight -= 1;
-    if (!disposed && isCurrent(ticket)) {
+    if (disposed) return;
+    for (const ticket of batch.tickets) {
+      if (!isCurrent(ticket)) continue;
       latest.delete(ticket.request.key);
-      options.onResult(ticket.request.key, amount);
+      // By key only: a line the reply leaves out has no price.
+      options.onResult(ticket.request.key, answers.get(ticket.request.key) ?? null);
     }
     pump();
   };
 
-  const fail = (ticket: Ticket, error: unknown): void => {
+  const fail = (batch: Batch, error: unknown): void => {
     inFlight -= 1;
     if (disposed) return;
-    if (isCurrent(ticket)) {
+    const current = batch.tickets.filter(isCurrent);
+    if (current.length > 0) {
       const failure = classify(error);
-      if (failure.retry && ticket.retries < PRICE_PREFILL_MAX_RETRIES) {
-        ticket.retries += 1;
-        const backoff = (failure.rateLimited ? PRICE_PREFILL_RATE_LIMIT_FALLBACK_MS : PRICE_PREFILL_RETRY_BASE_MS) * 2 ** (ticket.retries - 1);
+      if (failure.retry && batch.retries < PRICE_PREFILL_MAX_RETRIES) {
+        batch.retries += 1;
+        batch.tickets = current;
+        const backoff = (failure.rateLimited ? PRICE_PREFILL_RATE_LIMIT_FALLBACK_MS : PRICE_PREFILL_RETRY_BASE_MS) * 2 ** (batch.retries - 1);
         const delay = failure.retryAfterMs ?? backoff;
         if (failure.rateLimited) pausedUntil = Math.max(pausedUntil, Date.now() + delay);
         later(delay, () => {
-          // Asked again, removed or disposed while it waited: the retry is never sent.
-          if (disposed || !isCurrent(ticket)) return;
-          waiting.unshift(ticket);
+          if (disposed) return;
+          retries.push(batch);
           pump();
         });
       } else {
-        latest.delete(ticket.request.key);
-        options.onFailure?.(ticket.request.key);
+        for (const ticket of current) {
+          latest.delete(ticket.request.key);
+          options.onFailure?.(ticket.request.key);
+        }
       }
     }
     pump();
+  };
+
+  const send = (batch: Batch): void => {
+    inFlight += 1;
+    options
+      .fetch({
+        buyer: { ...batch.buyer },
+        lines: batch.tickets.map((ticket) => ({
+          key: ticket.request.key,
+          productId: ticket.request.productId,
+          quantity: ticket.request.quantity,
+        })),
+      })
+      .then(
+        (answers) => settle(batch, answers),
+        (error: unknown) => fail(batch, error),
+      );
+  };
+
+  /** The next call of new questions: the first waiting buyer's, up to `maxLines` lines. */
+  const nextBatch = (): Batch | null => {
+    waiting = waiting.filter(isCurrent);
+    const first = waiting[0];
+    if (first === undefined) return null;
+    const buyerKey = buyerKeyOf(first.request);
+    const taken: Ticket[] = [];
+    const left: Ticket[] = [];
+    for (const ticket of waiting) {
+      if (taken.length < maxLines && buyerKeyOf(ticket.request) === buyerKey) taken.push(ticket);
+      else left.push(ticket);
+    }
+    waiting = left;
+    const { customerId, organizationId, salesChannelId } = first.request;
+    return {
+      buyer: { customerId, organizationId, ...(salesChannelId === undefined ? {} : { salesChannelId }) },
+      tickets: taken,
+      retries: 0,
+    };
   };
 
   function pump(): void {
@@ -210,24 +307,32 @@ export function createPricePrefillQueue(options: PricePrefillQueueOptions): Pric
       }
       return;
     }
-    while (inFlight < maxInFlight && waiting.length > 0) {
-      const ticket = waiting.shift()!;
-      if (!isCurrent(ticket)) continue;
-      inFlight += 1;
-      options.fetch(ticket.request).then(
-        (amount) => settle(ticket, amount),
-        (error: unknown) => fail(ticket, error),
-      );
+    while (inFlight < maxInFlight) {
+      const retry = retries.shift();
+      if (retry !== undefined) {
+        // Asked again, removed or disposed while it waited: such lines are not sent again.
+        retry.tickets = retry.tickets.filter(isCurrent);
+        if (retry.tickets.length > 0) send(retry);
+        continue;
+      }
+      const batch = nextBatch();
+      if (batch === null) return;
+      send(batch);
     }
   }
 
   return {
     request(request) {
       if (disposed) return;
-      const ticket: Ticket = { request: { ...request }, retries: 0 };
+      const ticket: Ticket = { request: { ...request } };
       latest.set(request.key, ticket);
       waiting.push(ticket);
-      pump();
+      if (gatherTimer === null) {
+        gatherTimer = later(PRICE_PREFILL_BATCH_WINDOW_MS, () => {
+          gatherTimer = null;
+          pump();
+        });
+      }
     },
     forget(key) {
       latest.delete(key);
@@ -235,10 +340,12 @@ export function createPricePrefillQueue(options: PricePrefillQueueOptions): Pric
     dispose() {
       disposed = true;
       latest.clear();
-      waiting.length = 0;
+      waiting = [];
+      retries.length = 0;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
       pauseTimer = null;
+      gatherTimer = null;
     },
   };
 }

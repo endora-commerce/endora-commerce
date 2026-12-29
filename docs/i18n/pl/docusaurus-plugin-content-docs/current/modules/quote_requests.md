@@ -2494,8 +2494,12 @@ Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość (liczbę cał
 uzgodnioną cenę jednostkową i akcję usunięcia.
 
 **Uzgodniona cena jednostkowa jest wstępnie wypełniana bieżącą ceną klienta** przez
-`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji, przy
-najwyżej czterech żądaniach naraz. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
+`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji. **Ceny pozycji są
+pobierane partiami**: pozycje dodane razem — jednym zatwierdzeniem *Przeglądaj produkty* albo
+wyceniane ponownie po zmianie klienta — trafiają do jednego żądania liczącego do 200 pozycji, przy
+najwyżej dwóch żądaniach naraz, więc 1000 pozycji to około pięciu żądań. Każda odpowiedź jest
+dopasowywana do pozycji po jej kluczu, nigdy po miejscu w odpowiedzi; pozycja, której odpowiedź nie
+obejmuje, nie ma ceny. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
 pozycje dodane wcześniej są wtedy uzupełniane — a odpowiedź jest stosowana tylko wtedy, gdy nadal
 pasuje do produktu, ilości i klienta pozycji. Gdy żadna cena nie zostanie wyznaczona, pole zostaje
 puste. **Cena wpisana ręcznie nigdy nie jest nadpisywana**: zmiana ilości jej nie zmienia. Cena
@@ -2508,9 +2512,12 @@ klienta, więc taka cena może stać się pusta.
 **Cena, której nie udało się pobrać, to nie „brak ceny”.** Gdy serwer odrzuca żądanie ceny, bo
 wysłano zbyt wiele żądań (`429`), ekran czeka tak długo, jak każe nagłówek `Retry-After`
 odpowiedzi — w tym czasie nie wysyła żadnego innego żądania ceny, bo wszystkie dzielą jeden limit —
-i pyta ponownie. Błąd serwera lub utracone połączenie są ponawiane po 1, 2, 4 i 8 sekundach. Żądanie
-każdej pozycji jest ponawiane najwyżej cztery razy; potem pozycja mówi *Nie udało się wczytać ceny.* i
-oferuje **Spróbuj ponownie** dla tej pozycji. Każda inna odmowa od razu prowadzi do tego stanu.
+i pyta ponownie. Błąd serwera lub utracone połączenie są ponawiane po 1, 2, 4 i 8 sekundach. Partia,
+której żądanie się nie powiodło, jest ponawiana jako partia — tylko z tymi pozycjami, które nadal
+zadają to samo pytanie (pozycja usunięta, wyceniona ręcznie lub ze zmienioną w międzyczasie ilością
+zostaje pominięta) — najwyżej cztery razy; potem każda jej pozycja mówi *Nie udało się wczytać ceny.*
+i oferuje **Spróbuj ponownie** dla tej pozycji. Pozycji z innych partii to nie dotyczy. Każda inna
+odmowa od razu prowadzi do tego stanu.
 Dopóki pozycja nie ma ceny, **Utwórz i udostępnij** pozostaje wyłączone i mówi, że części cen nie
 udało się wczytać.
 

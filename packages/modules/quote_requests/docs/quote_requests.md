@@ -2617,7 +2617,12 @@ an editable agreed unit price and a remove action.
 
 **The agreed unit price is prefilled from the customer's current price**, through
 `POST /api/v1/admin/price-books/resolve` for the chosen customer and the
-line's quantity, with at most four requests in flight. A price is prefilled
+line's quantity. **Lines are priced in batches**: the lines added together — one
+confirm of *Browse products*, or the lines re-priced after a customer change — go
+in one request of up to 200 lines, with at most two requests in flight, so 1,000
+lines take about five requests. Each answer is matched to its line by the line's
+key, never by its position in the reply; a line the reply leaves out has no
+price. A price is prefilled
 only once a customer with an organization is chosen — lines added before that
 are prefilled then — and an answer is applied only while it still matches the
 line's product, quantity and customer. Where no price resolves the field stays
@@ -2633,9 +2638,12 @@ for the new customer, so such a price may become empty.
 a price request because too many requests were made (`429`), the screen waits as
 long as the answer's `Retry-After` asks — and sends no other price request in
 the meantime, since they share one budget — then asks again. A server fault or a
-lost connection is asked again after 1, 2, 4 and 8 seconds. Each line is asked
-at most four more times; then it says *The price could not be loaded.* and offers
-**Try again** for that line. Any other refusal goes straight to that state. Until the
+lost connection is asked again after 1, 2, 4 and 8 seconds. A failed batch is
+asked again as a batch, with only those of its lines that still ask the same
+question (a line removed, repriced by hand or given a new quantity meanwhile is
+left out), at most four more times; then each of its lines says *The price could
+not be loaded.* and offers **Try again** for that line. Lines of other batches
+are not affected. Any other refusal goes straight to that state. Until the
 line has a price, **Create and share** stays disabled and says that some
 prices could not be loaded.
 
