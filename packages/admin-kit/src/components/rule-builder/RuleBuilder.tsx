@@ -26,8 +26,8 @@ import type { PromotionRule } from '@endora-commerce/contracts';
  *
  * The generalisation is deliberately conservative. Every new prop is optional
  * and every default reproduces the promotion behaviour **exactly** — the same
- * catalogue in the same order, the same operators, the same seed condition
- * (`cartTotal >= 0`) and the same copy. `admin/test/components/RuleBuilder.test.tsx`
+ * catalogue in the same order, the same operators and the same seed condition
+ * (`cartTotal >= 0`). `admin/test/components/RuleBuilder.test.tsx`
  * pins all of it, because the incumbent callers (`PromotionRulesPage`,
  * `PromotionEditPage`) are live screens that must not shift under this feature.
  *
@@ -74,7 +74,7 @@ export interface RuleBuilderBuiltinField {
   key: string;
   kind: 'number' | 'string' | 'set';
   ops: string[];
-  /** Shown in the picker. Defaults to `key`, which is what promotions renders. */
+  /** Shown in the picker. Defaults to `key`; the promotion catalogue is named from the `core` bundle. */
   label?: string;
   /**
    * The operator and values used when this field seeds a brand-new condition.
@@ -127,21 +127,40 @@ export interface RuleBuilderLabels {
   removeChild?: string;
 }
 
-const BUILTIN_FIELDS: RuleBuilderBuiltinField[] = [
+/** The promotion catalogue, each field with the `core` key of its name. */
+const BUILTIN_FIELDS: Array<RuleBuilderBuiltinField & { labelKey: string }> = [
   {
     key: 'cartTotal',
+    labelKey: 'ruleBuilder.field.cartTotal',
     kind: 'number',
     ops: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'between'],
     seed: { op: 'gte', values: [0] },
   },
-  { key: 'paymentMethod', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
-  { key: 'deliveryMethod', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
-  { key: 'deliveryCountry', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
-  { key: 'deliveryPostalCode', kind: 'string', ops: ['eq', 'neq', 'contains', 'startsWith'] },
-  { key: 'organization', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
-  { key: 'customerGroup', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
-  { key: 'category', kind: 'set', ops: ['in', 'notIn'] },
+  { key: 'paymentMethod', labelKey: 'ruleBuilder.field.paymentMethod', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
+  { key: 'deliveryMethod', labelKey: 'ruleBuilder.field.deliveryMethod', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
+  { key: 'deliveryCountry', labelKey: 'ruleBuilder.field.deliveryCountry', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
+  { key: 'deliveryPostalCode', labelKey: 'ruleBuilder.field.deliveryPostalCode', kind: 'string', ops: ['eq', 'neq', 'contains', 'startsWith'] },
+  { key: 'organization', labelKey: 'ruleBuilder.field.organization', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
+  { key: 'customerGroup', labelKey: 'ruleBuilder.field.customerGroup', kind: 'string', ops: ['eq', 'neq', 'in', 'notIn'] },
+  { key: 'category', labelKey: 'ruleBuilder.field.category', kind: 'set', ops: ['in', 'notIn'] },
 ];
+
+/** The `core` key of each operator's name; an operator that is not here is shown as it is stored. */
+const OPERATOR_LABEL_KEYS: Readonly<Record<string, string>> = {
+  eq: 'ruleBuilder.operator.eq',
+  neq: 'ruleBuilder.operator.neq',
+  gt: 'ruleBuilder.operator.gt',
+  gte: 'ruleBuilder.operator.gte',
+  lt: 'ruleBuilder.operator.lt',
+  lte: 'ruleBuilder.operator.lte',
+  between: 'ruleBuilder.operator.between',
+  in: 'ruleBuilder.operator.in',
+  notIn: 'ruleBuilder.operator.notIn',
+  contains: 'ruleBuilder.operator.contains',
+  startsWith: 'ruleBuilder.operator.startsWith',
+  isSet: 'ruleBuilder.operator.isSet',
+  isNotSet: 'ruleBuilder.operator.isNotSet',
+};
 
 /** The `core` key behind each label's default (issue #1433). */
 const DEFAULT_LABEL_KEYS: Readonly<Record<keyof RuleBuilderLabels, string>> = {
@@ -252,7 +271,7 @@ export interface RuleBuilderProps<T extends StructuralRule = PromotionRule> {
 export function RuleBuilder<T extends StructuralRule = PromotionRule>({
   value,
   onChange,
-  builtinFields = BUILTIN_FIELDS,
+  builtinFields: ownFields,
   attributeFields = [],
   fieldOptions = {},
   fieldSearches = {},
@@ -263,6 +282,7 @@ export function RuleBuilder<T extends StructuralRule = PromotionRule>({
   titleAs,
 }: RuleBuilderProps<T>): ReactNode {
   const t = useTranslation('core');
+  const builtinFields = ownFields ?? BUILTIN_FIELDS.map((field) => ({ ...field, label: t(field.labelKey) }));
   const inherited = useEditorSectionChrome();
   const copy = Object.fromEntries(
     (Object.keys(DEFAULT_LABEL_KEYS) as Array<keyof RuleBuilderLabels>).map((name) => [
@@ -511,7 +531,7 @@ function ConditionRow({
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select
-        className="w-44"
+        className="w-56"
         value={fieldKey(condition.field)}
         disabled={disabled}
         aria-label={labels.fieldLabel}
@@ -535,7 +555,7 @@ function ConditionRow({
         ) : null}
       </Select>
       <Select
-        className="w-28"
+        className="w-44"
         value={condition.op}
         disabled={disabled}
         aria-label={labels.operatorLabel}
@@ -543,7 +563,7 @@ function ConditionRow({
       >
         {ops.map((op) => (
           <option key={op} value={op}>
-            {op}
+            {OPERATOR_LABEL_KEYS[op] ? t(OPERATOR_LABEL_KEYS[op]) : op}
           </option>
         ))}
       </Select>

@@ -26,6 +26,12 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EmailAssetVisibility } from './linkable-assets.js';
+import {
+  channelsInUse,
+  editableContentLanguages,
+  initialContentLanguages,
+  type ChannelContentLanguages,
+} from './content-language.js';
 import { EmailTemplate } from '../entities/email-template.entity.js';
 import { EmailTemplateSalesChannel } from '../entities/email-template-sales-channel.entity.js';
 import {
@@ -51,7 +57,21 @@ export class EmailTemplateService {
     private readonly emailSafeNames: EmailSafeNames = FIRST_PARTY_EMAIL_NAMES,
     /** Issue #1354 — asked before a save stores an asset id the template did not already hold. */
     private readonly assets?: EmailAssetVisibility,
+    /**
+     * Issue #3776 — every sales channel's content languages, read per call, as the e-mails read
+     * them (#2457): the languages a template starts in and may be written in. None when not composed.
+     */
+    private readonly salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>,
   ) {}
+
+  private async channels(): Promise<ReadonlyArray<ChannelContentLanguages>> {
+    return this.salesChannels ? this.salesChannels() : [];
+  }
+
+  /** The tags a template holding `stored` and linked to `salesChannelIds` may be written in. */
+  private async editableLanguages(stored: readonly string[], salesChannelIds: readonly string[]): Promise<string[]> {
+    return editableContentLanguages(stored, channelsInUse(await this.channels(), salesChannelIds));
+  }
 
   private async channelIds(em: EntityManager, templateId: string): Promise<string[]> {
     const rows = await em.find(EmailTemplateSalesChannel, { templateId });
@@ -102,12 +122,16 @@ export class EmailTemplateService {
       description: t.description,
       content: (t.content as { languages?: Record<string, PuckDataTree> }).languages ?? {},
       salesChannelIds: ids,
+      editableLanguages: await this.editableLanguages(t.languages, ids),
     };
   }
 
   /** Runs `email_template.create`; a code already in use is refused and records nothing. */
   async create(req: CreateEmailTemplateRequest): Promise<EmailTemplateDetail> {
-    const id = await this.commandBus.run(makeCreateEmailTemplateCommand(req, randomUUID()));
+    // Issue #3776 — left out, the languages of the channels it can be used in.
+    const channels = await this.channels();
+    const languages = req.languages ?? initialContentLanguages(channelsInUse(channels, req.salesChannelIds ?? []), channels);
+    const id = await this.commandBus.run(makeCreateEmailTemplateCommand({ ...req, languages }, randomUUID()));
     return this.get(id);
   }
 
@@ -123,7 +147,11 @@ export class EmailTemplateService {
    */
   async setContent(id: string, language: string, req: PutEmailBlockContentRequest): Promise<EmailTemplateDetail> {
     validateTree(req.content, this.emailSafeNames());
-    await this.commandBus.run(makeSetEmailTemplateContentCommand(id, language, req, this.assets));
+    await this.commandBus.run(
+      makeSetEmailTemplateContentCommand(id, language, req, this.assets, (stored, linked) =>
+        this.editableLanguages(stored, linked),
+      ),
+    );
     return this.get(id);
   }
 

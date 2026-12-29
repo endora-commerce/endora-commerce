@@ -28,6 +28,12 @@ import {
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EmailAssetVisibility } from './linkable-assets.js';
+import {
+  channelsInUse,
+  editableContentLanguages,
+  initialContentLanguages,
+  type ChannelContentLanguages,
+} from './content-language.js';
 import { EmailBlock } from '../entities/email-block.entity.js';
 import { EmailBlockSalesChannel } from '../entities/email-block-sales-channel.entity.js';
 import {
@@ -53,7 +59,21 @@ export class EmailBlockService {
     private readonly emailSafeNames: EmailSafeNames = FIRST_PARTY_EMAIL_NAMES,
     /** Issue #1354 — asked before a save stores an asset id the block did not already hold. */
     private readonly assets?: EmailAssetVisibility,
+    /**
+     * Issue #3776 — every sales channel's content languages, read per call, as the e-mails read
+     * them (#2457): the languages a block starts in and may be written in. None when not composed.
+     */
+    private readonly salesChannels?: () => Promise<ReadonlyArray<ChannelContentLanguages>>,
   ) {}
+
+  private async channels(): Promise<ReadonlyArray<ChannelContentLanguages>> {
+    return this.salesChannels ? this.salesChannels() : [];
+  }
+
+  /** The tags a block holding `stored` and linked to `salesChannelIds` may be written in. */
+  private async editableLanguages(stored: readonly string[], salesChannelIds: readonly string[]): Promise<string[]> {
+    return editableContentLanguages(stored, channelsInUse(await this.channels(), salesChannelIds));
+  }
 
   private async channelIds(em: EntityManager, blockId: string): Promise<string[]> {
     const rows = await em.find(EmailBlockSalesChannel, { blockId });
@@ -105,12 +125,16 @@ export class EmailBlockService {
       description: b.description,
       content: (b.content as { languages?: Record<string, PuckDataTree> }).languages ?? {},
       salesChannelIds: ids,
+      editableLanguages: await this.editableLanguages(b.languages, ids),
     };
   }
 
   /** Runs `email_block.create`; a code already in use is refused and records nothing. */
   async create(req: CreateEmailBlockRequest): Promise<EmailBlockDetail> {
-    const id = await this.commandBus.run(makeCreateEmailBlockCommand(req, randomUUID()));
+    // Issue #3776 — left out, the languages of the channels it can be used in.
+    const channels = await this.channels();
+    const languages = req.languages ?? initialContentLanguages(channelsInUse(channels, req.salesChannelIds ?? []), channels);
+    const id = await this.commandBus.run(makeCreateEmailBlockCommand({ ...req, languages }, randomUUID()));
     return this.get(id);
   }
 
@@ -126,7 +150,11 @@ export class EmailBlockService {
    */
   async setContent(id: string, language: string, req: PutEmailBlockContentRequest): Promise<EmailBlockDetail> {
     validateTree(req.content, this.emailSafeNames());
-    await this.commandBus.run(makeSetEmailBlockContentCommand(id, language, req, this.assets));
+    await this.commandBus.run(
+      makeSetEmailBlockContentCommand(id, language, req, this.assets, (stored, linked) =>
+        this.editableLanguages(stored, linked),
+      ),
+    );
     return this.get(id);
   }
 

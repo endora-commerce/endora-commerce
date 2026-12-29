@@ -24,6 +24,8 @@
   "editor.reset": "Przywróć domyślne",
   "editor.scope": "Zakres",
   "editor.language": "Język",
+  "editor.languageEmptyHint": "Nie ma jeszcze tekstu w języku: {language}. Zapisanie doda ten język.",
+  "editor.embedShownIn": "„{name}” jest pokazywany w języku: {shown}, bo nie ma tekstu w języku: {chosen}.",
   "editor.saveAndExit": "Zapisz i wyjdź",
   "editor.saved": "Zapisano.",
   "editor.subjectRequired": "Podaj temat przed zapisaniem.",

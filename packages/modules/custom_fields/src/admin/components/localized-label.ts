@@ -29,6 +29,15 @@ export function withText(texts: Readonly<Record<string, string>>, language: stri
   return next;
 }
 
+/** `set` with one member in or out. */
+export function withMember<T>(set: ReadonlySet<T>, member: T, present: boolean): ReadonlySet<T> {
+  if (set.has(member) === present) return set;
+  const next = new Set(set);
+  if (present) next.add(member);
+  else next.delete(member);
+  return next;
+}
+
 /** Whether two labels hold the same text for every language. */
 export function sameLabel(a: LocalizedLabel, b: LocalizedLabel): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);

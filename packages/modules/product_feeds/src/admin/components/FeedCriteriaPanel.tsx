@@ -175,12 +175,12 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         label: adminName(category.name, category.slug),
       })),
       status: [
-        { value: 'active', label: 'active' },
-        { value: 'inactive', label: 'inactive' },
+        { value: 'active', label: t('feeds.criteria.status.active') },
+        { value: 'inactive', label: t('feeds.criteria.status.inactive') },
       ],
       productType: ['simple', 'configurable', 'grouped', 'bundle', 'virtual'].map((type) => ({
         value: type,
-        label: type,
+        label: t(`feeds.criteria.productType.${type}`),
       })),
       stockState: [
         { value: 'in_stock', label: t('feeds.criteria.stock.inStock') },
