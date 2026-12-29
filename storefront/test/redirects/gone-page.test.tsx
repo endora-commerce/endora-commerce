@@ -74,7 +74,7 @@ describe('/gone', () => {
     requestHeaders.set(GONE_REQUEST_HEADER, '1');
     expect(await render()).toContain('Ta strona już nie istnieje');
     expect((await page.generateMetadata()).title).toBe(
-      (await import('../../lib/i18n/messages')).tForLocale('pl-PL')('content.gone.documentTitle'),
+      `${(await import('../../lib/i18n/messages')).tForLocale('pl-PL')('content.gone.documentTitle')} · Industria`,
     );
     requestHeaders.set('accept-language', 'en-US,en;q=0.9');
     expect(await render()).toContain('Ta strona już nie istnieje');

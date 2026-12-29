@@ -5,6 +5,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
+import type { StockImportNotifier } from './services/stock-import-notices.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -131,6 +132,8 @@ export interface InventoryModuleOptions {
    * (FR-016). Resolved per use.
    */
   orderReferences: OrderExternalReferencePort;
+  /** Issue #3589 — tells what a warehouse's stock file changed. */
+  stockImportNotifier?: Pick<StockImportNotifier, 'announce'>;
   /**
    * `api_keys`' gate for the ERP's stock synchronisation routes. When supplied,
    * `/api/v1/external/inventory/stock-syncs` is registered.
@@ -269,6 +272,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
         options.catalogProducts,
         options.commandBus,
         options.eventBus,
+        options.stockImportNotifier,
       );
       await registerInventoryAdminRoutes(app, {
         emFactory: options.emFactory,

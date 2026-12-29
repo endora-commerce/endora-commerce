@@ -24,13 +24,16 @@ import { CartTotals } from '../../../../../components/CartTotals';
 import { cartTotalsStrings } from '../../../../../lib/cart-totals-strings';
 import { TableScroll } from '../../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../../lib/i18n/moment';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.orgCarts.heading'), robots: { index: false, follow: false } };
+}
 
 /** Why the cart was approved and is not any more; the coupon's sentence names its code. */
 const APPROVAL_RETURN_KEYS = {
@@ -213,9 +216,10 @@ export default async function OrganizationCartPage({
                 <tr key={line.id}>
                   <td>
                     {line.displayName ?? t('account.orgCart.unknownProduct')}
-                    {line.productSku ? (
+                    {line.variantLabel ? <small className="block [overflow-wrap:anywhere]">{line.variantLabel}</small> : null}
+                    {(line.variantSku ?? line.productSku) ? (
                       <small className="block text-subtle">
-                        {format(t('account.common.sku'), { sku: line.productSku })}
+                        {format(t('account.common.sku'), { sku: line.variantSku ?? line.productSku ?? '' })}
                       </small>
                     ) : null}
                   </td>

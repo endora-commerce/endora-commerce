@@ -118,7 +118,8 @@ in Polish only, as before.
 
 A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
 second one's. The product, the packaging unit and the payment method have the names the order kept
-for its channel's languages when it was placed, never the ones they have today. An order that kept no
+for its channel's languages when it was placed, never the ones they have today. The line of a product
+sold in variants ends with the variant's label, `Shirt — Colour: Red · Size: M`, in the same language. An order that kept no
 name in the primary language (one placed before the names were kept, or on a channel that does not
 offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
 payment surcharge, the discount, the default units and the wording of a correction come from this
@@ -153,6 +154,13 @@ each captured payment attempt, less everything refunded. An order recorded as
 paid with nothing captured (a confirmed bank transfer), or with `payments`
 absent, was received in its stored total. An order on credit terms is unpaid by
 arrangement when it is invoiced, and nothing of it is counted as paid.
+
+What a settled return took off the amount to pay, or off the order's debt on a
+credit limit, was never received, so it is taken off that total and is no refund.
+For example, 1000.00 was bought on a credit limit, a return of 300.00 lowered the
+debt, and the customer paid the other 700.00: the invoice states 700.00 as paid.
+A return settled before 0.118.0 counts this way when the return recorded what it
+took off the debt; what an older one did not record is still counted as received.
 
 Every refund counts once, whichever way it was made:
 

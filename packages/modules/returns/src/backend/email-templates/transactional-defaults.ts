@@ -259,7 +259,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
         text: [
           '{{if byCustomer}}You cancelled{{/if}}{{if byShop}}We cancelled{{/if}} the withdrawal from the contract we received from you on {{var submittedAt}}. The contract for order {{var orderNumber}} stands.',
           'Products: {{var withdrawnItems}}',
-          'You can withdraw again as long as the withdrawal period runs{{if withdrawUntil}}, until {{var withdrawUntil}}{{/if}}.',
+          'You can withdraw again as long as the withdrawal period runs.{{if withdrawUntil}} Counted from the day we completed the order, it ends on {{var withdrawUntil}}. If you received the goods later, you have longer: contact us.{{/if}}',
           '{{if byCustomer}}If you did not mean to cancel it, withdraw again or contact us.{{/if}}{{if byShop}}You did not ask for this? Withdraw again or contact us.{{/if}}',
           '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
         ].join('\n'),
@@ -272,7 +272,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
         text: [
           '{{if byCustomer}}Na Twoją prośbę anulowaliśmy{{/if}}{{if byShop}}Anulowaliśmy{{/if}} odstąpienie od umowy, które otrzymaliśmy od Ciebie {{var submittedAt}}. Umowa dotycząca zamówienia {{var orderNumber}} obowiązuje.',
           'Produkty: {{var withdrawnItems}}',
-          'Możesz odstąpić od umowy ponownie, dopóki trwa termin na odstąpienie{{if withdrawUntil}}, do {{var withdrawUntil}}{{/if}}.',
+          'Możesz odstąpić od umowy ponownie, dopóki trwa termin na odstąpienie.{{if withdrawUntil}} Liczony od dnia, w którym zrealizowaliśmy zamówienie, kończy się {{var withdrawUntil}}. Jeśli towar dotarł do Ciebie później, masz więcej czasu: skontaktuj się z nami.{{/if}}',
           '{{if byCustomer}}Jeśli anulowanie nie było Twoim zamiarem, odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}{{if byShop}}To nie była Twoja prośba? Odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}',
           '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
         ].join('\n'),

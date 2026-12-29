@@ -33,6 +33,8 @@ interface Variant {
   id: string;
   sku: string;
   variantAttributeValues: Record<string, unknown>;
+  /** `false`: its values do not tell a buyer which one it is, so it is shown only when it is the one selected (issue #3579). */
+  offered?: boolean;
   /** Feature 160 — the variant's resolved unit price for this viewer; `null` when unpriced. */
   price?: { amount: string; currency: string } | null;
 }
@@ -65,13 +67,14 @@ export function VariantPicker({
   selectedSku,
   labels,
 }: VariantPickerProps): ReactNode {
-  if (variants.length === 0) return null;
+  const shown = variants.filter((v) => v.offered !== false || v.sku === selectedSku);
+  if (shown.length === 0) return null;
 
   return (
     <fieldset id="variants" className="mt-6 rounded-md border border-line p-[16px]">
       <legend className="font-semibold">{labels.heading}</legend>
       <ul className="m-0 grid list-none gap-2 p-0">
-        {variants.map((v) => {
+        {shown.map((v) => {
           const isSelected = selectedSku === v.sku;
           const description = describeAttributeValues(v.variantAttributeValues);
           return (

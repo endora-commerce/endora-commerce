@@ -5,6 +5,7 @@ import {
   decodeWithdrawalDraft,
   encodeWithdrawalDraft,
   isPastStatutoryPeriod,
+  runningShopPeriod,
   withdrawalDate,
   withdrawalDraftOf,
   withdrawalEntry,
@@ -140,5 +141,16 @@ describe('dates', () => {
     expect(isPastStatutoryPeriod({ periodEndsAt: '2026-12-26T22:59:59.999Z' }, now)).toBe(true);
     expect(isPastStatutoryPeriod({ periodEndsAt: '2026-12-28T22:59:59.999Z' }, now)).toBe(false);
     expect(isPastStatutoryPeriod({ periodEndsAt: null }, now)).toBe(false);
+  });
+
+  it('calls nobody late while the shop\u2019s own longer period runs', () => {
+    const now = new Date('2026-12-27T00:00:00Z');
+    const ended = '2026-12-26T22:59:59.999Z';
+    const longer = '2027-01-11T22:59:59.999Z';
+    expect(runningShopPeriod({ periodEndsAt: ended, shopPeriodEndsAt: longer }, now)).toBe(longer);
+    expect(runningShopPeriod({ periodEndsAt: ended, shopPeriodEndsAt: null }, now)).toBeNull();
+    expect(runningShopPeriod({ periodEndsAt: '2026-12-20T22:59:59.999Z', shopPeriodEndsAt: ended }, now)).toBeNull();
+    // The statutory period still runs: its end is the one to show.
+    expect(runningShopPeriod({ periodEndsAt: '2026-12-28T22:59:59.999Z', shopPeriodEndsAt: longer }, now)).toBeNull();
   });
 });

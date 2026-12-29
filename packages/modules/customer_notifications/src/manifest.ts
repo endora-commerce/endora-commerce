@@ -57,7 +57,15 @@ export const manifest = defineModuleManifest({
       },
     ],
   },
-  activation: { settingCode: 'customer_notifications.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the daily retention
+  // sweep, which also deletes the entries of deleted and anonymised accounts, is gated by
+  // presence, so an erasure that falls due while this module is off waits for its next pass
+  // after it is switched on again, and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'customer_notifications.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/192-organization-merge/` T052 — in an Organization merge the loser's in-app
    * notifications move to the survivor (`participant-dispositions.md` §A).

@@ -96,6 +96,12 @@ export function lockProductsForSwitch(em: EntityManager, productIds: readonly st
   return lockProducts(em, productIds, () => true);
 }
 
+/** Both of the above for one transaction, in one statement, so the locks are taken in their one order. */
+export function lockProductsForRun(em: EntityManager, products: { toSwitch: readonly string[]; toRead: readonly string[] }): Promise<void> {
+  const exclusive = new Set(products.toSwitch);
+  return lockProducts(em, [...exclusive, ...products.toRead], (id) => exclusive.has(id));
+}
+
 /** The pieces of a product that count, over all warehouses. */
 export async function countedOnHand(em: EntityManager, productId: string): Promise<number> {
   const rows = (await em.execute(

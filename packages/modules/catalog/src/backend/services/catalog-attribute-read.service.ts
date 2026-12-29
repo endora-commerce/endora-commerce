@@ -95,6 +95,22 @@ export class CatalogAttributeReadService {
   }
 
   /**
+   * The attributes with these keys, and no other: one definition list from the cache and one query
+   * for their rows. A key that names none is left out, and so is one whose row is not read yet.
+   */
+  async listByKeys(keys: readonly string[]): Promise<CatalogAttributeView[]> {
+    const wanted = new Set(keys);
+    if (wanted.size === 0) return [];
+    const defs = (await this.definitions.listForEntity('product')).filter(({ definition }) => wanted.has(definition.key));
+    if (defs.length === 0) return [];
+    const extensions = await this.emFactory().find(ProductAttribute, {
+      customFieldDefinitionId: { $in: defs.map(({ definition }) => definition.id) },
+    });
+    const defById = this.definitionIndex(defs);
+    return extensions.map((ext) => this.compose(ext, defById));
+  }
+
+  /**
    * One custom-field definition by id — the committed-state read the attribute
    * Commands capture their audit "before" snapshot and their change guards from
    * (feature 080, T053(b)).
@@ -161,6 +177,21 @@ export class CatalogAttributeReadService {
       // rather than being caught here.
       return build(await this.definitions.listForEntityFresh('product'));
     }
+  }
+
+  /**
+   * The same attributes with their keys and options as the database has them, for a caller about to
+   * refuse a value the cached definitions do not have (issue #3579). It reads those definitions only
+   * and drops nobody's cache: `listForEntityFresh` empties it in every process, which a client that
+   * sends thousands of wrong values would do thousands of times.
+   */
+  async withStoredDefinitions(views: readonly CatalogAttributeView[]): Promise<CatalogAttributeView[]> {
+    const stored: CatalogAttributeView[] = [];
+    for (const view of views) {
+      const current = await this.definitions.getById(view.customFieldDefinitionId);
+      if (current) stored.push({ ...view, key: current.definition.key, options: optionViews(current.options) });
+    }
+    return stored;
   }
 
   /** Option-label lookup for select-style attributes (key → value → labels). */
@@ -250,16 +281,7 @@ export class CatalogAttributeReadService {
       isRequired: definition.required,
       // Feature 175 — `?? 'edit'`: a definition published before the attribute existed.
       adminAccess: definition.adminAccess ?? 'edit',
-      options: options.map((o) => ({
-        id: o.id,
-        value: o.value,
-        label: o.label,
-        labelDefault: o.labelDefault,
-        isDefault: o.isDefault,
-        sortOrder: o.sortOrder,
-        createdAt: o.createdAt,
-        updatedAt: o.updatedAt,
-      })),
+      options: optionViews(options),
       isSearchable: ext.isSearchable,
       isFilterable: ext.isFilterable,
       isVariantAxis: ext.isVariantAxis,
@@ -277,4 +299,17 @@ export class CatalogAttributeReadService {
       updatedAt: ext.updatedAt,
     };
   }
+}
+
+function optionViews(options: CustomFieldDefinitionWithOptions['options']): CatalogAttributeView['options'] {
+  return options.map((o) => ({
+    id: o.id,
+    value: o.value,
+    label: o.label,
+    labelDefault: o.labelDefault,
+    isDefault: o.isDefault,
+    sortOrder: o.sortOrder,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+  }));
 }

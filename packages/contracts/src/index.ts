@@ -19,6 +19,7 @@ export * from './catalog.js';
 export * from './order-minimums.js';
 // Issue #3558 — the rule for the variant a line names.
 export * from './line-variants.js';
+export * from './order-line-names.js';
 // Issue #351 — the line quantity and line count bounds every line-carrying request shares.
 export * from './line-bounds.js';
 export * from './localized-name.js';
@@ -359,6 +360,7 @@ export * from './custom-fields.js';
 export * from './credentials.js';
 export * from './invoice-ledger.js';
 export * from './product-feeds.js';
+export * from './rule-values.js';
 export * from './pim-connector.js';
 export * from './erp-connector.js';
 export { canonicalisePimFieldPath, isValidPimFieldPath } from './pim-field-path.js';

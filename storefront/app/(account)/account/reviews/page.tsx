@@ -22,9 +22,12 @@ import { getServerContext } from '../../../../lib/server-context';
 import { getSessionCookie } from '../../../../lib/session';
 import { readCount } from '../../../../lib/url-typed-values';
 import { formatDay } from '../../../../lib/i18n/moment';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed: one customer's own record. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('reviews.account.heading'), robots: { index: false, follow: false } };
+}
 
 const PATH = '/account/reviews';
 const HEADING_ID = 'reviews-heading';

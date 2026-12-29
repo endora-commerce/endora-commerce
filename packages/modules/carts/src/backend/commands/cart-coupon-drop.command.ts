@@ -1,9 +1,10 @@
 import { LockMode } from '@mikro-orm/postgresql';
 import type { Command } from '@endora-commerce/platform/commands';
 import { Cart } from '../entities/cart.entity.js';
+import type { CartApprovalValuation } from '../services/cart-approval-valuation.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { COUPON_DROPPED } from '../services/cart-approval-return.js';
-import { cartIsClosed, makeCartApprovalReArmCommand, type CartApprovalLimitCheck } from './cart-line.commands.js';
+import { cartIsClosed, makeCartApprovalReArmCommand } from './cart-line.commands.js';
 import { lockCart } from './cart-row-lock.js';
 
 /**
@@ -25,7 +26,8 @@ export function makeCartCouponDropCommand(input: {
   readonly customerAccountId: string;
   readonly coupon: DroppedCoupon;
   readonly wait: boolean;
-  readonly approvalWithin?: CartApprovalLimitCheck;
+  /** The cart valued without its coupon ({@link makeCartApprovalReArmCommand}). */
+  readonly valuation?: CartApprovalValuation | undefined;
 }): Command<Cart | null> {
   const { cartId, coupon } = input;
   return {
@@ -44,7 +46,7 @@ export function makeCartCouponDropCommand(input: {
         cart,
         customerAccountId: input.customerAccountId,
         system: { cause: COUPON_DROPPED, ...coupon },
-        ...(input.approvalWithin ? { approvalWithin: input.approvalWithin } : {}),
+        valuation: input.valuation,
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

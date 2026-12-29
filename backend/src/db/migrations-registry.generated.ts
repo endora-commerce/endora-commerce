@@ -306,6 +306,7 @@ import { Migration20261115T065605InventoryAvailabilityNotificationScope } from '
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261227T170500InventorySharedVariantStock } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261227T234423InventoryStockSyncVariants } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -443,6 +444,7 @@ import { Migration20260925T115728PaymentsRefundedAmount } from '@endora-commerce
 import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261229T102942PaymentsAttemptGatewayUrl } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -576,6 +578,7 @@ import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-c
 import { Migration20261229T104500ReturnsGoodsNotExpected } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T131500ReturnsNothingOwed } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
@@ -906,6 +909,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus),
   migration('inventory', Migration20261222T140949InventoryStockSyncs),
   migration('inventory', Migration20261227T170500InventorySharedVariantStock),
+  migration('inventory', Migration20261227T234423InventoryStockSyncVariants),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),
@@ -1043,6 +1047,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('payments', Migration20261114T001851PaymentsProcessColumns),
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
   migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
+  migration('payments', Migration20261229T102942PaymentsAttemptGatewayUrl),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),
@@ -1176,6 +1181,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261229T104500ReturnsGoodsNotExpected),
   migration('returns', Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries),
   migration('returns', Migration20261229T111505ReturnsRefundAccountClearFailureNotified),
+  migration('returns', Migration20261229T131500ReturnsNothingOwed),
   migration('returns', Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim),
 
   // ── search ──────────────────────────────────────────────────────────────────

@@ -6,13 +6,16 @@ import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { localizedPath } from '../../../lib/i18n/navigation';
 import { getServerContext } from '../../../lib/server-context';
 import { tForLocale } from '../../../lib/i18n/messages';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.verify.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The page a verification e-mail links to, `/verify?token=…`: of a company
@@ -77,8 +80,7 @@ export default async function VerifyPage({
       <div className="b2b-auth">
         <h1>{t('auth.verify.missing.heading')}</h1>
         <p className="b2b-auth__error">
-          {t('auth.common.tokenMissingBefore')} <code>?token=</code>{' '}
-          {t('auth.verify.missing.after')}
+          {t('auth.verify.missing.body')}
         </p>
       </div>
     );

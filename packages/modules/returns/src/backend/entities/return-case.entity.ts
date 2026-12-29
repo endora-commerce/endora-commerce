@@ -76,6 +76,7 @@ export class ReturnCase {
     | 'reimbursementDueAt'
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
+    | 'nothingOwed'
     | 'returnProofAt'
     | 'reimbursementExcludedAt'
     | 'reimbursementExcludedReason'
@@ -301,11 +302,21 @@ export class ReturnCase {
   @Property({ type: 'datetime', nullable: true })
   reimbursementDueAt?: Date | null;
 
+  /**
+   * The shop has received no money for the order, so no deadline runs while it is so
+   * (`services/money-owed.ts`). Judged when the withdrawal is received, and again every hour.
+   */
+  @Property({ type: 'boolean', default: false })
+  nothingOwed: boolean = false;
+
   /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
   @Property({ type: 'string', length: 16, nullable: true })
   reimbursementNotifiedState?: string | null;
 
-  /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
+  /**
+   * When the goods came back: the case first entered `received` while goods were expected, or an
+   * inbound shipment was received. Never cleared.
+   */
   @Property({ type: 'datetime', nullable: true })
   goodsReceivedAt?: Date | null;
 
