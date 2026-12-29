@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import type { TaxonomyProviderCode } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Button, Card, CardContent, Input, Label, PageHeader, Select } from '@endora-commerce/admin-kit/ui';
 import type { ComboboxOption } from '@endora-commerce/admin-kit/ui';
-import { normalize, useAuth } from '@endora-commerce/admin-kit/lib';
+import { normalize, useAuth, useScopeRead } from '@endora-commerce/admin-kit/lib';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   feedTaxonomiesClient,
@@ -50,6 +50,7 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 export function CategoryMappingPage(): ReactNode {
   const t = useTranslation('product_feeds');
+  const tc = useTranslation('core');
   const { language } = useAppLanguage();
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('product_feeds:write');
@@ -77,30 +78,42 @@ export function CategoryMappingPage(): ReactNode {
       });
   }, [t]);
 
-  const load = useCallback(async (): Promise<void> => {
-    try {
-      const [mappings, cov, initialNodes] = await Promise.all([
+  // Issue #3839 — the rows and the nodes belong to one provider: none is shown, and none is
+  // mapped, under another one.
+  const read = useScopeRead(
+    installed.length === 0 ? null : `${providerCode} ${language}`,
+    () =>
+      Promise.all([
         feedTaxonomiesClient.listMappings({ providerCode, lang: language, limit: 1000 }),
         feedTaxonomiesClient.coverage(providerCode),
         feedTaxonomiesClient.searchNodes({ providerCode, lang: language, limit: 50 }),
-      ]);
+      ]),
+    ([mappings, cov, initialNodes]) => {
       setRows(mappings.data);
       setCoverage(cov.data);
       setNodes(initialNodes.data);
       setError(null);
-    } catch {
-      setError(t('mapping.loadFailed'));
-    }
-  }, [providerCode, language, t]);
+    },
+  );
+  const shownRows = read.state === 'ready' ? rows : null;
+  const shownCoverage = read.state === 'ready' ? coverage : null;
+  const chosenProvider = useRef(providerCode);
+  chosenProvider.current = providerCode;
 
-  useEffect(() => {
-    if (installed.length === 0) return;
-    void load();
-  }, [installed.length, load]);
+  // Only the last search may fill the picker, and none of the provider chosen before.
+  const searchRequest = useRef(0);
+  useEffect(
+    () => () => {
+      searchRequest.current += 1;
+      if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+    },
+    [providerCode, language],
+  );
 
   const searchNodes = useCallback(
     (query: string): void => {
       if (searchTimer.current !== null) window.clearTimeout(searchTimer.current);
+      const request = ++searchRequest.current;
       searchTimer.current = window.setTimeout(() => {
         void feedTaxonomiesClient
           .searchNodes({
@@ -109,7 +122,9 @@ export function CategoryMappingPage(): ReactNode {
             ...(query ? { q: query } : {}),
             limit: 50,
           })
-          .then((r) => setNodes(r.data));
+          .then((r) => {
+            if (request === searchRequest.current) setNodes(r.data);
+          });
       }, SEARCH_DEBOUNCE_MS);
     },
     [providerCode, language],
@@ -125,6 +140,8 @@ export function CategoryMappingPage(): ReactNode {
         categoryId,
         nodeExternalId,
       });
+      // Another provider is chosen by now: its rows are not this answer's.
+      if (chosenProvider.current !== providerCode) return;
       // The server answers with the EFFECTIVE row, so clearing an override
       // immediately shows the inherited value rather than an empty cell.
       setRows((current) =>
@@ -134,7 +151,7 @@ export function CategoryMappingPage(): ReactNode {
       );
       // Descendants may have changed too; refresh the coverage numbers and the
       // rows rather than guessing at the propagation client-side.
-      void load();
+      read.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -146,13 +163,13 @@ export function CategoryMappingPage(): ReactNode {
   );
 
   const filtered = useMemo(() => {
-    const all = rows ?? [];
+    const all = shownRows ?? [];
     const needle = normalize(filter);
     if (needle === '') return all;
     return all.filter((row) => normalize(row.categoryName).includes(needle));
-  }, [rows, filter]);
+  }, [shownRows, filter]);
 
-  const useFlatList = (rows?.length ?? 0) > TREE_CEILING;
+  const useFlatList = (shownRows?.length ?? 0) > TREE_CEILING;
   const visible = useFlatList
     ? filtered.slice(page * FLAT_PAGE_SIZE, (page + 1) * FLAT_PAGE_SIZE)
     : filtered;
@@ -179,12 +196,12 @@ export function CategoryMappingPage(): ReactNode {
     );
   }
 
-  const covered = coverage
-    ? coverage.explicitlyMapped + coverage.coveredByInheritance
+  const covered = shownCoverage
+    ? shownCoverage.explicitlyMapped + shownCoverage.coveredByInheritance
     : 0;
   const percent =
-    coverage && coverage.totalCategories > 0
-      ? Math.round((covered / coverage.totalCategories) * 100)
+    shownCoverage && shownCoverage.totalCategories > 0
+      ? Math.round((covered / shownCoverage.totalCategories) * 100)
       : 0;
 
   return (
@@ -203,6 +220,16 @@ export function CategoryMappingPage(): ReactNode {
         }
       />
 
+      {read.error !== null && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertDescription className="space-y-2">
+            <p>{t('mapping.loadFailed')}</p>
+            <Button type="button" variant="outline" size="sm" onClick={read.retry}>
+              {tc('common.action.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {error && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{error}</AlertDescription>
@@ -242,12 +269,12 @@ export function CategoryMappingPage(): ReactNode {
             </div>
           </div>
 
-          {coverage && (
+          {shownCoverage && (
             <div>
               <div
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={coverage.totalCategories}
+                aria-valuemax={shownCoverage.totalCategories}
                 aria-valuenow={covered}
                 aria-label={t('mapping.coverage.label')}
                 className="h-2 w-full overflow-hidden rounded bg-muted"
@@ -256,15 +283,15 @@ export function CategoryMappingPage(): ReactNode {
               </div>
               {/* The same information as text — a bar alone is not readable. */}
               <p className="mt-1.5 text-sm text-muted-foreground">
-                {t('mapping.coverage.explicit')}: {coverage.explicitlyMapped} ·{' '}
-                {t('mapping.coverage.inherited')}: {coverage.coveredByInheritance} ·{' '}
-                {t('mapping.coverage.uncovered')}: {coverage.uncovered} ·{' '}
-                {t('mapping.coverage.total')}: {coverage.totalCategories}
-                {coverage.staleMappings > 0 && (
+                {t('mapping.coverage.explicit')}: {shownCoverage.explicitlyMapped} ·{' '}
+                {t('mapping.coverage.inherited')}: {shownCoverage.coveredByInheritance} ·{' '}
+                {t('mapping.coverage.uncovered')}: {shownCoverage.uncovered} ·{' '}
+                {t('mapping.coverage.total')}: {shownCoverage.totalCategories}
+                {shownCoverage.staleMappings > 0 && (
                   <>
                     {' · '}
                     <span className="text-amber-600">
-                      {t('mapping.coverage.stale')}: {coverage.staleMappings}
+                      {t('mapping.coverage.stale')}: {shownCoverage.staleMappings}
                     </span>
                   </>
                 )}
@@ -274,7 +301,7 @@ export function CategoryMappingPage(): ReactNode {
         </CardContent>
       </Card>
 
-      {rows === null ? (
+      {read.state === 'failed' ? null : shownRows === null ? (
         <div className="rounded-lg border p-8 text-center text-sm text-muted-foreground" aria-busy="true">
           {t('mapping.title')}…
         </div>
