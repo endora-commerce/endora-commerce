@@ -233,3 +233,33 @@ describe('RuleBuilder: a stored condition with more values than its operator rea
     expect(host.rule()).toMatchObject({ op: 'gte', values: [10] });
   });
 });
+
+describe('RuleBuilder: leaving a field', () => {
+  it('says nothing new while the mouse button is down, so that the pressed button stays where it is', async () => {
+    const { values } = mount(condition('cartTotal', 'gte'));
+    const user = userEvent.setup();
+    const field = screen.getByRole('textbox', { name: 'Value' });
+    const other = screen.getByRole('button', { name: 'elsewhere' });
+    await user.click(field);
+    await user.keyboard('500,50');
+    const before = document.getElementById(field.getAttribute('aria-describedby')!)!.outerHTML;
+
+    await user.pointer({ keys: '[MouseLeft>]', target: other });
+    expect(field).not.toHaveFocus();
+    expect(values()).toEqual([500.5]);
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)!.outerHTML).toBe(before);
+
+    await user.pointer({ keys: '[/MouseLeft]', target: other });
+    expect(await screen.findByText('Read as: from 500.50')).toBeInTheDocument();
+  });
+
+  it('asks for the amount when the field is left empty', async () => {
+    const onInvalidChange = vi.fn();
+    mount(condition('cartTotal', 'gte', [100]), { onInvalidChange });
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Value' }));
+    expect(onInvalidChange).not.toHaveBeenLastCalledWith(true);
+    await userEvent.tab();
+    expect(screen.getByText('Enter a number, such as 500.50.')).toBeInTheDocument();
+    expect(onInvalidChange).toHaveBeenLastCalledWith(true);
+  });
+});

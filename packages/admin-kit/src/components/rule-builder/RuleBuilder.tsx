@@ -588,7 +588,7 @@ function ConditionRow({
       : shape === 'list'
         ? labels.valuesListPlaceholder
         : numeric
-          ? '0'
+          ? ''
           : labels.valuesInputPlaceholder,
     disabled,
     options,

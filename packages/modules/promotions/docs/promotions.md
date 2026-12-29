@@ -31,7 +31,8 @@ and surfaces the result in the cart and on the placed order.
   `500,50` and `500.50` are the same. *Between* has two fields. *Is one of* and
   *is none of* take a list: separate its values with a semicolon, a new line, or
   a comma and a space. When you leave the field, the line below it says how the
-  value was read; text that is not a number is refused there. A stored condition
+  value was read; text that is not a number, or an amount left empty, is refused
+  there. A stored condition
   with more values than its operator uses is shown with what counts and what was
   probably meant, and the rule is saved only after you choose. Until then the
   promotion works as before.

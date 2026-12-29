@@ -2404,6 +2404,7 @@
   "ruleBuilder.values.readAs": "Read as: {value}",
   "ruleBuilder.values.readAsList": "Read as {count} values: {values}",
   "ruleBuilder.values.listHint": "Separate several values with a semicolon.",
+  "ruleBuilder.values.error.empty": "Enter a number, such as {example}.",
   "ruleBuilder.values.error.number": "“{text}” is not a number. Write a number, such as {example}.",
   "ruleBuilder.values.error.ambiguous": "“{text}” can be one number or two. Write {one} for one number, or {two} for two.",
   "ruleBuilder.values.error.pair": "Fill in both values.",

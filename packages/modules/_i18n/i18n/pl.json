@@ -2406,6 +2406,7 @@
   "ruleBuilder.values.readAs": "Odczytano: {value}",
   "ruleBuilder.values.readAsList": "Odczytano wartości ({count}): {values}",
   "ruleBuilder.values.listHint": "Kilka wartości rozdziel średnikiem.",
+  "ruleBuilder.values.error.empty": "Wpisz liczbę, na przykład {example}.",
   "ruleBuilder.values.error.number": "„{text}” to nie liczba. Wpisz liczbę, na przykład {example}.",
   "ruleBuilder.values.error.ambiguous": "„{text}” może oznaczać jedną liczbę albo dwie. Wpisz {one}, jeśli to jedna liczba, albo {two}, jeśli dwie.",
   "ruleBuilder.values.error.pair": "Wypełnij obie wartości.",
