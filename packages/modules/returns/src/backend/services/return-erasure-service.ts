@@ -20,6 +20,7 @@ export const ERASED_FIELDS = [
   'refundAccountNumber',
   'refundMethodConsentNote',
   'withdrawalReceivedNote',
+  'withdrawalMarkReason',
   'reimbursementExcludedReason',
   'alternativeConsentNote',
 ] as const;
@@ -166,6 +167,8 @@ export class ReturnErasureService {
   }
 
   private async filers(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the personal data in the returns of those that were anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(ReturnCase, 'c')
@@ -239,9 +242,11 @@ export function eraseReturnPersonalDataCommand(
             returnAddress: null,
             personalDataErasedAt: at,
             // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
+            // So does the day a marked withdrawal was received (issue #3778): the settlement counts from it.
             refundAccountNumber: null,
             refundMethodConsentNote: null,
             withdrawalReceivedNote: null,
+            withdrawalMarkReason: null,
             reimbursementExcludedReason: null,
             alternativeConsentNote: null,
           },

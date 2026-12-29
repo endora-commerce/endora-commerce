@@ -406,7 +406,31 @@ describe('§4 configuration', () => {
     rejects(tasks.CreateTaskStatusBodySchema, { ...status, code: 'Waiting' });
     rejects(tasks.CreateTaskStatusBodySchema, { ...status, category: 'closed' });
     rejects(tasks.CreateTaskStatusBodySchema, { ...status, color: 'grey' });
-    rejects(tasks.CreateTaskStatusBodySchema, { ...status, name: { en: 'Waiting' } });
+    rejects(tasks.CreateTaskStatusBodySchema, { ...status, name: { pl: 'Oczekuje' } });
+  });
+
+  /** Issue #2583 (owner ruling of 2026-12-15): a name in every translation language, English required as the default name. */
+  it('names a status or a priority in any translation language, English required', () => {
+    const name = tasks.TaskLocalizedNameSchema;
+    accepts(name, { en: 'Waiting' });
+    accepts(name, { en: 'Waiting', de: 'Wartend' });
+    accepts(name, { en: 'Waiting', pl: 'Oczekuje', de: 'Wartend', fr: 'En attente', fil: 'Naghihintay' });
+    expect(name.parse({ en: ' Waiting ', de: ' Wartend ' })).toEqual({ en: 'Waiting', de: 'Wartend' });
+    // English is the record's default name, so it stays required.
+    rejects(name, { de: 'Wartend' });
+    rejects(name, { en: ' ', de: 'Wartend' });
+    // A language that is named carries a name.
+    rejects(name, { en: 'Waiting', de: '  ' });
+    rejects(name, { en: 'Waiting', de: 'x'.repeat(tasks.TASK_STATUS_NAME_MAX + 1) });
+    // A translation language is a lower-case primary subtag (the Languages screen).
+    for (const code of ['DE', 'de-DE', 'd', 'deut', 'de_AT', '']) rejects(name, { en: 'Waiting', [code]: 'Wartend' });
+    rejects(name, { en: 'Waiting', de: 1 });
+
+    accepts(tasks.CreateTaskStatusBodySchema, { ...status, name: { en: 'Waiting', de: 'Wartend' } });
+    accepts(tasks.UpdateTaskStatusBodySchema, { name: { en: 'Waiting', de: 'Wartend' } });
+    accepts(tasks.CreateTaskPriorityBodySchema, { code: 'blocker', name: { en: 'Blocker', de: 'Blocker' }, color: '#dc2626', weight: 5 });
+    accepts(tasks.UpdateTaskPriorityBodySchema, { name: { en: 'Blocker', fr: 'Bloquant' } });
+    rejects(tasks.UpdateTaskPriorityBodySchema, { name: { de: 'Blocker' } });
   });
 
   it('updates every field but the code', () => {

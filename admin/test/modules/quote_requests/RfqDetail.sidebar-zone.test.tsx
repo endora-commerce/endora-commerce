@@ -9,6 +9,7 @@ import { EditorSection } from '@endora-commerce/admin-kit/ui';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { markup } from '../../helpers/react-ids';
+import { LATE_SIDEBAR_MODULE, LATE_SIDEBAR_TAB, lateSidebar } from '../../helpers/late-sidebar';
 import { expectNoAxeViolations } from '../../helpers/axe';
 
 /**
@@ -116,6 +117,16 @@ const RFQ = {
   version: 3,
 };
 
+function answerReads(rfq: Record<string, unknown>): void {
+  getSpy.mockImplementation((url: string) => {
+    if (url === '/api/v1/admin/custom-fields/definitions?entityType=quote_request') {
+      return Promise.resolve({ data: [] });
+    }
+    if (url.startsWith('/api/v1/admin/quote-requests/')) return Promise.resolve({ data: rfq });
+    return Promise.resolve({ data: [] });
+  });
+}
+
 async function renderDetail(options: {
   readonly registry: typeof REGISTRY | [];
   readonly permissions: readonly string[];
@@ -123,13 +134,7 @@ async function renderDetail(options: {
   readonly rfq?: Record<string, unknown>;
 }): Promise<HTMLElement> {
   cleanup();
-  getSpy.mockImplementation((url: string) => {
-    if (url === '/api/v1/admin/custom-fields/definitions?entityType=quote_request') {
-      return Promise.resolve({ data: [] });
-    }
-    if (url.startsWith('/api/v1/admin/quote-requests/')) return Promise.resolve({ data: options.rfq ?? RFQ });
-    return Promise.resolve({ data: [] });
-  });
+  answerReads(options.rfq ?? RFQ);
   const { container } = renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={[`/quote-requests/${RFQ_ID}`]}>
@@ -170,6 +175,26 @@ describe('RfqDetail — the quote_request.detail.sidebar zone', () => {
     // After the tabs in DOM order, so the main content comes first on a narrow screen.
     const tablist = screen.getByRole('tablist');
     expect(tablist.compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the open tab mounted, with what was typed in it, when the sidebar is filled later (issue #3717)', async () => {
+    answerReads(RFQ);
+    const { LateSidebar, expectTabKept } = lateSidebar('quote_request.detail.sidebar', 'quote_request.detail.tabs');
+    renderWithI18n(
+      withSession(
+        <MemoryRouter initialEntries={[`/quote-requests/${RFQ_ID}?tab=${LATE_SIDEBAR_TAB}`]}>
+          <Routes>
+            <Route path="/quote-requests/:id" element={<LateSidebar><RfqDetail /></LateSidebar>} />
+          </Routes>
+        </MemoryRouter>,
+        {
+          session: adminSession({ permissions: ['quote_requests:read'] }),
+          presence: modulePresence({ present: ['quote_requests', LATE_SIDEBAR_MODULE] }),
+        },
+      ),
+      { core: CORE_EN, quote_requests: QR_EN },
+    );
+    await expectTabKept();
   });
 
   it('passes axe with the sidebar drawn', async () => {

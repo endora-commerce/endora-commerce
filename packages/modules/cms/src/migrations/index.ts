@@ -32,6 +32,7 @@ import { Migration20261023T052237CmsPageTreeAndShare } from './20261023T052237_c
 import { Migration20261027T165458CmsPageParentPathInUrl } from './20261027T165458_cms_page_parent_path_in_url.js';
 import { Migration20261028T090524CmsPageBreadcrumbsOverlay } from './20261028T090524_cms_page_breadcrumbs_overlay.js';
 import { Migration20261029T131218CmsPageTranslations } from './20261029T131218_cms_page_translations.js';
+import { Migration20261228T182048CmsFooterPages } from './20261228T182048_cms_footer_pages.js';
 
 export const migrations = [
   Migration20260425T162418CmsPagesInit,
@@ -44,6 +45,7 @@ export const migrations = [
   Migration20261027T165458CmsPageParentPathInUrl,
   Migration20261028T090524CmsPageBreadcrumbsOverlay,
   Migration20261029T131218CmsPageTranslations,
+  Migration20261228T182048CmsFooterPages,
 ];
 
 export {
@@ -57,4 +59,5 @@ export {
   Migration20261027T165458CmsPageParentPathInUrl,
   Migration20261028T090524CmsPageBreadcrumbsOverlay,
   Migration20261029T131218CmsPageTranslations,
+  Migration20261228T182048CmsFooterPages,
 };

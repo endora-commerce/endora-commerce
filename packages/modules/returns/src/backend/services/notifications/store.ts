@@ -44,6 +44,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
               currency: rc.currency,
               total: rc.totalRefundAmount,
               creditDebt: creditDebtOf(refund),
+              amountDueLowered: refund?.amountDueLowered ?? null,
               withheld: items.flatMap((it) => (it.deductionAmount != null ? [it.deductionAmount] : [])),
             }
           : null,

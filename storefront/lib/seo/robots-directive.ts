@@ -116,57 +116,5 @@ export function listingPolicyFromHeaders(get: (name: string) => string | null): 
   return { noindexFromFilterCount: Number(value) };
 }
 
-/**
- * The paths that were this middleware's whole population before the default
- * robots policy widened its matcher — written as that matcher was, so that
- * "document" keeps meaning exactly what it meant.
- *
- * A document gets the reachability gate, `x-pathname` and the `503` rewrite.
- * Everything else the middleware now sees — public files, `/robots.txt`,
- * `/llms.txt`, `/sitemap.xml` and its files, `/manifest.webmanifest`, `/_next/image` — is there for the
- * response header alone and must not be gated: an image is not a page, and
- * rewriting one to the outage notice would answer a `<img>` with HTML.
- */
-const DOCUMENT_PATH =
-  /^\/((?!_next\/static|_next\/image|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|.*\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|map|woff|woff2|ttf|eot)$).*)$/;
-
-/**
- * The files this storefront has come to serve since, at addresses that
- * matcher took for documents because nothing was there. Exact addresses, kept
- * apart from the pattern so that the pattern stays the matcher it was.
- *
- * `/llms.txt` (`app/llms.txt/route.ts`) is handled as `/robots.txt` is. Gated
- * as a document, a process holding the channel's last-known `llms.txt` would
- * answer the outage notice — a web page — instead of serving it while the
- * backend is down.
- */
-const FILES_SINCE: ReadonlySet<string> = new Set(['/llms.txt']);
-
-/**
- * The route handlers that are not pages and must not be treated as one, at
- * exact addresses. Issue #1279: the two ends of a federated customer sign-in
- * (`app/auth/federated/start/route.ts`, `app/auth/federated/complete/route.ts`)
- * answer a redirect, never a page. As documents they would be prefixed with a
- * language, and on a store closed to anonymous visitors the returning buyer —
- * who has no session until `complete` sets it — would be sent to the sign-in
- * page instead of being signed in. Both stay channel-stamped like any file.
- */
-const HANDLERS_SINCE: ReadonlySet<string> = new Set(['/auth/federated/start', '/auth/federated/complete']);
-
-/**
- * The sitemap's files (`specs/217-sitemap-index/`): `/sitemap-<type>-<n>.xml` at the root, which
- * `next.config.js` rewrites to `app/seo-sitemaps/[file]/route.ts`, and that route itself. Files,
- * as `/sitemap.xml` is: no language prefix, no outage notice. The name rule is
- * `SITEMAP_FILE_NAME_RE`, written out so this file stays free of package imports.
- */
-const SITEMAP_FILE_PATH = /^\/(?:seo-sitemaps\/)?sitemap-[a-z][a-z0-9]{1,23}(?:-[1-9][0-9]{0,4})?\.xml$/;
-
-/** Whether `pathname` is a document rather than a file. See {@link DOCUMENT_PATH}. */
-export function isDocumentPath(pathname: string): boolean {
-  return (
-    !FILES_SINCE.has(pathname) &&
-    !HANDLERS_SINCE.has(pathname) &&
-    !SITEMAP_FILE_PATH.test(pathname) &&
-    DOCUMENT_PATH.test(pathname)
-  );
-}
+/** Whether `pathname` is a document rather than a file: the contracts' own, shared with the backend's redirect checks (issue #2707). */
+export { isStorefrontDocumentPath as isDocumentPath } from '@endora-commerce/contracts/storefront-locale-path';

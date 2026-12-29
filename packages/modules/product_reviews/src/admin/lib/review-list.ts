@@ -17,6 +17,7 @@ export type ReviewStatusTab = (typeof REVIEW_STATUS_TABS)[number];
 /** What the operator chose. `sort: null` is the tab's own order. */
 export interface ReviewListFilters {
   readonly status: ReviewStatusTab;
+  readonly productId: string | null;
   readonly salesChannelId: string | null;
   readonly language: string;
   readonly rating: number | null;
@@ -36,6 +37,7 @@ export interface ReviewListScope {
 
 export const DEFAULT_REVIEW_FILTERS: ReviewListFilters = {
   status: 'pending',
+  productId: null,
   salesChannelId: null,
   language: '',
   rating: null,
@@ -103,7 +105,8 @@ export function reviewListQuery(
   if (filters.verification) params.set('verification', filters.verification);
   if (filters.source) params.set('source', filters.source);
   if (filters.reportedOnly || scope.reported) params.set('reported', 'true');
-  if (scope.productId) params.set('productId', scope.productId);
+  const productId = scope.productId ?? filters.productId;
+  if (productId) params.set('productId', productId);
   if (scope.customerAccountId) params.set('customerAccountId', scope.customerAccountId);
   const q = filters.q.trim();
   if (q.length >= MIN_SEARCH_LENGTH) params.set('q', q);

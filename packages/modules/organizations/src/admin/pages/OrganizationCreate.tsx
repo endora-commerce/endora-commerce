@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import {
   ORGANIZATION_FIELD_SET,
   ORGANIZATION_FORMS,
   taxIdProblem,
+  type AdminRegistryLookupResponse,
   type OrganizationSalesChannelOption,
+  type RegistrySource,
 } from '@endora-commerce/contracts';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useEffectiveForm } from '@endora-commerce/admin-kit/lib';
 import {
   CustomFieldValuesPanel,
   DeclaredFormNotices,
@@ -30,9 +33,19 @@ import {
   Select,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { organizationRegistryLookupClient } from '../api/registry-lookup.js';
 import { organizationSalesChannelsClient } from '../api/sales-channels.js';
 import { SalesChannelChecklist } from '../components/SalesChannelChecklist.js';
 import { DeclaredFieldError, describedBy } from '../components/declared-field-notes.js';
+import {
+  clearRegistryFills,
+  comparableTaxId,
+  fillFromRegistry,
+  lookupCountryOf,
+  type RegistryFilledValues,
+  type RegistryFillField,
+  type RegistryFillWritable,
+} from '../lib/registry-lookup-fill.js';
 
 /**
  * *New organization* — an operator creates a customer Organization and chooses
@@ -67,6 +80,11 @@ import { DeclaredFieldError, describedBy } from '../components/declared-field-no
  * `noValidate`: a refused one is said under its field in the operator's language, not in the
  * browser's bubble. A refusal of the server is said above the form, which takes focus, so it is
  * never off screen; a tax ID already in use leads to the organizations list searched for it.
+ *
+ * *Fetch company data*, beside the tax ID, asks the public company registries (the registration
+ * lookup of feature 173, behind the create's own code) and fills the name and address fields that
+ * are still empty and writable; a value the operator typed is kept and named, and the outcome is
+ * said in the status region under the field. It never submits the form.
  */
 
 /** The panel's starting bag: a new Organization has none. */
@@ -108,6 +126,59 @@ type CreateValues = {
   salesChannelIds: string[];
 };
 
+/** The registry a found answer came from, as the VAT-validation panel names it. */
+const SOURCE_LABEL_KEY: Readonly<Record<RegistrySource, string>> = {
+  gus: 'vatValidation.provider.gus_pl',
+  mf: 'vatValidation.provider.mf_pl',
+  vies: 'vatValidation.provider.vies',
+};
+
+const FILL_FIELD_LABEL_KEY: Readonly<Record<RegistryFillField, string>> = {
+  name: 'create.field.name',
+  street: 'create.field.street',
+  postalCode: 'create.field.postalCode',
+  city: 'create.field.city',
+  country: 'create.field.country',
+};
+
+/** The declared field each filled value belongs to, whose refusal a fill retires. */
+const FILL_FIELD_KEY: Readonly<Record<RegistryFillField, 'name' | 'registeredAddress'>> = {
+  name: 'name',
+  street: 'registeredAddress',
+  postalCode: 'registeredAddress',
+  city: 'registeredAddress',
+  country: 'registeredAddress',
+};
+
+const FILL_FIELD_INPUT: Readonly<Record<RegistryFillField, CheckedInput>> = {
+  name: 'org-new-name',
+  street: 'org-new-street',
+  postalCode: 'org-new-postal-code',
+  city: 'org-new-city',
+  country: 'org-new-country',
+};
+
+/** What the status region under the tax ID says about the last lookup. */
+type LookupNote = {
+  tone: 'progress' | 'success' | 'warning';
+  text: string;
+  /** The field the note sent focus to: it is described by the note, so a screen reader says why. */
+  target?: 'taxId' | 'country';
+};
+
+const LOOKUP_NOTE_TONE_CLASS: Readonly<Record<LookupNote['tone'], string>> = {
+  progress: 'text-muted-foreground',
+  success: 'text-foreground',
+  warning: 'text-destructive',
+};
+
+const LOOKUP_STATUS_KEY: Readonly<Record<Exclude<AdminRegistryLookupResponse['data']['status'], 'found'>, string>> = {
+  not_found: 'create.lookup.notFound',
+  unavailable: 'create.lookup.unavailable',
+  invalid_tax_id: 'create.lookup.invalidTaxId',
+  unsupported_country: 'create.lookup.unsupportedCountry',
+};
+
 const INITIAL_VALUES: CreateValues = {
   name: '',
   taxId: '',
@@ -135,6 +206,31 @@ export function OrganizationCreate(): ReactNode {
   const { hasPermission } = useAuth();
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, unknown>>({});
   const [customFieldErrors, setCustomFieldErrors] = useState<Record<string, string>>({});
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupNote, setLookupNote] = useState<LookupNote | null>(null);
+  /** The values as last committed, for a lookup answer that arrives later. */
+  const valuesRef = useRef(values);
+  useEffect(() => {
+    valuesRef.current = values;
+  }, [values]);
+  /** What the last lookup filled: a field still holding that value is not the operator's. */
+  const lastFilledRef = useRef<RegistryFilledValues>({});
+  /** The tax ID whose company those values are, as the registries compare it. */
+  const lastFilledTaxIdRef = useRef<string | null>(null);
+  const effectiveForm = useEffectiveForm(ORGANIZATION_FORMS.create.id).form;
+  /**
+   * Whether the operator may write a field, as the declared form decides it: not hidden, not made
+   * read-only by an override, and no write permission the operator lacks. A lookup fills no other.
+   */
+  const fieldWritable = (key: keyof RegistryFillWritable): boolean => {
+    const effective = effectiveForm?.fields.find((f) => f.key === key);
+    if (effective?.hidden === true || effective?.readOnly === true) return false;
+    const declared = ORGANIZATION_FIELD_SET.fields.find((f) => f.key === key) as { writePermission?: string } | undefined;
+    const permission = effective?.writePermission ?? declared?.writePermission;
+    return permission === undefined || hasPermission(permission);
+  };
+  /** Bumped by every lookup and by every edit of the tax ID or the country: an older answer is dropped. */
+  const lookupSeq = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -198,6 +294,101 @@ export function OrganizationCreate(): ReactNode {
   };
   const clearInputError = (id: CheckedInput): void => setInputErrors(({ [id]: _cleared, ...rest }) => rest);
 
+  const fetchCompany = async (): Promise<void> => {
+    if (lookingUp) return;
+    const typedTaxId = valuesRef.current.taxId.trim();
+    if (typedTaxId === '') {
+      setLookupNote({ tone: 'warning', text: t('create.lookup.needTaxId'), target: 'taxId' });
+      document.getElementById('org-new-tax-id')?.focus();
+      return;
+    }
+    const resolved = lookupCountryOf(typedTaxId, valuesRef.current.registeredAddress.country);
+    if (resolved.kind !== 'ok') {
+      setLookupNote({
+        tone: 'warning',
+        text:
+          resolved.kind === 'conflict'
+            ? t('create.lookup.countryConflict', { prefix: resolved.prefix, country: resolved.country })
+            : t('create.lookup.needCountry'),
+        target: 'country',
+      });
+      document.getElementById('org-new-country')?.focus();
+      return;
+    }
+    const country = resolved.country;
+    const seq = ++lookupSeq.current;
+    setLookingUp(true);
+    setLookupNote({ tone: 'progress', text: t('create.lookup.loading') });
+    try {
+      const { data } = await organizationRegistryLookupClient.lookup({ taxId: typedTaxId, country });
+      if (seq !== lookupSeq.current) return;
+      const names = (fields: RegistryFillField[]): string => fields.map((field) => t(FILL_FIELD_LABEL_KEY[field])).join(', ');
+      const writable = { name: fieldWritable('name'), registeredAddress: fieldWritable('registeredAddress') };
+      /** Applies new values: the input errors and the declared-form refusals of the fields it wrote go. */
+      const write = (next: Pick<CreateValues, 'name' | 'registeredAddress'>, fields: RegistryFillField[]): void => {
+        setValues((current) => ({ ...current, name: next.name, registeredAddress: next.registeredAddress }));
+        setInputErrors((current) => {
+          const rest = { ...current };
+          for (const field of fields) delete rest[FILL_FIELD_INPUT[field]];
+          return rest;
+        });
+        declared.clearErrorsOf([...new Set(fields.map((field) => FILL_FIELD_KEY[field]))]);
+      };
+      if (data.status !== 'found' || data.company === null) {
+        const key = data.status === 'found' ? 'create.lookup.noDetails' : LOOKUP_STATUS_KEY[data.status];
+        const parts = [t(key)];
+        // Nothing found for another tax ID: the previous company's data, untouched since, goes.
+        if (lastFilledTaxIdRef.current !== null && lastFilledTaxIdRef.current !== comparableTaxId(typedTaxId)) {
+          const emptied = clearRegistryFills(valuesRef.current, lastFilledRef.current, writable);
+          if (emptied.cleared.length > 0) {
+            write(emptied.values, emptied.cleared);
+            parts.push(t('create.lookup.cleared', { fields: names(emptied.cleared) }));
+          }
+          lastFilledRef.current = {};
+          lastFilledTaxIdRef.current = null;
+        }
+        const refusedTaxId = data.status === 'invalid_tax_id';
+        setLookupNote({ tone: 'warning', text: parts.join(' '), ...(refusedTaxId ? { target: 'taxId' as const } : {}) });
+        if (refusedTaxId) document.getElementById('org-new-tax-id')?.focus();
+        return;
+      }
+      const company = data.company;
+      const outcome = fillFromRegistry(valuesRef.current, company, writable, lastFilledRef.current);
+      lastFilledRef.current = outcome.filledValues;
+      lastFilledTaxIdRef.current = comparableTaxId(typedTaxId);
+      write(outcome.values, outcome.filled);
+      const hasDetails = [company.name, company.street, company.postalCode, company.city].some((v) => v !== null && v.trim() !== '');
+      const parts = [t('create.lookup.found', { source: data.source ? t(SOURCE_LABEL_KEY[data.source]) : '' })];
+      if (!hasDetails) parts.push(t('create.lookup.noDetails'));
+      else {
+        if (outcome.filled.length > 0) parts.push(t('create.lookup.filled', { fields: names(outcome.filled) }));
+        if (outcome.kept.length > 0) parts.push(t('create.lookup.kept', { fields: names(outcome.kept) }));
+        if (outcome.notEditable.length > 0) parts.push(t('create.lookup.notEditable', { fields: names(outcome.notEditable) }));
+        if (outcome.filled.length + outcome.kept.length + outcome.notEditable.length === 0) parts.push(t('create.lookup.nothingFilled'));
+      }
+      if (company.activityStatus === 'ceased') parts.push(t('create.lookup.ceased'));
+      setLookupNote({ tone: company.activityStatus === 'ceased' ? 'warning' : 'success', text: parts.join(' ') });
+    } catch (err) {
+      if (seq !== lookupSeq.current) return;
+      setLookupNote({
+        tone: 'warning',
+        text: t(err instanceof ApiError && err.status === 429 ? 'create.lookup.rateLimited' : 'create.lookup.error'),
+      });
+    } finally {
+      if (seq === lookupSeq.current) setLookingUp(false);
+    }
+  };
+  /**
+   * An edit of what the lookup asks about retires the note about the previous answer, and makes
+   * an answer on its way stale.
+   */
+  const lookupInputChanged = (): void => {
+    if (lookupNote !== null) setLookupNote(null);
+    if (!lookingUp) return;
+    lookupSeq.current += 1;
+    setLookingUp(false);
+  };
+
   const submit = async (e: FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (cannotSubmit) return;
@@ -250,6 +441,9 @@ export function OrganizationCreate(): ReactNode {
     }
   };
 
+  /** The tax ID's extra descriptions: the branch hint, and the lookup note that sent focus here. */
+  const taxIdDescribedBy = describedBy('org-new-tax-id', undefined, parentId && 'org-new-tax-id-hint', lookupNote?.target === 'taxId' && 'org-new-lookup-status');
+
   const declared = useDeclaredForm({
     form: ORGANIZATION_FORMS.create,
     fieldSet: ORGANIZATION_FIELD_SET,
@@ -286,23 +480,63 @@ export function OrganizationCreate(): ReactNode {
             label={p.labelOverride ?? t('create.field.taxId')}
             help={p.helpOverride}
             error={inputErrors['org-new-tax-id'] ?? p.error}
-            {...(parentId ? { describedBy: 'org-new-tax-id-hint' } : {})}
+            {...(taxIdDescribedBy !== undefined ? { describedBy: taxIdDescribedBy } : {})}
           >
             {(control) => (
               <>
-                <Input
-                  {...control}
-                  value={taxId}
-                  onChange={(e) => {
-                    clearInputError('org-new-tax-id');
-                    p.onChange(e.target.value);
-                  }}
-                  minLength={8}
-                  maxLength={32}
-                  required
-                  readOnly={p.readOnly}
-                  placeholder={p.placeholder}
-                />
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    {...control}
+                    className="min-w-0 flex-1"
+                    value={taxId}
+                    onChange={(e) => {
+                      clearInputError('org-new-tax-id');
+                      lookupInputChanged();
+                      p.onChange(e.target.value);
+                    }}
+                    minLength={8}
+                    maxLength={32}
+                    required
+                    readOnly={p.readOnly}
+                    placeholder={p.placeholder}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-disabled={lookingUp || undefined}
+                    aria-describedby="org-new-lookup-help org-new-lookup-status"
+                    onClick={() => void fetchCompany()}
+                  >
+                    {lookingUp ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+                    {t('create.lookup.button')}
+                  </Button>
+                </div>
+                <p id="org-new-lookup-help" className="mt-1 text-xs text-muted-foreground">
+                  {t('create.lookup.help')}
+                </p>
+                {/* Always mounted: a live region that arrives carrying its message is not reliably read. */}
+                <p
+                  id="org-new-lookup-status"
+                  role="status"
+                  className={
+                    lookupNote === null
+                      ? 'text-xs'
+                      : `mt-1 flex items-start gap-1 text-xs font-medium ${LOOKUP_NOTE_TONE_CLASS[lookupNote.tone]}`
+                  }
+                >
+                  {lookupNote ? (
+                    <>
+                      {lookupNote.tone === 'progress' ? (
+                        <Loader2 aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 animate-spin" />
+                      ) : lookupNote.tone === 'success' ? (
+                        <CheckCircle2 aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>{lookupNote.text}</span>
+                    </>
+                  ) : null}
+                </p>
                 {parentId ? (
                   <p id="org-new-tax-id-hint" className="mt-1 text-xs text-muted-foreground">
                     {t('create.hint.sharedTaxId')}
@@ -354,10 +588,11 @@ export function OrganizationCreate(): ReactNode {
         field: (p) => {
           const change = (id: CheckedInput, part: keyof CreateValues['registeredAddress'], next: string): void => {
             clearInputError(id);
+            if (part === 'country') lookupInputChanged();
             p.onChange({ ...address, [part]: next });
           };
           // An input's own error region, then the address's, then what else describes it.
-          const wired = (id: CheckedInput, ...existing: string[]) => ({
+          const wired = (id: CheckedInput, ...existing: (string | false)[]) => ({
             'aria-describedby': describedBy(id, inputErrors[id], describedBy('org-new-address', p.error), ...existing),
             ...(inputErrors[id] !== undefined || p.error !== undefined ? { 'aria-invalid': true as const } : {}),
           });
@@ -429,7 +664,7 @@ export function OrganizationCreate(): ReactNode {
                       autoComplete="country"
                       required
                       readOnly={p.readOnly}
-                      {...wired('org-new-country', 'org-new-country-help')}
+                      {...wired('org-new-country', 'org-new-country-help', lookupNote?.target === 'country' && 'org-new-lookup-status')}
                     />
                     <DeclaredFieldError id="org-new-country" error={inputErrors['org-new-country']} />
                   </div>

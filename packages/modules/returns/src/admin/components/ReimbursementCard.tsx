@@ -41,12 +41,14 @@ const UNPAID: ReadonlySet<string> = new Set(['on_track', 'due_soon', 'overdue'])
 export function ReimbursementCard(props: {
   caseId: string;
   submittedAt: string;
+  /** An operator marked the case (issue #3722): the day it was received is shown, and changed, with the mark. */
+  marked: boolean;
   reimbursement: ReturnReimbursementDetail;
   canWrite: boolean;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
 }): ReactNode {
-  const { caseId, submittedAt, reimbursement, canWrite, onChanged } = props;
+  const { caseId, submittedAt, marked, reimbursement, canWrite, onChanged } = props;
   const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, excluded } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
@@ -101,7 +103,9 @@ export function ReimbursementCard(props: {
                 </AlertDescription>
               </Alert>
               {goodsNotExpected && UNPAID.has(state) && <p>{tr('reimbursement.note.goodsNotExpected')}</p>}
-              <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language) })}</p>
+              {!marked && receivedAt && (
+                <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language) })}</p>
+              )}
               {receivedNote && <p className="whitespace-pre-line break-words text-muted-foreground">{receivedNote}</p>}
             </>
           )
@@ -114,9 +118,11 @@ export function ReimbursementCard(props: {
               </Button>
             ) : (
               <>
-                <Button size="sm" variant="outline" onClick={() => setDialog('received')}>
-                  {tr('reimbursement.setReceived')}
-                </Button>
+                {!marked && (
+                  <Button size="sm" variant="outline" onClick={() => setDialog('received')}>
+                    {tr('reimbursement.setReceived')}
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => setDialog('exclude')}>
                   {tr('reimbursement.exclude')}
                 </Button>
@@ -128,7 +134,7 @@ export function ReimbursementCard(props: {
         {dialog === 'received' && (
           <StatementDialog
             text="received"
-            date={{ initial: receivedAt, latest: submittedAt }}
+            date={{ initial: receivedAt ?? submittedAt, latest: submittedAt }}
             onClose={() => setDialog(null)}
             onSave={async (note, at) => {
               await returnsClient.setWithdrawalReceivedAt(caseId, { receivedAt: at, note });

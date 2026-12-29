@@ -43,6 +43,17 @@ describe('returnContextFrom', () => {
     expect(returnContextFrom(bought, []).owedOnCreditLimit).toBe(owed);
   });
 
+  it.each([
+    ['awaiting_payment', false],
+    ['failed', false],
+    ['paid', true],
+    ['refunded', true],
+    ['deferred', true],
+  ])('says whether the payment of an order that is %s is recorded (issue #3757)', (paymentStatus, recorded) => {
+    const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentStatus } as never;
+    expect(returnContextFrom(bought, []).paymentRecorded).toBe(recorded);
+  });
+
   it('reports a legacy order’s stored line totals and products total, not today’s method', () => {
     // Placed before 0.108.0: 29.50 at 23 % stored 36.28 (binary `toFixed`), 0.70 at 5 % stored 0.73,
     // and the tax was the sum of exact taxes rounded once, 6.82 — products paid 37.02.

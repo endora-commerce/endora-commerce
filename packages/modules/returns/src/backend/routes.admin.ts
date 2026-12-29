@@ -19,6 +19,7 @@ import {
   returnTransitionsSetSchema,
   closedCaseRefundStatementRequestSchema,
   refundPayoutRequestSchema,
+  markConsumerWithdrawalRequestSchema,
   reimbursementExclusionRequestSchema,
   withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
@@ -29,6 +30,7 @@ import {
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
   type ReturnNotificationHealth,
+  type ReturnWithdrawalReadiness,
   correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
@@ -38,6 +40,7 @@ import type { ReturnCommentService } from './services/return-comment-service.js'
 import type { ClosedCaseRefundService } from './services/closed-case-refund-service.js';
 import type { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
+import type { ConsumerWithdrawalMarkService } from './services/consumer-withdrawal-mark-service.js';
 import type { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
@@ -72,6 +75,7 @@ export interface ReturnsAdminRoutesDeps {
   closedCaseRefundService: ClosedCaseRefundService;
   refundPayoutService: ReturnRefundPayoutService;
   reimbursementService: ReturnReimbursementService;
+  withdrawalMarkService: ConsumerWithdrawalMarkService;
   consentService: ReturnConsentService;
   refundAccountService: ReturnRefundAccountService;
   /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
@@ -90,6 +94,8 @@ export interface ReturnsAdminRoutesDeps {
   graphService: ReturnStatusGraphService;
   /** `specs/180-off-platform-complaints/` D-7 — where the new-case e-mail goes to nobody. */
   notificationHealth: () => Promise<ReturnNotificationHealth>;
+  /** Issue #905 — whether private customers have nothing they could withdraw from. */
+  withdrawalReadiness: () => Promise<ReturnWithdrawalReadiness>;
   attachmentService: ReturnAttachmentService;
   clauseService: ReturnClauseService;
   /** A sentence of this module's bundle in a language — the CSV export's wording. */
@@ -125,6 +131,7 @@ export async function registerReturnsAdminRoutes(
     transitions,
     graphService,
     notificationHealth,
+    withdrawalReadiness,
     attachmentService,
     clauseService,
     translate,
@@ -219,6 +226,10 @@ export async function registerReturnsAdminRoutes(
   // R-22). A static segment, so the router prefers it to `/:id`.
   app.get('/api/v1/admin/returns/notification-health', { preHandler: requireAdmin('returns:read') }, async () => {
     return { data: await notificationHealth() };
+  });
+  // Issue #905 — read by the warning of the list and of the status configuration screen.
+  app.get('/api/v1/admin/returns/withdrawal-readiness', { preHandler: requireAdmin('returns:read') }, async () => {
+    return { data: await withdrawalReadiness() };
   });
 
   // --- Clauses (`specs/180-off-platform-complaints/` admin-api.md §B5) --------
@@ -534,6 +545,25 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
     async (request) => {
       await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- A return marked as a consumer's withdrawal (issue #3722)
+  const WITHDRAWAL_MARK = '/api/v1/admin/returns/:id/consumer-withdrawal-mark';
+  app.put<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write'), schema: { body: markConsumerWithdrawalRequestSchema } },
+    async (request) => {
+      await deps.withdrawalMarkService.mark(request.params.id, markConsumerWithdrawalRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await deps.withdrawalMarkService.unmark(request.params.id);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

@@ -94,4 +94,4 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run cli product_feeds reencrypt-secrets` | Re-encrypt every stored feed token under the current key. |
+| `pnpm run cli product_feeds reencrypt-secrets` | The former name of `settings reencrypt-secrets`, which covers the feed tokens too. |

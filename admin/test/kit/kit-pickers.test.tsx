@@ -588,6 +588,96 @@ describe('ProductPicker — preselected value under StrictMode', () => {
 });
 
 /**
+ * Issue #943 — `knownLabels`, an optional prop: the labels the host already holds, by product id.
+ * A quote's edit form mounts a picker per line, and each one asked
+ * `GET /api/v1/admin/catalog/products/:id` for the name the form had already read with the quote —
+ * a thousand requests at 1,000 lines. A selected id the host names is shown with that name and
+ * not looked up. Without the prop the picker looks the name up exactly as before, and a product
+ * the operator newly picks still shows its name through the existing path.
+ */
+describe('ProductPicker — knownLabels (issue #943)', () => {
+  const KNOWN = { id: 'p-known', sku: 'KNOWN-1', slug: 'known', name: 'Known widget', status: 'active', type: 'simple' };
+  const PICKED = { id: 'p-picked', sku: 'PICK-1', slug: 'picked', name: 'Picked widget', status: 'active', type: 'simple' };
+  const ELSEWHERE = { id: 'p-else', sku: 'ELSE-1', slug: 'else', name: 'Elsewhere widget', status: 'active', type: 'simple' };
+  const byId = (id: string): string => `/api/v1/admin/catalog/products/${id}`;
+  const lookups = (): string[] =>
+    getSpy.mock.calls.map((c) => String(c[0])).filter((url) => /\/api\/v1\/admin\/catalog\/products\/[^?]+$/.test(url));
+
+  function strict(ui: ReactElement): (next: ReactElement) => void {
+    const { rerender } = renderWithI18n(<StrictMode>{null}</StrictMode>);
+    const again = (next: ReactElement): void => rerender(<StrictMode>{next}</StrictMode>);
+    again(ui);
+    return again;
+  }
+
+  beforeEach(() => {
+    getSpy.mockImplementation((url: string) => {
+      for (const product of [KNOWN, PICKED, ELSEWHERE]) {
+        if (url === byId(product.id)) return Promise.resolve({ data: product });
+      }
+      if (url.startsWith('/api/v1/admin/catalog/products?')) return Promise.resolve({ data: [PICKED] });
+      return Promise.resolve({ data: [] });
+    });
+  });
+
+  it('select: shows the known name of the selected product and asks nothing', async () => {
+    strict(
+      <ProductPicker mode="select" value={KNOWN.id} onChange={vi.fn()} knownLabels={{ [KNOWN.id]: 'Known widget' }} />,
+    );
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    expect(input.value).toBe('Known widget');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lookups()).toEqual([]);
+  });
+
+  it('multiselect: a known chip asks nothing; an id the host does not name is looked up as before', async () => {
+    strict(
+      <ProductPicker
+        mode="multiselect"
+        value={[KNOWN.id, ELSEWHERE.id]}
+        onChange={vi.fn()}
+        knownLabels={{ [KNOWN.id]: 'Known widget' }}
+      />,
+    );
+    const chips = await screen.findAllByRole('listitem');
+    expect(chips[0]!.textContent).toContain('Known widget');
+    await waitFor(() => expect(chips[1]!.textContent).toContain('Elsewhere widget'));
+    expect(lookups()).toEqual([byId(ELSEWHERE.id)]);
+  });
+
+  it('without knownLabels the selected product is looked up and shown exactly as before', async () => {
+    strict(<ProductPicker mode="select" value={KNOWN.id} onChange={vi.fn()} />);
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    await waitFor(() => expect(input.value).toBe('Known widget'));
+    expect(lookups()).toEqual([byId(KNOWN.id)]);
+  });
+
+  it('a product the operator newly picks shows its name, read from the search that offered it', async () => {
+    const onChange = vi.fn();
+    const labels = { [KNOWN.id]: 'Known widget' };
+    const rerender = strict(<ProductPicker mode="select" value={KNOWN.id} onChange={onChange} knownLabels={labels} />);
+    const user = userEvent.setup();
+    const input = screen.getByRole('combobox') as HTMLInputElement;
+    await user.click(input);
+    await user.type(input, 'Pick');
+    await user.click(await screen.findByRole('option', { name: /Picked widget/ }));
+    expect(onChange).toHaveBeenCalledWith(PICKED.id);
+
+    rerender(<ProductPicker mode="select" value={PICKED.id} onChange={onChange} knownLabels={labels} />);
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('Picked widget'));
+    expect(lookups()).toEqual([]);
+  });
+
+  it('a value the host sets to a product neither it nor a search knows is looked up through the existing path', async () => {
+    const labels = { [KNOWN.id]: 'Known widget' };
+    const rerender = strict(<ProductPicker mode="select" value={KNOWN.id} onChange={vi.fn()} knownLabels={labels} />);
+    rerender(<ProductPicker mode="select" value={ELSEWHERE.id} onChange={vi.fn()} knownLabels={labels} />);
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLInputElement).value).toBe('Elsewhere widget'));
+    expect(lookups()).toEqual([byId(ELSEWHERE.id)]);
+  });
+});
+
+/**
  * `specs/202-product-visibility-rules/` T086 (FR-043, US3-3, OQ-12) — the "no fixed price"
  * marker. The admin list answers `noFixedPrice: true` only to a restricted administrator; the
  * picker shows it only when its host asks (`showNoFixedPriceMarker`, the quote screens), so a

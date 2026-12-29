@@ -215,8 +215,9 @@ ostrzeżenie, jeśli klucz nie jest ustawiony.
 
 Każda koperta zapisuje identyfikator klucza, którym została zaszyfrowana. Odczyt przyjmuje też
 klucze wymienione w `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, więc klucz można zmienić;
-`credentials reencrypt-secrets` szyfruje wtedy ponownie bieżącym kluczem każde zapisane pole
-sekretne. Procedurę opisuje sekcja *Rotacja kluczy szyfrowania* w uwagach do aktualizacji 0.115.0.
+`settings reencrypt-secrets` szyfruje wtedy ponownie bieżącym kluczem każde zapisane pole sekretne.
+Procedurę opisuje strona *Klucze szyfrowania i ponowne szyfrowanie*. `credentials reencrypt-secrets`
+uruchamia to samo polecenie i zostanie usunięte w następnym wydaniu.
 
 ### Uprawnienia
 

@@ -8,6 +8,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/202-product-visibility-rules/` T086 (FR-040, FR-043, Q3, US3-3, OQ-12) — the
@@ -115,12 +116,9 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string, body: { lines?: Array<{ productId: string }> }) => {
+  postSpy.mockImplementation((path: string, body?: unknown) => {
     if (path === '/api/v1/admin/price-books/resolve') {
-      const amount = prices[body.lines?.[0]?.productId ?? ''] ?? null;
-      return Promise.resolve({
-        data: [{ key: 'line', price: amount === null ? null : { amount, currency: 'PLN', source: 'base' } }],
-      });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, (line) => prices[line.productId] ?? null));
     }
     return Promise.resolve({ data: { id: 'new', version: 1 } });
   });

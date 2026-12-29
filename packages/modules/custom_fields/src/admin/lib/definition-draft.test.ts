@@ -5,6 +5,8 @@ import {
   hasIssues,
   maxDefaultOptions,
   optionValueIssue,
+  RESERVED_DEFINITION_KEY,
+  RESERVED_KEY_ENTITY_TYPES,
   singleDefaultConflict,
   toCreateOptions,
   validateDefinitionDraft,
@@ -162,6 +164,17 @@ describe('toCreateOptions', () => {
 });
 
 describe('the reserved key extensions (specs/193-admin-form-extensions/ D-300.56, T137 (a))', () => {
+  // The server's copy is pinned to the same literals by
+  // `src/backend/services/definition-reserved-key.test.ts`; each layer's test
+  // pins its own, so neither imports the other's runtime.
+  it('is the one word the server refuses', () => {
+    expect(RESERVED_DEFINITION_KEY).toBe('extensions');
+  });
+
+  it('is reserved on the entities the server refuses it on', () => {
+    expect([...RESERVED_KEY_ENTITY_TYPES].sort()).toEqual(['customer', 'order']);
+  });
+
   it.each(['customer', 'order'] as const)('refuses a new %s field keyed extensions, as the server does', (entityType) => {
     const issues = validateDefinitionDraft(draft({ entityType, key: ' extensions ' }), 'create');
     expect(issues.key).toBe('customFields.validation.keyReserved');

@@ -128,8 +128,8 @@ beforeEach(() => {
 });
 
 inBoth('the sign-in page', () => render(LoginPage), {
-  'en-US': ['Sign in</h1>', 'Use your work email and password.', 'Forgot your password?', 'Create an account'],
-  'pl-PL': ['Zaloguj się</h1>', 'Użyj służbowego adresu e-mail i hasła.', 'Nie pamiętasz hasła?', 'Załóż konto'],
+  'en-US': ['Sign in</h1>', 'Use your email and password.', 'Forgot your password?', 'Create an account'],
+  'pl-PL': ['Zaloguj się</h1>', 'Użyj swojego adresu e-mail i hasła.', 'Nie pamiętasz hasła?', 'Załóż konto'],
 });
 
 inBoth('the forced 2FA setup page', () => render(SetupPage), {

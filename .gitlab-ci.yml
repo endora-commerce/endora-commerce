@@ -401,6 +401,7 @@ quality:
     # only `ModuleContext`, so the container stays swappable behind that seam.
     - pnpm --filter backend run check:container-imports
     - pnpm --filter backend run check:entity-decorators
+    - pnpm --filter backend run check:entity-null-comparisons
     # Feature 072 (FR-040) — a module declares the modules whose ports it
     # resolves. Hard from the first run: it measures container resolutions, not
     # imports, so it found one violation while three modules are converted —
@@ -479,6 +480,7 @@ quality:
     # is a question about its callers. `CONNECTION_LEVEL_SQL_IN_TRANSACTIONS` is an
     # empty two-way ratchet.
     - pnpm --filter backend run check:transaction-context
+    - pnpm --filter backend run check:query-builder-scope
     # The platform reads TRUSTED_PROXY_HOPS / TRUSTED_PROXY_ADDRESSES when it builds
     # the server; an entry point that passes its own value replaces the operator's.
     - pnpm --filter backend run check:trusted-proxy-entries
@@ -677,6 +679,11 @@ quality:
     # directions. One ledger, `BLOCKS_WITHOUT_A_RENDERER`, and it lands empty.
     - pnpm --filter backend run check:block-names
     - pnpm --filter backend run check:block-renderers
+    # Issue #2745 — a module package's admin and backend layers do not import
+    # each other, and the neutral layer both read stays neutral
+    # (`specs/conventions/module-composition.md` § *Backend, admin and the
+    # neutral layers*). Every specifier shape, tests included.
+    - pnpm --filter backend run check:module-layers
     # Feature 110 T129b (owner ruling D-219) —
     # `specs/110-instance-repository/contracts/admin-stylesheet-composition.md`
     # §3's *"a module release renders a class the design system does not

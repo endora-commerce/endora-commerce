@@ -95,8 +95,11 @@ export function RuleEditorDialog({ currencies, ruleId, channelName, pollInterval
   const [reread, setReread] = useState<{ ticket: number; ok: boolean } | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const addAttributeRef = useRef<HTMLButtonElement | null>(null);
-  /** After a removal: the index whose remove button takes focus, else "add condition". */
-  const focusAfterRemoval = useRef<number | null>(null);
+  /**
+   * After a removal: the index whose remove button takes focus, else "add condition". Set with the
+   * removal, so that only the render without the condition moves focus.
+   */
+  const [removed, setRemoved] = useState<{ index: number } | null>(null);
   /** Bumped by a refused validation: focus moves to the first invalid field. */
   const [invalidTicket, setInvalidTicket] = useState(0);
   const flow = usePreviewFlow(pollIntervalMs, slowAfterMs);
@@ -156,12 +159,10 @@ export function RuleEditorDialog({ currencies, ruleId, channelName, pollInterval
 
   // Focus after a removal: the next condition's remove button, else "add condition" (SC 2.4.3).
   useEffect(() => {
-    const index = focusAfterRemoval.current;
-    if (index === null) return;
-    focusAfterRemoval.current = null;
+    if (removed === null) return;
     const buttons = formRef.current?.querySelectorAll<HTMLButtonElement>('[data-remove-condition]');
-    (buttons?.[index] ?? addAttributeRef.current)?.focus();
-  }, [conditions]);
+    (buttons?.[removed.index] ?? addAttributeRef.current)?.focus();
+  }, [removed]);
 
   // Focus after a refused validation: the first invalid field (SC 3.3.1).
   useEffect(() => {
@@ -400,7 +401,7 @@ export function RuleEditorDialog({ currencies, ruleId, channelName, pollInterval
                       data-remove-condition
                       aria-label={t('rules.editor.removeConditionN', { n: index + 1 })}
                       onClick={(): void => {
-                        focusAfterRemoval.current = index;
+                        setRemoved({ index });
                         setConditions((prev) => prev.filter((_, i) => i !== index));
                       }}
                     >

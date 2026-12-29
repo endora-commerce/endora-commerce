@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { DeliveryMethodSummary } from '../api/methods';
 import { tForLocale } from '../i18n/messages';
+import { formatMoney } from '../i18n/money';
 import { methodName } from '../checkout/method-name';
 
 /**
@@ -23,7 +24,7 @@ import { methodName } from '../checkout/method-name';
 export interface ShippingMethodRenderProps {
   method: DeliveryMethodSummary;
   defaultChecked: boolean;
-  /** Active storefront locale for renderer copy (a pickup-point search, say). */
+  /** The page's locale, for a renderer's copy and the amounts it shows (`formatMoney`). */
   locale?: string;
   /**
    * The buyer sees net prices. A method's price is gross, so a renderer that
@@ -51,7 +52,7 @@ export const DefaultShippingMethodRenderer: ShippingMethodRenderer = ({
       />{' '}
       {methodName(method.name, locale)}
       {method.cost.amount > 0 ? (
-        <span className="muted">{` — ${method.cost.amount.toFixed(2)} ${method.cost.currency}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}</span>
+        <span className="muted">{` — ${formatMoney(method.cost.amount, method.cost.currency, locale)}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}</span>
       ) : (
         <span className="muted">{` — ${t('checkout.shipping.free')}`}</span>
       )}

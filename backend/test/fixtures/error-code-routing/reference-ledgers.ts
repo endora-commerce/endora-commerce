@@ -764,6 +764,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
       'two anonymous routes.',
   },
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020), which is `customer_accounts`\' own: no ' +
+      'encryption key is configured, so no address is kept to search by. Raised by its search.',
+  },
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): `orders` is not present, so an order ' +
+      'number names nothing. Raised by the search of `customer_accounts`, never by `orders`.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a proof belongs to no Organization, so an ' +
+      'administrator limited to some of them cannot search. Raised by both of its admin routes.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a search by address decrypts the whole ' +
+      'archive, so a process runs one at a time. Raised by the search of `customer_accounts`.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
@@ -1560,6 +1584,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
   },
+  RETURN_PAYMENT_NOT_RECORDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3757 for a refund or a credit of an order with no recorded payment (tokens name ' +
+      'which). New with the code: such a return was paid out as if the order had been paid.',
+  },
+  RETURN_PAYMENT_RECORDED: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for a settlement that pays nothing out, of an order paid since. New with the code.',
+  },
+  RETURN_DAMAGES_WITHOUT_PAYOUT: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for damages withheld from a refund that pays nothing out. New with the code.',
+  },
   RETURN_CORRECTION_WAIVER_REFUSED: {
     to: 'returns',
     reason:
@@ -2065,6 +2103,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by !1159 so a buyer retrying a payment that is no longer due reads a sentence ' +
       'instead of a generic refusal. The noun is a payment, which `payments` owns (D-121 T1).',
+  },
+  PAYMENT_AMOUNT_LOWERED: {
+    to: 'payments',
+    reason: 'Minted by issue #3757 for a new payment of an order whose amount to pay a return lowered. New with the code.',
   },
   PAYMENT_ORDER_CLOSED: {
     to: 'payments',
@@ -2595,6 +2637,24 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'or never answered once the break came after the MIME sniff head. The noun is the uploaded ' +
       'file, the asset\'s, and both raise sites are in `assets_library`\'s admin routes.',
   },
+  ASSET_QR_CODE_NOT_FOUND: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for an asset that has no QR code yet. The noun is the ' +
+      'code of an asset, which `assets_library` stores and is the only module to raise it about.',
+  },
+  ASSET_QR_CODE_NOT_PUBLIC: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a QR code asked for on a private asset: nobody could ' +
+      'open the file behind the print. The noun is the asset and its visibility, `assets_library`\' own.',
+  },
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a code image asked for with a channel that has no ' +
+      'shop address to print. The noun is the printed code; the channel only supplies the address.',
+  },
   MEGAMENU_ASSET_URL_UNSUPPORTED: {
     to: 'megamenu',
     reason:
@@ -2805,6 +2865,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3558 for the buyer\'s side of `QUOTE_LINE_VARIANT_MISSING`: only the seller can ' +
       'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
       'is the quote.',
+  },
+  QUOTE_REQUEST_TOO_LARGE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #943 for a quote request write that carries lines past its body limit (4 MiB ' +
+      'the customer\'s, 8 MiB the operator\'s). It answers `413`, so `VALIDATION_FAILED` is not ' +
+      'reused, and the sentence has to say what to do: shorten the notes or split the quote. The noun ' +
+      'is the quote request, and the raise site is this module\'s `request-body-limits.ts`.',
   },
   PRODUCT_VARIANT_REQUIRED: {
     to: 'catalog',

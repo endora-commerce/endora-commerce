@@ -67,6 +67,9 @@ export class ReturnCase {
     | 'withdrawalReceivedAt'
     | 'withdrawalReceivedNote'
     | 'withdrawnBeforeCompletion'
+    | 'withdrawalMarkedAt'
+    | 'withdrawalMarkReason'
+    | 'withdrawalMarkedByAdminUserId'
     | 'reimbursementDueAt'
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
@@ -240,8 +243,8 @@ export class ReturnCase {
   /**
    * Issue #905 (design §2) — a consumer's withdrawal from a distance contract:
    * a `return` by a personal Organization, filed while the withdrawal function
-   * was available. Set when the case is filed and never changed. `null` = filed
-   * before the classification existed, read as `false`.
+   * was available. Set when the case is filed; an operator can mark any other
+   * return as one (`withdrawalMarkedAt`, issue #3722). `null` = filed before the classification existed, read as `false`.
    */
   @Property({ type: 'boolean', nullable: true })
   consumerWithdrawal?: boolean | null;
@@ -277,7 +280,8 @@ export class ReturnCase {
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment
    * the case was filed, or an earlier one an operator set, on a consumer
-   * withdrawal; `null` on any other case.
+   * withdrawal; the start of the day an operator stated, on a marked one, until
+   * the customer's data is erased. `null` on any other case.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalReceivedAt?: Date | null;
@@ -312,6 +316,20 @@ export class ReturnCase {
    */
   @Property({ type: 'boolean', default: false })
   withdrawnBeforeCompletion: boolean = false;
+
+  /**
+   * Issue #3722 — an operator marked the return as a consumer's withdrawal,
+   * whose statement reached the shop outside the storefront. Set exactly on
+   * such a case; the reason goes with the customer's personal data, the day it was received stays.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  withdrawalMarkedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  withdrawalMarkReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  withdrawalMarkedByAdminUserId?: string | null;
 
   /** An operator took the case out of the deadline; the three are set and cleared together. */
   @Property({ type: 'datetime', nullable: true })

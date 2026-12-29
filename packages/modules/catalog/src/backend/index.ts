@@ -18,6 +18,7 @@ import {
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminProductVisibilityPort, PermissionReadPort, ProductRuleGovernancePort, SeoSitemapSourceRegistry, UrlAddressSourceRegistryPort, UrlRedirectRuleReadPort } from '@endora-commerce/contracts';
 import type { RedirectShadowSource } from './services/category-redirect-shadows.js';
+import { ListingRatingSourceRegistry, type ListingRatingReads } from './services/listing-rating-source-registry.js';
 import { createCatalogAdminProductVisibility, hiddenProductIds, NO_PRODUCT_HIDDEN } from './services/admin-product-visibility.js';
 import { SALES_CHANNEL_HOOKABLE_ACTIONS, toScopeChannel } from '@endora-commerce/contracts';
 import type { GovernedChannelsSource } from './services/governed-pending.js';
@@ -43,6 +44,7 @@ import type {
   CatalogProductFilterPort,
   CatalogProductLinkPort,
   CatalogProductReadPort,
+  CatalogReturnableReadPort,
   CatalogProductCommandPort,
   CatalogAttributeCommandPort,
   CatalogPromoAttributePort,
@@ -173,6 +175,7 @@ import { PackagingUnitService } from './services/packaging-unit.service.js';
 import { CatalogAttributeReadService } from './services/catalog-attribute-read.service.js';
 import { CatalogCategoryReadService } from './services/catalog-category-read.service.js';
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
+import { CatalogReturnableReadService } from './services/catalog-returnable-read-port.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
 import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
@@ -1001,6 +1004,7 @@ export function registerModule(ctx: ModuleContext): void {
             //     (`nonBindingDependencies`) needs a port name this edge has not.
             // Read the ruling here rather than re-raising it in review.
             isPageBuilderPresent: () => effectiveState.isPresent('cms'),
+            listingRatings: lazyPort<ListingRatingReads>(ctx, 'catalogListingRatingSourceRegistry'),
             categoryRevalidator: cradle().catalogCategoryRevalidator,
             // Feature 214, ruling OQ-4a — the admin category saves' redirect-shadow check.
             redirectShadows: redirectShadowSource,
@@ -1051,6 +1055,12 @@ export function registerModule(ctx: ModuleContext): void {
           new CatalogProductReadService(emFactory, { extensionReads: extensionReads(), visibility: adminProductVisibility }),
       )
       .singleton(),
+  );
+
+  // Issue #905 — whether any product of the shop may be returned.
+  ctx.di.providePort<CatalogReturnableReadPort>(
+    'catalogReturnableReadPort',
+    ctx.asFunction(({ emFactory }: CatalogCradle) => new CatalogReturnableReadService(emFactory)).singleton(),
   );
 
   ctx.di.providePort<CatalogCategoryReadPort>(
@@ -1337,6 +1347,16 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   );
+
+  // Issue #2678 — where a listing's rating order comes from. Never gated: a contributor registers at
+  // boot whether or not it is on, and its presence is asked at every read.
+  ctx.di.register({
+    catalogListingRatingSourceRegistry: ctx
+      .asFunction(
+        () => new ListingRatingSourceRegistry({ isPresent: (moduleId) => effectiveState.isPresent(moduleId), log: ctx.log }),
+      )
+      .singleton(),
+  });
 
   ctx.di.providePort(
     'catalogQueryPort',

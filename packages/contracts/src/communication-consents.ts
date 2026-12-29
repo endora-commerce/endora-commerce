@@ -156,6 +156,107 @@ export const adminCustomerCommunicationConsentsResponseSchema = z
   .object({ data: z.array(communicationConsentRecordSchema) })
   .strict();
 
+// --- the proof archive (`specs/215-product-reviews/contracts/consent-proofs.md`) ---
+
+/** A proof is deleted this many full years after the end of the year the consent ended or was last used in. */
+export const COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS = 6;
+
+/** The most proofs one lookup answers. */
+export const COMMUNICATION_CONSENT_PROOF_LOOKUP_LIMIT = 100;
+
+/** The values of {@link CommunicationConsentProofEnding}. */
+export const communicationConsentProofEndingSchema = z.enum([
+  'email_link',
+  'account',
+  'sender_changed',
+  'anonymized',
+]);
+/**
+ * How an archived consent ended: as {@link CommunicationConsentWithdrawalSource}, or with the
+ * anonymisation of its account (`anonymized`) when nobody had withdrawn it.
+ *
+ * @extensible unknown values: treat the consent as ended and show no label for how.
+ */
+export type CommunicationConsentProofEnding = z.infer<typeof communicationConsentProofEndingSchema>;
+
+/** The values of {@link CommunicationConsentProofLookupReason}. */
+export const communicationConsentProofLookupReasonSchema = z.enum([
+  'customer_request',
+  'complaint',
+  'authority_request',
+  'legal_claim',
+]);
+/**
+ * Why a proof is looked up. A closed set, because the audit log keeps it and a typed reason would carry
+ * the address searched for.
+ *
+ * @extensible unknown values: show the code as it is.
+ */
+export type CommunicationConsentProofLookupReason = z.infer<typeof communicationConsentProofLookupReasonSchema>;
+
+/** `POST /api/v1/admin/communication-consent-proofs/lookup`. */
+export const communicationConsentProofLookupBodySchema = z.discriminatedUnion('by', [
+  z
+    .object({
+      by: z.literal('address'),
+      address: z.string().trim().min(1).max(320).pipe(z.email()),
+      reason: communicationConsentProofLookupReasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      by: z.literal('order'),
+      orderNumber: z.string().trim().min(1).max(64),
+      reason: communicationConsentProofLookupReasonSchema,
+    })
+    .strict(),
+]);
+export type CommunicationConsentProofLookupBody = z.infer<typeof communicationConsentProofLookupBodySchema>;
+
+/** The proof of one consent of an anonymised account. It never holds the address, only whether one is kept. */
+export const communicationConsentProofSchema = communicationConsentRecordSchema
+  .omit({ withdrawnAt: true, withdrawalSource: true })
+  .extend({
+    endedAt: z.iso.datetime(),
+    ending: communicationConsentProofEndingSchema,
+    /** What the consent was given with, such as `order`, and its id; both `null` when with nothing. */
+    provenanceKind: z.string().nullable(),
+    provenanceId: z.uuid().nullable(),
+    archivedAt: z.iso.datetime(),
+    /** From when the daily job deletes the proof. */
+    deleteAfter: z.iso.datetime(),
+    /** Whether the address is kept, encrypted. Without it the proof is found by its order only. */
+    addressKept: z.boolean(),
+  })
+  .strict();
+export type CommunicationConsentProof = z.infer<typeof communicationConsentProofSchema>;
+
+export const communicationConsentProofLookupResultSchema = z
+  .object({
+    /** The one that ended last first, at most {@link COMMUNICATION_CONSENT_PROOF_LOOKUP_LIMIT}. */
+    proofs: z.array(communicationConsentProofSchema),
+    /** Whether there are more than were answered. */
+    truncated: z.boolean(),
+    /** Addresses no configured key opens, so the answer may be incomplete. Zero for a search by order. */
+    unreadable: z.number().int().nonnegative(),
+    /** Proofs kept without an address, which a search by address cannot find. Zero for a search by order. */
+    withoutAddress: z.number().int().nonnegative(),
+  })
+  .strict();
+export type CommunicationConsentProofLookupResult = z.infer<typeof communicationConsentProofLookupResultSchema>;
+
+export const communicationConsentProofLookupResponseSchema = z
+  .object({ data: communicationConsentProofLookupResultSchema })
+  .strict();
+
+/** `GET /api/v1/admin/communication-consent-proofs/search-options`: which searches this instance can answer. */
+export const communicationConsentProofSearchOptionsResponseSchema = z
+  .object({ data: z.object({ byAddress: z.boolean(), byOrder: z.boolean() }).strict() })
+  .strict();
+export type CommunicationConsentProofSearchOptions = z.infer<
+  typeof communicationConsentProofSearchOptionsResponseSchema
+>['data'];
+
 // --- ports ---------------------------------------------------------------------
 
 /** Where a consent text is shown. */
@@ -291,13 +392,13 @@ export interface CommunicationConsentPort {
   /**
    * For senders: an e-mail went out under the consent {@link withdrawalToken} named. The register keeps the
    * time of the last one with the proof, also when the consent has ended meanwhile; it cannot be found out
-   * later. Writes nothing when the consent went with its account.
+   * later. Writes nothing when the account has been anonymised meanwhile.
    */
   emailSent(consentId: string): Promise<void>;
   /**
    * For an administrator: every consent the account has given, withdrawn ones included, newest first. The
    * names are in `language`. Empty for an account the caller may not see, and for an anonymised one, whose
-   * consents went with it. Never depends on the purpose's module.
+   * consents moved to the proof archive. Never depends on the purpose's module.
    */
   history(customerAccountId: string, language: string): Promise<readonly CommunicationConsentRecord[]>;
 }

@@ -28,7 +28,7 @@ export const auth = defineMessages({
     'auth.common.tokenMissingBefore': 'This page expects a',
     // The sign-in page and its server action.
     'auth.login.heading': 'Sign in',
-    'auth.login.intro': 'Use your work email and password.',
+    'auth.login.intro': 'Use your email and password.',
     'auth.login.submit': 'Sign in',
     'auth.login.forgotPrompt': 'Forgot your password?',
     'auth.login.forgotLink': 'Reset it',
@@ -262,7 +262,7 @@ export const auth = defineMessages({
     'auth.common.createAccount': 'Załóż konto',
     'auth.common.tokenMissingBefore': 'Ta strona wymaga parametru',
     'auth.login.heading': 'Zaloguj się',
-    'auth.login.intro': 'Użyj służbowego adresu e-mail i hasła.',
+    'auth.login.intro': 'Użyj swojego adresu e-mail i hasła.',
     'auth.login.submit': 'Zaloguj się',
     'auth.login.forgotPrompt': 'Nie pamiętasz hasła?',
     'auth.login.forgotLink': 'Zresetuj je',

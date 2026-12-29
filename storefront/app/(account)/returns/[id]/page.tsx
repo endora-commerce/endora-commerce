@@ -215,7 +215,11 @@ export default async function ReturnDetailPage({
         <CaseSettlement
           resolution={detail.resolutionType}
           amount={money(detail.totalRefundAmount)}
-          debt={creditDebtSentence}
+          debt={
+            detail.amountDueLowered !== undefined
+              ? format(t('account.return.amountDueLowered'), { amount: money(detail.amountDueLowered) })
+              : creditDebtSentence
+          }
           withheld={withheld}
           documents={await settlementDocuments(session, detail, t)}
           t={t}

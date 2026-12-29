@@ -219,6 +219,26 @@ export const organizationTreeNodeSchema = z.object({
 export type OrganizationTreeNode = z.infer<typeof organizationTreeNodeSchema>;
 
 /**
+ * An Organization above the one asked about that the caller does not reach: its
+ * name, and nothing else. No id, because every address of it answers 404.
+ */
+export const organizationOutOfReachSchema = z.strictObject({
+  name: z.string(),
+  outOfReach: z.literal(true),
+});
+export type OrganizationOutOfReach = z.infer<typeof organizationOutOfReachSchema>;
+
+/** A tree node as the subtree and ancestors answers give it to one caller. */
+export const organizationReachedNodeSchema = organizationTreeNodeSchema.extend({
+  /**
+   * Present when the node has a parent the caller does not reach: `parentId` is
+   * then `null` although the node is no root. The ancestors answer names it.
+   */
+  parentOutOfReach: z.literal(true).optional(),
+});
+export type OrganizationReachedNode = z.infer<typeof organizationReachedNodeSchema>;
+
+/**
  * A node of `organizationDetailsPort.listTree` (`specs/199-quote-request-parties/`
  * contracts/admin-api.md §11): a tree node with the Organization's company tax ID
  * (`organizationCompanyTaxId`; `null` for a personal Organization or none recorded).
@@ -228,15 +248,24 @@ export const organizationTreeListNodeSchema = organizationTreeNodeSchema.extend(
 });
 export type OrganizationTreeListNode = z.infer<typeof organizationTreeListNodeSchema>;
 
-/** `GET /admin/organizations/:id/subtree` — descendants (incl. self), pre-order. */
+/**
+ * `GET /admin/organizations/:id/subtree` — descendants (incl. self) the caller
+ * reaches, pre-order. One below a branch out of reach hangs from its nearest
+ * listed ancestor: `parentId` names that one, `depth` is one more than its. The
+ * first item is the Organization asked about; when the caller does not reach its
+ * parent it carries `parentOutOfReach` and no `parentId`.
+ */
 export const organizationSubtreeResponseSchema = z.object({
-  items: z.array(organizationTreeNodeSchema),
+  items: z.array(organizationReachedNodeSchema),
 });
 export type OrganizationSubtreeResponse = z.infer<typeof organizationSubtreeResponseSchema>;
 
-/** `GET /admin/organizations/:id/ancestors` — ancestor chain, nearest-first. */
+/**
+ * `GET /admin/organizations/:id/ancestors` — ancestor chain, nearest-first. One
+ * the caller does not reach keeps its place in the chain by its name alone.
+ */
 export const organizationAncestorsResponseSchema = z.object({
-  items: z.array(organizationTreeNodeSchema),
+  items: z.array(z.union([organizationReachedNodeSchema, organizationOutOfReachSchema])),
 });
 export type OrganizationAncestorsResponse = z.infer<typeof organizationAncestorsResponseSchema>;
 
@@ -2278,3 +2307,16 @@ export const OrganizationSalesChannelOptionsResponseSchema = z.object({
 export type OrganizationSalesChannelOptionsResponse = z.infer<
   typeof OrganizationSalesChannelOptionsResponseSchema
 >;
+
+/**
+ * Container name: `personalOrganizationReadPort`. Owner: `organizations`.
+ *
+ * Whether the shop has a private customer at all (issue #905): the personal Organization of a
+ * registered person. For what is shown to consumers only, such as the way to withdraw from a
+ * contract, on a shop that no longer lets one register alone.
+ *
+ * The answer may be some minutes old. **Owner off:** the seam fails closed.
+ */
+export interface PersonalOrganizationReadPort {
+  anyExists(): Promise<boolean>;
+}

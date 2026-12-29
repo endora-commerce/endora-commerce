@@ -12,7 +12,8 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { consentDateRefusal } from '../domain/consumer-withdrawal.js';
+import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
+import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -88,16 +89,22 @@ export class ReturnRefundAccountService {
             code: 'case_closed',
           });
         }
+        // Issue #905 — an erased customer's number is taken again only while money is still owed to them.
+        if (rc.personalDataErasedAt && (closed || rc.resolutionType != null) && !(await refundOutstanding(em, rc.id))) {
+          throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, 'The customer’s data was erased and nothing is left to pay out, so no account number can be recorded.', {
+            code: 'customer_erased',
+          });
+        }
         const before = refundAccountSnapshot(rc);
         const sameAccount = rc.refundAccountNumber === accountNumber;
         if (input.consent) {
           const givenAt = new Date(input.consent.givenAt);
-          const refusal = consentDateRefusal(givenAt, rc.submittedAt, this.now());
+          const refusal = consentDateRefusal(givenAt, withdrawalStatedAt(rc), this.now());
           if (refusal) {
             throw invalid(
               refusal === 'consent_in_future'
                 ? 'The consent cannot be dated in the future.'
-                : 'The consent cannot be dated before the return was filed.',
+                : 'The consent cannot be dated before the consumer withdrew.',
               refusal,
             );
           }
@@ -220,6 +227,13 @@ function expired(now: Date): WorkRows {
   };
 }
 
+/** Whether the last refund of the case still has to be made, as {@link expired} reads it. */
+async function refundOutstanding(em: EntityManager, returnCaseId: string): Promise<boolean> {
+  const refund = await em.findOne(Refund, { returnCaseId }, { orderBy: { attemptNo: 'desc' } });
+  if (!refund) return false;
+  return refund.payoutDue ? refund.paidOutAt == null : refund.settlementState !== 'issued';
+}
+
 /** What a case's detail shows: the number masked, and the consent. `null` when there is neither. */
 export function refundAccountOf(rc: ReturnCase, opts: { customerView: boolean }): RefundAccountView | null {
   const rejected = rc.refundAccountRejected === true;
@@ -264,7 +278,7 @@ function refundAccountSnapshot(rc: ReturnCase): Record<string, unknown> {
   };
 }
 
-function clearConsent(rc: ReturnCase): void {
+export function clearConsent(rc: ReturnCase): void {
   rc.refundMethodConsentAt = null;
   rc.refundMethodConsentSource = null;
   rc.refundMethodConsentNote = null;

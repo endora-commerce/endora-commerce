@@ -370,14 +370,15 @@ describe('price negotiation DTOs', () => {
 describe('customer-facing request schemas (T11, M4)', () => {
   const items = (n: number) => Array.from({ length: n }, (_, i) => line(i));
 
-  it('createQuoteRequestSchema accepts 200 items and refuses 201', () => {
-    expect(createQuoteRequestSchema.parse({ items: items(200) }).items).toHaveLength(200);
-    expect(() => createQuoteRequestSchema.parse({ items: items(201) })).toThrow();
+  // Issue #943 — a quote request holds up to 1,000 lines.
+  it('createQuoteRequestSchema accepts 1000 items and refuses 1001', () => {
+    expect(createQuoteRequestSchema.parse({ items: items(1000) }).items).toHaveLength(1000);
+    expect(() => createQuoteRequestSchema.parse({ items: items(1001) })).toThrow();
   });
 
-  it('patchQuoteRequestSchema accepts 200 items and refuses 201', () => {
-    expect(patchQuoteRequestSchema.parse({ items: items(200) }).items).toHaveLength(200);
-    expect(() => patchQuoteRequestSchema.parse({ items: items(201) })).toThrow();
+  it('patchQuoteRequestSchema accepts 1000 items and refuses 1001', () => {
+    expect(patchQuoteRequestSchema.parse({ items: items(1000) }).items).toHaveLength(1000);
+    expect(() => patchQuoteRequestSchema.parse({ items: items(1001) })).toThrow();
   });
 
   it('createQuoteRequestSchema is not strict: an unknown line or body key is stripped, not refused', () => {
@@ -1258,6 +1259,7 @@ describe('199 — quote request parties (contracts/admin-api.md §1–§6, §10)
           isRoot: true,
           root: { organizationId: ID(20), name: 'Head office', taxId: null },
         },
+        { organizationId: ID(12), name: 'Branch South', taxId: null, depth: 1, isRoot: false, root: { name: 'Head office', outOfReach: true } },
       ],
     });
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);

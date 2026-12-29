@@ -14,10 +14,12 @@ import type {
   ReturnDeliveryMethodDto,
   ReturnReasonDto,
   RecordAlternativeConsentRequest,
+  MarkConsumerWithdrawalRequest,
   WithdrawalReceivedAtRequest,
   RecordRefundAccountRequest,
   RefundAccount,
   ReturnNotificationHealth,
+  ReturnWithdrawalReadiness,
   ReturnCaseClauseDto,
   CreateReturnCaseClauseRequest,
   ReturnStatusGraphResponse,
@@ -144,6 +146,11 @@ export const returnsClient = {
   /** `null` puts the case back into the deadline. */
   setReimbursementExclusion: (id: string, reason: string | null): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/reimbursement-exclusion`, { reason })),
+  // A return marked as a consumer's withdrawal (issue #3722); sent again, it corrects the mark.
+  markConsumerWithdrawal: (id: string, body: MarkConsumerWithdrawalRequest): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.put<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`, body)),
+  unmarkConsumerWithdrawal: (id: string): Promise<ReturnCaseDetail> =>
+    unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`)),
   // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
   refundAccount: (id: string): Promise<RefundAccount> =>
     unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
@@ -204,6 +211,10 @@ export const returnsClient = {
   /** Where the new-case e-mail goes to nobody (`specs/180-off-platform-complaints/` D-7). */
   notificationHealth: (): Promise<ReturnNotificationHealth> =>
     unwrap(apiClient.get<Wrap<ReturnNotificationHealth>>('/api/v1/admin/returns/notification-health')),
+
+  /** Whether private customers have nothing they could withdraw from (issue #905). */
+  withdrawalReadiness: (): Promise<ReturnWithdrawalReadiness> =>
+    unwrap(apiClient.get<Wrap<ReturnWithdrawalReadiness>>('/api/v1/admin/returns/withdrawal-readiness')),
 
   /**
    * The channels' names, for the "no recipient" alert. The list belongs to

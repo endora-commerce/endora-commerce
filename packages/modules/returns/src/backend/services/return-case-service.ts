@@ -23,6 +23,7 @@ import type {
   ShownClause,
   OrderReadPort,
   OrderReturnContext,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
@@ -55,6 +56,7 @@ import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
 import { isWithinStatutoryPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
@@ -125,6 +127,8 @@ export interface ReturnCaseServiceDeps {
    * knows — the resolver falls back to the manifest default.
    */
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
+  /** Issue #3757 — whether the customer paid more than returns left to pay. Absent: the case does not say. */
+  orderAmountDue?: OrderAmountDueReadPort;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
@@ -1387,6 +1391,12 @@ export class ReturnCaseService {
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
   }
 
+  /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
+  private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
+    const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
+    return amountDue?.overpaid ? { owedAfterPayment: amountDue.overpaid } : {};
+  }
+
   private async mapDetail(
     em: EntityManager,
     id: string,
@@ -1412,6 +1422,7 @@ export class ReturnCaseService {
           { payoutPending: isPayoutPending(refund), closed: graph.isTerminal(rc.statusCode), now: this.now() },
           this.deps.adminUsers,
         );
+    const withdrawalMark = opts.customerView ? null : await withdrawalMarkOf(rc, this.deps.resolveTimeZone, this.deps.adminUsers);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1509,12 +1520,19 @@ export class ReturnCaseService {
             },
           }
         : {}),
+      ...(refund?.amountDueLowered != null
+        ? {
+            amountDueLowered: Number(refund.amountDueLowered),
+            ...(opts.customerView ? {} : await this.owedAfterPayment(rc)),
+          }
+        : {}),
       // Issue #876 — what the case refunds of the order's delivery and surcharge.
       chargeRefunds: {
         delivery: Number(rc.approvedDeliveryRefund),
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
       ...(opts.customerView && !(rc.deliveryRefused === true && items.some((it) => it.deductionKind))

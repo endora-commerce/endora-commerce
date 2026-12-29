@@ -7,8 +7,9 @@ sidebar_label: Encryption keys
 # Encryption keys and re-encryption
 
 The platform stores some values encrypted with AES-256-GCM: secret settings, the secret fields of
-credential configurations, the stored copy of each product feed's link token, and every enrolled
-second-factor (TOTP) secret. They sit under two keys, each set in the backend's environment. This
+credential configurations, the stored copy of each product feed's link token, the e-mail address
+kept with the proof of an anonymised customer's consent, and every enrolled second-factor (TOTP)
+secret. They sit under two keys, each set in the backend's environment. This
 page explains how a stored value names its key, how the keys are configured, how to change a key
 and re-encrypt what is stored, and what to back up.
 
@@ -22,8 +23,9 @@ one upgrade.
 | Key | What it encrypts | Where it is stored | Re-encrypted by |
 | --- | --- | --- | --- |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Secret settings, platform-wide and per sales channel | `settings.global_value`, `setting_values.value` | `settings reencrypt-secrets` |
-| `SETTINGS_SECRET_ENCRYPTION_KEY` | Secret fields of credential configurations | `credential_configurations` | `credentials reencrypt-secrets` |
-| `SETTINGS_SECRET_ENCRYPTION_KEY` | The stored copy of each product feed's link token | `product_feeds` | `product_feeds reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | Secret fields of credential configurations | `credential_configurations` | `settings reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | The stored copy of each product feed's link token | `product_feeds` | `settings reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | The e-mail address kept with the proof of an [anonymised customer's consent](../modules/customer_accounts.md#consent-proofs) | `customer_communication_consent_proofs.address_envelope` | `settings reencrypt-secrets` |
 | `MFA_SECRET_ENCRYPTION_KEY` | Every enrolled TOTP secret, administrators' and customers' alike | `mfa_enrolments.secret_ciphertext`, `secret_iv`, `secret_auth_tag` | `mfa reencrypt-secrets` |
 
 Secret settings are a kernel store (`packages/platform/src/kernel/settings/`); the `settings`
@@ -32,8 +34,9 @@ belong to the `mfa` module. The administrator screens of the
 `admin_users` module only report whether `MFA_SECRET_ENCRYPTION_KEY` is configured; they store no
 ciphertext of their own.
 
-Three modules share `SETTINGS_SECRET_ENCRYPTION_KEY`. Changing it means running all three of their
-commands, not only `settings reencrypt-secrets`.
+Four modules store values under `SETTINGS_SECRET_ENCRYPTION_KEY`, and one command re-encrypts them all:
+`settings reencrypt-secrets` covers the secret settings and the values that `credentials`,
+`product_feeds` and `customer_accounts` register with it.
 
 ## How a stored value names its key {#key-id}
 
@@ -148,20 +151,16 @@ different times.
    If an earlier rotation has not finished, keep its keys in the list as well, comma-separated.
 4. **Restart every backend and worker process.** From then on every new value is written under the
    new key, and values under the old key still read.
-5. **Count, then re-encrypt.** Run each command with `--dry-run` first, then without it (how to
+5. **Count, then re-encrypt.** Run the command with `--dry-run` first, then without it (how to
    run a command where your instance lives: [Running the commands](#running)):
 
    ```bash
    pnpm run cli settings reencrypt-secrets --dry-run
    pnpm run cli settings reencrypt-secrets
-   pnpm run cli credentials reencrypt-secrets --dry-run
-   pnpm run cli credentials reencrypt-secrets
-   pnpm run cli product_feeds reencrypt-secrets --dry-run
-   pnpm run cli product_feeds reencrypt-secrets
    ```
 
-6. **Verify.** Run each command a second time. *re-encrypted* and *unreadable* must both print `0`
-   and the command must exit `0`. If anything is *unreadable*, see
+6. **Verify.** Run the command a second time. In every report *re-encrypted* and *unreadable* must
+   print `0`, and the command must exit `0`. If anything is *unreadable*, see
    [When a value is unreadable](#unreadable); do not go on until it is resolved.
 7. **Retire the old key.** Empty `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS` and restart every
    backend and worker process. Every stored value now reads under the new key alone. Keep the old
@@ -173,9 +172,9 @@ is one more reason not to skip that restart.
 
 ## The `reencrypt-secrets` commands {#commands}
 
-Each module that stores ciphertext declares a `reencrypt-secrets` command in its manifest
-(`cliCommands`). All four share one implementation in
-`packages/platform/src/kernel/crypto/reencryption.ts` and accept the same arguments:
+There is one command for each key: `settings reencrypt-secrets` and `mfa reencrypt-secrets`. Both share
+one implementation in `packages/platform/src/kernel/crypto/reencryption.ts` and accept the same
+arguments:
 
 ```text
 <module> reencrypt-secrets [--dry-run] [--batch-size=<n>]
@@ -189,12 +188,15 @@ Each module that stores ciphertext declares a `reencrypt-secrets` command in its
 
 Any other argument is refused: `Unknown argument: <arg>. Accepted: --dry-run, --batch-size=<n>.`
 
-| Command | Declared by |
+| Command | What it runs |
 | --- | --- |
-| `settings reencrypt-secrets` | The `settings` module; the body is `packages/platform/src/kernel/settings/secret-reencryption.ts` |
-| `credentials reencrypt-secrets` | The `credentials` module |
-| `product_feeds reencrypt-secrets` | The `product_feeds` module |
-| `mfa reencrypt-secrets` | The `mfa` module |
+| `settings reencrypt-secrets` | `packages/platform/src/kernel/settings/secret-reencryption.ts` for the secret settings, then every store registered in `secretReencryptionRegistry` |
+| `mfa reencrypt-secrets` | The second-factor secrets of the `mfa` module |
+| `credentials reencrypt-secrets`, `product_feeds reencrypt-secrets` | The former names of `settings reencrypt-secrets`. Each runs that command with the same arguments and says so. They will be removed in the next release |
+
+A module that keeps values of its own under `SETTINGS_SECRET_ENCRYPTION_KEY` registers a
+`SecretReencryptionStore` in `secretReencryptionRegistry` from a boot hook; the command then covers
+them.
 
 ### Running the commands {#running}
 
@@ -209,7 +211,7 @@ same environment variables as the backend, so run it with the environment the ba
 
 ### What a command does {#what-it-does}
 
-- It walks its table in id order, one batch at a time, and judges each stored value:
+- It walks each table in id order, one batch at a time, and judges each stored value:
   - **already current** — left alone: a value in the current format under the current key;
   - **re-encrypted** — decrypted under the key its id names (or, without an id, under the first
     key that opens it) and encrypted under the current key;
@@ -223,7 +225,10 @@ same environment variables as the backend, so run it with the environment the ba
   boot backfill in `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts` does. An
   empty value is skipped and not counted. For secret settings, the platform-wide values are handled
   in one batch; `--batch-size` applies to the per-channel rows.
-- A feed with no stored token is skipped and not counted.
+- After the secret settings, `settings reencrypt-secrets` prints the same report for every other store it
+  covers. A store whose module is switched off is named and left as it is, and the command exits `1`: keep
+  the previous key until the module is on and the command has run again.
+- A feed with no stored token, and a proof kept without an address, are skipped and not counted.
 - Each batch is committed before the next one is loaded. There is no transaction around the whole
   run.
 
@@ -242,18 +247,19 @@ Stored secret setting values, current key id <id>:
   unreadable:      <n>
 ```
 
-The subject is `secret setting values`, `secret credential fields`, `feed tokens` or
-`second-factor secrets`. A dry run prints one line above it:
+The subject is `secret setting values`, `secret credential fields`, `feed tokens`,
+`e-mail addresses of consent proofs` or `second-factor secrets`. A dry run prints one line above it:
 `Dry run: the counts below are what a run would do; nothing was written.`
 
 Each unreadable value adds an indented line naming where it is stored and why:
 
-| Command | Location |
+| Values | Location |
 | --- | --- |
-| `settings` | `setting <code> (global value): …` or `setting <code> (value <row id>): …` |
-| `credentials` | `configuration <code> (field <field>): …` |
-| `product_feeds` | `feed "<name>" (<id>): …` |
-| `mfa` | `enrolment <id>: …` |
+| Secret settings | `setting <code> (global value): …` or `setting <code> (value <row id>): …` |
+| Credential fields | `configuration <code> (field <field>): …` |
+| Feed tokens | `feed "<name>" (<id>): …` |
+| Consent proofs | `consent proof <id>: …` |
+| Second-factor secrets | `enrolment <id>: …` |
 
 The reason after the colon is one of:
 
@@ -271,7 +277,8 @@ The reason after the colon is one of:
 | `0` | Every value is current or was re-encrypted; nothing is unreadable |
 | `1` | At least one value is unreadable — also on a dry run, so a dry run finds them before anything is written |
 | `1` | The current key variable is not set (`<VARIABLE> is not set: there is no current key to re-encrypt under.`), an argument was refused, or the run failed |
-| `3` | The module is switched off in this instance, so its commands do not run |
+| `1` | `settings reencrypt-secrets` only: a module that keeps values under the key is switched off, so they were left as they are |
+| `3` | The module that declares the command is switched off in this instance, so its commands do not run |
 
 A module that is switched off keeps its stored values under whatever key they were written with.
 Switch it on for the run, or keep the previous key in `_PREVIOUS` until you do.

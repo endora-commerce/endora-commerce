@@ -98,6 +98,12 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   { script: 'check-channel-resolution.ts', args: ['--enforce'], prefix: '[channel-resolution]' },
   { script: 'check-command-coverage.ts', args: ['--strict'], prefix: '[command-coverage]' },
   { script: 'check-container-imports.ts', args: [], prefix: '[container-imports]' },
+  // Issue #2745. Its walk is each registered module's own directory, and the
+  // residue shape is #215's: over a moved tree the platform-resident lifecycle
+  // module is still there with files to read, so a check asking "did I judge an
+  // import?" would print a clean line over modules it never opened. The floor
+  // is per module and refuses first.
+  { script: 'check-module-layers.ts', args: [], prefix: '[module-layers]' },
   // Issue #1866. Its walk is the whole source tree — `src`, the platform's and
   // every module package's — so over a moved tree the platform's own entities
   // still give it hundreds of files with legal imports in them, and a check
@@ -126,7 +132,9 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   // The fixture keeps `blog`'s bundle precisely so the pre-existing guard ("the
   // walk read no errors.* key") is green and the floor is what refuses.
   { script: 'check-error-translations.ts', args: [], prefix: '[error-translations]' },
+  { script: 'check-entity-null-comparisons.ts', args: [], prefix: '[entity-null-comparisons]' },
   { script: 'check-entry-scope.ts', args: [], prefix: '[entry-scope]' },
+  { script: 'check-query-builder-scope.ts', args: [], prefix: '[query-builder-scope]' },
   { script: 'check-kernel-boundary.ts', args: [], prefix: '[kernel-boundary]' },
   // `specs/192-organization-merge/` FR-045. Its population is every
   // `@Entity()` class under the module roots: over a moved tree only the

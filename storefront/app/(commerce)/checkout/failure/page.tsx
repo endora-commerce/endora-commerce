@@ -15,7 +15,9 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { CHECKOUT_ERRORS } from '../../../../lib/commerce-errors';
+import { refusalChangedCart } from '../../../../lib/commerce-errors';
+import { checkoutSections } from '../../../../lib/checkout/sections/compose';
+import { placementErrors } from '../../../../lib/checkout/sections/host';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
 import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
@@ -25,8 +27,8 @@ import { tForLocale } from '../../../../lib/i18n/messages';
  * Checkout Failure Page — **two readers**, told different things (issue #287).
  *
  * *No `id`*: the buyer feature 036 wrote this page for. Placement threw, the
- * transaction rolled back, and the cart is genuinely intact — so the copy
- * promises exactly that and "Try again" belongs on `/checkout`. One reason is
+ * transaction rolled back, and the cart is intact — so the copy promises exactly
+ * that, except after a refusal that changes the cart (`refusalChangedCart`), and "Try again" belongs on `/checkout`. One reason is
  * different (`cart_ordered`): another order was placed from the cart, and the
  * page leads to the orders. Its one caller
  * is `submitAction` in `../page.tsx`.
@@ -83,8 +85,17 @@ export default async function CheckoutFailurePage({
         : null;
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
-      : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
-    return <FailurePanel reason={text} alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'} locale={locale} />;
+      : (couponText ??
+        // Issue #2681 — a checkout section words its own module's refusal codes.
+        urlErrorText(placementErrors(checkoutSections()), fallbackReason, { ...figures, currency }, locale));
+    return (
+      <FailurePanel
+        reason={text}
+        alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'}
+        cartChanged={refusalChangedCart(reason)}
+        locale={locale}
+      />
+    );
   }
 
   const outcome = parseReturnOutcome(rawOutcome);

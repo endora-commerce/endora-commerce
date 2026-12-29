@@ -60,7 +60,7 @@ describe('SavedViewsControl — keyboard only', () => {
     expect(api.post).toHaveBeenCalledTimes(1);
     expect(api.post.mock.calls[0]?.[0]).toBe(ENDPOINT);
     expect(api.post.mock.calls[0]?.[1]).toMatchObject({ name: 'Kbd', shared: false });
-    expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save view' })).toHaveFocus());
   });
 
   it('deletes a view with Tab and Enter, Cancel being the default focus, and focus lands on the selector', async () => {
@@ -87,6 +87,6 @@ describe('SavedViewsControl — keyboard only', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.delete).toHaveBeenCalledTimes(1);
-    expect(select).toHaveFocus();
+    await waitFor(() => expect(select).toHaveFocus());
   });
 });

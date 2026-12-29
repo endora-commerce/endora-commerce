@@ -115,7 +115,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     const id = await file();
     const shown = (await deadline(id))!;
     expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, receivedNote: null, excluded: null });
-    const days = (Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)) / DAY;
+    const days = (Date.parse(shown.dueAt) - Date.parse(shown.receivedAt!)) / DAY;
     // To the end of the 14th day, and over a weekend.
     expect(days).toBeGreaterThanOrEqual(14);
     expect(days).toBeLessThan(17.1);
@@ -146,7 +146,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
   it('counts the deadline of a case the withdrawal function files', async () => {
     const shown = (await deadline(await withdraw()))!;
     expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, goodsNotExpected: false });
-    expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)).toBeGreaterThanOrEqual(14 * DAY);
+    expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt!)).toBeGreaterThanOrEqual(14 * DAY);
   });
 
   it('does not wait for goods when the consumer withdrew before the order was completed', async () => {
@@ -354,6 +354,8 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     for (const id of [late, payout, unfinished]) expect(await rung(id)).toEqual(['overdue']);
     for (const id of [onTrack, atHome, paid, excluded]) expect(await rung(id)).toEqual([]);
     expect(await rung(late, outsider.adminUserId)).toEqual([]);
+    const entry = await h.em().fork().findOneOrFail(AdminNotification, { subjectId: late, kind: 'returns.reimbursement_due' }, { filters: false });
+    expect(entry.sourceModuleId, 'hidden while the returns module is off').toBe('returns');
     // What the question asks for is what the pass told: nothing is asked about again.
     expect(await hasWork()).toEqual([false, false, false, false]);
 

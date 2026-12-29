@@ -253,3 +253,34 @@ describe('cart page — an approved cart back with its approver', () => {
     expect(withdrawn).not.toContain(before);
   });
 });
+
+// `specs/225-cart-approval-limit/` FR-018.
+describe('cart page — the organization’s approval limit', () => {
+  it.each([
+    ['en-US', 'Carts up to PLN\u00a0500.00 net need no approval.'],
+    ['pl-PL', 'Koszyki do 500,00\u00a0zł netto nie wymagają akceptacji.'],
+  ])('is named to the buyer it applies to, in %s', async (l, sentence) => {
+    locale = l;
+    cart = { ...summary([line('1', 1)]), approvalStatus: 'not_required', approvalLimit: { amount: 500, currency: 'PLN' } };
+    expect(await render()).toContain(sentence);
+    cart = { ...cart, approvalLimit: null };
+    expect(await render()).not.toContain(sentence);
+  });
+
+  it.each([
+    ['en-US', 'Submit for approval'],
+    ['pl-PL', 'Zgłoś do akceptacji'],
+  ])('a cart over it once its coupon came off says both, in %s', async (l, submit) => {
+    locale = l;
+    cart = {
+      ...summary([line('1', 1)]),
+      approvalStatus: 'not_required',
+      primaryCta: 'submit_for_approval',
+      approvalLimit: { amount: 500, currency: 'PLN' },
+      couponDroppedThisRead: { code: 'SPRING', reason: 'expired' },
+    };
+    const html = await render();
+    expect(html).toMatch(/SPRING[^<]*/);
+    expect(html).toContain(submit);
+  });
+});

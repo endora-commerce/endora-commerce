@@ -57,6 +57,8 @@ const PROBES = [
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
   // Issue #439 — and the early runs the same tick starts.
   { module: 'product_feeds', file: 'services/early-run.service.ts', method: 'hasDueFeeds' },
+  // Issue #3020 — the proofs of e-mail consents past their retention.
+  { module: 'customer_accounts', file: 'services/consent-proof-service.ts', method: 'hasDue' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },
   // `specs/179-rfq-and-customer-notifications/` R-8 — the notification delivery worker's tick.

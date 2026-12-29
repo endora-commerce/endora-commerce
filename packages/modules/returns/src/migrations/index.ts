@@ -44,6 +44,8 @@ import { Migration20261227T180000ReturnsRefundAccount } from './20261227T180000_
 import { Migration20261227T182000ReturnsRefundPayout } from './20261227T182000_returns_refund_payout.js';
 import { Migration20261227T193000ReturnsReimbursementDeadline } from './20261227T193000_returns_reimbursement_deadline.js';
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from './20261228T120000_returns_withdrawal_statement_sends.js';
+import { Migration20261229T001718ReturnsWithdrawalMark } from './20261229T001718_returns_withdrawal_mark.js';
+import { Migration20261229T031041ReturnsRefundAmountDueLowered } from './20261229T031041_returns_refund_amount_due_lowered.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -68,6 +70,8 @@ export const migrations = [
   Migration20261227T182000ReturnsRefundPayout,
   Migration20261227T193000ReturnsReimbursementDeadline,
   Migration20261228T120000ReturnsWithdrawalStatementSends,
+  Migration20261229T001718ReturnsWithdrawalMark,
+  Migration20261229T031041ReturnsRefundAmountDueLowered,
 ];
 
 export {
@@ -93,4 +97,6 @@ export {
   Migration20261227T182000ReturnsRefundPayout,
   Migration20261227T193000ReturnsReimbursementDeadline,
   Migration20261228T120000ReturnsWithdrawalStatementSends,
+  Migration20261229T001718ReturnsWithdrawalMark,
+  Migration20261229T031041ReturnsRefundAmountDueLowered,
 };

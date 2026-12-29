@@ -349,6 +349,12 @@ export const ERROR_CODES = {
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
   /**
+   * 413 — issue #943: a quote request write that carries lines is past its body limit (4 MiB the
+   * customer's, 8 MiB the operator's). The sentence tells the user to shorten the notes or split
+   * the quote.
+   */
+  QUOTE_REQUEST_TOO_LARGE: 'QUOTE_REQUEST_TOO_LARGE',
+  /**
    * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
    * was deleted. The operator's refusal (share, approve, prepare the
    * customer's basket); `details.lines` names the lines.
@@ -838,6 +844,16 @@ export const ERROR_CODES = {
    */
   RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
   /**
+   * 422 — issue #3757: the order has no recorded payment, and the request does not say whether its
+   * refund lowers what is left to pay or the money did arrive (`paymentNotRecorded`). `details.code`
+   * is the resolution, `refund` or `credit`; a credit needs the money to have arrived.
+   */
+  RETURN_PAYMENT_NOT_RECORDED: 'RETURN_PAYMENT_NOT_RECORDED',
+  /** 409 — issue #3757: nothing was to be paid out, and the order has been paid since. The case is settled again. */
+  RETURN_PAYMENT_RECORDED: 'RETURN_PAYMENT_RECORDED',
+  /** 422 — issue #3757: damages are deducted from a refund that is paid out, and this one pays nothing out. */
+  RETURN_DAMAGES_WITHOUT_PAYOUT: 'RETURN_DAMAGES_WITHOUT_PAYOUT',
+  /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
    * it would correct; it needs a manual correction (`details.returnCaseId`,
@@ -1052,6 +1068,14 @@ export const ERROR_CODES = {
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
   /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
   COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 422, admin: no encryption key is configured, so proofs of consents are kept without an address to search by. */
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
+  /** 422, admin: `orders` is not present, so a proof cannot be found by an order number. */
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+  /** 429, admin: another search by address is running; try again in a moment. */
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: 'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
+  /** 403, admin: a proof belongs to no Organization, and the administrator is limited to some of them. */
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
   /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
   COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
 
@@ -1170,6 +1194,9 @@ export const ERROR_CODES = {
   ASSET_PERMALINK_TAKEN: 'ASSET_PERMALINK_TAKEN',
   ASSET_PERMALINK_PREVIOUSLY_USED: 'ASSET_PERMALINK_PREVIOUSLY_USED',
   ASSET_PERMALINK_INVALID: 'ASSET_PERMALINK_INVALID',
+  ASSET_QR_CODE_NOT_PUBLIC: 'ASSET_QR_CODE_NOT_PUBLIC',
+  ASSET_QR_CODE_NOT_FOUND: 'ASSET_QR_CODE_NOT_FOUND',
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: 'ASSET_QR_CODE_NO_SHOP_ADDRESS',
 
   // CMS (feature 014)
   CMS_PAGE_NOT_FOUND: 'CMS_PAGE_NOT_FOUND',
@@ -1722,6 +1749,8 @@ export const ERROR_CODES = {
   PAYMENT_NOT_DUE: 'PAYMENT_NOT_DUE',
   /** The order's lifecycle is over, so no payment can be started against it. */
   PAYMENT_ORDER_CLOSED: 'PAYMENT_ORDER_CLOSED',
+  /** Issue #3757 — settled returns lowered what is left to pay, and a new attempt would take the full total. */
+  PAYMENT_AMOUNT_LOWERED: 'PAYMENT_AMOUNT_LOWERED',
   /**
    * The money is still owed and the order is open; the shop cannot start a
    * session because the method it was placed with is gone. Named for the

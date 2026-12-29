@@ -1,8 +1,8 @@
-import { categoryLogicalPath, type CmsPageIndexEntry } from '@endora-commerce/contracts';
+import { categoryLogicalPath, type CmsFooterPageLink, type CmsPageIndexEntry, type CmsPageIndexResponse } from '@endora-commerce/contracts';
 import { getCategoryTree } from './api/catalog';
 import type { RequestContext } from './api/client';
 import { getCustomerRegistrationOptions } from './api/customer-registration';
-import { getCmsPagesBySlugs } from './api/cms';
+import { getCmsFooterIndex } from './api/cms';
 import { isModuleDisabled } from './api/module-absence';
 import type { ModulePresenceSet } from './api/module-presence';
 
@@ -27,12 +27,24 @@ export const FOOTER_PAGE_SLUGS = [
 ] as const;
 export type FooterPageSlug = (typeof FOOTER_PAGE_SLUGS)[number];
 
+/** A page the operator chose, at its address and under its name in the page's language. */
+export interface FooterPage {
+  readonly href: string;
+  readonly label: string;
+}
+
 export interface FooterLinks {
   /** The first departments the channel shows: its top-level categories, or the children of a single one. `path` without the language prefix. */
   readonly categories: ReadonlyArray<{ readonly path: string; readonly name: string }>;
   /** The address, in the page's language, of each looked-for page that is served in it. */
   readonly pages: Readonly<Partial<Record<FooterPageSlug, string>>>;
-  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone. */
+  /**
+   * The pages the operator chose (issue #3044); absent when there is nothing to know, as with `cms`
+   * off. `support` null is no choice: the looked-for pages are linked. `legal` stands before the
+   * looked-for legal pages and never replaces them.
+   */
+  readonly chosen?: { readonly support: readonly FooterPage[] | null; readonly legal: readonly FooterPage[] };
+  /** The shop sells to consumers, who may withdraw from a contract (issue #905): it lets one register alone, or has such a customer. */
   readonly consumers: boolean;
 }
 
@@ -59,6 +71,15 @@ export function footerPagesIn(index: readonly CmsPageIndexEntry[], locale: strin
   return pages;
 }
 
+/** The chosen pages served in `locale`, in the operator's order. */
+function chosenIn(pages: readonly CmsFooterPageLink[], locale: string): FooterPage[] {
+  return pages.flatMap(({ links }) =>
+    links
+      .filter(({ language }) => language.toLowerCase() === locale.toLowerCase())
+      .map(({ name, url }) => ({ href: url, label: name })),
+  );
+}
+
 /**
  * Neither read reaches the backend on every page view, on a closed channel included. A read
  * that fails leaves its links out: the footer guesses no address and never fails the page.
@@ -71,23 +92,34 @@ export async function getFooterLinks(
   modules: Pick<ModulePresenceSet, 'isPresent'>,
 ): Promise<FooterLinks> {
   const [tree, index, registration] = await Promise.all([
-    anonymousAccess ? getCategoryTree(ctx).catch((err: unknown) => leftOut('categories', err)) : [],
+    anonymousAccess ? getCategoryTree(ctx).catch((err: unknown) => leftOut('categories', err, [])) : [],
     modules.isPresent('cms')
-      ? getCmsPagesBySlugs(FOOTER_PAGE_SLUGS, ctx, anonymousAccess).catch((err: unknown) => leftOut('pages', err))
-      : [],
+      ? getCmsFooterIndex(FOOTER_PAGE_SLUGS, ctx, anonymousAccess).catch((err: unknown) => leftOut('pages', err, NO_PAGES))
+      : NO_PAGES,
     getCustomerRegistrationOptions(ctx, { revalidate: 300 }),
   ]);
   // One root over the whole catalogue is not a choice of departments: "Catalog" stands above it already.
   const departments = tree.length === 1 && tree[0]!.children.length > 0 ? tree[0]!.children : tree;
   return {
     categories: departments.slice(0, CATEGORY_COUNT).map(({ urlKey, name }) => ({ path: categoryLogicalPath(urlKey), name })),
-    pages: footerPagesIn(index, locale),
+    pages: footerPagesIn(index.pages, locale),
+    ...(index.footer
+      ? {
+          chosen: {
+            support: index.footer.support && chosenIn(index.footer.support, locale),
+            legal: chosenIn(index.footer.legal, locale),
+          },
+        }
+      : {}),
     // Unknown is shown: a company loses nothing by the link, a consumer would lose the way in.
-    consumers: registration?.allowRegistrationWithoutOrganization ?? true,
+    consumers:
+      registration === null || registration.allowRegistrationWithoutOrganization || registration.personalAccountExists === true,
   };
 }
 
-function leftOut(what: string, err: unknown): [] {
+const NO_PAGES: CmsPageIndexResponse = { pages: [] };
+
+function leftOut<T>(what: string, err: unknown, nothing: T): T {
   if (!isModuleDisabled(err)) console.warn(`[storefront] footer ${what} read failed`, err);
-  return [];
+  return nothing;
 }

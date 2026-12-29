@@ -17,10 +17,16 @@ and surfaces the result in the cart and on the placed order.
   fields (cart total, payment method, delivery method, delivery country,
   delivery postal code, organization, customer group, product category) and
   promo-eligible product attributes. Conditions carry an operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/
-  `startsWith`) and values; groups combine children with `AND`/`OR` (max depth
+  (*is*, *is not*, *more than*, *from*, *less than*, *up to*, *between*, *is one
+  of*, *is none of*, *contains*, *starts with*; *from*, *up to* and *between*
+  include the values you enter; stored as `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/
+  `between`/`in`/`notIn`/`contains`/`startsWith`) and values; groups combine children with `AND`/`OR` (max depth
   5). A rule may be authored inline or referenced from the **named-rule**
-  library (`promotion_rules`).
+  library (`promotion_rules`). A stored value that a picker does not list, such
+  as an organization you have no access to or one that no longer exists, is shown
+  as *Not in the list* and stays in the condition until you take it off. The
+  library offers the same lists as the rule of a promotion. The organization list
+  shows the first 200 by name; type a part of the name to find any other.
 - **Action** — one configured effect from the registry. Built-ins:
   `free_delivery`, `percentage_off_cart`, `amount_off_cart`,
   `buy_x_get_y_free` (cheapest/most-expensive target), `spend_x_percent_off`,
@@ -132,7 +138,8 @@ the cart.
 
 `promotionCodePort.resolveByCode(code, buyer)` answers `refusal` for the buyer it is
 given: `wrong_channel`, `usage_limit_reached` or `null`. Without a buyer the answer
-carries no `refusal`.
+carries no `refusal`. `organizationId` and `customerGroupId` say whom the promotion is
+meant for, `null` for everybody; the caller compares them with its buyer.
 
 ## Public surface (admin, gated by `promotions:read|write|delete`)
 
@@ -142,7 +149,7 @@ carries no `refusal`.
 | `GET /api/v1/admin/promotions?page=&pageSize=` | One page of promotions by name, with `meta: { page, pageSize, total }`; without `pageSize` the whole list (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Action catalogue for the editor |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Promo-eligible attributes |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. The payment or delivery method picker is empty while the module that owns it is off. |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. `organizations` answers the first 200 by name; `?search=` finds others by a part of the name, and `?ids=` (at most 100, comma-separated) names the ones a rule holds. The payment or delivery method picker is empty while the module that owns it is off. |
 | `POST /api/v1/admin/promotions/preview` | Apply against a `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Single-coupon management |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |

@@ -1,10 +1,11 @@
 /**
- * `customer_accounts`' admin surface — one route and one sidebar entry,
+ * `customer_accounts`' admin surface — the customer groups' route and sidebar entry, and the proof
+ * archive's route (issue #3020), which the palette alone opens: it is asked for a few times a year. Both are
  * declared by the module that owns them (feature 091, Phase 4, the plan's
  * batch 7;
  * `specs/091-module-owned-admin-surfaces/contracts/admin-contribution.md`).
  *
- * **The screen is customer *groups*, and the module that owns it is the one
+ * **The sidebar's screen is customer *groups*, and the module that owns it is the one
  * that owns the account** — feature 076's D-79, unchanged by the move. The
  * route is `/customer-groups`, its API is `routes.admin.ts`' three handlers,
  * and the codes are this module's own `customer_groups:*` pair.
@@ -30,7 +31,7 @@
  */
 import type { AdminContributions } from '@endora-commerce/admin-kit/contributions';
 
-/** The module's only admin route: the customer-group list and editor. */
+/** The customer-group list and editor. */
 const ROUTE_PATH = '/customer-groups';
 
 /**
@@ -49,6 +50,12 @@ export const contributions: AdminContributions = {
       path: ROUTE_PATH,
       component: () => import('./pages/CustomerGroupsPage.js'),
       requiredPermission: PERMISSION,
+      index: true,
+    },
+    {
+      path: '/communication-consent-proofs',
+      component: () => import('./pages/ConsentProofsPage.js'),
+      requiredPermission: 'communication_consent_proofs:read',
       index: true,
     },
   ],

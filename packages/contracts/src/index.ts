@@ -56,6 +56,7 @@ export * from './taxes.js';
 // Issue #852 — the buyer's VAT rate per product tax class, shared by the cart and the catalogue.
 export * from './product-tax-rates.js';
 export * from './promotions.js';
+export * from './rule-targets.js';
 export * from './inventory.js';
 export * from './invoices.js';
 // Issue #2787 (PR 3) — the debit note a return's damages are documented by.
@@ -149,6 +150,10 @@ export {
   cmsPageIndexEntrySchema,
   cmsPageIndexQuerySchema,
   cmsPageIndexResponseSchema,
+  cmsFooterPageLinkSchema,
+  cmsFooterPagesSchema,
+  type CmsFooterPageLink,
+  type CmsFooterPages,
   // Feature 105, Phase 4 — the reserved set the editor and the refusal share.
   cmsReservedSegmentsResponseSchema,
   firstSlugSegment,
@@ -250,6 +255,7 @@ export {
 // (`specs/163-page-builder-marketing-pages/` data-model §2–3).
 export * from './page-builder-props.js';
 export * from './cms-brand.js';
+export * from './cms-footer.js';
 // Feature 169 — the contact form's submission (`specs/169-page-builder-contact-form/`).
 export * from './cms-contact-form.js';
 export * from './shopping-lists.js';
@@ -331,6 +337,7 @@ export * from './product-scoped-values.js';
 export * from './pim-locale-mapping.js';
 // Feature 167 — the storefront language path prefix (`specs/167-storefront-locale-path/`).
 export * from './storefront-language-path.js';
+export * from './storefront-locale-path.js';
 // Feature 213 — the storefront address rungs and origin, shared by `seo` and the redirect tester.
 export * from './sales-channel-time-zone.js';
 export * from './storefront-address.js';

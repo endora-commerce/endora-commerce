@@ -74,6 +74,16 @@ describe('the review list query', () => {
     expect(params(reviewListQuery(filters({ q: ' a ' }), {}, { page: 1, pageSize: 25 }))).not.toHaveProperty('q');
   });
 
+  it('sends the chosen product, on the pending queue too, and it blocks no bulk decision', () => {
+    const product = '00000000-0000-4000-8000-000000000101';
+    const chosen = filters({ productId: product });
+    const query = params(reviewListQuery(chosen, {}, { page: 1, pageSize: 25 }));
+    expect(query).toMatchObject({ status: 'pending', productId: product });
+    expect(productReviewAdminListQuerySchema.safeParse(query).success).toBe(true);
+    expect(bulkDecisionBlocked(chosen)).toBe(false);
+    expect(bulkDecisionBlocked({ ...chosen, status: 'approved' })).toBe(false);
+  });
+
   it('adds the record a tab is scoped to, and the reported scope of the Reported page', () => {
     const product = '00000000-0000-4000-8000-000000000101';
     const account = '00000000-0000-4000-8000-0000000000a1';

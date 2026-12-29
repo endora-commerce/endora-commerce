@@ -80,11 +80,11 @@ describe('customer_accounts contributes no admin surface while off (Constitution
     // locked, so a seeded deactivation leaves it present and every assertion
     // under it would be measuring the module switched **on**. That is issue
     // #141's shape, and the axis is chosen here rather than discovered.
-    expect(await actionIds()).toEqual(['open-customer-groups']);
+    expect(await actionIds()).toEqual(['open-communication-consent-proofs', 'open-customer-groups']);
     await withModuleOff('customer_accounts', 'platform-unavailable', async () => {
       expect(await actionIds()).toEqual([]);
     });
-    expect(await actionIds()).toEqual(['open-customer-groups']);
+    expect(await actionIds()).toEqual(['open-communication-consent-proofs', 'open-customer-groups']);
   });
 
   it('states the axis it does not have, in the manifest’s own words', () => {

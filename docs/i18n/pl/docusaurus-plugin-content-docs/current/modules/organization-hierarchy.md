@@ -27,8 +27,17 @@ po prefiksie odpowiada na pytania „podrzędne X” i „nadrzędne X” — be
   (`organization.set_parent` / `organization.move`, oba odwracalne).
 - **Odczyt poddrzewa** — `GET /api/v1/admin/organizations/:id/subtree` zwraca organizacje podrzędne
   (łącznie z samym węzłem) w kolejności pre-order, każdą jako `{ id, name, parentId, depth, status }`.
+  Przedstawiciel handlowy dostaje organizacje, do których sięga (zob. *Do których organizacji sięga
+  przedstawiciel handlowy* w dokumentacji organizacji). Gałąź w jego zasięgu, leżąca poniżej gałęzi
+  spoza zasięgu, jest pokazana pod najbliższą organizacją nadrzędną z listy: `parentId` wskazuje tę
+  organizację, a `depth` jest o jeden większe od jej głębokości. Gdy organizacja, o którą pytasz, ma
+  organizację nadrzędną spoza zasięgu, jej `parentId` ma wartość `null`, a pole `parentOutOfReach:
+  true` odróżnia ją od korzenia.
 - **Odczyt organizacji nadrzędnych** — `GET /api/v1/admin/organizations/:id/ancestors` zwraca
-  łańcuch od najbliższej organizacji nadrzędnej do korzenia.
+  łańcuch od najbliższej organizacji nadrzędnej do korzenia. Organizacja z łańcucha, do której
+  przedstawiciel handlowy nie sięga, to `{ name, outOfReach: true }`: nazwa, bez identyfikatora,
+  statusu i głębokości. Organizacja spoza zasięgu, która nie leży powyżej tej, o którą pytasz, nie
+  jest pokazana wcale.
 - **Usunięcie jest zablokowane** — organizacji, która ma jakąkolwiek organizację podrzędną, nie
   można usunąć (`DELETE /api/v1/admin/organizations/:id`, usunięcie miękkie z odpowiedzią `204`,
   jest odrzucane z `409 ORGANIZATION_HAS_CHILDREN` i `details.code: 'has_children'`), co zabezpiecza
@@ -42,6 +51,8 @@ oddział dziedziczy jej warunki.
 
 Panel administracyjny ma na stronie szczegółów organizacji wybór organizacji nadrzędnej oraz widok
 poddrzewa i organizacji nadrzędnych.
+Organizacja nadrzędna, do której przedstawiciel handlowy nie sięga, jest tam pokazana z nazwy, jako
+zwykły tekst.
 
 - **Utworzenie oddziału od razu** — *Nowa organizacja* (`POST /api/v1/admin/organizations` z
   `parentId`) tworzy organizację pod organizacją nadrzędną w tym samym poleceniu zapisywanym w

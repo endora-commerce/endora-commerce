@@ -21,6 +21,12 @@ export const content = defineMessages({
     'content.gone.body': 'The address you followed was removed for good. What it showed may still be in the shop under another address.',
     'content.gone.home': 'Go to the home page',
     'content.gone.search': 'Search the shop',
+    // Spec 225 — `/q/<code>`, a printed QR code whose file cannot be opened.
+    'content.assetCode.documentTitle': 'This document is not available',
+    'content.assetCode.status': 'Not available',
+    'content.assetCode.heading': 'This document is not available',
+    'content.assetCode.body': 'The code you scanned does not open a document at the moment. Contact the seller if you need it.',
+    'content.assetCode.home': 'Go to the home page',
 
     // Blog (`app/blog/`).
     'content.blog.title': 'Blog',
@@ -83,6 +89,11 @@ export const content = defineMessages({
     'content.gone.body': 'Adres, pod który prowadził ten link, został usunięty na stałe. To, co się pod nim znajdowało, może być w sklepie pod innym adresem.',
     'content.gone.home': 'Przejdź do strony głównej',
     'content.gone.search': 'Szukaj w sklepie',
+    'content.assetCode.documentTitle': 'Dokument jest niedostępny',
+    'content.assetCode.status': 'Niedostępny',
+    'content.assetCode.heading': 'Dokument jest niedostępny',
+    'content.assetCode.body': 'Zeskanowany kod nie otwiera obecnie żadnego dokumentu. Jeśli go potrzebujesz, skontaktuj się ze sprzedawcą.',
+    'content.assetCode.home': 'Przejdź do strony głównej',
 
     'content.blog.title': 'Blog',
     'content.blog.categoryTitle': '{category} — Blog',

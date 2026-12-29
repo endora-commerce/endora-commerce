@@ -4079,6 +4079,19 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // number wrong would hand the next author the same puzzle with one more merge
     // in front of it.
   },
+  'backend/scripts/check-entity-null-comparisons.ts': {
+    prefix: '[entity-null-comparisons]',
+    run: { kind: 'tsx', path: 'scripts/check-entity-null-comparisons.ts', args: [] },
+    // **New (issue #3257).** `files` is every `.ts` under the source roots, the
+    // platform's included, but tests and declarations; `sites` is every strict
+    // comparison of a property with `null`, whoever declares the property. The
+    // entities' own are a few dozen of them, so losing sight of the declarations
+    // would not move this number: a compared property without a type is a refusal
+    // (exit 2) instead.
+    files: 4160,
+    sites: 1068,
+    sources: ['manifest-index'],
+  },
   'backend/scripts/check-entity-tenant-classification.ts': {
     prefix: '[tenant-classification]',
     run: { kind: 'tsx', path: 'scripts/check-entity-tenant-classification.ts', args: [] },
@@ -7725,6 +7738,21 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // that goes to zero — and exits 2 — if the fixture's layers stop being
     // reachable.
     sources: ['manifest-index', 'renderer-layers'],
+  },
+  'backend/scripts/check-module-layers.ts': {
+    prefix: '[module-layers]',
+    run: { kind: 'tsx', path: 'scripts/check-module-layers.ts', args: [] },
+    // **Issue #2745: new.** Measured in a fresh worktree of the commit that adds
+    // the check. Every source file under each module package's source root,
+    // tests and `.tsx` included, plus the platform-resident lifecycle module's
+    // files, which count for the floor and are judged by nothing.
+    files: 6000,
+    // Import sites judged: every specifier, in every shape, in a file of an
+    // admin, backend or neutral layer.
+    sites: 30106,
+    // `judged-layers` is the packages' own `exports` maps: the admin, backend
+    // and neutral layers they publish, against those the walk read a file of.
+    sources: ['manifest-index', 'judged-layers'],
   },
   'backend/scripts/check-bundle-pairing.ts': {
     prefix: '[bundle-pairing]',
@@ -13672,6 +13700,15 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // with it (182 -> 181) — `pim_pimcore`'s shard was the one carrying this file,
     // under a generic `scheduled` reason that never said why it was harder than
     // its five neighbours.
+  },
+  'backend/scripts/check-query-builder-scope.ts': {
+    prefix: '[query-builder-scope]',
+    run: { kind: 'tsx', path: 'scripts/check-query-builder-scope.ts', args: [] },
+    // **New.** `files` is every `.ts` under the source roots but tests and
+    // declarations; `sites` is every query builder over an entity, scoped or not.
+    files: 4179,
+    sites: 9,
+    sources: ['manifest-index'],
   },
   'backend/scripts/check-transaction-context.ts': {
     prefix: '[transaction-context]',

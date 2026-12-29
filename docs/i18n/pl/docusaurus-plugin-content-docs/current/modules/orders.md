@@ -191,13 +191,14 @@ kliknięciem i zewnętrznego API zamówień — które nie składają koszyka cz
 
 Zamówienie z własnego koszyka klienta, którego kupon już nie obowiązuje, jest odrzucane z
 `409 ORDER_COUPON_REMOVED`, zanim cokolwiek zostanie zarezerwowane lub zapisane. Kupon wygasł, został
-wycofany, został już wykorzystany, zniknął z kanału sprzedaży albo koszyk nie osiąga już jego
+wycofany, został już wykorzystany, zniknął z kanału sprzedaży, jest przeznaczony dla
+innej organizacji lub grupy klientów albo koszyk nie osiąga już jego
 minimalnej wartości. Odmowa usuwa kupon z koszyka, a `details` mówi, co się stało:
 
 | Pole | Wartość |
 | --- | --- |
 | `couponCode` | usunięty kupon |
-| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `usage_limit_reached` |
+| `reason` | powód, nazwany tak jak w koszyku (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
 | `total`, `currency` | ile zamówienie kosztuje teraz; `total` to liczba dziesiętna zapisana jako tekst |
 | `cartId` | koszyk |
 
@@ -428,6 +429,14 @@ zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmie
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
 
+### Kwota do zapłaty po zwrocie {#the-amount-to-pay-after-a-return}
+
+Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
+zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
+Pod nią strona zamówienia pokazuje *Obniżone przez zwroty* i *Kwota do zapłaty*, okno oznaczania jako
+opłacone mówi, ile ma wpłynąć, a gdy płatność klienta objęła więcej, strona podaje kwotę, która mu
+się należy. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+zamówienie pokazuje tylko pełną sumę.
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
@@ -1521,6 +1530,10 @@ zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez k
 w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPaymentStatusApplyPort`
 (`@endora-commerce/mod-orders/ports`). Ten port zostaje: `applyPaymentStatus` to zmiana operatora,
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
+
+`orderPaymentStatusLockPort`, obok niego, odpowiada, czy zamówienie ma zapisaną wpłatę, i blokuje
+wiersz zamówienia do końca transakcji wywołującego. Pyta go `returns`, gdy kończy zwrot, który niczego
+nie wypłaca.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
 

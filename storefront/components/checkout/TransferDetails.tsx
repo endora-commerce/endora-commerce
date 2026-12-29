@@ -12,7 +12,7 @@ import { TableScroll } from '../TableScroll';
  */
 export function TransferDetails({ details, total, currency, locale }: {
   details: OrderTransferDetails;
-  /** What the order comes to. */
+  /** What the order comes to, less what returns took off it (issue #3757). */
   total: number;
   currency: string;
   locale: string;

@@ -1,4 +1,4 @@
-import { compareDecimals, moneyDifference, moneySum, refundsOutsidePayments, type OrderReturnRefund } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, refundsOutsidePayments, totalLessLowered, type OrderReturnRefund } from '@endora-commerce/contracts';
 
 /** What an invoice is told about the order's money when it is issued. */
 export interface InvoicePaidInput {
@@ -39,7 +39,8 @@ export interface InvoicePaidPosition {
  *
  * **Received.** What `payments` captured, over the captured attempts; with
  * nothing captured, the order's stored total when the order is recorded as paid
- * (a transfer an operator confirmed) or as refunded (it was paid, then refunded);
+ * (a transfer an operator confirmed) or as refunded (it was paid, then refunded),
+ * less what returns settled without a payout lowered it by (issue #3757);
  * otherwise nothing — an order on credit terms is unpaid by arrangement.
  *
  * **Refunded, each refund once.**
@@ -77,7 +78,9 @@ export interface InvoicePaidPosition {
 export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPosition {
   const deferred = (refund: OrderReturnRefund): boolean =>
     input.excludeAwaitingCorrection === true && refund.awaitingCorrection === true;
-  const counted = input.returnRefunds.filter((refund) => !deferred(refund));
+  // Issue #3757 — a refund that only lowered the amount to pay moved no money: it is less received, never a refund.
+  const refunds = input.returnRefunds.filter((refund) => refund.amountDueLowered === undefined);
+  const counted = refunds.filter((refund) => !deferred(refund));
   // A money refund of a gateway order: the one kind `payments` can reflect.
   const throughGateway = (refund: OrderReturnRefund): boolean =>
     refund.resolutionType !== 'credit' && input.paymentKind === 'gateway';
@@ -85,7 +88,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   // waiting for a person may be paid out through the gateway later, and is
   // never the invoice's to net out either way (review of #2756).
   const deferredThroughGateway = moneySum(
-    input.returnRefunds.filter((refund) => deferred(refund) && throughGateway(refund)).map((refund) => refund.amount),
+    refunds.filter((refund) => deferred(refund) && throughGateway(refund)).map((refund) => refund.amount),
   );
   // The order's other gateway refunds that `payments` may already reflect.
   const otherThroughGateway = moneySum(
@@ -107,11 +110,11 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
       compareDecimals(deferredThroughGateway, attributable) < 0 ? deferredThroughGateway : attributable;
     refunded = moneySum([moneyDifference(input.payments.refunded, deferredRecorded), outsidePayments]);
   } else if (input.paymentStatus === 'paid') {
-    received = moneySum([input.orderTotal]);
+    received = totalLessLowered(input.orderTotal, input.returnRefunds);
     refunded = outsidePayments;
   } else if (input.paymentStatus === 'refunded') {
     // Paid, then refunded: received its stored total (the mark below refunds it).
-    received = moneySum([input.orderTotal]);
+    received = totalLessLowered(input.orderTotal, input.returnRefunds);
     refunded = outsidePayments;
   } else {
     received = '0.00';
@@ -133,7 +136,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
     // Issue #2787 (PR 3) — a deferred refund's damages too: the correction
     // credits them with the goods.
     const deferredTotal = moneySum(
-      input.returnRefunds
+      refunds
         .filter((refund) => deferred(refund) && refund.settlementState !== 'failed')
         .flatMap((refund) => [refund.amount, refund.damages ?? '0.00']),
     );
@@ -159,7 +162,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
     refundedInFull:
       compareDecimals(refunded, 0) > 0 &&
       compareDecimals(refunded, received) >= 0 &&
-      compareDecimals(refunded, input.orderTotal) >= 0,
+      compareDecimals(refunded, totalLessLowered(input.orderTotal, input.returnRefunds.filter((refund) => !deferred(refund)))) >= 0,
   };
 }
 

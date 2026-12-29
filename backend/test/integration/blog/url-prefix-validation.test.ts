@@ -116,7 +116,7 @@ describe('blog URL-prefix validation through the Settings API (feature 171, T011
   it('refuses a reserved segment with 409 BLOG_URL_PREFIX_RESERVED — the blog’s own and the deployment’s', async () => {
     await setGlobal('cms.reserved_slug_segments', ['cart', 'p']);
     try {
-      for (const value of ['api', 'tag', 'author', 'cart', 'p']) {
+      for (const value of ['api', 'tag', 'author', 'q', 'cart', 'p']) {
         const res = await setPrefix(value);
         expect(res.statusCode, `${value}: ${res.body}`).toBe(409);
         expect(codeOf(res)).toBe('BLOG_URL_PREFIX_RESERVED');

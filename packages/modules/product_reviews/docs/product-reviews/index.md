@@ -203,7 +203,8 @@ The module adds two entries to the **Catalog** section of the sidebar, both also
   report, the most reported first.
 
 The lists can be searched by title, text and public name, and filtered by sales channel, language,
-verification, source and open reports. On every tab except *Pending* they can also be filtered by
+verification, source and open reports. *More filters* also has a filter by product, for an
+administrator with **View catalog**. On every tab except *Pending* they can also be filtered by
 rating and sorted by rating; *Pending* offers neither, so the queue cannot be worked through by rating.
 
 Clicking a review opens it in a side panel: the rating, the text, the product, the sales channel and
@@ -380,6 +381,32 @@ Google's rules allow ratings only for reviews a visitor can see on the page, and
 shop about itself. So a product without reviews carries no rating, and neither does the shop's own
 `Organization` object. The module does not promise stars in
 search results: whether they appear is Google's decision.
+
+### Sorting by rating {#sorting-by-rating}
+
+The same lists can be sorted by **Highest rated** while the channel offers reviews and **Average on
+product lists** is on. The order counts the reviews behind the stars: those of the channel, or of the
+channels it shares reviews with, in every language or in the page's language, as set.
+
+Products are not ordered by the average alone. Otherwise one review of five stars would put a product
+above another with fifty reviews averaging 4.8. Every product is reckoned as if it had five more reviews
+of 3.5 stars each, so a few reviews weigh little and many decide:
+
+| Reviews | Average shown | Counted as |
+| --- | --- | --- |
+| 50 | 4.8 | 4.68 |
+| 4 | 5.0 | 4.17 |
+| 1 | 5.0 | 3.75 |
+| 9 | 1.0 | 1.89 |
+
+A list can therefore show a product with 4.8 stars above one with 5. Only the order uses this number:
+the stars show the plain average. Products without reviews come last, newest first. The five reviews and
+the 3.5 stars are fixed, not a setting.
+
+A newly published review, and a change of the settings, count in the order at once; the storefront keeps
+a list for up to a minute. In a list sorted by a kept address on a channel that no longer offers the
+order, shoppers see the default order. An address sorted by rating is treated by search engines' rules
+like one sorted by price: its canonical address is the list itself.
 
 ### Your own storefront {#custom-storefront}
 
