@@ -32,6 +32,7 @@ import {
   type StockSyncRefusal,
 } from '../commands/stock-sync.commands.js';
 import type { LowStockAlertService } from './low-stock-alert-service.js';
+import { retireSwitchedProducts } from './retired-variants.js';
 
 const MINUTE_MS = 60_000;
 
@@ -212,6 +213,7 @@ export class StockSyncService {
       }),
     );
     if (outcome.refused !== undefined) throw notOpen(outcome);
+    await retireSwitchedProducts(this.deps.emFactory, this.deps.catalogProducts, outcome.switched);
     const summary = await this.summaryOf(id);
     // After the commit, and not awaited: the answer says the stock is applied,
     // which it is; what the events trigger (back-in-stock e-mails, low-stock
