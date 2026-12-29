@@ -443,7 +443,8 @@ Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano c
 Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
 może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
 
-- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile otrzymano: pobrane płatności albo, gdy opłacenie zapisała osoba, wartość zamówienia
+  pomniejszona o to, co zwroty odjęły od kwoty do zapłaty albo od długu w limicie kredytowym;
 - ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
   przelew potwierdzono; każdy zwrot liczy się raz;
 - ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;

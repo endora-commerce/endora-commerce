@@ -154,6 +154,13 @@ paid with nothing captured (a confirmed bank transfer), or with `payments`
 absent, was received in its stored total. An order on credit terms is unpaid by
 arrangement when it is invoiced, and nothing of it is counted as paid.
 
+What a settled return took off the amount to pay, or off the order's debt on a
+credit limit, was never received, so it is taken off that total and is no refund.
+For example, 1000.00 was bought on a credit limit, a return of 300.00 lowered the
+debt, and the customer paid the other 700.00: the invoice states 700.00 as paid.
+A return settled before 0.118.0 counts this way when the return recorded what it
+took off the debt; what an older one did not record is still counted as received.
+
 Every refund counts once, whichever way it was made:
 
 - a refund through the payment gateway, as `payments` recorded it;

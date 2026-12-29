@@ -11,7 +11,7 @@ const positive = (amount: string): boolean => compareDecimals(amount, 0) > 0;
 export function amountDueOf(input: {
   readonly total: string | number;
   readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount'>[];
-  readonly refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered'>[];
+  readonly refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[];
 }): OrderAmountDue | null {
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
   if (!positive(lowered)) return null;

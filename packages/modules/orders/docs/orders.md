@@ -469,7 +469,8 @@ refused on the strength of it (see the `invoices` page), so the dialog shows,
 before the mark is confirmed:
 
 - what was received: the captured payments, or the order's total when a person
-  recorded it as paid;
+  recorded it as paid, less what returns took off the amount to pay or off a debt on a
+  credit limit;
 - what was refunded so far: by the payment gateway, and by settled returns once
   their transfer is confirmed, each refund once;
 - what a return kept, as damages and as a fee;
