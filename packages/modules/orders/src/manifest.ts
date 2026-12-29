@@ -88,7 +88,7 @@ const settings = defineModuleSettingsManifest({
       code: ORDERS_SETTING_CODES.STOCK_SENT_STATUS,
       name: 'Order status in which the goods are sent',
       description:
-        'When an order reaches this status, its pieces are taken off the stock. Completed always counts as well. If this status no longer exists, only Completed takes stock off.',
+        "Reaching this status takes an order's pieces off the stock. Completed always counts, also when this status is gone.",
       groupCode: 'orders',
       valueType: 'string',
       // Chosen from the configured statuses, as the review request's trigger is (issue #3133).
@@ -99,7 +99,7 @@ const settings = defineModuleSettingsManifest({
       code: ORDERS_SETTING_CODES.STOCK_CONSUME_ON_SENT,
       name: 'Take sent pieces off the stock',
       description:
-        'When an order is sent, its pieces leave on hand and reserved, and cancelling it later gives nothing back. An order your ERP confirmed is left to its stock synchronisation. Off: sent pieces stay on hand until a stock count or a synchronisation. Has no effect while Inventory is off.',
+        "A sent order's pieces leave on hand and reserved; a cancellation gives nothing back. No effect while Inventory is off.",
       groupCode: 'orders',
       valueType: 'boolean',
       defaultValue: true,
