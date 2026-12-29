@@ -129,7 +129,7 @@ const saveButton = (): HTMLElement => screen.getByRole('button', { name: core('r
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: quote('create.share') });
 const retryButton = (): HTMLElement | null => screen.queryByRole('button', { name: `${quote('create.line.priceRetry')} Widget` });
 const priceInput = (): HTMLInputElement =>
-  screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
+  screen.getByRole('textbox', { name: `${core('rfqCreate.field.agreedUnitPrice')} Widget` }) as HTMLInputElement;
 const resolves = (): number => postSpy.mock.calls.filter(([path]) => path === RESOLVE).length;
 
 async function addLine(user: ReturnType<typeof userEvent.setup>, name = 'Widget'): Promise<void> {
@@ -165,7 +165,7 @@ describe('RfqCreatePage — a price that could not be loaded (issue #3742)', () 
     await user.click(retryButton()!);
     // The button is gone once the line asks again; focus stays on the line, at its price.
     expect(priceInput()).toHaveFocus();
-    await waitFor(() => expect(priceInput()).toHaveValue(10));
+    await waitFor(() => expect(priceInput()).toHaveValue('10.00'));
     expect(resolves()).toBe(2);
     expect(retryButton()).toBeNull();
     expect(screen.queryByText(quote('create.line.priceFailed'))).toBeNull();
@@ -194,12 +194,12 @@ describe('RfqCreatePage — a price that could not be loaded (issue #3742)', () 
     // Still loading while it waits: neither "no price yet" nor "could not be loaded".
     expect(screen.getByText(core('rfqCreate.loading'))).toBeTruthy();
     expect(retryButton()).toBeNull();
-    expect(priceInput()).toHaveValue(null);
+    expect(priceInput()).toHaveValue('');
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
-    await waitFor(() => expect(priceInput()).toHaveValue(10));
+    await waitFor(() => expect(priceInput()).toHaveValue('10.00'));
     expect(resolves()).toBe(2);
     expect(retryButton()).toBeNull();
   });
@@ -224,8 +224,8 @@ describe('RfqCreatePage — a price that could not be loaded (issue #3742)', () 
     await addLine(user, 'Widget');
     await waitFor(() => expect(retryButton()).not.toBeNull());
     await addLine(user, 'Gadget');
-    const gadgetPrice = screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} Gadget` });
-    await waitFor(() => expect(gadgetPrice).toHaveValue(20));
+    const gadgetPrice = screen.getByRole('textbox', { name: `${core('rfqCreate.field.agreedUnitPrice')} Gadget` });
+    await waitFor(() => expect(gadgetPrice).toHaveValue('20.00'));
     expect(resolves()).toBe(2);
     // Widget still says its price could not be loaded; Gadget never does.
     expect(retryButton()).not.toBeNull();

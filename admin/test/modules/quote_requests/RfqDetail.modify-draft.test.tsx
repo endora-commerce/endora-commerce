@@ -57,7 +57,7 @@ async function openModifyAndEdit(): Promise<HTMLInputElement> {
   installGet(getSpy, {}, 'reject', postSpy);
   renderRfqDetail(RfqDetail, 'en', DRAFT_BUNDLE);
   await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-  const input = (await screen.findByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' })) as HTMLInputElement;
+  const input = (await screen.findByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' })) as HTMLInputElement;
   expect(input.value).toBe('100.00');
   await userEvent.clear(input);
   await userEvent.type(input, '95');
@@ -76,7 +76,7 @@ describe('RfqDetail — the Modify draft (issue #1469)', () => {
     installGet(getSpy, {}, 'reject', postSpy);
     renderRfqDetail(RfqDetail, 'en', DRAFT_BUNDLE);
     await userEvent.click(await screen.findByRole('tab', { name: /rfq\.detail\.tabs\.modify/ }));
-    await screen.findByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
+    await screen.findByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' });
     expect(screen.queryByTestId('tab-unsaved-dot')).toBeNull();
     expect(screen.queryByText('rfq.detail.modify.unsaved.blocked')).toBeNull();
     expect((screen.getByRole('button', { name: /rfq\.detail\.approve/ }) as HTMLButtonElement).disabled).toBe(false);
@@ -86,7 +86,7 @@ describe('RfqDetail — the Modify draft (issue #1469)', () => {
     await openModifyAndEdit();
     await userEvent.click(tab(/rfq\.detail\.tabs\.overview/));
     await userEvent.click(tab(/rfq\.detail\.tabs\.modify/));
-    const input = screen.getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' }) as HTMLInputElement;
+    const input = screen.getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' }) as HTMLInputElement;
     expect(input.value).toBe('95');
   });
 
@@ -118,7 +118,7 @@ describe('RfqDetail — the Modify draft (issue #1469)', () => {
     const dialog = screen.getByRole('dialog', { name: 'form.unsavedChanges.title' });
     expect(dialog.textContent).toContain('rfq.detail.modify.unsaved.body');
     await userEvent.click(within(dialog).getByRole('button', { name: 'form.unsavedChanges.stay' }));
-    expect((screen.getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' }) as HTMLInputElement).value).toBe('95');
+    expect((screen.getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' }) as HTMLInputElement).value).toBe('95');
 
     await userEvent.click(screen.getByRole('link', { name: 'rfq.list.title' }));
     await userEvent.click(screen.getByRole('button', { name: 'form.unsavedChanges.discard' }));

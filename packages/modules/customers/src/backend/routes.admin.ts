@@ -421,7 +421,7 @@ export async function registerCustomersAdminRoutes(
   // GET /api/v1/admin/customers/:id — detail
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id',
-    { preHandler: forCustomer('customers:read') },
+    { preHandler: forCustomer('customers:read'), config: { request: { query: ExtensionsQuerySchema } } },
     async (request, reply) => {
       const { extensions } = ExtensionsQuerySchema.parse(request.query);
       await resolveModerationActor(request);
@@ -710,7 +710,7 @@ export async function registerCustomersAdminRoutes(
   // not `audit_log:read`: whoever may open the page may read what happened to the account.
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/customers/:id/history',
-    { preHandler: forCustomerSubResource('customers:read') },
+    { preHandler: forCustomerSubResource('customers:read'), config: { request: { query: RecordHistoryQuerySchema } } },
     async (request, reply) => {
       const query = RecordHistoryQuerySchema.parse(request.query ?? {});
       const { adminUserId } = await resolveModerationActor(request);

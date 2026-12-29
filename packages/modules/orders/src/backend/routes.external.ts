@@ -110,7 +110,7 @@ export async function registerOrdersExternalRoutes(
     // POST /api/v1/external/orders — idempotent line-item placement.
     external.post(
       '/api/v1/external/orders',
-      { preHandler: requireBoundApiKey('orders:write') },
+      { preHandler: requireBoundApiKey('orders:write'), config: { request: { body: apiPlaceOrderRequestSchema } } },
       async (request, reply) => {
         const binding = requireBinding(request);
 
@@ -173,7 +173,7 @@ export async function registerOrdersExternalRoutes(
     // GET /api/v1/external/orders — the designated service account's view.
     external.get(
       '/api/v1/external/orders',
-      { preHandler: requireBoundApiKey('orders:read') },
+      { preHandler: requireBoundApiKey('orders:read'), config: { request: {} } },
       async (request) => {
         const binding = requireBinding(request);
         const ctx = {
@@ -192,7 +192,7 @@ export async function registerOrdersExternalRoutes(
     // GET /api/v1/external/orders/:id — out-of-visibility / foreign ⇒ 404.
     external.get<{ Params: { id: string } }>(
       '/api/v1/external/orders/:id',
-      { preHandler: requireBoundApiKey('orders:read') },
+      { preHandler: requireBoundApiKey('orders:read'), config: { request: {} } },
       async (request) => {
         const binding = requireBinding(request);
         const ctx = {

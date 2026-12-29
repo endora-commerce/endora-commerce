@@ -646,6 +646,10 @@ quality:
     # No ledger, deliberately: an entry could only license a single-language
     # module, which is the thing the ruling forbids.
     - pnpm --filter backend run check:bundle-pairing
+    # Issue #3432 — a route that reads a body or a query names the schema it reads
+    # it with, so that the API description can publish it. A ratchet over the
+    # routes that stood when it landed; the ledger only shrinks.
+    - pnpm --filter backend run check:route-requests
     # Issue #1451 (UX audit 2026-11-17, DS-23) — copy read in passing has a length
     # budget: a page description, a subtitle, a field hint at most 80 characters,
     # a help popover at most 280, a setting description at most 120, in the English

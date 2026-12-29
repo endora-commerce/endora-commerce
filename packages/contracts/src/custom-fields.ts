@@ -417,7 +417,9 @@ export const customFieldEntityTypeListResponseSchema = z.object({
 export type CustomFieldEntityTypeListResponse = z.infer<typeof customFieldEntityTypeListResponseSchema>;
 
 /** A validated value bag keyed by definition `key`. Values are typed by their definition's `valueType`. */
-export const customFieldValuesSchema = z.record(z.string(), z.unknown());
+export const customFieldValuesSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Custom-field values by field key, each of the type its definition states.');
 export type CustomFieldValues = z.infer<typeof customFieldValuesSchema>;
 
 /** One per-field validation failure returned to the admin for per-field rendering (FR-004). */
@@ -562,6 +564,7 @@ export type CustomFieldFilters = z.infer<typeof customFieldFiltersSchema>;
  */
 export const customFieldFiltersQueryParamSchema = z
   .union([z.string().max(8000), customFieldFiltersSchema])
+  .describe('The custom-field filters as JSON: an object of field key to the value or values looked for.')
   .optional()
   .transform((raw, ctx): CustomFieldFilters | undefined => {
     if (raw === undefined || raw === '') return undefined;

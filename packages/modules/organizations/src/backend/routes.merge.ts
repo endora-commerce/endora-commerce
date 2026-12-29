@@ -146,7 +146,7 @@ export async function registerOrganizationMergeRoutes(
 
   app.get(
     '/api/v1/admin/organization-merges',
-    { preHandler: [merge] },
+    { preHandler: [merge], config: { request: { query: organizationMergeListQuerySchema } } },
     async (request): Promise<OrganizationMergeListResponse> => {
       const query = organizationMergeListQuerySchema.parse(request.query);
       const records = await deps.merges().list({

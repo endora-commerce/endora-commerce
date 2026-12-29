@@ -86,6 +86,7 @@ async function renderCheckout(input: {
           locale="en-US"
           deliveryMethodCount={1}
           canTransact={input.canTransact ?? true}
+          placeOrderKey="commerce.checkout.placeOrder"
           moderationMessage={null}
           quoteRequestsPresent
           creditLimit={null}

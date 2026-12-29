@@ -742,7 +742,7 @@ export const adminPatchOrganizationRequestSchema = z.object({
   fulfilmentStrategy: fulfilmentStrategySchema.nullable().optional(),
   fulfilmentStrategyWarehouseOrder: z.array(uuidSchema).nullable().optional(),
   /** Feature 055 — custom-field values for this organization (validated on write). */
-  customFieldValues: z.record(z.string(), z.unknown()).optional(),
+  customFieldValues: customFieldValuesSchema.optional(),
   expectedUpdatedAt: z.string().optional(),
   /**
    * `specs/193-admin-form-extensions/` FR-013 — the slot fields' values of the

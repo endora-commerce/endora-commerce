@@ -61,6 +61,8 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
   const { watch, afterPress } = useAfterPress();
   // What was said when the field was left by a press: it stays until the release, so that nothing moves.
   const [held, setHeld] = useState<{ message: ReactNode } | null>(null);
+  /** The fields were left once, or a save was refused for them. */
+  const [visited, setVisited] = useState(false);
 
   const shown = (value: Value): string => {
     const option = options?.find((entry) => entry.value === String(value));
@@ -136,6 +138,8 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
     return null;
   })();
   const invalid = extra || errorText !== null;
+  // A condition just added is not finished yet: a save is refused, but nothing is marked before the operator was there.
+  const quiet = invalid && !visited && values.every((value) => String(value).trim() === '');
 
   useEffect(() => {
     report(id, invalid);
@@ -188,14 +192,19 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
       disabled={disabled}
       inputMode={numeric && shape !== 'list' ? 'decimal' : undefined}
       aria-label={label}
-      aria-invalid={invalid || undefined}
+      aria-invalid={(invalid && !quiet) || undefined}
       aria-describedby={messageId}
       placeholder={hint}
       onChange={(event) => setText(index, event.target.value)}
+      data-incomplete={quiet || undefined}
+      onInvalid={() => setVisited(true)}
       onFocus={watch}
       onBlur={() => {
         setHeld({ message });
-        afterPress(() => setHeld(null));
+        afterPress(() => {
+          setHeld(null);
+          setVisited(true);
+        });
         commit();
       }}
       onKeyDown={onKeyDown}
@@ -266,12 +275,12 @@ export function useConditionValues(input: ConditionValuesInput): { inputs: React
       id={messageId}
       role="status"
       className={
-        errorText !== null || readText !== null
+        !quiet && (errorText !== null || readText !== null)
           ? `basis-full text-xs ${errorText !== null ? 'text-destructive' : 'text-muted-foreground'}`
           : 'sr-only'
       }
     >
-      {errorText ?? readText}
+      {quiet ? null : (errorText ?? readText)}
     </p>
   );
   return { inputs, message: held ? held.message : message };

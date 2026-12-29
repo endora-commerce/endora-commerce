@@ -20,6 +20,8 @@ import {
   Select,
   Switch,
   useInlineStatus,
+  DecimalInput,
+  focusInvalidDecimal,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient } from '../api/returns-client.js';
@@ -289,6 +291,7 @@ function NewDeliveryMethodDialog({ methods, choices, finalFocusRef, onClose, onC
       return;
     }
     setMethodError(null);
+    if (focusInvalidDecimal(event.currentTarget as HTMLFormElement)) return;
     setSaving(true);
     try {
       await returnsClient.createDeliveryMethod({
@@ -350,13 +353,12 @@ function NewDeliveryMethodDialog({ methods, choices, finalFocusRef, onClose, onC
               </FormField>
             )}
             <FormField label={tr('methods.field.cost')} hint={tr('methods.field.costHint')}>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
+              <DecimalInput
+                places={2}
+                min={0}
                 className="w-32"
                 value={returnCost}
-                onChange={(e) => setReturnCost(Number(e.target.value))}
+                onValueChange={(text, readable) => setReturnCost(readable ? Number(text) : 0)}
               />
             </FormField>
             <FormField label={tr('methods.field.currency')}>
