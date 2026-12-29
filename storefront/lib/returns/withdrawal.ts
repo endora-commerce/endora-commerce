@@ -15,6 +15,26 @@ import {
 export const WITHDRAWAL_DRAFT_COOKIE = 'withdrawal_draft';
 /** Seconds: long enough to read the review, not to keep personal data. */
 export const WITHDRAWAL_DRAFT_MAX_AGE = 1800;
+/**
+ * Where the draft is (issue #905): the path of the one order's withdrawal pages its cookie belongs
+ * to, in a cookie of the whole shop, so that a sign-out on any page can remove it. The path only —
+ * nothing of what the draft holds.
+ */
+export const WITHDRAWAL_DRAFT_AT_COOKIE = 'withdrawal_draft_at';
+
+/** A withdrawal's pages, with or without a language prefix: the only paths a draft is kept at. */
+const DRAFT_PATH = /^(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})*)?\/orders\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/withdraw$/i;
+
+/** The path a marker names, or `null` when it names none a draft can be kept at. */
+export function withdrawalDraftPathOf(marker: string | null | undefined): string | null {
+  if (!marker) return null;
+  try {
+    const path = decodeURIComponent(marker);
+    return DRAFT_PATH.test(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
 /** Under every browser's 4 KiB per-cookie limit, with room for the name and the attributes. */
 const WITHDRAWAL_DRAFT_BUDGET = 3700;
 
