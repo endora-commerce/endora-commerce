@@ -6,11 +6,11 @@ import { getShopInfo } from '../../../../../lib/api/shop';
 import { tForLocale } from '../../../../../lib/i18n/messages';
 import { withdrawalPage } from '../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../lib/server-context';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /** Not indexed: a signed-in, transactional surface. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('account.withdraw.heading'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('account.withdraw.heading'), robots: { index: false, follow: false } };
 }
 
 /** The withdrawal function of one order (issue #905): where the confirmation e-mail's link leads. */

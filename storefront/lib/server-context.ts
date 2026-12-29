@@ -61,6 +61,12 @@ export interface ServerContext {
    */
   anonymousAccess: boolean;
   /**
+   * The channel's name in the page's language, `null` when the channel could not be read. The
+   * channel's identity is served to everyone, so a closed store can name itself on its sign-in page
+   * (`lib/seo/page-title.ts`).
+   */
+  salesChannelName: string | null;
+  /**
    * The channel's effective brand tokens (feature 163, research R-3), which the
    * root layout writes into `<style id="cmsb">`. `null` while `cms` is off or
    * when the read failed: the page builder then renders on its built-in look.
@@ -85,6 +91,11 @@ export interface ServerContext {
    * setting's default when the channel could not be read or the backend predates the member.
    */
   timeZone: string;
+}
+
+/** The first of `languages` a name is written in. */
+function nameIn(name: Readonly<Record<string, string>> | undefined, languages: readonly string[]): string | null {
+  return languages.map((language) => name?.[language]).find((value) => value !== undefined && value !== '') ?? null;
 }
 
 export async function getServerContext(): Promise<ServerContext> {
@@ -149,6 +160,7 @@ export async function getServerContext(): Promise<ServerContext> {
     modules,
     theme,
     anonymousAccess: channel?.anonymousAccess !== false,
+    salesChannelName: channel ? nameIn(channel.name, [locale, locale.split('-')[0]!, channel.defaultLanguage]) : null,
     brandTokens,
     urlState: { languages: urlLanguages, aliases: channel?.urlLanguageAliases ?? [], current: locale },
     storefrontOrigin: channel?.storefrontOrigin ?? null,
