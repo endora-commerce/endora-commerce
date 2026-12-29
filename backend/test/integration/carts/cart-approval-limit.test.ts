@@ -348,12 +348,17 @@ describe('carts — automatic approval of a cart up to the organization limit', 
         cartId,
         organizationId: org.organizationId,
       });
-    async function approvedAtAnOldPrice(): Promise<{ id: string; net: number }> {
+    /** Submitted while its line is stored at `change` more than it costs now; `net` is what it costs now. */
+    async function submittedAtAnOldPrice(change = 1): Promise<{ id: string; net: number }> {
       const { id, grandTotal } = await basket();
-      await sql(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [id]);
+      await sql(`update "cart_items" set "unit_price" = "unit_price" + ? where "cart_id" = ?`, [change, id]);
       expect((await submit()).statusCode).toBe(200);
-      await approve(id);
       return { id, net: grandTotal.amount };
+    }
+    async function approvedAtAnOldPrice(change = 1): Promise<{ id: string; net: number }> {
+      const { id, net } = await submittedAtAnOldPrice(change);
+      await approve(id);
+      return { id, net };
     }
 
     it('asks nobody again when the limit covers the cart as it is now', async () => {
@@ -381,6 +386,39 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       await refreshPrices(id);
       expect(await stored(id)).toEqual({ status: 'active', approval: 'pending' });
       expect(asked(id)).toBe(2);
+    });
+
+    it.each([
+      ['a limit between a lower stored price and the price now', -1, -0.5, 'pending'],
+      ['a limit between a higher stored price and the price now', 1, 0.5, 'not_required'],
+    ] as const)('is judged at the price now, not at the stored one: %s', async (_what, change, over, approval) => {
+      const { id, net } = await approvedAtAnOldPrice(change);
+      await setLimit(net + over);
+      await refreshPrices(id);
+      expect(await stored(id)).toEqual({ status: 'active', approval });
+      expect(asked(id)).toBe(approval === 'pending' ? 2 : 1);
+      expect(await sql(`select "unit_price"::numeric(14,2)::text as "price" from "cart_items" where "cart_id" = ?`, [id])).toEqual([
+        { price: net.toFixed(2) },
+      ]);
+    });
+
+    it('a cart approved after it was read is valued as an approved one', async () => {
+      const { id, net } = await submittedAtAnOldPrice();
+      await setLimit(net);
+      const service = (h.container.cradle as unknown as { cartApprovalLimitService: CartApprovalLimitService }).cartApprovalLimitService;
+      const valuationOf = service.valuationOf.bind(service);
+      const valued = vi.spyOn(service, 'valuationOf').mockImplementationOnce(async (...args) => {
+        const valuation = await valuationOf(...args);
+        expect(valuation).toEqual({ contents: null, automatic: null });
+        await approve(id);
+        return valuation;
+      });
+      await refreshPrices(id);
+      expect(valued).toHaveBeenCalledTimes(2);
+      valued.mockRestore();
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'not_required' });
+      expect(await history(id, 'approval_policy_reset')).toHaveLength(1);
+      expect(asked(id)).toBe(1);
     });
 
     it('a dropped coupon follows the same rule', async () => {
