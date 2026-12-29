@@ -258,7 +258,6 @@ describe('crm admin copy', () => {
     // enumerated from the vocabulary that produces it.
     const families: Record<string, readonly string[]> = {
       'workflow.kind.': ['open', 'won', 'lost'],
-      'workflow.field.name.': ['en', 'pl'],
       'opportunity.state.': ['open', 'won', 'lost'],
       'opportunity.source.': ['manual', 'order', 'quote_request'],
       'opportunity.status.closed.': ['won', 'lost'],

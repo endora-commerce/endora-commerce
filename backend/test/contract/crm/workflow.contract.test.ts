@@ -393,6 +393,68 @@ describe('crm workflow configuration (contract)', () => {
     });
   });
 
+  // Issue #2583 (owner ruling of 2026-12-15) — a status is named in any translation language, and
+  // a reader of the platform in that language reads the status by that name (#2590's read side).
+  describe('the names of a status in every language (issue #2583)', () => {
+    let german: { cookies: { b2b_session: string }; adminUserId: string; undo: () => void };
+
+    const columnName = async (code: string): Promise<string | undefined> => {
+      const response = await call('GET', '/board', undefined, german.cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      const columns = (response.json() as { data: { columns: Array<{ status: { code: string; name: string } }> } })
+        .data.columns;
+      return columns.find((entry) => entry.status.code === code)?.status.name;
+    };
+
+    beforeAll(async () => {
+      german = await seedCrmAdmin(h.em(), 'german-reader', ['crm:read', 'crm:configure']);
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "admin_users" set "preferred_language" = 'de' where "id" = ?`, [german.adminUserId]);
+    });
+
+    afterAll(async () => {
+      await call('DELETE', '/statuses/in_lieferung');
+      german.undo();
+    });
+
+    it('stores a German name on create and names the status in German to a German reader', async () => {
+      const response = await call(
+        'POST',
+        '/statuses',
+        {
+          code: 'in_lieferung',
+          defaultName: 'In delivery',
+          name: { en: 'In delivery', de: 'In Lieferung' },
+          kind: 'open',
+        },
+        german.cookies,
+      );
+      expect(response.statusCode, response.body).toBe(201);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'in_lieferung')?.name).toEqual({
+        en: 'In delivery',
+        de: 'In Lieferung',
+      });
+      expect(await columnName('in_lieferung')).toBe('In Lieferung');
+    });
+
+    it('stores every language an update sends, a regional one and one not enabled included', async () => {
+      const name = { en: 'In delivery', de: 'Wird geliefert', 'pt-BR': 'Em entrega', fr: 'En livraison' };
+      const response = await call('PATCH', '/statuses/in_lieferung', { name }, german.cookies);
+      expect(response.statusCode, response.body).toBe(200);
+      expect((await workflow()).statuses.find((entry) => entry.code === 'in_lieferung')?.name).toEqual(name);
+      expect(await columnName('in_lieferung')).toBe('Wird geliefert');
+    });
+
+    it('refuses an empty name in a language — the schema — and writes nothing', async () => {
+      const response = await call('PATCH', '/statuses/in_lieferung', { name: { de: '' } }, german.cookies);
+      expect(response.statusCode, response.body).toBe(400);
+      expect(response.json().error.code).toBe('VALIDATION_FAILED');
+      expect(await columnName('in_lieferung')).toBe('Wird geliefert');
+    });
+  });
+
   describe('PUT /transitions', () => {
     it('adds and removes edges and answers the workflow', async () => {
       const response = await call('PUT', '/transitions', {

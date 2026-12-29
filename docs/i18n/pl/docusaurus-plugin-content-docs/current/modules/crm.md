@@ -207,6 +207,13 @@ odrzucane, lista wczytuje się ponownie, a ekran o tym informuje. Dokładnie
 jeden status jest **statusem początkowym** — tym, w którym zaczyna nowa
 szansa — i musi to być status otwarty.
 
+Nazwa statusu jest wymagana; obok niej status można nazwać w każdym języku
+włączonym na ekranie **Języki**, w osobnym polu dla każdego języka, z których
+każde jest opcjonalne. Czytelnik widzi status w swoim języku, potem pod nazwą
+zapisaną dla tego samego języka podstawowego, potem pod jego nazwą, potem po
+angielsku, a na końcu pod kodem. Nazwa zapisana w języku, który nie jest już
+włączony, nadal jest widoczna, a zapis ją zachowuje.
+
 Przejście to skierowany krok z jednego statusu do drugiego. Szansa może
 wykonać tylko skonfigurowany krok, więc zbiór przejść wyznacza to, co kontrolka
 statusu proponuje handlowcowi. Status zamykający może mieć
