@@ -356,10 +356,27 @@ export const storefrontProductStockSchema = z.object({
   manageStock: z.boolean(),
   backorderEnabled: z.boolean(),
   displayMode: inventoryDisplayModeSchema,
+  /** This and the fields below go by the pieces an order can still take: on hand less reserved, in the channel's warehouses. */
   displayBand: stockDisplayBandSchema,
+  /** The number of those pieces, in the display mode `exact` only. */
   exactOnHand: z.number().int().nullable(),
   isOutOfStock: z.boolean(),
   showNotifyButton: z.boolean(),
+  /**
+   * Issue #377 — the stock of each variant, when every variant has its own. Absent while they share
+   * the product's stock: the fields above then hold for each of them.
+   */
+  variants: z
+    .array(
+      z.object({
+        variantId: uuidSchema,
+        displayBand: stockDisplayBandSchema,
+        exactOnHand: z.number().int().nullable(),
+        isOutOfStock: z.boolean(),
+        showNotifyButton: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type StorefrontProductStock = z.infer<typeof storefrontProductStockSchema>;
 
