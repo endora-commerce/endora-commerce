@@ -9,11 +9,11 @@ import { localeRedirect } from '../../../../../../lib/i18n/navigation';
 import { WITHDRAWAL_ERRORS_ID, chosenLines, withdrawalHref } from '../../../../../../lib/returns/withdrawal';
 import { withdrawalPage } from '../../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../../lib/server-context';
+import { pageTitle } from '../../../../../../lib/seo/page-title';
 
 /** Not indexed: a signed-in, transactional surface. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('account.withdraw.review.heading'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('account.withdraw.review.heading'), robots: { index: false, follow: false } };
 }
 
 /**

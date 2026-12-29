@@ -17,6 +17,11 @@ Admin routes are gated by `returns:read` (read) / `returns:write` (mutations). T
 case page offers *Authorize*, *Reject* and *Move to …* only where the status graph
 allows the move, and without `returns:write` it is read-only. It links the order for
 a holder of `orders:read` and the corrective invoice for a holder of `invoices:read`.
+It names the customer and the organization the case was filed for, and links them for a
+holder of `customers:read`. An administrator who may not see the account gets no name, and
+neither does anyone once the account's personal data is erased. Under each product it shows
+the reason in the administrator's language (one switched off since included), the
+description as the customer wrote it, and the serial number, each only when there is one.
 A case is rejected with *Reject* only, which asks for the reason, and a case the
 settlement form is shown for is resolved by settling it: neither has a *Move to …* button.
 

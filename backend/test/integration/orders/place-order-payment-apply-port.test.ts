@@ -124,6 +124,7 @@ describe('placeOrder — the payment row apply port, against a live transaction'
           opened = record.id;
           throw new Error('T048: placement fails after the payment row has been written');
         },
+        keepGatewayUrl: (em, input) => real.paymentPlacementApply.keepGatewayUrl(em, input),
         markDeferred: (em, input) => real.paymentPlacementApply.markDeferred(em, input),
       },
     });
@@ -164,6 +165,7 @@ describe('placeOrder — the payment row apply port, against a live transaction'
           openForOrder: async () => {
             throw new ModuleDisabledError('payments');
           },
+          keepGatewayUrl: async () => undefined,
           markDeferred: async () => {
             throw new Error('unreachable: the open refuses first');
           },

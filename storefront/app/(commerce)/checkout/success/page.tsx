@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { getOrderTransferDetails } from '../../../../lib/api/invoices';
@@ -13,6 +14,7 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Checkout Success Page (feature 036, US1). Shows the customer-facing business
@@ -29,7 +31,9 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
  * recorded as failed is forwarded to the failure page rather than thanked
  * again. Authenticated, transactional → noindex.
  */
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('checkout.success.title'), robots: { index: false, follow: false } };
+}
 
 export default async function CheckoutSuccessPage({
   searchParams,
