@@ -23,7 +23,7 @@ import type {
   CustomerGroupReadPort,
   OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { SalesChannel, SettingValue } from '@endora-commerce/platform/kernel';
 import { organizationsInReach, reachedAmong } from './services/organizations-in-reach.js';
 import type { PwaConfigResolver } from './services/pwa-config-resolver.js';
 import { PwaIconInvalid, type PwaIconService } from './services/pwa-icon-service.js';
@@ -94,13 +94,6 @@ export interface PwaAdminRoutesDeps {
   settingsRead: {
     get<T>(code: string, channelId: string | null, schema: z.ZodType<T>): Promise<T>;
   };
-  /**
-   * Resolve a salesChannelId query value (or null) to the channel to read/write.
-   * Answers `null` when the deployment has no channel at all, which is a
-   * platform-wide read rather than the `'default'` sentinel it used to be
-   * (feature 072, D-41).
-   */
-  resolveScopeChannelId: (salesChannelId: string | null) => Promise<string | null>;
   /** Map a channel id to its code (subset writes are keyed by code). */
   channelCodeForId: (channelId: string) => Promise<string | null>;
   resolveAuditContext: (request: FastifyRequest) => AdminAuditContext;
@@ -137,13 +130,22 @@ export async function registerPwaAdminRoutes(
     }
   };
 
+  /** The channels that carry a value of their own for any PWA setting — what *Reset to global* drops. */
+  const channelsWithOwnValues = async (): Promise<string[]> => {
+    const rows = await deps
+      .emFactory()
+      .find(SettingValue, { setting: { code: { $in: Object.values(PWA_SETTING_CODES) } } }, { fields: ['salesChannel'] });
+    return [...new Set(rows.map((row) => row.salesChannel.id))].sort();
+  };
+
   // GET /admin/pwa/config — effective config + secret isSet flags.
   app.get<{ Querystring: { salesChannelId?: string } }>(
     '/api/v1/admin/pwa/config',
     { preHandler: readGate },
     async (request, reply) => {
-      const salesChannelId = request.query.salesChannelId ?? null;
-      const channelId = await deps.resolveScopeChannelId(salesChannelId);
+      // The global scope is the settings store's platform-wide tier, never a channel: *Save*
+      // writes what this answers for all channels (issue #3849).
+      const channelId = request.query.salesChannelId ?? null;
       const [appName, shortName, themeColor, backgroundColor, displayMode, iconAssetId, vapidPublicKey, vapidPrivate, fcm] =
         await Promise.all([
           safeGet(PWA_SETTING_CODES.APP_NAME, channelId, 'B2B Platform'),
@@ -166,7 +168,8 @@ export async function registerPwaAdminRoutes(
           safeBool(PWA_SETTING_CODES.PUSH_QUOTE_STATUS_ENABLED, channelId, true),
         ]);
       return reply.send({
-        salesChannelId,
+        salesChannelId: channelId,
+        channelsWithOwnValues: await channelsWithOwnValues(),
         appName,
         shortName,
         themeColor,
@@ -309,13 +312,12 @@ export async function registerPwaAdminRoutes(
     );
   });
 
-  // GET /admin/pwa/subscriptions — subscriber counts for a channel.
+  // GET /admin/pwa/subscriptions — subscriber counts for a channel, or for all of them.
   app.get<{ Querystring: { salesChannelId?: string } }>(
     '/api/v1/admin/pwa/subscriptions',
     { preHandler: readGate },
     async (request, reply) => {
-      const channelId = await deps.resolveScopeChannelId(request.query.salesChannelId ?? null);
-      const stats = await deps.subscriptionService.statsForChannel(channelId);
+      const stats = await deps.subscriptionService.stats(request.query.salesChannelId ?? null);
       return reply.send(stats);
     },
   );

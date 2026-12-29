@@ -196,13 +196,24 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.uploadIcon(file, selectedChannelId);
       iconStatus.show(t('settings.icon.uploaded'));
-      refresh(['iconAssetId']);
+      refresh(['iconAssetId', 'channelsWithOwnValues']);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.icon.uploadError'));
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
+  };
+
+  /** Says whose values the form shows, and which channels keep their own (issue #3849). */
+  const scopeHint = (): string => {
+    const own = read.state === 'ready' ? config?.channelsWithOwnValues : undefined;
+    if (!own) return t(selectedChannelId ? 'settings.scope.editingChannel' : 'settings.scope.editingGlobal');
+    if (selectedChannelId) return t(own.includes(selectedChannelId) ? 'settings.scope.channelOwn' : 'settings.scope.channelInherits');
+    const names = channels.filter((c) => own.includes(c.id)).map((c) => channelLabel(c.name, c.code));
+    return names.length > 0
+      ? t('settings.scope.globalExcept', { channels: new Intl.ListFormat(language).format(names) })
+      : t('settings.scope.editingGlobal');
   };
 
   const targeted = audienceMode === 'rule' && audienceRule.kind !== 'all';
@@ -281,7 +292,7 @@ export function PwaPage(): ReactNode {
       <div className="flex flex-wrap items-end gap-3">
         <FormField
           label={t('settings.scope')}
-          hint={selectedChannelId ? t('settings.scope.editingChannel') : t('settings.scope.editingGlobal')}
+          hint={scopeHint()}
           className="w-full max-w-xs"
         >
           <Select
