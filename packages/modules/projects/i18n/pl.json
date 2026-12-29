@@ -360,7 +360,7 @@
   "dictionary.deleteTitle": "Usunąć „{name}”?",
   "dictionary.deleteBody": "Pozycja zostanie usunięta na stałe. Pozycji używanej przez projekt lub szablon nie można usunąć — zarchiwizuj ją.",
   "dictionary.field.name": "Nazwa — {language}",
-  "dictionary.field.fallbackHint": "Nazwa angielska jest wymagana: jest wyświetlana w każdym języku, który nie ma własnej nazwy.",
+  "dictionary.field.fallbackHint": "Nazwa angielska jest wymagana; widać ją tam, gdzie język nie ma własnej nazwy.",
   "dictionary.field.required": "Wpisz nazwę po angielsku.",
   "dictionary.save": "Zapisz",
   "dictionary.saveError": "Nie udało się zapisać zmiany.",

@@ -360,7 +360,7 @@
   "dictionary.deleteTitle": "Delete “{name}”?",
   "dictionary.deleteBody": "It is removed for good. An entry a project or a template uses cannot be deleted — archive it instead.",
   "dictionary.field.name": "Name in {language}",
-  "dictionary.field.fallbackHint": "The English name is required: it is shown in every language that has no name of its own.",
+  "dictionary.field.fallbackHint": "The English name is required; it is shown where a language has no name.",
   "dictionary.field.required": "Enter a name in English.",
   "dictionary.save": "Save",
   "dictionary.saveError": "The change could not be saved.",
