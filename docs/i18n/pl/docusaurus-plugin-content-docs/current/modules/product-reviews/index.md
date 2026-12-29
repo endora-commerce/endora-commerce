@@ -421,6 +421,11 @@ Konta klientów, *Zgody na e-maile*.
 - **W Moich opiniach** (`/account/reviews`) klient w każdej chwili wyraża albo wycofuje zgodę.
 - **Każdy e-mail ma link**, który wycofuje zgodę bez logowania, a strona **Zgody na e-maile** na koncie
   klienta ją pokazuje. Jedno i drugie działa także przy wyłączonym module.
+- **Działa też przycisk wypisania w programie pocztowym.** Każdy e-mail ma nagłówki
+  `List-Unsubscribe` oraz, gdy adres sklepu zaczyna się od `https`, `List-Unsubscribe-Post`
+  (RFC 8058). Przycisk wycofuje tę samą zgodę co link, od razu i bez logowania; adres sklepu
+  `/consent/withdraw/one-click` robi to tylko na żądanie POST programu pocztowego.
+  Samo otwarcie tego adresu niczego nie wycofuje: prowadzi na stronę linku z jej przyciskiem.
 
 Treść przy polu wymienia nadawcę i sklep. Zmienisz ją w **Ustawieniach → Tłumaczenia** (`requestConsent.text`);
 zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę w danym

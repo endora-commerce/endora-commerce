@@ -414,6 +414,11 @@ Customer accounts documentation describes both, and what happens when the name c
 - **In My reviews** (`/account/reviews`) the customer agrees or withdraws at any time.
 - **Every e-mail has a link** that withdraws the consent without signing in, and the customer's
   **E-mail consents** page lists it. Both keep working while this module is off.
+- **The mail program's own unsubscribe button** works too. Every e-mail carries the headers
+  `List-Unsubscribe` and, when the storefront address is `https`, `List-Unsubscribe-Post`
+  (RFC 8058). The button withdraws the same consent as the link, at once and without signing in;
+  the storefront address `/consent/withdraw/one-click` does it on the mail program's POST only.
+  Opening that address withdraws nothing: it leads to the link's page with its button.
 
 The text beside the box names the sender and the shop. Change it under **Settings → Translations**
 (`requestConsent.text`) and keep `{company}` in it: without the sender's name no consent is asked for in
