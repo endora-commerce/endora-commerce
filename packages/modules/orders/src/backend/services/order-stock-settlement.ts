@@ -49,7 +49,9 @@ export interface StockConsumeOutcome {
 export type StockSettlementResult =
   | (StockConsumeOutcome & { readonly switchedOff?: never })
   | { readonly consumed: 0; readonly switchedOff: true }
-  | { readonly released: number; readonly consumedFirst: StockConsumeOutcome | null };
+  // `consumedFirst` only when this attempt took pieces off, so a release of an order never sent
+  // keeps the result it has always kept.
+  | { readonly released: number; readonly consumedFirst?: StockConsumeOutcome };
 
 const NOTHING_CONSUMED: StockConsumeOutcome = { consumed: 0, units: 0, leftToStockRun: 0, lines: [] };
 
@@ -96,7 +98,7 @@ export async function settleOrderStock(
 
     const { released } =
       items.length === 0 ? { released: 0 } : await deps.reservationApply.releaseForOrderItems(tx, { items });
-    return { released, consumedFirst: consumed };
+    return consumed !== null && consumed.consumed > 0 ? { released, consumedFirst: consumed } : { released };
   });
   // After the commit, as every other on-hand change is announced: one event per product.
   if (changes.length > 0) await deps.reservationApply.announceConsumed({ changes });

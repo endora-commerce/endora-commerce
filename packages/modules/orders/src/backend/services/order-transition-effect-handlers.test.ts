@@ -20,7 +20,7 @@ function deps(overrides: Partial<OrderTransitionEffectHandlerDeps> = {}) {
   const releaseByOrder = vi.fn(async () => ({ ok: true, reservationId: 'r1' }) as unknown);
   const settleStock = vi.fn(async (_orderId: string, kind: 'consume' | 'release') =>
     kind === 'release'
-      ? { released: 2, consumedFirst: null }
+      ? { released: 2 }
       : { consumed: 1, units: 3, leftToStockRun: 0, lines: [{ orderItemId: 'i1', units: 3 }] },
   );
   const creditLimit = vi.fn(() => ({ releaseByOrder }));
@@ -101,17 +101,17 @@ describe('stock.release', () => {
 
     expect(d.settleStock).toHaveBeenCalledTimes(1);
     expect(d.settleStock).toHaveBeenCalledWith(ORDER_ID, 'release');
-    expect(outcome).toEqual({ outcome: 'done', result: { released: 2, consumedFirst: null } });
+    expect(outcome).toEqual({ outcome: 'done', result: { released: 2 } });
   });
 
   it('completes as a no-op for an order that holds nothing', async () => {
     const d = deps();
-    d.settleStock.mockResolvedValueOnce({ released: 0, consumedFirst: null });
+    d.settleStock.mockResolvedValueOnce({ released: 0 });
     const handlers = createOrderTransitionEffectHandlers(d.deps);
 
     expect(
       await handlers['stock.release']({ orderId: ORDER_ID, reason: 'order_cancelled' }),
-    ).toEqual({ outcome: 'done', result: { released: 0, consumedFirst: null } });
+    ).toEqual({ outcome: 'done', result: { released: 0 } });
   });
 });
 

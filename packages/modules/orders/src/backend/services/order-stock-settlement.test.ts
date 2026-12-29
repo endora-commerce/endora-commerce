@@ -83,7 +83,7 @@ describe('settleOrderStock', () => {
     const result = await settleOrderStock(h.deps, ORDER_ID, 'release');
 
     expect(h.calls).toEqual(['begin', 'release', 'commit']);
-    expect(result).toEqual({ released: 0, consumedFirst: null });
+    expect(result).toEqual({ released: 0 });
   });
 
   it('passes the systems with a synced reference, so inventory can leave their allocations to the run', async () => {
@@ -102,7 +102,7 @@ describe('settleOrderStock', () => {
     expect(await settleOrderStock(h.deps, ORDER_ID, 'consume')).toEqual({ consumed: 0, switchedOff: true });
     expect(h.calls).toEqual([]);
 
-    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0, consumedFirst: null });
+    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0 });
     expect(h.calls).toEqual(['begin', 'release', 'commit']);
     expect(h.reservationApply.consumeForOrderItems).not.toHaveBeenCalled();
   });
@@ -110,7 +110,7 @@ describe('settleOrderStock', () => {
   it('touches nothing for an order with no lines', async () => {
     const h = harness({ sentAt: new Date(), items: [] });
 
-    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0, consumedFirst: null });
+    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0 });
     expect(h.reservationApply.consumeForOrderItems).not.toHaveBeenCalled();
     expect(h.reservationApply.releaseForOrderItems).not.toHaveBeenCalled();
     expect(h.reservationApply.announceConsumed).not.toHaveBeenCalled();
