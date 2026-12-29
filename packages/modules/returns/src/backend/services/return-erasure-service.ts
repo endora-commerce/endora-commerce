@@ -238,7 +238,7 @@ export function eraseReturnPersonalDataCommand(
         ReturnCase,
         { customerAccountId, personalDataErasedAt: null },
         {
-          fields: ['id', 'refundAccountNumber', 'consumerWithdrawal', 'resolutionType', 'closedAt'],
+          fields: ['id', 'refundAccountNumber', 'consumerWithdrawal', 'resolutionType', 'closedAt', 'nothingOwed'],
           lockMode: LockMode.PESSIMISTIC_WRITE,
           disableIdentityMap: true,
         },
@@ -246,7 +246,9 @@ export function eraseReturnPersonalDataCommand(
       const caseIds = cases.map((c) => c.id);
       const lastRefunds = await lockLastRefunds(em, caseIds);
       // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
-      // until 30 days after payout).
+      // until 30 days after payout). Issue #905 — whether nothing is owed is the case's stored marker, not
+      // judged again here: that would read the order outside this transaction; the hourly pass clears a
+      // number kept before the marker appears.
       const keptIds = new Set(
         cases
           .filter((c) => c.refundAccountNumber != null && keepsRefundAccountOnErasure(c, lastRefunds.get(c.id) ?? null, at))

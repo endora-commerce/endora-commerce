@@ -192,14 +192,19 @@ describe('905 — the refund account number of an erased account', () => {
     const id = await withdraw(placer);
     await erasure().eraseForAccount(placer.id);
     expect(await numberOf(id)).toBe(IBAN);
+    // The payment is taken back, and the hourly judgement marks the case: nothing is owed.
+    const { orderId } = await stored(id);
+    const paymentIs = (status: string) => h.em().getConnection().execute('update "orders" set "payment_status" = ? where "id" = ?', [status, orderId]);
+    await paymentIs('failed');
     await h.em().fork().nativeUpdate(ReturnCase, { id }, { nothingOwed: true }, { filters: false });
     await pass();
     expect(await numberOf(id)).toBeNull();
     const cleared = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.refund_account.clear' });
     expect(cleared.map((e) => e.stateAfter!['trigger'])).toEqual(['retention']);
     // The money arrives after all: the number stays gone; the shop asks the customer.
-    await h.em().fork().nativeUpdate(ReturnCase, { id }, { nothingOwed: false }, { filters: false });
+    await paymentIs('paid');
     await pass();
+    expect((await stored(id)).nothingOwed).toBe(false);
     expect(await numberOf(id)).toBeNull();
   });
 
