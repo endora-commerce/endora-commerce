@@ -1,5 +1,6 @@
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
+  PaymentNotRecordedChoice,
   AdminEraseGuestDataResult,
   AdminReturnsListResponse,
   BulkTransitionResult,
@@ -69,6 +70,10 @@ export interface SettlementBody {
   nothingDoneEarlier?: true;
   refundNotMade?: true;
   refundMade?: { reference: string; date: string } | undefined;
+  /** Issue #3757 — what became of the money of an order with no recorded payment. */
+  paymentNotRecorded?: PaymentNotRecordedChoice;
+  /** Issue #3859 — the payout the page showed; the settlement refuses another. */
+  payoutAmount?: number;
   /** Issue #3412 — finish a started settlement whose corrective invoice is refused now. */
   withoutCorrectiveInvoice?: SettlementRequest['withoutCorrectiveInvoice'];
 }

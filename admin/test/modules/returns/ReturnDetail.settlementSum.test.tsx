@@ -57,7 +57,7 @@ function render(prefill: object = PREFILL): void {
       </MemoryRouter>,
       { session: adminSession({ permissions: ['returns:read', 'returns:write'] }), presence: modulePresence({ present: ['returns'] }) },
     ),
-    { core: { 'returns.detail.settlement.settle': SETTLE, 'returns.detail.resolution.replacement': 'Replacement' }, returns: en },
+    { core: { 'returns.detail.settlement.charge.delivery': 'Delivery refund', 'returns.detail.settlement.settle': SETTLE, 'returns.detail.resolution.replacement': 'Replacement' }, returns: en },
   );
 }
 
@@ -166,6 +166,29 @@ describe('ReturnDetail — the sum of a settlement (#3859)', () => {
     expect(await shown()).toContainEqual(expect.stringMatching(/^Refund.*120[.,]00/));
     await act(async () => waiting[0]!.resolve());
     expect(await shown()).toContainEqual(expect.stringMatching(/^Refund.*120[.,]00/));
+  });
+
+  it.each([
+    ['a line', () => amount()],
+    ['a charge', () => screen.getByRole('textbox', { name: 'Delivery refund' })],
+  ])('asks nothing while the amount of %s is no number, says so, and settles nothing', async (_name, field) => {
+    answers((_path, body) => Promise.resolve({ data: previewAnswer(body) }));
+    render({ ...PREFILL, charges: { delivery: { cap: 15, approved: 15 }, surcharge: null } });
+    await shown();
+    const before = asked().length;
+    fireEvent.change(field(), { target: { value: '1o' } });
+    const region = await sum();
+    expect(region).toHaveTextContent('An amount above is not a number, so there is no sum.');
+    expect(region.querySelector('dl')).toBeNull();
+    // An unreadable amount withholds nothing.
+    expect(screen.queryByText(/withheld on Widget/)).toBeNull();
+    await settle();
+    expect(field()).toHaveFocus();
+    expect(settled()).toEqual([]);
+    fireEvent.change(field(), { target: { value: '10' } });
+    await shown();
+    expect(asked()).toHaveLength(before + 1);
+    expect(JSON.stringify(asked().at(-1)![1])).not.toContain('null');
   });
 
   it('says why a sum is refused, shows none, and settles nothing', async () => {

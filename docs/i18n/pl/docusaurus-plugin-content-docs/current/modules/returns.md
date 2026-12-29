@@ -1058,8 +1058,8 @@ kredytowym albo kwotę do zapłaty za zamówienie, oraz to, co zostanie wypłaco
 albo ręcznie. Przy środkach na przyszłe zamówienia widać, ile otrzyma klient. Sumę oblicza serwer według tych samych zasad co
 samo rozliczenie (zgłoszenie #3859).
 
-- Każda zmiana w formularzu oznacza nową sumę. Dopóki nie nadejdzie albo gdy formularz jest odrzucany,
-  sumy nie ma, a *Rozlicz sprawę* niczego nie rozlicza.
+- Każda zmiana w formularzu oznacza nową sumę. Dopóki nie nadejdzie, gdy formularz jest odrzucany albo
+  gdy któraś z kwot nie jest liczbą, sumy nie ma, a *Rozlicz sprawę* niczego nie rozlicza.
 - To, czego jeszcze brakuje, na przykład metoda płatności, jest wypisane pod sumą.
 - Jeśli zamówienie zmieni się po pokazaniu sumy i zwrot wypłaciłby inną kwotę, rozliczenie jest odrzucane
   z kodem `RETURN_PAYOUT_MISMATCH`, a formularz pokazuje nową sumę.

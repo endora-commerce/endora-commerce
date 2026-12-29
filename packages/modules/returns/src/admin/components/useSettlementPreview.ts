@@ -12,8 +12,8 @@ interface Answer {
 }
 
 export interface SettlementPreviewState {
-  /** `none`: there is nothing to work out. */
-  readonly status: 'none' | 'loading' | 'ready' | 'refused';
+  /** `none`: there is nothing to work out. `unreadable`: an amount of the form is no number. */
+  readonly status: 'none' | 'unreadable' | 'loading' | 'ready' | 'refused';
   /** Only the figures of the form as it is now; never of an earlier one. */
   readonly figures: SettlementPreview | null;
   readonly error: unknown;
@@ -32,7 +32,7 @@ function questionOf(caseId: string, body: SettlementBody, round: number): string
 /**
  * Issue #3859 — what settling the case as `body` would come to, as the server works it out. An answer
  * counts only for the form it was asked about, so a late one never stands beside newer fields.
- * `body` is `null` where no money is settled.
+ * `body` is `null` where no money is settled; one with an amount that is `NaN` is not asked about.
  */
 export function useSettlementPreview(caseId: string, body: SettlementBody | null): SettlementPreviewState {
   const [round, setRound] = useState(0);
@@ -42,7 +42,10 @@ export function useSettlementPreview(caseId: string, body: SettlementBody | null
   useEffect(() => {
     latest.current = body;
   });
-  const asked = body ? questionOf(caseId, body, round) : null;
+  const unreadable =
+    body !== null &&
+    [...body.lines.map((line) => line.approvedRefundAmount), body.deliveryRefundAmount, body.surchargeRefundAmount].some(Number.isNaN);
+  const asked = body && !unreadable ? questionOf(caseId, body, round) : null;
   const askedBefore = useRef(false);
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function useSettlementPreview(caseId: string, body: SettlementBody | null
   const ask = useCallback(() => setRound((n) => n + 1), []);
   const current = answer !== null && answer.asked === asked ? answer : null;
   return {
-    status: asked === null ? 'none' : !current ? 'loading' : current.figures ? 'ready' : 'refused',
+    status: unreadable ? 'unreadable' : asked === null ? 'none' : !current ? 'loading' : current.figures ? 'ready' : 'refused',
     figures: current?.figures ?? null,
     error: current?.error,
     lastRefund,

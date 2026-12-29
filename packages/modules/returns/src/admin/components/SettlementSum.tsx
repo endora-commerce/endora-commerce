@@ -70,6 +70,7 @@ export function SettlementSum({
       )}
       <div role="status">
         {status === 'loading' && <p className="text-muted-foreground">{tr('settlement.sum.loading')}</p>}
+        {status === 'unreadable' && <p>{tr('settlement.sum.unreadable')}</p>}
         {status === 'refused' && <p className="text-destructive">{refusal(error)}</p>}
         {figures && (
           <p className="sr-only">

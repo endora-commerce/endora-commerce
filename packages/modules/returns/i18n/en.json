@@ -485,6 +485,7 @@
   "settlement.sum.paidOut.gateway": "Paid out by the payment gateway",
   "settlement.sum.paidOut.hand": "Paid out by hand",
   "settlement.sum.paidOut.nobody": "Paid out",
+  "settlement.sum.unreadable": "An amount above is not a number, so there is no sum.",
   "settlement.sum.loading": "Working out the sum…",
   "settlement.sum.announced": "Sum: {total}, of which {rest} goes to the customer.",
   "settlement.sum.retry": "Try again",

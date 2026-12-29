@@ -225,6 +225,7 @@ export function ReturnDetail(): ReactNode {
   const [paymentChoice, setPaymentChoice] = useState<PaymentNotRecordedChoice | null>(null);
   const [paymentChoiceMissing, setPaymentChoiceMissing] = useState(false);
   const paymentChoiceRef = useRef<HTMLInputElement>(null);
+  // `NaN` while a field holds text that is no number: neither settled nor asked about.
   const [approved, setApproved] = useState<Record<string, number>>({});
   // Issue #876 — the delivery and surcharge a consumer's completing withdrawal
   // refunds. Only an amount the operator edited is sent (ruling Q2 on PR #965):
@@ -1144,7 +1145,7 @@ export function ReturnDetail(): ReactNode {
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
                         onValueChange={(text, readable) =>
-                          setApproved((prev) => ({ ...prev, [it.returnCaseItemId]: readable ? Number(text) : 0 }))
+                          setApproved((prev) => ({ ...prev, [it.returnCaseItemId]: readable ? Number(text) : Number.NaN }))
                         }
                       />
                     </TableCell>
@@ -1197,7 +1198,7 @@ export function ReturnDetail(): ReactNode {
                           aria-label={label}
                           className="h-8 w-28 px-2"
                           value={approvedCharges[key] ?? charge.approved}
-                          onValueChange={(text, readable) => setApprovedCharges((prev) => ({ ...prev, [key]: readable ? Number(text) : 0 }))}
+                          onValueChange={(text, readable) => setApprovedCharges((prev) => ({ ...prev, [key]: readable ? Number(text) : Number.NaN }))}
                         />
                       </TableCell>
                     </TableRow>

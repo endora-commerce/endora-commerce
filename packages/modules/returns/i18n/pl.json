@@ -485,6 +485,7 @@
   "settlement.sum.paidOut.gateway": "Wypłaca bramka płatności",
   "settlement.sum.paidOut.hand": "Do wypłaty ręcznie",
   "settlement.sum.paidOut.nobody": "Do wypłaty",
+  "settlement.sum.unreadable": "Jedna z kwot powyżej nie jest liczbą, więc sumy nie ma.",
   "settlement.sum.loading": "Obliczanie sumy…",
   "settlement.sum.announced": "Suma: {total}, z czego klient otrzymuje {rest}.",
   "settlement.sum.retry": "Spróbuj ponownie",

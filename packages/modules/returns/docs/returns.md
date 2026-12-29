@@ -1179,6 +1179,7 @@ Through the API, `GET /api/v1/admin/returns/:id/settlement` answers `paymentNotR
 an order, and `POST` takes `paymentNotRecorded`: `amount_due_lowered` or `payment_received`. A refund
 or a credit without it is refused with `422 RETURN_PAYMENT_NOT_RECORDED`. The order's reads carry
 `amountDue` (`lowered`, `due`, and for the admin `overpaid`), and the case `amountDueLowered`.
+
 ## The sum before you settle {#settlement-sum}
 
 The settlement form shows what the settlement comes to above *Settle case*: the goods, the delivery and the
@@ -1187,8 +1188,8 @@ amount to pay for the order, and what is paid out, by the payment gateway or by 
 what is credited to the customer. The server works the sum out, by the same rules as the settlement
 itself (issue #3859).
 
-- Each change of the form asks for a new sum. Until it arrives, or while the form is refused, no sum is
-  shown and *Settle case* settles nothing.
+- Each change of the form asks for a new sum. Until it arrives, while the form is refused, or while an amount
+  is not a number, no sum is shown and *Settle case* settles nothing.
 - What is still missing, such as a payment method, is listed below the sum.
 - When the order changes after the sum was shown and a refund would pay out another amount, the
   settlement is refused with `RETURN_PAYOUT_MISMATCH`, and the form shows the new sum.
