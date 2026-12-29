@@ -12,6 +12,7 @@ import {
 } from '@endora-commerce/contracts';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { csvLines } from '../../helpers/csv-lines.js';
 
 /**
  * `specs/213-url-redirects/` PR-5a — the read shapes the admin screens build on
@@ -325,7 +326,7 @@ describe('url_redirects rule read shapes (213 PR-5a)', () => {
     const exported = async () => {
       const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/export/url-redirects.csv?channelId=${channelX}&origin=product`, cookies: ADMIN });
       expect(res.statusCode, res.body).toBe(200);
-      const [header, ...lines] = res.body.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+      const [header, ...lines] = csvLines(res.body);
       const cells = lines.find((line) => line.includes(old))?.split(',');
       return cells?.[header!.split(',').indexOf('enabled')];
     };
