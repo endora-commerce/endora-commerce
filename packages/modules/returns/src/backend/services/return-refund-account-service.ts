@@ -12,7 +12,7 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { consentDateRefusal } from '../domain/consumer-withdrawal.js';
+import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -92,12 +92,12 @@ export class ReturnRefundAccountService {
         const sameAccount = rc.refundAccountNumber === accountNumber;
         if (input.consent) {
           const givenAt = new Date(input.consent.givenAt);
-          const refusal = consentDateRefusal(givenAt, rc.submittedAt, this.now());
+          const refusal = consentDateRefusal(givenAt, withdrawalStatedAt(rc), this.now());
           if (refusal) {
             throw invalid(
               refusal === 'consent_in_future'
                 ? 'The consent cannot be dated in the future.'
-                : 'The consent cannot be dated before the return was filed.',
+                : 'The consent cannot be dated before the consumer withdrew.',
               refusal,
             );
           }
@@ -264,7 +264,7 @@ function refundAccountSnapshot(rc: ReturnCase): Record<string, unknown> {
   };
 }
 
-function clearConsent(rc: ReturnCase): void {
+export function clearConsent(rc: ReturnCase): void {
   rc.refundMethodConsentAt = null;
   rc.refundMethodConsentSource = null;
   rc.refundMethodConsentNote = null;

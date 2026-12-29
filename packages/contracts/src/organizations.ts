@@ -228,7 +228,11 @@ export const organizationTreeListNodeSchema = organizationTreeNodeSchema.extend(
 });
 export type OrganizationTreeListNode = z.infer<typeof organizationTreeListNodeSchema>;
 
-/** `GET /admin/organizations/:id/subtree` — descendants (incl. self), pre-order. */
+/**
+ * `GET /admin/organizations/:id/subtree` — descendants (incl. self) the caller
+ * reaches, pre-order. One below a branch out of reach hangs from its nearest
+ * listed ancestor: `parentId` names that one, `depth` is one more than its.
+ */
 export const organizationSubtreeResponseSchema = z.object({
   items: z.array(organizationTreeNodeSchema),
 });

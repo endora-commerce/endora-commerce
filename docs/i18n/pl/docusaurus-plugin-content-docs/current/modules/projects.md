@@ -365,16 +365,21 @@ projektu, w dowolnej roli, jest jednym ze sposobów, by projekt *widzieć*, ale
 nigdy sposobem, by go zmieniać.
 
 **Role** (`/projects/settings/roles`) wymieniają wszystkie role z nazwą w
-każdym języku panelu administracyjnego. *Handlowiec* i *Kierownik Projektu* są
-dostępne od początku i oznaczone jako **Wbudowana**.
+każdym języku włączonym na ekranie Języki. *Handlowiec* i *Kierownik Projektu*
+są dostępne od początku i oznaczone jako **Wbudowana**.
 
-- **Dodaj rolę** prosi o nazwę w każdym języku. Nazwa angielska jest wymagana:
-  to ją widać w każdym języku, który nie ma własnej nazwy. Dwie role nie mogą
+- **Dodaj rolę** prosi o nazwę w każdym języku włączonym na ekranie Języki,
+  z jednym polem na każdy język. Nazwa angielska jest wymagana: to ją widać w
+  każdym języku, który nie ma własnej nazwy. Każdy czyta rolę w swoim języku,
+  potem w nazwie zapisanej dla tego samego języka głównego (*de* dla *de-AT*),
+  potem w nazwie angielskiej. Dwie role nie mogą
   mieć tej samej nazwy angielskiej, bez względu na wielkość liter — także jeśli
   jedna z nich jest zarchiwizowana; zamiast dodawać zarchiwizowaną rolę
   ponownie, przywróć ją.
 - **Zmień nazwę** zmienia nazwy; rola pozostaje tą samą rolą wszędzie, gdzie
-  jest używana. Nazwę roli wbudowanej też można zmienić.
+  jest używana. Nazwę roli wbudowanej też można zmienić. Nazwa zapisana w
+  języku, który nie jest już włączony, jest nadal pokazana, a zapis ją
+  zachowuje; wyczyszczenie pola usuwa nazwę w tym języku.
 - **Archiwizuj** usuwa rolę z wyboru — dla członka, etapu czy szablonu — ale
   zostawia ją w każdym projekcie i szablonie, który jej używa, oznaczoną jako
   zarchiwizowana. **Przywróć** znów ją oferuje. Zaznacz *Pokaż zarchiwizowane
@@ -908,7 +913,7 @@ odczytaj projekt ponownie.
 | `GET /api/v1/admin/projects/:id/links` | `projects:read` | `{ data: ProjectLink[] }`, od najstarszych: `{ id, kind, recordId, available, number?, status?, statusName?, amount?, currency?, href?, linkedBy, linkedAt }`; `status` to kod właściciela, a `statusName` jego nazwa w języku odpowiedzi. Pola dokumentu są obecne tylko przy `available` — czytający ma kod odczytu właściciela (`orders:read`, `rfqs:read` albo `rfqs:handle`, `crm:read`), jego moduł jest włączony, a dokument nadal istnieje. |
 | `POST /api/v1/admin/projects/:id/links` | `projects:write` | `{ kind: 'order' \| 'quote_request' \| 'opportunity', recordId }` → `201` `{ data: ProjectLink }`. `503` `MODULE_DISABLED`, gdy moduł danego rodzaju jest wyłączony; `403` bez kodu odczytu właściciela (dla zapytania ofertowego `rfqs:handle`: `rfqs:read` je odczytuje, ale nie pozwala go powiązać); `404` `PROJECT_RECORD_NOT_FOUND` dla dokumentu, który nie istnieje lub jest poza zasięgiem wywołującego; `422` `PROJECT_LINK_ORGANIZATION_MISMATCH` dla dokumentu organizacji, której projekt nie ma; `409` `PROJECT_RECORD_ALREADY_LINKED`, którego `details.project` (`{ id, number, title }`) wskazuje projekt zawierający dokument tylko wywołującemu, który może ten projekt zobaczyć. |
 | `DELETE /api/v1/admin/projects/:id/links/:linkId` | `projects:write` | `204`; `404` dla powiązania innego projektu albo nieistniejącego. |
-| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary }` — projekt, do którego należy `order`, `quote_request`, `opportunity` lub `task` (przez swój kontekst); `404` `PROJECT_NOT_FOUND` jednakowo dla dokumentu spoza projektów i dla dokumentu z projektu, którego wywołujący nie może zobaczyć. Wymaga też kodu odczytu danego rodzaju (`403`) i włączonego modułu (`503`). |
+| `GET /api/v1/admin/projects/records/:kind/:recordId/project` | `projects:read` | `{ data: ProjectSummary \| null }` — projekt, do którego należy `order`, `quote_request`, `opportunity` lub `task` (przez swój kontekst); `null` jednakowo dla dokumentu spoza projektów i dla dokumentu z projektu, którego wywołujący nie może zobaczyć. Wymaga też kodu odczytu danego rodzaju (`403`) i włączonego modułu (`503`). |
 | `GET /api/v1/admin/projects/:id/comments?kind=note\|message` | `projects:read` | `{ data: ProjectComment[] }`, od najstarszych, bez usuniętych notatek; każdy z `references` — tym, co jego tokeny oznaczają dla czytającego — i z `customFieldValues` (`{}` dla wiadomości). |
 | `POST /api/v1/admin/projects/:id/comments` | `projects:write` | `{ kind, body, customFieldValues? }` → `201` `{ data: ProjectComment }`; wartości tylko dla notatki. Wiadomość powiadamia każdego członka, który może widzieć projekt, oprócz autora; nowo wspomniana osoba, która może go widzieć, dostaje jedno powiadomienie. |
 | `PATCH /api/v1/admin/projects/:id/comments/:commentId`, `DELETE …` | `projects:write` | `PATCH` przyjmuje `{ body, customFieldValues? }`, wartości scalane klucz po kluczu. Notatka — tylko przez autora; dla kogokolwiek innego `403` `PROJECT_NOTE_NOT_AUTHOR`; wiadomość — nigdy, `409` `PROJECT_MESSAGE_IMMUTABLE`. `DELETE` zachowuje wiersz, oznaczony. |

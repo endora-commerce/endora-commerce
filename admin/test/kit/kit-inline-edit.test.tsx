@@ -123,10 +123,10 @@ describe('InlineEdit — one fact edited where it is shown', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit City' }));
     const field = screen.getByRole('textbox', { name: 'City' });
     await userEvent.type(field, 'x{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('That city is not served.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('That city is not served.'));
     expect(field).toHaveValue('Warsawx');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(EN.core!['common.inlineEdit.error']!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(EN.core!['common.inlineEdit.error']!));
   });
 
   it('holds the control and marks Save busy while the request is in flight', async () => {

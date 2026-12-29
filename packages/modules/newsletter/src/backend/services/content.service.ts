@@ -5,10 +5,13 @@ import {
 } from '@endora-commerce/email-components/render/block-renderers';
 import { renderEmailHtml } from '@endora-commerce/email-components/render/render-email-html';
 import { renderEmailText } from '@endora-commerce/email-components/render/render-email-text';
-import { isPolishLocale } from '@endora-commerce/email-components/render/order-labels';
 import { resolveCatalogLinks, type EmailCatalogLinkResolver } from '@endora-commerce/email-components/tree/catalog-links';
 import { renderDirectives } from '@endora-commerce/email-components/directives/directive-engine';
-import { DEFAULT_FOOTER_TEXT } from '@endora-commerce/email-components/defaults/layout-texts';
+import {
+  newsletterLayoutTexts,
+  renderWithUnsubscribeLink,
+} from '@endora-commerce/email-components/defaults/newsletter-footer';
+import type { PuckDataTree } from '@endora-commerce/email-components/schema/envelope';
 import { memoisedCatalogLinks } from './catalog-links-memo.js';
 
 /**
@@ -113,28 +116,6 @@ export async function withEmailBranding(
   };
 }
 
-/** Content of the e-mail, so in the e-mail's language and not in a bundle. */
-const FOOTER_REASON = {
-  en: 'You receive this e-mail because this address is subscribed to our newsletter.',
-  pl: 'Otrzymujesz tę wiadomość, bo zapisano ten adres do naszego newslettera.',
-};
-
-/**
- * `content` with a line that says why the e-mail arrives and holds the
- * unsubscribe link, for a composition whose author left the link out (FR-029).
- */
-function withUnsubscribeLine(content: ContentTree): ContentTree {
-  const text = DEFAULT_FOOTER_TEXT;
-  const nodes = Array.isArray(content['content']) ? (content['content'] as unknown[]) : [];
-  return {
-    ...content,
-    content: [
-      ...nodes,
-      { type: 'transactional_emails.EmailFooterLegal', props: { id: 'newsletter-unsubscribe', text, align: 'center' } },
-    ],
-  };
-}
-
 /**
  * Pure render: tree → email-safe HTML + plain-text, then resolve `{{var}}` /
  * `{{if}}` / `{{for}}` directives against the recipient context. HTML values
@@ -155,23 +136,18 @@ export function renderNewsletterEmail(
   const contributed = emailBlockRendering(rendering.blockRenderers?.(), rendering.onBlockFailure);
   const accent = input.accentColor !== undefined ? { accentColor: input.accentColor } : {};
   const language = input.language !== undefined ? { language: input.language } : {};
-  const layoutTexts = { footerReason: FOOTER_REASON[isPolishLocale(input.language) ? 'pl' : 'en'] };
+  const layoutTexts = newsletterLayoutTexts(input.language);
   const options = { embeds, ...accent, ...language, ...contributed, layoutTexts };
-  const html = (content: ContentTree): string =>
+  const html = (content: PuckDataTree): string =>
     renderDirectives(renderEmailHtml(content, options), directiveCtx, { escape: true });
-  const text = (content: ContentTree): string => renderDirectives(renderEmailText(content, options), directiveCtx);
-  // Looked for in the finished part, not in the tree: a link inside an `{{if}}` that did not hold,
-  // or in an embedded block that is gone, reaches nobody.
-  const withLink = (render: (content: ContentTree) => string, link: string): string => {
-    const out = render(input.content);
-    return out.includes(link) ? out : render(withUnsubscribeLine(input.content));
-  };
+  const text = (content: PuckDataTree): string => renderDirectives(renderEmailText(content, options), directiveCtx);
+  const content = input.content as unknown as PuckDataTree;
   const url = input.context.unsubscribeUrl;
 
   return {
     subject: renderDirectives(input.subject, directiveCtx),
-    html: withLink(html, renderDirectives('{{var url}}', { url }, { escape: true })),
-    text: withLink(text, url),
+    html: renderWithUnsubscribeLink(content, url, html, { escape: true }),
+    text: renderWithUnsubscribeLink(content, url, text),
   };
 }
 

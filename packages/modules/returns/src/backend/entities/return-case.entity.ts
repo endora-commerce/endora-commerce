@@ -65,6 +65,18 @@ export class ReturnCase {
     | 'debitNoteId'
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
+    | 'withdrawalReceivedNote'
+    | 'withdrawnBeforeCompletion'
+    | 'withdrawalMarkedAt'
+    | 'withdrawalMarkReason'
+    | 'withdrawalMarkedByAdminUserId'
+    | 'reimbursementDueAt'
+    | 'reimbursementNotifiedState'
+    | 'goodsReceivedAt'
+    | 'returnProofAt'
+    | 'reimbursementExcludedAt'
+    | 'reimbursementExcludedReason'
+    | 'reimbursementExcludedByAdminUserId'
     | 'alternativeConsentResolution'
     | 'alternativeConsentAt'
     | 'alternativeConsentNote'
@@ -231,8 +243,8 @@ export class ReturnCase {
   /**
    * Issue #905 (design §2) — a consumer's withdrawal from a distance contract:
    * a `return` by a personal Organization, filed while the withdrawal function
-   * was available. Set when the case is filed and never changed. `null` = filed
-   * before the classification existed, read as `false`.
+   * was available. Set when the case is filed; an operator can mark any other
+   * return as one (`withdrawalMarkedAt`, issue #3722). `null` = filed before the classification existed, read as `false`.
    */
   @Property({ type: 'boolean', nullable: true })
   consumerWithdrawal?: boolean | null;
@@ -267,10 +279,67 @@ export class ReturnCase {
 
   /**
    * When the trader received the consumer's withdrawal (design D2): the moment
-   * the case was filed, on a consumer withdrawal; `null` on any other case.
+   * the case was filed, or an earlier one an operator set, on a consumer
+   * withdrawal; the start of the day an operator stated, on a marked one, until
+   * the customer's data is erased. `null` on any other case.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalReceivedAt?: Date | null;
+
+  /** How it is known that the withdrawal came before the case was filed. */
+  @Property({ type: 'text', nullable: true })
+  withdrawalReceivedNote?: string | null;
+
+  /**
+   * The last instant to reimburse the withdrawal, counted from
+   * `withdrawalReceivedAt` (`domain/reimbursement-deadline.ts`).
+   */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementDueAt?: Date | null;
+
+  /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
+  @Property({ type: 'string', length: 16, nullable: true })
+  reimbursementNotifiedState?: string | null;
+
+  /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
+  @Property({ type: 'datetime', nullable: true })
+  goodsReceivedAt?: Date | null;
+
+  /** When the first inbound shipment with a tracking reference was recorded: the proof that the goods were sent back. */
+  @Property({ type: 'datetime', nullable: true })
+  returnProofAt?: Date | null;
+
+  /**
+   * A consumer withdrawal filed before the order entered its completing status
+   * (issue #905). The goods may never have left the shop, so the deadline to
+   * reimburse does not wait for them. Fixed at filing.
+   */
+  @Property({ type: 'boolean', default: false })
+  withdrawnBeforeCompletion: boolean = false;
+
+  /**
+   * Issue #3722 — an operator marked the return as a consumer's withdrawal,
+   * whose statement reached the shop outside the storefront. Set exactly on
+   * such a case; the reason goes with the customer's personal data.
+   */
+  @Property({ type: 'datetime', nullable: true })
+  withdrawalMarkedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  withdrawalMarkReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  withdrawalMarkedByAdminUserId?: string | null;
+
+  /** An operator took the case out of the deadline; the three are set and cleared together. */
+  @Property({ type: 'datetime', nullable: true })
+  reimbursementExcludedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  reimbursementExcludedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  reimbursementExcludedByAdminUserId?: string | null;
 
   /**
    * The consumer's consent to settle the withdrawal otherwise than by a refund

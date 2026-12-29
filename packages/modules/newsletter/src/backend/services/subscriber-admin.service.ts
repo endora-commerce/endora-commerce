@@ -4,6 +4,7 @@ import {
   ERROR_CODES,
   NEWSLETTER_SUBSCRIBER_CSV_COLUMNS,
   csvCell,
+  csvDownload,
   escapeLikePattern,
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
@@ -201,7 +202,7 @@ export class NewsletterSubscriberAdminService {
           .join(','),
       );
     }
-    return `${lines.join('\n')}\n`;
+    return csvDownload(`${lines.join('\n')}\n`);
   }
 
   private toSummary(s: NewsletterSubscriber, tags: string[]): SubscriberSummary {

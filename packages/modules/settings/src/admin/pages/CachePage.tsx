@@ -15,7 +15,7 @@ import {
   Skeleton,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { reloadBundles, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { reloadBundles, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { settingsClient } from '../api/settings-client.js';
 import { SettingsSectionTabs } from '../components/SettingsSectionTabs.js';
 
@@ -36,6 +36,7 @@ import { SettingsSectionTabs } from '../components/SettingsSectionTabs.js';
  */
 export function CachePage(): ReactNode {
   const t = useTranslation('settings');
+  const { tPlural } = useTranslationContext();
   const [namespaces, setNamespaces] = useState<CacheNamespaceDto[]>([]);
   const [cacheEnabled, setCacheEnabled] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -141,7 +142,7 @@ export function CachePage(): ReactNode {
     clearStatus.clear();
     try {
       const res = await settingsClient.clearCache({ namespaces: which });
-      clearStatus.show(t('cache.cleared', { count: res.data.totalDeletedKeys }));
+      clearStatus.show(tPlural('settings', 'cache.cleared', res.data.totalDeletedKeys));
       setSelected(new Set());
     } catch (err) {
       // The selection stays, so a retry is one click.

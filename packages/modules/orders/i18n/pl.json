@@ -45,6 +45,8 @@
   "errors.ORDER_CART_APPROVAL_REQUIRED.cart_approval_not_submitted": "Twoja rola wymaga akceptacji tego koszyka przed zamówieniem. Najpierw wyślij go do akceptacji; koszyk zmieniony po akceptacji trzeba wysłać ponownie.",
   "errors.ORDER_CART_APPROVAL_REQUIRED.cart_approval_pending": "Ten koszyk czeka na akceptację osoby zatwierdzającej w Twojej organizacji. Zamówienie złożysz, gdy koszyk zostanie zaakceptowany.",
   "errors.ORDER_CART_APPROVAL_REQUIRED.cart_approval_rejected": "Ten koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji, więc nie można go zamówić.",
+  "errors.ORDER_COUPON_REMOVED": "Kupon {couponCode} już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone. Kosztuje teraz {total} {currency}. Możesz je złożyć ponownie w tej cenie.",
+  "errors.ORDER_TOTAL_INCREASED": "Zamówienie kosztuje teraz {total} {currency}, a pokazana kwota to {expectedTotal} {expectedCurrency}, więc nie zostało złożone. Możesz je złożyć ponownie w nowej cenie.",
   "errors.ORDER_SAVED_VIEW_NAME_TAKEN": "Masz już zapisany widok o tej nazwie na liście zamówień. Wybierz inną nazwę.",
   "errors.ORDER_DELIVERY_METHOD_UNAVAILABLE": "Wybrana metoda dostawy nie jest dostępna dla tego zamówienia. Wybierz inną metodę dostawy.",
   "errors.ORDER_DELIVERY_METHOD_UNAVAILABLE.delivery_method_not_allowed_for_organization": "Wybrana metoda dostawy nie jest dostępna dla tej organizacji. Wybierz inną metodę dostawy.",

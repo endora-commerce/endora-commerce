@@ -6,6 +6,7 @@ import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18
 import { branchSearchAnswer, chooseBranchAndContact, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { ORGANIZATION_CHANNEL_ID, organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * The create-quote-request screen opened from another screen (feature 143,
@@ -81,10 +82,10 @@ beforeEach(() => {
     if (path.startsWith('/api/v1/admin/catalog/products')) return Promise.resolve({ data: [PRODUCT] });
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1' } },
     ),
   );

@@ -57,6 +57,8 @@ const PROBES = [
   { module: 'product_feeds', file: 'services/feed-run-reaper.service.ts', method: 'hasClaimedRuns' },
   // Issue #439 — and the early runs the same tick starts.
   { module: 'product_feeds', file: 'services/early-run.service.ts', method: 'hasDueFeeds' },
+  // Issue #3020 — the proofs of e-mail consents past their retention.
+  { module: 'customer_accounts', file: 'services/consent-proof-service.ts', method: 'hasDue' },
   { module: 'price_lists', file: 'services/price-list-status-worker.ts', method: 'hasDueTransitions' },
   { module: 'quote_requests', file: 'services/rfq-expiry-worker.ts', method: 'hasExpirable' },
   // `specs/179-rfq-and-customer-notifications/` R-8 — the notification delivery worker's tick.
@@ -96,6 +98,9 @@ const PROBES = [
   { module: 'carts', file: 'services/cart-abandonment-worker.ts', method: 'hasSweepWork' },
   // Issue #2903 — the automatic invoices that wait for a return to be settled.
   { module: 'invoices', file: 'services/deferred-invoices.ts', method: 'hasWaiting' },
+  // Issue #905 — the refund deadlines of consumers who withdrew, and the bell about them.
+  { module: 'returns', file: 'services/reimbursement-deadlines.ts', method: 'hasUncounted' },
+  { module: 'returns', file: 'services/reimbursement-bell.ts', method: 'hasDue' },
   // Issue #905 — the withdrawals whose acknowledgement has not gone out.
   { module: 'returns', file: 'services/withdrawal-acknowledgement-service.ts', method: 'hasUnsent' },
   { module: 'returns', file: 'services/return-refund-account-service.ts', method: 'hasExpired' },

@@ -10,6 +10,22 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { RefundStatementErasure } from './refund-statement-erasure.js';
 
+/** What the erasure of an account clears on its cases, as its audit entry names it. */
+export const ERASED_FIELDS = [
+  'contact',
+  'returnAddress',
+  'deductionReason',
+  'consumerName',
+  'confirmationEmail',
+  'refundAccountNumber',
+  'refundMethodConsentNote',
+  'withdrawalReceivedNote',
+  'withdrawalMarkReason',
+  'withdrawalReceivedAt',
+  'reimbursementExcludedReason',
+  'alternativeConsentNote',
+] as const;
+
 /**
  * Erasing a customer's personal data from their return cases
  * (`specs/180-off-platform-complaints/` FR-B43, D-8, research R-15).
@@ -152,6 +168,8 @@ export class ReturnErasureService {
   }
 
   private async filers(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the personal data in the returns of those that were anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(ReturnCase, 'c')
@@ -223,12 +241,18 @@ export function eraseReturnPersonalDataCommand(
           {
             contact: null,
             returnAddress: null,
-            // Issue #905 — when and how the consumer consented stays; the account and the operator's words go.
+            personalDataErasedAt: at,
+            // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
             refundAccountNumber: null,
             refundMethodConsentNote: null,
-            personalDataErasedAt: at,
+            withdrawalReceivedNote: null,
+            withdrawalMarkReason: null,
+            reimbursementExcludedReason: null,
+            alternativeConsentNote: null,
           },
         );
+        // Issue #3722 — the day an operator stated goes with the reason. The due date stays: the refund is still owed.
+        await em.nativeUpdate(ReturnCase, { id: { $in: caseIds }, withdrawalMarkedAt: { $ne: null } }, { withdrawalReceivedAt: null });
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
         // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
@@ -243,7 +267,7 @@ export function eraseReturnPersonalDataCommand(
       return {
         result: caseIds.length,
         before: null,
-        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote'] },
+        after: { caseCount: caseIds.length, attachmentCount: fileIds.length, fields: [...ERASED_FIELDS] },
       };
     },
   };

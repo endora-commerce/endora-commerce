@@ -19,6 +19,9 @@ import {
   returnTransitionsSetSchema,
   closedCaseRefundStatementRequestSchema,
   refundPayoutRequestSchema,
+  markConsumerWithdrawalRequestSchema,
+  reimbursementExclusionRequestSchema,
+  withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
   setDeliveryRefusedRequestSchema,
   updateReturnSavedViewRequestSchema,
@@ -36,6 +39,8 @@ import type { ReturnCommentService } from './services/return-comment-service.js'
 import type { ClosedCaseRefundService } from './services/closed-case-refund-service.js';
 import type { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
 import type { ReturnSettlementService } from './services/return-settlement-service.js';
+import type { ConsumerWithdrawalMarkService } from './services/consumer-withdrawal-mark-service.js';
+import type { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import type { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import type { ReturnConsentService } from './services/return-consent-service.js';
 import type { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
@@ -68,6 +73,8 @@ export interface ReturnsAdminRoutesDeps {
   /** Issue #3419 — the unconfirmed refund of a case that has ended. */
   closedCaseRefundService: ClosedCaseRefundService;
   refundPayoutService: ReturnRefundPayoutService;
+  reimbursementService: ReturnReimbursementService;
+  withdrawalMarkService: ConsumerWithdrawalMarkService;
   consentService: ReturnConsentService;
   refundAccountService: ReturnRefundAccountService;
   /** Issue #2787 — the refused-parcel mark, Command `return_case.delivery_refused.set`. */
@@ -511,6 +518,44 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write') },
     async (request) => {
       await consentService.revoke(request.params.id);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- The deadline to reimburse a consumer's withdrawal (issue #905, design D2)
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-received-at',
+    { preHandler: requireAdmin('returns:write'), schema: { body: withdrawalReceivedAtRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setReceivedAt(request.params.id, withdrawalReceivedAtRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/reimbursement-exclusion',
+    { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  // --- A return marked as a consumer's withdrawal (issue #3722)
+  const WITHDRAWAL_MARK = '/api/v1/admin/returns/:id/consumer-withdrawal-mark';
+  app.put<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write'), schema: { body: markConsumerWithdrawalRequestSchema } },
+    async (request) => {
+      await deps.withdrawalMarkService.mark(request.params.id, markConsumerWithdrawalRequestSchema.parse(request.body));
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+  app.delete<{ Params: { id: string } }>(
+    WITHDRAWAL_MARK,
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => {
+      await deps.withdrawalMarkService.unmark(request.params.id);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

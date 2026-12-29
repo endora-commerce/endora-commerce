@@ -14,7 +14,7 @@ scaffolded with `pnpm --filter backend run migration:new`, and has no number her
 | `id` | uuid PK | |
 | `form_id` | text not null | e.g. `organization.edit` |
 | `field_key` | text not null | a core key, a family member (`attributeValues.color`) or a slot `<moduleId>.<key>` |
-| `labels`, `helps`, `placeholders` | jsonb null | `{ "en": "…", "pl": "…" }`: every supported admin language, each at most 200 characters (`helps` at most 280) |
+| `labels`, `helps`, `placeholders` | jsonb null | `{ "en": "…", "de": "…" }`: `en` and any other translation language (issue #2599), each at most 200 characters (`helps` at most 280) |
 | `section`, `before`, `after` | text null | `position`; at most one of `before` and `after` |
 | `hidden`, `read_only` | boolean not null default false | |
 | `version` | bigint not null | optimistic concurrency. Drawn from the sequence `custom_field_form_layout_version_seq` on every write, so a value is **never reused**, not even by a row that was deleted and created again on the same (`form_id`, `field_key`) (D-300.43). No row reads as version `0` |

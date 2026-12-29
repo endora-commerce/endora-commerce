@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
-import type { AuditRedactionPort } from '@endora-commerce/platform/kernel';
+import type { AuditPort, AuditRedactionPort } from '@endora-commerce/platform/kernel';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
@@ -26,7 +26,9 @@ import type {
   CustomerAccountPreferencePort,
   CustomerAccountReadPort,
   CustomerAuthPort,
+  CustomerAccountValueChangeReadPort,
   CustomerGroupReadPort,
+  PermissionReadPort,
   CustomerPasswordResetPort,
   DefaultPreferencePort,
   EmailDefaultsRegistryPort,
@@ -117,6 +119,8 @@ export interface CustomersCradle {
   readonly emFactory: () => EntityManager;
   /** Platform-owned, beside the writer (issue #844); the retention sweep's. */
   readonly auditRedactionService: AuditRedactionPort;
+  /** The kernel's audit port: the customer's change history (issue #3627). */
+  readonly auditLogService: AuditPort;
   readonly settingsReadPort: SettingsReadPort;
   readonly salesChannelResolutionPort: SalesChannelResolutionPort;
   readonly requireAdmin: RequireAdminFactory;
@@ -283,7 +287,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     customers: ctx
       .asFunction(
-        ({ emFactory, auditRedactionService }: CustomersCradle) =>
+        ({ emFactory, auditRedactionService, auditLogService }: CustomersCradle) =>
           customersModule({
             emFactory,
             auditRedactionService,
@@ -368,6 +372,15 @@ export function registerModule(ctx: ModuleContext): void {
             // (`specs/157-custom-fields-list-filters/`).
             customFieldListFilter: lazyPort<CustomFieldListFilterPort>(ctx, 'customFieldListFilterPort'),
             rfqService: lazyPort<RfqCustomerPort>(ctx, 'rfqService'),
+            // Issue #3627 — the customer's change history: the platform's audit log for what
+            // happened, `customer_accounts`' value store for the values.
+            history: {
+              auditLog: auditLogService,
+              adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+              permissions: lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+              valueChanges: lazyPort<CustomerAccountValueChangeReadPort>(ctx, 'customerAccountValueChangeReadPort'),
+              customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
+            },
             communicationConsentPort: lazyPort<CommunicationConsentPort>(ctx, 'communicationConsentPort'),
             // Issue #108 — `organizations`' scope, not a private copy of its
             // wiring. The copy this replaces omitted the optional subtree deps,

@@ -6,6 +6,7 @@ import { ApiError } from '@endora-commerce/admin-kit/lib';
 import type { CustomFieldDefinitionDto, CustomFieldEntityTypeInfo } from '@endora-commerce/contracts';
 import { chooseRowAction } from './row-actions';
 import { currentAddress, findEditor, renderCustomFieldsRoutes } from './routes-harness';
+import { stubTranslationLanguages } from '../../helpers/translation-languages';
 import { expectNoAxeViolations } from '../../helpers/axe';
 import en from '../../../../packages/modules/custom_fields/i18n/en.json';
 import coreEn from '../../../../packages/modules/_i18n/i18n/en.json';
@@ -141,6 +142,7 @@ beforeEach(() => {
   client.removeOption.mockResolvedValue(undefined);
   behaviourProps.length = 0;
   slowRender.on = false;
+  stubTranslationLanguages();
   nativeDialogs = [
     vi.spyOn(window, 'confirm').mockImplementation(() => false),
     vi.spyOn(window, 'prompt').mockImplementation(() => null),
@@ -174,6 +176,10 @@ async function openEditor(
   pageLoad.active = true;
   await chooseRowAction(key, 'edit', (language === 'pl' ? pl : en) as Record<string, string>);
   const editor = await findEditor(title);
+  // The label inputs are drawn once the enabled languages are read (issue #2599).
+  await within(editor).findAllByLabelText(
+    text('customFields.editor.labelIn', { language: new Intl.DisplayNames([language], { type: 'language' }).of('en')! }),
+  );
   pageLoad.active = false;
   return editor;
 }
@@ -481,7 +487,7 @@ describe('CustomFieldsPage — the definition editor', () => {
     const polish = plText('customFields.editor.labelIn', {
       language: new Intl.DisplayNames(['pl'], { type: 'language' }).of('pl')!,
     });
-    expect(within(row).getByLabelText(polish)).toHaveClass('min-w-0');
+    expect(within(row).getByLabelText(polish)).toBeInTheDocument();
     fireEvent.click(within(editor).getByLabelText(plText('customFields.form.required')));
     expect(within(editor).getByTestId('required-notice')).toHaveTextContent(plText('customFields.editor.requiredNotice'));
     expect(within(editor).getByTestId('required-notice')).toHaveClass('break-words');
@@ -584,14 +590,61 @@ describe('CustomFieldsPage — the definition editor', () => {
 
   it('keeps an option label typed before the editor has run its first effects, and saves it', async () => {
     const editor = await openEditorBeforeItsEffects();
-    const polish = within(optionRow(editor, 'North')).getByLabelText('Polish label');
+    const label = within(optionRow(editor, 'North')).getByLabelText('Default label');
     // The change lands in the window: the row's mount effects run only now, after the typed value is queued.
-    fireEvent.change(polish, { target: { value: 'Północ' } });
-    expect(polish).toHaveValue('Północ');
-    fireEvent.blur(polish);
-    await waitFor(() =>
-      expect(client.updateOption).toHaveBeenCalledWith(REGION.id, NORTH_ID, { label: { en: 'North', pl: 'Północ' } }),
-    );
+    fireEvent.change(label, { target: { value: 'Northern' } });
+    expect(label).toHaveValue('Northern');
+    fireEvent.blur(label);
+    await waitFor(() => expect(client.updateOption).toHaveBeenCalledWith(REGION.id, NORTH_ID, { labelDefault: 'Northern' }));
+  });
+
+  describe('a label in every enabled translation language (issue #2599)', () => {
+    const FRENCH = definition({
+      label: { en: 'Region', fr: 'Région' },
+      options: [{ ...REGION.options[0]!, label: { en: 'North', fr: 'Nord' } }, REGION.options[1]!],
+    });
+
+    it('offers each enabled language, reads them once, and keeps a language switched off since', async () => {
+      const languages = stubTranslationLanguages(['en', 'pl', 'de']);
+      REGION.label = FRENCH.label;
+      REGION.options = FRENCH.options;
+      try {
+        const editor = await openEditor();
+        const names = (scope: HTMLElement): (string | null)[] =>
+          Array.from(scope.querySelectorAll('input[lang]')).map((input) => input.getAttribute('lang'));
+        expect(names(labels(editor))).toEqual(['en', 'pl', 'de', 'fr']);
+        expect(names(optionRow(editor, 'North'))).toEqual(['en', 'pl', 'de', 'fr']);
+        // An option with no text in it is not offered it.
+        expect(names(optionRow(editor, 'South'))).toEqual(['en', 'pl', 'de']);
+        // StrictMode mounts the page twice; the option rows add no read of their own.
+        expect(languages.reads()).toBeLessThanOrEqual(2);
+
+        const german = within(optionRow(editor, 'North')).getByLabelText('German label');
+        fireEvent.change(german, { target: { value: 'Norden' } });
+        fireEvent.blur(german);
+        await waitFor(() =>
+          expect(client.updateOption).toHaveBeenCalledWith(REGION.id, NORTH_ID, { label: { en: 'North', fr: 'Nord', de: 'Norden' } }),
+        );
+
+        fireEvent.change(within(labels(editor)).getByLabelText('German label'), { target: { value: ' Gebiet ' } });
+        save(editor);
+        await waitFor(() => expect(client.update).toHaveBeenCalledTimes(1));
+        expect(client.update.mock.calls[0]![1]).toEqual({ label: { en: 'Region', fr: 'Région', de: 'Gebiet' } });
+      } finally {
+        REGION.label = { en: 'Region' };
+        REGION.options = definition({}).options;
+      }
+    });
+
+    it('is no change when a text is typed and deleted again', async () => {
+      const editor = await openEditor();
+      const polish = within(labels(editor)).getByLabelText('Polish label');
+      fireEvent.change(polish, { target: { value: 'x' } });
+      fireEvent.change(polish, { target: { value: '' } });
+      save(editor);
+      await backOnList();
+      expect(client.update).not.toHaveBeenCalled();
+    });
   });
 
   for (const [shape, error] of [

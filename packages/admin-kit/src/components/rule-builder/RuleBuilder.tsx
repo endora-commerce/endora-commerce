@@ -8,7 +8,7 @@ import {
   type EditorSectionHeading,
 } from '../../ui/editor-section.js';
 import { Input } from '../../ui/input.js';
-import { MultiSelect } from '../../ui/multi-select.js';
+import { MultiSelect, type MultiSelectSearchState } from '../../ui/multi-select.js';
 import { Select } from '../../ui/select.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import type { PromotionRule } from '@endora-commerce/contracts';
@@ -101,6 +101,8 @@ export interface RuleBuilderLabels {
   valuesSearchPlaceholder?: string;
   /** Placeholder of the free-text value input, for a field with no option set. */
   valuesInputPlaceholder?: string;
+  /** What a stored value that is not among the field's options is called. */
+  valuesUnlisted?: string;
   /** Accessible name of a condition's field select. */
   fieldLabel?: string;
   /** Accessible name of a condition's operator select. */
@@ -150,6 +152,7 @@ const DEFAULT_LABEL_KEYS: Readonly<Record<keyof RuleBuilderLabels, string>> = {
   valuesLabel: 'ruleBuilder.values.label',
   valuesSearchPlaceholder: 'ruleBuilder.values.search',
   valuesInputPlaceholder: 'ruleBuilder.values.input',
+  valuesUnlisted: 'ruleBuilder.values.unlisted',
   fieldLabel: 'ruleBuilder.field.label',
   operatorLabel: 'ruleBuilder.operator.label',
   addCondition: 'ruleBuilder.add.condition',
@@ -216,6 +219,13 @@ function textToValues(text: string, numeric: boolean): Array<string | number> {
 /** Option lists for fields that should render a value picker, keyed by field key. */
 export type RuleFieldOptions = Partial<Record<string, Array<{ value: string; label: string }>>>;
 
+/**
+ * Fields whose option list is longer than what `fieldOptions` holds, keyed by field key: `onSearch`
+ * gets what the reader types, and the options it finds come back through `fieldOptions`. `state`
+ * says where that search stands.
+ */
+export type RuleFieldSearches = Partial<Record<string, { onSearch: (query: string) => void; state: MultiSelectSearchState }>>;
+
 export interface RuleBuilderProps<T extends StructuralRule = PromotionRule> {
   value: T;
   onChange: (next: T) => void;
@@ -223,6 +233,7 @@ export interface RuleBuilderProps<T extends StructuralRule = PromotionRule> {
   builtinFields?: RuleBuilderBuiltinField[];
   attributeFields?: RuleAttributeField[];
   fieldOptions?: RuleFieldOptions;
+  fieldSearches?: RuleFieldSearches;
   labels?: RuleBuilderLabels;
   disabled?: boolean;
   /**
@@ -244,6 +255,7 @@ export function RuleBuilder<T extends StructuralRule = PromotionRule>({
   builtinFields = BUILTIN_FIELDS,
   attributeFields = [],
   fieldOptions = {},
+  fieldSearches = {},
   labels,
   disabled = false,
   chrome,
@@ -270,6 +282,7 @@ export function RuleBuilder<T extends StructuralRule = PromotionRule>({
         builtinFields={builtinFields}
         attributeFields={attributeFields}
         fieldOptions={fieldOptions}
+        fieldSearches={fieldSearches}
         labels={copy}
         disabled={disabled}
         depth={0}
@@ -292,6 +305,7 @@ function RuleNode({
   builtinFields,
   attributeFields,
   fieldOptions,
+  fieldSearches,
   labels,
   disabled,
   depth,
@@ -301,6 +315,7 @@ function RuleNode({
   builtinFields: RuleBuilderBuiltinField[];
   attributeFields: RuleAttributeField[];
   fieldOptions: RuleFieldOptions;
+  fieldSearches: RuleFieldSearches;
   labels: Required<RuleBuilderLabels>;
   disabled: boolean;
   depth: number;
@@ -336,6 +351,7 @@ function RuleNode({
           builtinFields={builtinFields}
           attributeFields={attributeFields}
           fieldOptions={fieldOptions}
+          fieldSearches={fieldSearches}
           labels={labels}
           disabled={disabled}
           onRemove={() => onChange({ kind: 'all' })}
@@ -398,6 +414,7 @@ function RuleNode({
                 builtinFields={builtinFields}
                 attributeFields={attributeFields}
                 fieldOptions={fieldOptions}
+                fieldSearches={fieldSearches}
                 labels={labels}
                 disabled={disabled}
                 depth={depth + 1}
@@ -461,6 +478,7 @@ function ConditionRow({
   builtinFields,
   attributeFields,
   fieldOptions,
+  fieldSearches,
   labels,
   disabled,
   onRemove,
@@ -470,13 +488,16 @@ function ConditionRow({
   builtinFields: RuleBuilderBuiltinField[];
   attributeFields: RuleAttributeField[];
   fieldOptions: RuleFieldOptions;
+  fieldSearches: RuleFieldSearches;
   labels: Required<RuleBuilderLabels>;
   disabled: boolean;
   onRemove: () => void;
 }): ReactNode {
+  const t = useTranslation('core');
   const numeric = isNumericField(condition.field, builtinFields);
   const ops = opsForField(condition.field, builtinFields);
   const options = condition.field.kind === 'builtin' ? fieldOptions[condition.field.key] : undefined;
+  const search = condition.field.kind === 'builtin' ? fieldSearches[condition.field.key] : undefined;
 
   const onFieldChange = (selected: string): void => {
     const field: StructuralRuleField = selected.startsWith('attribute:')
@@ -544,6 +565,10 @@ function ConditionRow({
           // Worth it wherever the set can be long; harmless when it is short.
           searchable
           searchPlaceholder={labels.valuesSearchPlaceholder}
+          // A stored value the reader's list does not hold stays in the condition.
+          unlistedLabel={labels.valuesUnlisted}
+          selectedSummary={(count) => t('ruleBuilder.values.selected', { count })}
+          {...(search ? { onSearchChange: search.onSearch, searchState: search.state } : {})}
         />
       ) : (
         <Input

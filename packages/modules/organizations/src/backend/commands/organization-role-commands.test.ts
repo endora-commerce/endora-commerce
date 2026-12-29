@@ -79,6 +79,7 @@ class MemoryRoleStore implements OrganizationRoleStore {
       id: randomUUID(),
       name: null,
       nameNormalized: null,
+      nameCollisionKept: false,
       description: null,
       permissions: [],
       memberDefaultsOffered: [],
@@ -402,6 +403,146 @@ describe('organization_role.update', () => {
       run(makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: role.id, expectedVersion: 1, permissions: ['nope.nope'] })),
     );
     expect(error).toMatchObject({ statusCode: 422, code: ERROR_CODES.ORGANIZATION_PERMISSION_UNKNOWN });
+  });
+});
+
+/**
+ * Issue #2733 — names are compared in their canonical form (`canonicalRoleName`). Roles that
+ * already collide in it are kept: the upgrade flags every one but the oldest of a group
+ * (`nameCollisionKept`), a save that keeps the name keeps the flag, and only a create or a real
+ * rename is checked — against every custom role, flagged ones included.
+ */
+describe('role names in their canonical form (issue #2733)', () => {
+  it('stores the canonical form for comparison and the name as typed, trimmed', async () => {
+    const { deps, run } = setup();
+    const outcome = await run(
+      makeCreateOrganizationRoleCommand(deps, { organizationId: ORG, name: '  Sales\u3000 \uFF34eam\u200B ', permissions: [] }),
+    );
+    expect(outcome.result).toMatchObject({
+      name: 'Sales\u3000 \uFF34eam\u200B',
+      nameNormalized: 'sales team',
+      nameCollisionKept: false,
+    });
+  });
+
+  it('refuses a look-alike of another custom role or of a predefined label', async () => {
+    const { deps, run, store } = setup();
+    store.seed({ organizationId: ORG, kind: 'custom', name: 'Sales Team', nameNormalized: 'sales team' });
+    for (const name of [
+      '\uFF33\uFF41\uFF4C\uFF45\uFF53 Team',
+      'Sales    Team',
+      'Sales\u00A0Team',
+      'Sa\u200Bles Team',
+      '\uFEFFSales Team\u200E',
+      '\uFF2D\uFF45\uFF4D\uFF42\uFF45\uFF52',
+      'Mem\u00ADber',
+      'Admini\uFB06rator',
+      'CZ\u0141ONEK\u2060',
+    ]) {
+      const error = await refusal(run(makeCreateOrganizationRoleCommand(deps, { organizationId: ORG, name, permissions: [] })));
+      expect(error, JSON.stringify(name)).toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
+    }
+  });
+
+  it('accepts a name that only differs by ß against ss, or by a letter of another script', async () => {
+    const { deps, run, store } = setup();
+    store.seed({ organizationId: ORG, kind: 'custom', name: 'Strasse', nameNormalized: 'strasse' });
+    for (const name of ['Stra\u00DFe', '\u0410dministrator']) {
+      await expect(run(makeCreateOrganizationRoleCommand(deps, { organizationId: ORG, name, permissions: [] }))).resolves.toBeTruthy();
+    }
+  });
+
+  it('refuses a name that is empty once invisible characters are removed, as an empty name is', async () => {
+    const { deps, run, store } = setup();
+    const error = await refusal(
+      run(makeCreateOrganizationRoleCommand(deps, { organizationId: ORG, name: '\u200B\u2060\uFEFF', permissions: [] })),
+    );
+    expect(error).toMatchObject({ statusCode: 400, code: ERROR_CODES.VALIDATION_FAILED });
+    const role = store.seed({ organizationId: ORG, kind: 'custom', name: 'Buyers', nameNormalized: 'buyers' });
+    const renamed = await refusal(
+      run(makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: role.id, expectedVersion: 1, name: '\u00AD' })),
+    );
+    expect(renamed).toMatchObject({ statusCode: 400, code: ERROR_CODES.VALIDATION_FAILED });
+  });
+
+  it('refuses a third role taking a name two kept roles share, the flagged one included', async () => {
+    const { deps, run, store } = setup();
+    store.seed({ organizationId: OTHER_ORG, kind: 'custom', name: '\uFF22uyer', nameNormalized: 'buyer', nameCollisionKept: true });
+    const error = await refusal(
+      run(makeCreateOrganizationRoleCommand(deps, { organizationId: OTHER_ORG, name: 'buyer', permissions: [] })),
+    );
+    expect(error).toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
+  });
+
+  it('keeps two existing roles that collide: a save that keeps the name passes and keeps the flag', async () => {
+    const { deps, run, store } = setup();
+    const oldest = store.seed({ organizationId: ORG, kind: 'custom', name: 'Buyer', nameNormalized: 'buyer' });
+    const kept = store.seed({
+      organizationId: ORG,
+      kind: 'custom',
+      name: '\uFF22uyer',
+      nameNormalized: 'buyer',
+      nameCollisionKept: true,
+    });
+    const sentName = await run(
+      makeUpdateOrganizationRoleCommand(deps, {
+        organizationId: ORG,
+        roleId: kept.id,
+        expectedVersion: 1,
+        name: '\uFF22uyer',
+        description: 'Full-width',
+      }),
+    );
+    expect(sentName.result).toMatchObject({ name: '\uFF22uyer', nameNormalized: 'buyer', nameCollisionKept: true, version: 2 });
+    const noName = await run(
+      makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: oldest.id, expectedVersion: 1, permissions: ['carts.create'] }),
+    );
+    expect(noName.result).toMatchObject({ name: 'Buyer', nameNormalized: 'buyer', nameCollisionKept: false, version: 2 });
+    const sentOldest = await run(
+      makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: oldest.id, expectedVersion: 2, name: 'Buyer', description: 'ASCII' }),
+    );
+    expect(sentOldest.result).toMatchObject({ name: 'Buyer', version: 3 });
+  });
+
+  it('keeps an existing role whose name collides with a predefined label when it keeps that name', async () => {
+    const { deps, run, store } = setup();
+    const role = store.seed({ organizationId: ORG, kind: 'custom', name: '\uFF2Dember', nameNormalized: 'member' });
+    const outcome = await run(
+      makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: role.id, expectedVersion: 1, name: '\uFF2Dember', description: 'x' }),
+    );
+    expect(outcome.result).toMatchObject({ name: '\uFF2Dember', description: 'x', version: 2 });
+  });
+
+  it('checks a real rename against every custom role, and clears the flag when it passes', async () => {
+    const { deps, run, store } = setup();
+    const oldest = store.seed({ organizationId: ORG, kind: 'custom', name: 'Buyer', nameNormalized: 'buyer' });
+    const kept = store.seed({
+      organizationId: ORG,
+      kind: 'custom',
+      name: '\uFF22uyer',
+      nameNormalized: 'buyer',
+      nameCollisionKept: true,
+    });
+    // Onto the canonical form the other kept role holds — refused, for either of the two.
+    for (const [role, name] of [
+      [kept, 'BUYER'],
+      [oldest, 'BUYER'],
+      [oldest, 'Bu\u200Byer'],
+    ] as const) {
+      const error = await refusal(
+        run(makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: role.id, expectedVersion: 1, name })),
+      );
+      expect(error, name).toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
+    }
+    const renamed = await run(
+      makeUpdateOrganizationRoleCommand(deps, { organizationId: ORG, roleId: kept.id, expectedVersion: 1, name: 'Wide  Buyer' }),
+    );
+    expect(renamed.result).toMatchObject({ name: 'Wide  Buyer', nameNormalized: 'wide buyer', nameCollisionKept: false, version: 2 });
+    // The name the flagged role left is the oldest role's alone now.
+    const back = await refusal(
+      run(makeCreateOrganizationRoleCommand(deps, { organizationId: ORG, name: '\uFF22uyer', permissions: [] })),
+    );
+    expect(back).toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
   });
 });
 

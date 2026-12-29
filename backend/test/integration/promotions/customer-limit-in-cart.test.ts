@@ -25,6 +25,7 @@ describe('a promotion with a usage limit and no coupon', () => {
   let h: BackendServerHandle;
   let channel: { id: string; code: string };
   let promotion: string;
+  let apiKey: string;
 
   const sql = <T = Record<string, unknown>>(query: string, params: unknown[] = []): Promise<T[]> =>
     h.em().getConnection().execute(query, params) as Promise<T[]>;
@@ -69,6 +70,14 @@ describe('a promotion with a usage limit and no coupon', () => {
       { ...chosen, customerAccountId: TEST_CUSTOMER_ID, salesChannelId: channel.id, items: [{ productId: SEED_PRODUCT_101_ID, quantity: 1 }] },
       ADMIN,
     );
+  /** An order through the order API, by a key whose service account is the same customer. */
+  const placeWithApiKey = () =>
+    h.app.inject({
+      method: 'POST',
+      url: '/api/v1/external/orders',
+      headers: { authorization: `Bearer ${apiKey}`, 'idempotency-key': randomUUID() },
+      payload: { ...chosen, lines: [{ sku: 'EXAMPLE-SIMPLE-001', quantity: 1 }] },
+    });
   const placeInOneClick = () => call('POST', '/api/v1/quick-order/one-click', { productId: SEED_PRODUCT_101_ID, quantity: 1 });
 
   async function limitTo(limit: (typeof LIMITS)[number]): Promise<void> {
@@ -107,6 +116,18 @@ describe('a promotion with a usage limit and no coupon', () => {
       },
     });
     expect(saved.statusCode, saved.body).toBeLessThan(300);
+    const key = await call(
+      'POST',
+      '/api/v1/admin/api-keys',
+      {
+        name: 'Usage limit',
+        scopes: ['orders:read', 'orders:write'],
+        binding: { organizationId: TEST_ORGANIZATION_ID, salesChannelId: channel.id, customerAccountId: TEST_CUSTOMER_ID },
+      },
+      ADMIN,
+    );
+    expect(key.statusCode, key.body).toBe(201);
+    apiKey = (key.json() as { data: { bearerToken: string } }).data.bearerToken;
   }, 60_000);
   beforeEach(async () => {
     await sql('truncate table "promotions" cascade');
@@ -136,6 +157,7 @@ describe('a promotion with a usage limit and no coupon', () => {
   it.each([
     ['by an operator', () => placeByOperator()],
     ['in one click', () => placeInOneClick()],
+    ['with an API key, counted for the service account of the key', () => placeWithApiKey()],
   ])('leaves an order placed %s once the customer has used it up', async (_how, order) => {
     await limitTo('usage_limit_per_customer');
     const first = await order();

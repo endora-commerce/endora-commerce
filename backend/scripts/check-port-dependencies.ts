@@ -1117,6 +1117,10 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // serving withholds a switched-off contributor's files. Their rows are kept, never dropped, and
   // answer again when it returns (`specs/217-sitemap-index/research.md` R-11).
   'seo:seoSitemapSourceRegistry': 'skip',
+  // Skipped: `ListingRatingSourceRegistry` asks for the contributor's presence at every read, so a
+  // switched-off source offers no rating order and the listing answers in its default order
+  // (issue #2678). Nothing is stored, so nothing is dropped.
+  'catalog:catalogListingRatingSourceRegistry': 'skip',
   // Skipped: a surface, and the worked example of the split the class writes
   // down — `get`, `resolve` and `list` answer as if an absent owner's adapter
   // were not registered, while `entry`, `ownerOf` and `listAll` stay

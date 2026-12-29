@@ -86,6 +86,32 @@ describe('the draft cookie', () => {
     expect(encodeWithdrawalDraft(wide)).toBeNull();
   });
 
+  describe('of an order of 1,000 lines (issue #943)', () => {
+    const large = { lines: Array.from({ length: 1001 }, (_, n) => line(n, 3)) };
+    const many = {
+      ...draft(0),
+      lines: large.lines.slice(0, 1000).map((l, n) => ({ orderItemId: l.orderItemId, quantity: n === 7 ? 999_999 : 1 + (n % 3) })),
+    };
+
+    it('does not fit by the ids of the lines, and fits by their place in the order', () => {
+      expect(encodeWithdrawalDraft(many)).toBeNull();
+      const raw = encodeWithdrawalDraft(many, large);
+      expect(raw!.length).toBeLessThanOrEqual(3700);
+      expect(decodeWithdrawalDraft(raw!, large)).toEqual(many);
+    });
+
+    it('brings no line back once the lines of the order are other ones', () => {
+      const raw = encodeWithdrawalDraft(many, large)!;
+      const changed = { lines: [line(5000, 3), ...large.lines.slice(1)] };
+      expect(decodeWithdrawalDraft(raw, changed)).toEqual({ ...many, lines: [] });
+    });
+
+    it('still says when even that does not fit', () => {
+      const huge = { ...many, lines: many.lines.map((l) => ({ ...l, quantity: 999_999 })) };
+      expect(encodeWithdrawalDraft(huge, large)).toBeNull();
+    });
+  });
+
   it('is nothing when it cannot be read', () => {
     for (const raw of [undefined, '', 'x', '%%%.1']) expect(decodeWithdrawalDraft(raw, availability)).toBeNull();
   });

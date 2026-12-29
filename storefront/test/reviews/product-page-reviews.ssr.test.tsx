@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToPipeableStream } from 'react-dom/server';
 import type { ReactNode } from 'react';
 import type { ProductReviewsPage } from '@endora-commerce/contracts';
+import { reviewDisagreements } from '../conformance/reviews-agree';
 import { NO_REVIEWS, review, reviewsPage } from './fixtures';
 
 /**
@@ -10,6 +11,7 @@ import { NO_REVIEWS, review, reviewsPage } from './fixtures';
  * streamed, so the page itself never waits for them, and one `Product` states their rating.
  */
 let present = true;
+let locale = 'en-US';
 let answer: (path: string) => unknown;
 const reads: string[] = [];
 vi.mock('../../lib/session', () => ({ getSessionCookie: async () => null, getAnonCartCookie: async () => null, setAnonCartCookie: async () => undefined }));
@@ -25,7 +27,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: () => undefined }));
 vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
-    locale: 'en-US',
+    locale,
     ctx: { salesChannelCode: 'web' },
     modules: { isPresent: (id: string) => id === 'product_reviews' && present, presentIds: [], absentIds: [] },
   }),
@@ -80,6 +82,7 @@ const products = (html: string): Array<Record<string, any>> =>
 
 beforeEach(() => {
   present = true;
+  locale = 'en-US';
   reads.length = 0;
   answer = () => reviewsPage() satisfies ProductReviewsPage;
 });
@@ -102,6 +105,37 @@ describe('the product page', () => {
     const html = await serve('whole', { reviewsPage: '2' });
     expect(html).toContain('Page 2 of 3');
     expect(products(html)[0]!['review'].map((entry: any) => entry.author.name)).toEqual(['Second']);
+  });
+
+  describe('the judgement of the conformance suite (SC-003)', () => {
+    const three = (): Partial<ProductReviewsPage> => ({
+      reviews: [review({ displayName: 'Anna K.' }), review({ displayName: null }), review({ displayName: 'Jan "N."', title: null, body: 'A & B <c>' })],
+    });
+
+    it('finds nothing on the page as served, on any page of reviews and in both languages', async () => {
+      answer = (path) => reviewsPage(path.endsWith('page=2') ? { ...three(), page: 2 } : three());
+      expect(reviewDisagreements(await serve('whole'), 'en-US')).toEqual([]);
+      expect(reviewDisagreements(await serve('whole', { reviewsPage: '2' }), 'en-US')).toEqual([]);
+      locale = 'pl-PL';
+      expect(reviewDisagreements(await serve('whole'), 'pl-PL')).toEqual([]);
+    });
+
+    it.each<[string, (html: string) => string, RegExp]>([
+      ['another count in the structured data', (html) => html.replace('"ratingCount":27', '"ratingCount":26'), /counts 26/],
+      ['another average in the structured data', (html) => html.replace('"ratingValue":4.3', '"ratingValue":4.9'), /states 4\.9/],
+      ['a review missing from the list', (html) => html.replace(/(id="reviews"[\s\S]*?)<article[\s\S]*?<\/article>/, '$1'), /lists 1 named reviews and the structured data 2/],
+      ['a review that says something else', (html) => html.replace('"name":"Anna K."', '"name":"Someone"'), /says “Someone”/],
+      ['more reviews listed than stated', (html) => html.replaceAll('27 reviews', '1 review').replace('"ratingCount":27', '"ratingCount":1'), /lists 3 reviews and states 1/],
+      ['no list', (html) => html.replace(/<ul class="[^"]*gap-5[\s\S]*?<\/ul>/, ''), /lists no review/],
+      ['no section', (html) => html.replace('id="reviews"', 'id="other"'), /no reviews section/],
+      ['no rating beside the number', (html) => html.replace('href="#reviews"', 'href="#other"'), /no rating beside/],
+      ['no rating in the structured data', (html) => html.replace('"aggregateRating"', '"other"'), /states no rating/],
+    ])('refuses %s', async (_, broken, sentence) => {
+      answer = () => reviewsPage(three());
+      const html = await serve('whole');
+      expect(broken(html)).not.toBe(html);
+      expect(reviewDisagreements(broken(html), 'en-US').join('\n')).toMatch(sentence);
+    });
   });
 
   it('never waits for the reviews: everything else is sent while their read still runs', async () => {

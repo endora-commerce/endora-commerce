@@ -406,7 +406,7 @@ describe('Change quote parties', () => {
     await userEvent.selectOptions(contact, HQ_CONTACT);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert.textContent).toBe(QUOTE_EN['errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE.no_rollup']);
+    await waitFor(() => expect(alert.textContent).toBe(QUOTE_EN['errors.RFQ_SHARE_CUSTOMER_UNAVAILABLE.no_rollup']));
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
@@ -418,8 +418,10 @@ describe('Change quote parties', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      q('parties.dialog.reread', { message: 'Somebody changed this quote meanwhile.' }),
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(
+        q('parties.dialog.reread', { message: 'Somebody changed this quote meanwhile.' }),
+      ),
     );
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
@@ -507,7 +509,7 @@ describe('Change quote parties', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(q('parties.dialog.error'));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(q('parties.dialog.error')));
     expect(error).toHaveBeenCalledWith(expect.stringContaining('[quote_requests]'), expect.objectContaining({ error: failure }));
   });
 
@@ -519,7 +521,7 @@ describe('Change quote parties', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(sentence);
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(sentence));
   });
 
   // Checkpoint B D-2 (US1-11, FR-009a): on a shared quote a new contact is e-mailed the quote and
@@ -610,7 +612,7 @@ describe('Change quote parties', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.selectOptions(await within(dialog).findByLabelText(q('parties.contact')), BRANCH_USER);
     await userEvent.click(within(dialog).getByRole('button', { name: q('parties.dialog.save') }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(QUOTE_EN['errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.status']);
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toBe(QUOTE_EN['errors.RFQ_PARTY_CHANGE_NOT_ALLOWED.status']));
   });
 
   it('names a current contact who left the tree, so the blank select is not read as no contact (FR-010)', async () => {

@@ -13,7 +13,7 @@ import {
   type SavePart,
 } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { ImmediateBadge, SaveSessionActions, SaveSessionSummary, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { ImmediateBadge, SaveSessionActions, SaveSessionSummary, useConfirmDialog, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useAdminContributions, useAdminFormContributions } from '@endora-commerce/admin-kit/zones';
 import {
   Alert,
@@ -155,6 +155,8 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
   const { hasPermission } = useAuth();
   const { isPresent } = useModulePresence();
   const canWrite = hasPermission(FORMS_PERMISSION);
+  // One read of the enabled languages for every row (issue #2599).
+  const languageOffer = useTranslationLanguageOffer([]);
   const session = useSaveSession();
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -392,6 +394,7 @@ function FormLayoutEditor({ detail, reload }: { readonly detail: FormLayoutDetai
       state={stateOfKey(model.key)}
       stored={baseline[model.key] ?? stateOf(null)}
       issues={issuesOf(model.key)}
+      languageOffer={languageOffer}
       expanded={expanded.has(model.key)}
       onToggle={(): void => toggle(model.key)}
       onChange={(next): void => edit(model.key, next)}

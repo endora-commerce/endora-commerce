@@ -13,7 +13,9 @@ import {
   PWA_PERMISSIONS,
   PWA_SETTING_CODES,
   CreatePushMessageRequestSchema,
+  isUuidShape,
   organizationCompanyTaxId,
+  ruleTargetLookupQuerySchema,
   UpdatePwaConfigRequestSchema,
 } from '@endora-commerce/contracts';
 import type {
@@ -22,6 +24,7 @@ import type {
   OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { organizationsInReach, reachedAmong } from './services/organizations-in-reach.js';
 import type { PwaConfigResolver } from './services/pwa-config-resolver.js';
 import { PwaIconInvalid, type PwaIconService } from './services/pwa-icon-service.js';
 import type { PushSubscriptionService } from './services/push-subscription-service.js';
@@ -354,28 +357,33 @@ export async function registerPwaAdminRoutes(
     return { data: { items: rows.map((r) => ({ id: r.id, code: r.code, name: r.name })) } };
   });
 
-  app.get<{ Querystring: { search?: string; limit?: string } }>(
+  app.get<{ Querystring: { search?: string; limit?: string; ids?: string } }>(
     '/api/v1/admin/pwa/rule-targets/organizations',
     { preHandler: readGate },
     async (request) => {
       const limit = Math.min(200, Math.max(1, Number(request.query.limit ?? '100')));
-      const search = (request.query.search ?? '').trim();
+      const { search: asked, ids } = ruleTargetLookupQuerySchema.parse(request.query);
+      const search = (asked ?? '').trim();
       // `searchByName` matches the diacritic-folded `name_search` column the
       // owner maintains, so "lodz" now finds "Łódź" — the local `$ilike` on
       // `name` never did.
-      const rows = await deps.organizationDetails.searchByName(search, limit);
+      const rows = ids
+        ? await reachedAmong(await deps.organizationDetails.findByIds(ids.filter((id) => isUuidShape(id))))
+        : await organizationsInReach((page) => deps.organizationDetails.searchByName(search, page), limit);
       // A personal Organization has no tax ID (`specs/177-tax-id-scope/`), so no hint.
       return { data: { items: rows.map((r) => ({ id: r.id, name: r.name, taxId: organizationCompanyTaxId(r) })) } };
     },
   );
 
-  app.get<{ Querystring: { search?: string; limit?: string } }>(
+  app.get<{ Querystring: { search?: string; limit?: string; ids?: string } }>(
     '/api/v1/admin/pwa/rule-targets/customers',
     { preHandler: readGate },
     async (request) => {
       const limit = Math.min(200, Math.max(1, Number(request.query.limit ?? '100')));
-      const search = (request.query.search ?? '').trim();
-      const rows = await deps.customerAccounts.searchByEmail(search, limit);
+      const { search = '', ids } = ruleTargetLookupQuerySchema.parse(request.query);
+      const rows = ids
+        ? await deps.customerAccounts.findByIds(ids.filter((id) => isUuidShape(id)))
+        : await deps.customerAccounts.searchByEmail(search.trim(), limit);
       return {
         data: {
           items: rows.map((r) => ({

@@ -113,9 +113,14 @@ describe('FormLayoutSetRequestSchema (operator-form-layout.md §2)', () => {
     expect(FormLayoutSetRequestSchema.safeParse({ fields: [{ key: 'name', version: 0, position: { before: 'a', after: 'b' } }] }).success).toBe(false);
   });
 
-  it('refuses a language the platform does not ship, but leaves a missing one to the Command', () => {
-    expect(FormLayoutSetRequestSchema.safeParse({ fields: [{ key: 'name', version: 0, labels: { de: 'Firma' } }] }).success).toBe(false);
-    expect(FormLayoutSetRequestSchema.safeParse({ fields: [{ key: 'name', version: 0, labels: { en: 'Company' } }] }).success).toBe(true);
+  it('takes any translation language, refuses what is no language code, and leaves a missing one to the Command (issue #2599)', () => {
+    const accepts = (labels: Record<string, string>): boolean =>
+      FormLayoutSetRequestSchema.safeParse({ fields: [{ key: 'name', version: 0, labels }] }).success;
+    expect(accepts({ en: 'Company', pl: 'Firma', de: 'Firma' })).toBe(true);
+    expect(accepts({ en: 'Company' })).toBe(true);
+    expect(accepts({ de: 'Firma' })).toBe(true);
+    expect(accepts({ en: 'Company', German: 'Firma' })).toBe(false);
+    expect(accepts({ en: 'Company', 'de-DE': 'Firma' })).toBe(false);
   });
 
   it('refuses a negative or fractional version', () => {

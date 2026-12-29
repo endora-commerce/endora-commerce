@@ -15,8 +15,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 export interface AdminNotificationsModuleOptions {
   emFactory: () => EntityManager;
   requireAdmin: RequireAdminFactory;
-  /** `admin_roles`' capability check; decides whether broadcasts are read (issue #518). */
-  hasPermission: (adminUserId: string, code: string) => Promise<boolean>;
+  /** `admin_roles`' `listPermissions`; decides which `all_admins` entries are read (issues #518, #2909). */
+  listPermissions: (adminUserId: string) => Promise<readonly string[]>;
   /**
    * The ids of the modules effectively present now, asked per request; an
    * entry whose `sourceModuleId` is not among them is hidden. Required.
@@ -45,7 +45,7 @@ export function adminNotificationsModule(options: AdminNotificationsModuleOption
       await registerAdminNotificationsRoutes(app, {
         adminNotificationService,
         requireAdmin: options.requireAdmin,
-        hasPermission: options.hasPermission,
+        listPermissions: options.listPermissions,
         presentModuleIds: options.presentModuleIds,
       });
     },

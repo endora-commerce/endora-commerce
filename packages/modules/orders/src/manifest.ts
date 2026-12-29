@@ -770,8 +770,11 @@ export const manifest = defineModuleManifest({
     // approval, with a token per approval state.
     {
       code: 'ORDER_CART_APPROVAL_REQUIRED',
-      tokens: ['cart_approval_not_submitted', 'cart_approval_pending', 'cart_approval_rejected'],
+      tokens: ['cart_approval_not_submitted', 'cart_approval_pending', 'cart_approval_rejected', 'cart_approval_coupon_dropped'],
     },
+    // Issue #3638 — the coupon on the buyer's basket no longer counts, and is off it.
+    { code: 'ORDER_COUPON_REMOVED', tokens: [] },
+    { code: 'ORDER_TOTAL_INCREASED', tokens: [] },
     { code: 'ORDER_SAVED_VIEW_NAME_TAKEN' },
     // Issue #86 — order-path refusals that were `VALIDATION_FAILED` with an
     // English sentence. The method pair keeps the `details.code` tokens its

@@ -98,6 +98,8 @@
   "list.toolbar.label": "Filter reviews",
   "list.search.label": "Search reviews",
   "list.search.placeholder": "Title, text or name",
+  "list.filter.product": "Product",
+  "list.filter.productAny": "Any product",
   "list.filter.channel": "Sales channel",
   "list.filter.channelAny": "All sales channels",
   "list.filter.language": "Language",

@@ -5,6 +5,7 @@ import { setMobileViewport } from '../../setup';
 import {
   CHANNELS,
   MODERATE,
+  PRODUCT_ID,
   READ,
   REVIEW_A,
   REVIEW_B,
@@ -68,6 +69,9 @@ beforeEach(() => {
   getSpy.mockImplementation((path: string) => {
     if (path.startsWith(`${API}?`)) return Promise.resolve(listAnswer());
     if (path.startsWith('/api/v1/admin/sales-channels')) return Promise.resolve(CHANNELS);
+    if (path.startsWith('/api/v1/admin/catalog/products')) {
+      return Promise.resolve({ data: [{ id: PRODUCT_ID, sku: 'OAK-1', name: 'Oak chair', status: 'active' }] });
+    }
     return Promise.reject(new Error(`unexpected GET ${path}`));
   });
 });
@@ -108,6 +112,31 @@ describe('ProductReviewsPage — the pending queue (FR-020, review S7)', () => {
     await waitFor(() => expect(lastQuery().get('status')).toBe('pending'));
     expect(lastQuery().has('rating')).toBe(false);
     expect(lastQuery().get('sort')).toBe('oldest');
+  });
+
+  it('filters by product with the product picker, and clears it like the other filters (#3055)', async () => {
+    renderReviews(<ProductReviewsPage />);
+    await screen.findByText('Sturdy chair');
+    await userEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    await userEvent.click(screen.getByRole('combobox', { name: en('list.filter.product') }));
+    await userEvent.click(await screen.findByRole('option', { name: /Oak chair/ }));
+    await waitFor(() => expect(lastQuery().get('productId')).toBe(PRODUCT_ID));
+    expect(lastQuery().get('status')).toBe('pending');
+    expect(screen.getByRole('combobox', { name: en('list.filter.product') })).toHaveValue('Oak chair');
+    // The filter says nothing about the rating, so both bulk decisions stay.
+    await userEvent.click(screen.getByLabelText(en('list.selectAll')));
+    expect(screen.getByRole('button', { name: en('bulk.approve') })).toBeEnabled();
+    expect(screen.getByRole('button', { name: en('bulk.reject') })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
+    await waitFor(() => expect(lastQuery().has('productId')).toBe(false));
+  });
+
+  it('offers no product filter to an operator who may not read the catalogue', async () => {
+    renderReviews(<ProductReviewsPage />, { permissions: MODERATE });
+    await screen.findByText('Sturdy chair');
+    await userEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    expect(screen.getByLabelText(en('list.filter.channel'))).toBeTruthy();
+    expect(screen.queryByLabelText(en('list.filter.product'))).toBeNull();
   });
 
   it('filters by search, reported, channel, language, verification and source', async () => {

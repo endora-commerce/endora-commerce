@@ -161,7 +161,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net", "ratingOrdering": true },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -219,7 +219,7 @@ the request asked for before the cap of 200. It reads the cached count with
 
 `GET /api/v1/catalog/products` with a `q` is answered by the search index. PostgreSQL answers it when
 the index cannot be reached, when the Search module is off, with `CATALOG_SEARCH_BACKEND=postgres`,
-and for a request the index cannot answer (`changedSince`, a price range or a price ordering).
+and for a request the index cannot answer (`changedSince`, a price range, a price ordering or the rating order).
 `GET /api/v1/external/catalog/products` always reads PostgreSQL.
 
 In the default ordering and by name, a listing with a `q` runs under the same 5-second statement time
@@ -438,6 +438,15 @@ buyer pays is chosen.
   price can have different places. After an upgrade from a release before this one, the order stays by
   net prices until the price worker has rebuilt the stored prices, which it does by itself. The
   storefront sends `displayed`.
+- **Sorting by rating** — `?sort=-rating` lists the best rated products first; there is no
+  ascending order. The scores come from the module that owns ratings, *Product reviews*
+  in the platform. Rated products come first, those with the same score in the order of their id, and
+  the products without a rating follow them, newest first. `capabilities.ratingOrdering` says whether
+  the listing offers the order. Where it does not (the module is off, or the channel shows no ratings
+  on product lists) the request is answered in the default order, not refused, so a kept address goes
+  on working. The order is always answered from PostgreSQL, also beside a text query, and is worked
+  out at each request: its cost grows with the number of rated products. A review published while a
+  shopper pages through can move its product to another page.
 - **The basis of a price range** — `priceBasis` says which prices
   `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
   it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is

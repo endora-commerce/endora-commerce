@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -411,6 +412,20 @@ describe('focus in the filter bar', () => {
 // ---------------------------------------------------------------- 4. invalid quantity on another page
 
 describe('a refused confirm leads to the invalid quantities', () => {
+  it('focuses the invalid field when the confirm is pressed as soon as another page is there', async () => {
+    const user = userEvent.setup();
+    renderHarness(<Harness onConfirm={vi.fn()} />);
+    const dialog = await openPicker(user);
+    await user.click(check('Prod 001'));
+    fireEvent.change(qty('Prod 001'), { target: { value: 'x' } });
+    await pressOnCommit({
+      after: () => user.click(screen.getByRole('button', { name: /Next/ })),
+      ready: () => screen.queryByText('Prod 011'),
+      press: () => within(dialog).getByRole('button', { name: 'Add 1 product' }),
+      then: () => expect(document.activeElement).toBe(qty('Prod 001')),
+    });
+  });
+
   it('switches to the selection view, focuses the first invalid field and lists the products as buttons', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

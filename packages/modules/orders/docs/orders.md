@@ -192,6 +192,46 @@ placed from a working basket — admin order
 creation, one-click buy and the external order API — which do not place the
 member's basket.
 
+## A coupon that no longer counts
+
+An order from the customer's own cart whose coupon no longer counts is refused
+with `409 ORDER_COUPON_REMOVED`, before anything is reserved or written. The
+coupon expired, was withdrawn, is used up, left the sales channel, is meant for another
+organization or customer group, or the cart no longer reaches its minimum spend. The refusal takes the coupon off the cart, and
+`details` says what happened:
+
+| Field | Value |
+| --- | --- |
+| `couponCode` | the coupon that came off |
+| `reason` | why, as the cart names it (`CouponDropReason`): `expired`, `invalid_code`, `below_min_spend`, `wrong_channel`, `wrong_organization`, `wrong_customer_group`, `usage_limit_reached` |
+| `total`, `currency` | what the order costs now, `total` as a decimal string |
+| `cartId` | the cart |
+
+The same order placed again goes through at that total. The answer is the same when
+another order takes the coupon's last use at the same moment, and on every path
+that orders the customer's own cart: the checkout, `POST /api/v1/orders` and
+`orderCommandPort.place`. A caller reads the new total, and then places the order
+again. An approved cart answers `409 ORDER_CART_APPROVAL_REQUIRED` instead and goes
+back to its approver. A coupon that counts and gives nothing here, because another
+promotion is better for the buyer, does not stop the order and stays on the cart.
+
+## A total that went up
+
+The order request can say what the buyer was shown: `expectedTotal`, an `amount` as a
+decimal string and a `currency`. It is the total to pay, with VAT, delivery and the
+payment surcharge, as `POST /api/v1/orders/preview-total` answers it. When the order
+costs more by the time it is placed, or is in another currency, it is refused with
+`409 ORDER_TOTAL_INCREASED`, before anything is reserved or written. A promotion
+ended, or a delivery price rose. `details` carries `expectedTotal`,
+`expectedCurrency`, `total`, `currency` and `cartId`. The same request with the new
+total goes through. An order that costs less goes through as well.
+
+The storefront's checkout always sends the total its summary shows. After the refusal
+the buyer comes back to the checkout and reads the new total there; the order goes
+again only when they place it. A request without the field is not compared, so an
+integration that does not send it is not affected. `orderCommandPort.place` takes the
+field too.
+
 ## A cart changed while it is ordered
 
 Before the payment is opened, placement locks the cart and compares it with the
@@ -1526,6 +1566,10 @@ placed on the system default channel. The record it answers carries
 - **No permission is checked**, and the customer context is taken as you state
   it: your code vouches that the customer account belongs to that Organization
   and may order for it.
+- **A coupon that no longer counts** refuses an order from the customer's own cart
+  with `409 ORDER_COUPON_REMOVED` (see
+  [A coupon that no longer counts](#a-coupon-that-no-longer-counts)). Read
+  `details.total`, and call `place` again to order at that total.
 - `options` takes `language` (the language a refusal names a product in),
   `languageTag` (the storefront request's language, recorded as [the order's](#order-language))
   and `workingBasketId` beside the options below.

@@ -1,51 +1,36 @@
-import { useMemo } from 'react';
-import { useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { SUPPORTED_LANGUAGES, type LocalizedLabel } from '@endora-commerce/contracts';
+import type { ContentLanguageOffer } from '@endora-commerce/admin-kit/components';
+import type { LocalizedLabel } from '@endora-commerce/contracts';
 
 /**
- * The languages a label is written in: the platform's supported languages
- * (`SUPPORTED_LANGUAGES`), the set the admin is offered in — never a list
- * written here (issue #447). A language added to the platform gets its input
- * in every label section without a change to this module.
+ * The page's language offer for one text (issue #2599): the offered languages,
+ * then the ones `stored` holds that are not offered — switched off since — so
+ * their text stays editable and is kept on save. A page asks for the languages
+ * once and every row widens that answer by its own texts.
  */
-export const LABEL_LANGUAGES: readonly string[] = SUPPORTED_LANGUAGES;
-
-/** `label` with every language in `texts` set from the form's inputs; an empty input removes the language. */
-export function withLanguages(label: LocalizedLabel, texts: Readonly<Record<string, string>>): LocalizedLabel {
-  const next: LocalizedLabel = { ...label };
-  for (const [language, raw] of Object.entries(texts)) {
-    const text = raw.trim();
-    if (text === '') delete next[language];
-    else next[language] = text;
-  }
-  return next;
+export function offerFor(offer: ContentLanguageOffer, stored: readonly string[]): ContentLanguageOffer {
+  const known = new Set(offer.editable.map((code) => code.toLowerCase()));
+  const extra = [...new Set(stored)].filter((code) => code !== '' && !known.has(code.toLowerCase()));
+  return extra.length === 0 ? offer : { ...offer, editable: [...offer.editable, ...extra] };
 }
 
-/** One input value per label language, read from a stored label. */
-export function labelTexts(label: LocalizedLabel): Record<string, string> {
-  return Object.fromEntries(LABEL_LANGUAGES.map((language) => [language, label[language] ?? '']));
+/**
+ * The same offer without its status line, for a repeated set of fields under
+ * one that already says it; `null` while the languages load, when there is
+ * nothing to draw yet.
+ */
+export function withoutStatus(offer: ContentLanguageOffer): ContentLanguageOffer | null {
+  return offer.degraded === 'loading' ? null : { ...offer, degraded: null };
+}
+
+/** `texts` with one language changed; emptied, it is taken out, so a text typed and deleted again is no change. */
+export function withText(texts: Readonly<Record<string, string>>, language: string, text: string): Record<string, string> {
+  const next = { ...texts, [language]: text };
+  if (text === '') delete next[language];
+  return next;
 }
 
 /** Whether two labels hold the same text for every language. */
 export function sameLabel(a: LocalizedLabel, b: LocalizedLabel): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].every((key) => a[key] === b[key]);
-}
-
-/**
- * Names a language in the operator's own admin language (`pl` → "Polish" for
- * an English reader, "polski" for a Polish one), so a new platform language
- * needs no bundle key to get a labelled input.
- */
-export function useLanguageName(): (language: string) => string {
-  const { language: uiLanguage } = useTranslationContext();
-  return useMemo(() => {
-    let names: Intl.DisplayNames | null = null;
-    try {
-      names = new Intl.DisplayNames([uiLanguage], { type: 'language' });
-    } catch {
-      names = null;
-    }
-    return (language: string): string => names?.of(language) ?? language;
-  }, [uiLanguage]);
 }

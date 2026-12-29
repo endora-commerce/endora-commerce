@@ -54,8 +54,11 @@ import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
-import { isWithinStatutoryPeriod, withdrawalPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
-import { classifyConsumerWithdrawal } from '../domain/consumer-withdrawal.js';
+import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
+import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
+import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
+import { isWithinStatutoryPeriod, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
 import { isWithinWithdrawalWindow } from '../domain/charge-refunds.js';
 import { caseCharges, caseDefaults, liveItems, loadOrderCases, type OrderCaseItem } from './default-refund-service.js';
@@ -72,7 +75,6 @@ import {
   nonReturnableRequestedLines,
   returnableVerdict,
 } from './return-eligibility.js';
-import { placedByConsumer } from '../domain/consumer-order.js';
 import { refundAccountFields, refundAccountOf } from './return-refund-account-service.js';
 import {
   notIncludedLines,
@@ -742,6 +744,8 @@ export class ReturnCaseService {
           consumerWithdrawal,
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
+          withdrawnBeforeCompletion: consumerWithdrawal && ctx.completingStatusEnteredAt === null,
+          reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
           submissionKey: input.submissionKey ?? null,
@@ -1320,16 +1324,7 @@ export class ReturnCaseService {
    * §2): that a consumer placed it (`placedByConsumer`), the order's period, and that it was not cancelled.
    */
   private async withdrawalFacts(order: OrderRecord, ctx: OrderReturnContext): Promise<WithdrawalFacts> {
-    const [organization, freeReturnDays, timeZone] = await Promise.all([
-      ctx.organizationId ? this.deps.organizationDetails.findById(ctx.organizationId) : Promise.resolve(null),
-      this.deps.resolveFreeReturnDays(ctx.salesChannelId),
-      this.deps.resolveTimeZone(ctx.salesChannelId),
-    ]);
-    return {
-      wasConsumer: placedByConsumer(ctx, organization),
-      orderCancelled: order.status === ORDER_STATUS_CANCELLED,
-      period: withdrawalPeriod(withdrawalPeriodAnchor(ctx), { timeZone, freeReturnDays }),
-    };
+    return { ...(await withdrawalBasisOf(this.deps, ctx)), orderCancelled: order.status === ORDER_STATUS_CANCELLED };
   }
 
   /**
@@ -1411,6 +1406,14 @@ export class ReturnCaseService {
     ]);
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
+    const reimbursement = opts.customerView
+      ? null
+      : await reimbursementDetailOf(
+          rc,
+          { payoutPending: isPayoutPending(refund), closed: graph.isTerminal(rc.statusCode), now: this.now() },
+          this.deps.adminUsers,
+        );
+    const withdrawalMark = opts.customerView ? null : await withdrawalMarkOf(rc, this.deps.resolveTimeZone, this.deps.adminUsers);
     const visibleComments = comments.filter((c) => !opts.customerView || c.isCustomerVisible);
     // 180 FR-A41 — who authorized it, for the operator. The buyer's view names no
     // operator: it carries the time and leaves the authorizer out.
@@ -1498,6 +1501,7 @@ export class ReturnCaseService {
           }
         : null,
       ...(refundPayout ? { refundPayout } : {}),
+      ...(reimbursement ? { reimbursement } : {}),
       ...(creditDebt
         ? {
             creditDebt: {
@@ -1513,6 +1517,7 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
       ...(opts.customerView && !(rc.deliveryRefused === true && items.some((it) => it.deductionKind))
@@ -1583,16 +1588,6 @@ export function alternativeResolutionConsentOf(
           byAdminUserId: rc.alternativeConsentByAdminUserId ?? null,
         }),
   };
-}
-
-/** Whether a case of `kind` filed at `at` is a consumer withdrawal (issue #905, design §2). */
-function isConsumerWithdrawal(kind: CreateReturnCaseRequest['kind'], facts: WithdrawalFacts, at: Date): boolean {
-  return classifyConsumerWithdrawal({
-    kind,
-    organizationIsPersonal: facts.wasConsumer,
-    period: facts.period,
-    submittedAt: at,
-  });
 }
 
 /**

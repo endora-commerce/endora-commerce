@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
-  pickLocalized,
+  pickOperatorText,
   type AdminUserReadPort,
   type ProjectAnalyticsDurationsSchema,
   type ProjectAnalyticsLossesSchema,
@@ -281,7 +281,7 @@ export class ProjectAnalyticsService {
       .map((row) => ({
         lossReasonId: row.group_key!,
         code: row.reason_code ?? '',
-        name: pickLocalized(row.reason_name ?? {}, language) || (row.reason_default_name ?? ''),
+        name: pickOperatorText(row.reason_name, language, row.reason_default_name) || (row.reason_default_name ?? ''),
         count: Number(row.n),
         share: shareOf(Number(row.n), total),
       }))

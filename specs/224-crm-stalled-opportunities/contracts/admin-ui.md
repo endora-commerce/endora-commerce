@@ -70,7 +70,7 @@ PR 1:
 | `workflow.field.stallThresholdDays` | Alert threshold (days) | Próg alertu (dni) |
 | `workflow.field.stallThresholdHint` | Days are 24-hour periods counted from the moment an opportunity enters this status. Changing the value does not alert for opportunities already over it. | Dzień to okres 24 godzin liczony od chwili, w której szansa weszła w ten status. Zmiana wartości nie wysyła alertów o szansach, które już ją przekroczyły. |
 | `workflow.field.winProbability` | Win probability (%) | Prawdopodobieństwo wygranej (%) |
-| `workflow.field.winProbabilityHint` | Used to weight the value of stalled opportunities in analytics. | Służy do ważenia wartości utkniętych szans w analityce. |
+| `workflow.field.winProbabilityHint` | Weights the value of stalled opportunities in analytics. | Służy do ważenia wartości utkniętych szans w analityce. |
 | `workflow.col.stallThreshold` | Alert threshold | Próg alertu |
 | `workflow.stallThreshold.value` | {duration} | {duration} |
 | `opportunity.stall.badge` | Stalled · {duration} in {status} (limit {limit}) | Utknęła · {duration} w statusie {status} (limit {limit}) |
@@ -98,7 +98,7 @@ languages, because a bell param is resolved per reader and cannot carry a pre-wo
 
 PR 2: `analytics.stall.*` (section title, the day sentence, "Recorded from {date}", the three cards' titles, descriptions,
 column headers, group-by options, outcomes `won|lost|closed|movedOn|stillStalled`, `crossed|silent`, empty states),
-`analytics.timeInStatus.col.threshold`, `analytics.timeInStatus.col.overThreshold`, `opportunity.source.{manual,order,quote_request}`
+`analytics.status.col.threshold`, `analytics.status.col.overThreshold`, `analytics.status.thresholdNote`, `opportunity.source.{manual,order,quote_request}`
 if not present, and `actions.openCrmAnalytics.keywords` extended (`utknięte, zastój`). Every key in both files
 (`registered-bundles-shape.test.ts`).
 

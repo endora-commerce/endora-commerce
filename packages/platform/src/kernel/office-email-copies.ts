@@ -35,7 +35,9 @@ const ANSWERS_FOR_ALL: ReadonlySet<TransactionalSendOutcome['status']> = new Set
  * a failed copy is reported and stops no other — and it never answers for the customer's own e-mail.
  */
 export async function sendOfficeEmailCopies(copies: OfficeEmailCopies): Promise<void> {
-  const { sender, message, notSent } = copies;
+  const { sender, notSent } = copies;
+  // Issue #3029 — the unsubscribe address withdraws the customer's consent; a copy never names it.
+  const { listUnsubscribe: _customersOnly, ...message } = copies.message;
   let list: ReturnType<typeof emailRecipientListOf>;
   try {
     list = emailRecipientListOf(await copies.settings.get(copies.settingCode, message.salesChannelId, z.unknown()));

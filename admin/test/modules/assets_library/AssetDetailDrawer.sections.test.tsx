@@ -56,6 +56,8 @@ describe('AssetDetailDrawer — titled sections inside the one card (DS-03)', ()
     );
     expect(outer.map((section) => section.querySelector('h3')?.textContent)).toEqual([
       en('detail.section.links'),
+      en('detail.section.qr'),
+      en('detail.section.openings'),
       en('detail.section.details'),
       en('detail.section.file'),
       en('detail.referencedBy'),

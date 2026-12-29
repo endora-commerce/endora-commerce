@@ -13,8 +13,8 @@ export const FORM_LAYOUT_OVERRIDE_UNIQUE = 'custom_field_form_layout_overrides_f
  *
  * `fieldKey` is a core key, a family member (`attributeValues.color`) or a
  * slot's wire key (`<moduleId>.<localKey>`). Texts are `{ <language>: text }`
- * over every supported admin language, or `null` when the operator left that
- * kind to code and core. At most one of `before` and `after`. A row with
+ * with English and any other translation language the operator filled in, or
+ * `null` when the operator left that kind to code and core. At most one of `before` and `after`. A row with
  * nothing set is deleted, not kept. `version` is the optimistic-concurrency
  * token the screen sends back; the Commands keep it.
  *

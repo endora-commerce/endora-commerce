@@ -171,7 +171,7 @@ describe('CustomFieldsPage — the list-filter option', () => {
     await chooseRowAction('region', 'delete', en);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('The change could not be saved.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('The change could not be saved.'));
     expect(screen.getByText('region')).toBeInTheDocument();
   });
 

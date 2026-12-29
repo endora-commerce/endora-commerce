@@ -79,8 +79,10 @@ shows it in the browser's own viewer.
 
 **Page settings** (the root of the tree) set the page size (A4 or Letter),
 orientation (automatic — landscape from three compared products — portrait or
-landscape), margins, base font size, an optional repeating header and footer
-text, and page numbers.
+landscape), margins (0 to 144 pt each), base font size (6 to 18), an optional
+repeating header and footer text, and page numbers. The editor shows the values a
+number may take beside its name; a save with any other value is refused and the
+message names the field and those values.
 
 **Merge fields** are placeholders typed into a text, such as `{{date}}` or
 `{{customerName}}`, replaced when the PDF is produced. The editor lists the
@@ -284,3 +286,11 @@ list the table cannot use is logged once and the table prints flat, never
 failing the document); a type with
 per-document selection asks the port's `listChoices` for the templates a
 person may pick for one document.
+
+A block's fields are named in the administrator's language from the bundle of the
+module that owns the block. With the block's `labelKey` `blocks.note.label`, the
+field `align` reads `blocks.note.fields.align.label` and its choices
+`blocks.note.fields.align.options.<value>`. A text several blocks of the module share
+goes under `blocks.fields.` (`blocks.fields.align.label`), and the two words of a yes/no
+field are `blocks.fields.yes` and `blocks.fields.no`. A field with no text keeps the label
+it was declared with.

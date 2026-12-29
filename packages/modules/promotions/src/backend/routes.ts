@@ -31,14 +31,18 @@ import type { PromotionStatsService, StatsQuery } from './services/promotion-sta
 export interface PromotionRuleTargetPorts {
   salesChannels?: () => Promise<Array<{ id: string; code: string; name: string }>>;
   customerGroups?: () => Promise<Array<{ id: string; code: string; name: string }>>;
-  organizations?: () => Promise<Array<{ id: string; name: string; taxId: string | null }>>;
+  /** The first Organizations by name, the first matches of `search`, or the ones `ids` names. */
+  organizations?: (
+    query?: RuleTargetLookupQuery,
+  ) => Promise<Array<{ id: string; name: string; taxId: string | null }>>;
   categories?: () => Promise<
     Array<{ id: string; slug: string; name: string; parentCategoryId: string | null }>
   >;
   paymentMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
   deliveryMethods?: () => Promise<Array<{ id: string; code: string; name: string }>>;
 }
-import { adminPromotionListQuerySchema, csvCell, promotionStatsGroupBySchema } from '@endora-commerce/contracts';
+import { adminPromotionListQuerySchema, csvCell, csvDownload, promotionStatsGroupBySchema, ruleTargetLookupQuerySchema } from '@endora-commerce/contracts';
+import type { RuleTargetLookupQuery } from '@endora-commerce/contracts';
 import type { Promotion } from './entities/promotion.entity.js';
 import type { PromotionCoupon } from './entities/promotion-coupon.entity.js';
 import type { PromotionRuleEntity } from './entities/promotion-rule.entity.js';
@@ -308,7 +312,7 @@ export async function registerPromotionRoutes(
       reply.header('content-type', 'text/csv; charset=utf-8');
       reply.header('content-disposition', `attachment; filename="coupons-${request.params.batchId}.csv"`);
       // A code takes the operator's prefix, so it may start with what a spreadsheet reads as a formula.
-      return reply.send(`code\n${codes.map((code) => csvCell(code)).join('\n')}\n`);
+      return reply.send(csvDownload(`code\n${codes.map((code) => csvCell(code)).join('\n')}\n`));
     },
   );
 
@@ -319,8 +323,8 @@ export async function registerPromotionRoutes(
   app.get('/api/v1/admin/promotions/rule-targets/customer-groups', { preHandler: readGate }, async () => ({
     data: { items: (await ruleTargets.customerGroups?.()) ?? [] },
   }));
-  app.get('/api/v1/admin/promotions/rule-targets/organizations', { preHandler: readGate }, async () => ({
-    data: { items: (await ruleTargets.organizations?.()) ?? [] },
+  app.get('/api/v1/admin/promotions/rule-targets/organizations', { preHandler: readGate }, async (request) => ({
+    data: { items: (await ruleTargets.organizations?.(ruleTargetLookupQuerySchema.parse(request.query))) ?? [] },
   }));
   app.get('/api/v1/admin/promotions/rule-targets/categories', { preHandler: readGate }, async () => ({
     data: { items: (await ruleTargets.categories?.()) ?? [] },

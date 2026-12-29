@@ -12,10 +12,12 @@ import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeW
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
 import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
+import { ReimbursementCard } from '../components/ReimbursementCard.js';
 import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
   DeductionKindField,
@@ -567,6 +569,16 @@ export function ReturnDetail(): ReactNode {
         </div>
       )}
       <HeldByUnconfirmedRefunds caseIds={heldBy} />
+      {rc.reimbursement && (
+        <ReimbursementCard
+          caseId={id}
+          submittedAt={rc.submittedAt}
+          marked={rc.withdrawalMark !== undefined}
+          reimbursement={rc.reimbursement}
+          canWrite={canWrite}
+          onChanged={refresh}
+        />
+      )}
       {/* Actions — none of them for an operator who may only read the case (#3338). */}
       {(canWrite || hasGuestActions) && (
       <Card data-actions-card="" ref={actionsCardRef} tabIndex={-1} className="focus:outline-none">
@@ -655,7 +667,7 @@ export function ReturnDetail(): ReactNode {
           <CardTitle>{tr('detail.caseCard')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
             <dd>{formatDateTime(rc.submittedAt, language)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
@@ -679,6 +691,9 @@ export function ReturnDetail(): ReactNode {
             )}
             {rc.kind === 'return' && rc.orderId && (
               <DeliveryRefusedField rc={rc} closed={statusIsTerminal} onChanged={deliveryRefusedChanged} onError={setError} />
+            )}
+            {rc.kind === 'return' && rc.orderId && (
+              <ConsumerWithdrawalMark rc={rc} closed={statusIsTerminal} onChanged={refresh} />
             )}
           </dl>
         </CardContent>

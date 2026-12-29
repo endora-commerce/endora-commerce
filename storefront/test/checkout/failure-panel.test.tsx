@@ -27,6 +27,15 @@ describe('FailurePanel', () => {
     },
   );
 
+  it.each([
+    ['en-US', 'Nothing was charged and no order was created.', 'cart is unchanged'],
+    ['pl-PL', 'Nic nie zostało pobrane, a zamówienie nie powstało.', 'bez zmian'],
+  ])('does not say the cart is unchanged after a refusal that changed it (%s)', (locale, said, notSaid) => {
+    const html = renderToString(<FailurePanel cartChanged reason="The coupon came off." locale={locale} />);
+    expect(html).toContain(said);
+    expect(html).not.toContain(notSaid);
+  });
+
   it('falls back to a generic message when no reason is given', () => {
     const html = renderToString(<FailurePanel reason={null} locale="en-US" />);
     expect(html).toContain('Something went wrong');

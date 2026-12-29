@@ -4,6 +4,7 @@ import { OrganizationInvitation } from '../entities/organization-invitation.enti
 import { OrganizationJoinRequest } from '../entities/organization-join-request.entity.js';
 import { OrganizationRole } from '../entities/organization-role.entity.js';
 import { Organization } from '../entities/organization.entity.js';
+import { mergeRoleNameKey } from '../services/organization-role-name.js';
 
 /**
  * What the host's `structure` phase still has to do for a pair
@@ -16,19 +17,30 @@ import { Organization } from '../entities/organization.entity.js';
 /** Table of the Organization's sales-channel bridge (this module's own). */
 export const ORGANIZATION_CHANNEL_TABLE = 'sales_channel_organizations';
 
-/** The loser's custom roles the survivor has no role of the same name for — the ones the map copies. */
+/** A custom role's merge key ({@link mergeRoleNameKey}); `name` is never null for a custom role. */
+function mergeKeyOf(role: Pick<OrganizationRole, 'name'>): string {
+  return mergeRoleNameKey(role.name ?? '');
+}
+
+/**
+ * The loser's custom roles the survivor has no role of the same name for — the
+ * ones the map copies — oldest first. "The same name" is
+ * {@link mergeRoleNameKey}, trimmed and lower-cased: two roles that only look
+ * alike in the canonical form can grant different permissions, so a merge does
+ * not collapse them (issue #2733).
+ */
 export async function customRolesToCopy(em: EntityManager, survivorId: string, loserId: string): Promise<OrganizationRole[]> {
   const [loserRoles, survivorRoles] = await Promise.all([
-    em.find(OrganizationRole, { organizationId: loserId, kind: 'custom' }),
+    em.find(OrganizationRole, { organizationId: loserId, kind: 'custom' }, { orderBy: { createdAt: 'asc', id: 'asc' } }),
     em.find(OrganizationRole, { organizationId: survivorId, kind: 'custom' }),
   ]);
-  const taken = new Set(survivorRoles.map((role) => role.nameNormalized));
-  return loserRoles.filter((role) => !taken.has(role.nameNormalized));
+  const taken = new Set(survivorRoles.map(mergeKeyOf));
+  return loserRoles.filter((role) => !taken.has(mergeKeyOf(role)));
 }
 
 /**
  * The loser's role id → the survivor's (FR-041): predefined to predefined,
- * custom by normalised name. A custom role the survivor lacks maps to the
+ * custom by {@link mergeRoleNameKey}. A custom role the survivor lacks maps to the
  * copy `copies` names (created by the caller).
  */
 export async function buildRoleMap(
@@ -45,7 +57,7 @@ export async function buildRoleMap(
   for (const role of loserRoles) {
     const target =
       role.kind === 'custom'
-        ? (survivorRoles.find((candidate) => candidate.kind === 'custom' && candidate.nameNormalized === role.nameNormalized)?.id ??
+        ? (survivorRoles.find((candidate) => candidate.kind === 'custom' && mergeKeyOf(candidate) === mergeKeyOf(role))?.id ??
           copies.get(role.id))
         : survivorRoles.find((candidate) => candidate.kind === role.kind)?.id;
     if (target !== undefined) map[role.id] = target;

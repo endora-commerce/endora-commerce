@@ -182,6 +182,7 @@ export { BUTTON_LOOK_FIELDS } from './fields/shared-fields.js';
  */
 export const CMS_CONTENT_DEFAULT_PROPS: ContentDefaultPropsMap = {
   ...LATEST_POSTS_CONTENT_DEFAULT_PROPS,
+  'cms.Heading': { text: 'heading.text' },
 };
 
 export const defaultPageBuilderConfig: Config = {

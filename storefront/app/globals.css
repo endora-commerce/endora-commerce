@@ -884,8 +884,11 @@
   .b2b-auth__field textarea::placeholder { @apply text-transparent transition-[color] duration-150; }
   .b2b-auth__field input:focus::placeholder,
   .b2b-auth__field textarea:focus::placeholder { @apply text-subtle; }
+  /* Issue #3706 — `translate` moves with `top`: a floating label drops the resting
+     `-translate-y-1/2`, and untransitioned that drop came at once while `top` still glided, so for
+     150ms the label sat over the text in the field. */
   .b2b-auth__field label {
-    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,color] duration-150;
+    @apply pointer-events-none absolute left-[12px] top-1/2 origin-top-left -translate-y-1/2 text-[14px] font-medium text-muted transition-[top,transform,translate,color] duration-150;
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
@@ -968,13 +971,48 @@
   .b2b-account__logout:focus-visible { @apply outline-2 outline-offset-2 outline-[color:var(--brand-600)]; }
   .b2b-account__panel { @apply rounded-lg border border-line bg-surface p-[22px]; }
   /* Issue #3224 — a page's own heading, then its sections: each level a step smaller. */
-  .b2b-account__panel h1 { @apply text-[24px]; }
-  .b2b-account__panel h2 { @apply mt-0 text-[18px]; }
+  .b2b-account__panel h1 { @apply text-[24px] break-words; }
+  .b2b-account__panel h2 { @apply text-[18px]; }
   .b2b-account__panel h3 { @apply text-[15px]; }
+  /* Issue #3706 — a page that is a `.b2b-auth` card (orders, an order, paid orders, returns) sits in
+     the panel, which is already a card: inside it the page keeps the class's heading and muted
+     paragraphs but not the card, whose border, padding and margins took a phone's width (Law of
+     Common Region). Outside the panel — a guest's return, sign-in — the card stays. A root without
+     a width of its own gets the account pages' 720px rather than the sign-in card's 480px. */
+  .b2b-account__panel > .b2b-auth { @apply m-0 max-w-[720px] rounded-none border-0 bg-transparent p-0; }
+  /* Issue #3386 — the base rule gives headings no margin, so a section heading touched the table
+     above it and the form below. More space above than below ties it to its own section (Law of
+     Proximity). `:where()` keeps these at one class, so the dialog title's own `m-0`, a utility
+     class and a component's own heading rule all still win. */
+  .b2b-account__panel :where(h2) { @apply mt-[32px] mb-[12px]; }
+  .b2b-account__panel :where(h3) { @apply mt-[24px] mb-[8px]; }
+  .b2b-account__panel :where(h2, h3):first-child { @apply mt-0; }
+  /* Issue #3386 — the members, roles and payers pages' tabs. A tab is a link; the one marked
+     `aria-current` is the open one and looks it — a border, a tint and the weight, never colour
+     alone — so the look cannot drift from what a screen reader is told. */
+  .b2b-account__tabs { @apply mb-[16px] flex flex-wrap gap-2; }
+  .b2b-account__tabs > [aria-current='page'] { @apply border-fg bg-surface-alt font-semibold text-fg; }
   /* `components/TableScroll.tsx`: a table wider than the screen scrolls inside its own frame. The
      ring is drawn inside the frame, which would clip it. */
   .table-scroll { @apply overflow-x-auto; }
   .table-scroll:focus-visible { @apply outline-2 -outline-offset-2 outline-[color:var(--brand-600)]; }
+  /* Issue #3386 — and it shows that it does: a soft shadow on each side where columns go on past
+     the frame. Two covers in the surface colour travel with the table (`local`) over two shadows
+     fixed to the frame (`scroll`), so a shadow shows only while there is more that way, and none
+     while the table fits. No script, so the server's markup has it too. Tokens only: it follows
+     dark mode and the theme forks. */
+  .table-scroll {
+    background-color: var(--surface);
+    background-image:
+      linear-gradient(to right, var(--surface) 30%, transparent),
+      linear-gradient(to left, var(--surface) 30%, transparent),
+      radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--color-fg) 22%, transparent), transparent),
+      radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-fg) 22%, transparent), transparent);
+    background-position: left center, right center, left center, right center;
+    background-size: 40px 100%, 40px 100%, 16px 100%, 16px 100%;
+    background-repeat: no-repeat;
+    background-attachment: local, local, scroll, scroll;
+  }
   .b2b-account__table { @apply w-full border-collapse; }
   .b2b-account__table th, .b2b-account__table td { @apply border-b border-line p-[10px] text-left text-[13px]; }
   .b2b-account__table th { @apply text-[11px] font-medium uppercase tracking-[0.04em] text-muted; }
@@ -1027,6 +1065,9 @@
   .b2b-dialog__head { @apply flex items-center justify-between gap-3 border-b border-line py-[6px] pl-[16px] pr-[6px]; }
   .b2b-dialog__title { @apply m-0 text-[15px] font-semibold text-fg; }
   .b2b-dialog__body { @apply min-h-0 flex-1 overflow-y-auto p-[16px]; }
+  /* Issue #3386 — two fields in a dialog body (the join request's *Place in* and *Role*) stood
+     edge to edge, the second's label against the first's hint: the form's own row gap. */
+  .b2b-dialog__body > .b2b-auth__field + .b2b-auth__field { @apply mt-[14px]; }
   /* Issue #804 — the action row of a confirmation or a form: pinned under the
      scrolling body, primary action last (rightmost), each target at the 44px
      touch floor (Fitts). Wraps rather than overflows on a narrow phone. */
@@ -1061,12 +1102,16 @@ html:has(.b2b-dialog[open]) { overflow: hidden; }
 }
 
 /* Floating-label state selectors (R5 residual — :has()/:placeholder-shown). */
-.b2b-auth__field:has(textarea) label { top: 18px; transform: translateY(0); }
+/* Issue #3386 — `transform` here leaves alone the `-translate-y-1/2` that centres a resting label,
+   which Tailwind 4 writes as `translate` from `--tw-translate-y`: a label at the top of its field was
+   lifted by half its height through the field's top edge — always beside a select, on focus in a
+   text box. Undone through the variable, as #3364 does, which the production build keeps. */
+.b2b-auth__field:has(textarea) label { top: 18px; transform: translateY(0); --tw-translate-y: 0px; }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
 .b2b-auth__field:has(input:not(:placeholder-shown)) label,
 .b2b-auth__field:has(textarea:not(:placeholder-shown)) label,
-.b2b-auth__field:has(select) label { top: 6px; transform: translateY(0) scale(0.82); }
+.b2b-auth__field:has(select) label { top: 6px; transform: translateY(0) scale(0.82); --tw-translate-y: 0px; }
 .b2b-auth__field:has(input:focus) label,
 .b2b-auth__field:has(textarea:focus) label,
 .b2b-auth__field:has(select:focus) label { color: var(--accent-text); }
