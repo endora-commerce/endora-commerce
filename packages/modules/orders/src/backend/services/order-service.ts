@@ -3580,6 +3580,9 @@ export class OrderService {
             })
           : ({ kind: 'none' } as const);
         order.nextAction = this.mapNextAction(startResult, { total, currency });
+        if (startResult.kind === 'redirect') {
+          await this.neighbours.paymentPlacementApply.keepGatewayUrl(tx, { paymentId: payment.id, url: startResult.url });
+        }
 
         // Feature 035 (FR-020) — fire the shipping adapter's order_created hook.
         // Offline adapters are no-ops; a Shipment is opened later by the explicit

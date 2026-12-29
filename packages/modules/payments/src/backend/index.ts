@@ -24,6 +24,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { builtInPaymentAdapters } from './adapters/built-in-adapters.js';
@@ -191,6 +192,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         () =>
           new PaymentRetryService({
+            log: ctx.log,
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
             customerAccountRead: lazyPort<CustomerAccountReadPort>(
@@ -430,6 +432,15 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.subscribe('order.created.v1', async (payload) => {
     const { orderId } = payload as unknown as { orderId: string };
     await ctx.cradle<PaymentsCradle>().receivePaymentHandler.announceSettledAtPlacement(orderId);
+  });
+
+  // An order that is over is not paid any more: the addresses its payments were started on go.
+  ctx.subscribe('order.status_changed.v1', async (payload) => {
+    const { orderId } = payload as unknown as { orderId: string };
+    await withSystemScope('payments: gateway addresses of a closed order', async () => {
+      const orders = lazyPort<OrderReadPort>(ctx, 'orderReadPort');
+      if (await orders.isTerminal(orderId)) await ctx.cradle<PaymentsCradle>().paymentService.forgetGatewayUrls(orderId);
+    });
   });
 
   ctx.subscribe('payment.received.v1', async (payload) => {
