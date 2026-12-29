@@ -1418,8 +1418,11 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 - **To, co klient poda e-mailem lub telefonicznie,** operator z uprawnieniem `returns:write` zapisuje
   w panelu **Odstąpienie konsumenta od umowy** w szczegółach sprawy: numer i, jeśli klient jej
   udzielił, zgodę z datą i dowodem. Zgoda dotyczy numeru, dla którego jej udzielono: inny numer bez
-  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Zamknięta sprawa przyjmuje numer tylko
-  wtedy, gdy rozliczono ją zwrotem pieniędzy.
+  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Numer można zapisać lub zmienić tylko
+  wtedy, gdy zwrot jest należny lub może jeszcze być należny: odstąpienie nie jest jeszcze rozliczone,
+  a sprawa nie jest oznaczona jako taka, w której nic nie jest należne, albo jego zwrot wysyła
+  człowiek i nie oznaczono go jeszcze jako wypłaconego. W pozostałych sprawach panel nie proponuje
+  numeru, a API odpowiada `409`, kod `no_refund_owed`; **Usuń numer i zgodę** nadal działa.
 - **Kto widzi numer.** Każdy, kto może czytać sprawę, oraz klient widzą kraj i cztery ostatnie znaki.
   **Pokaż cały numer** wymaga `returns:write`, a dziennik audytu zapisuje, kto i w której sprawie go
   odczytał. Współpracownik klienta nie widzi ani numeru, ani zgody.

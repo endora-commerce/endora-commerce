@@ -1586,8 +1586,12 @@ While the payments module is off, the form asks for both. `GET
   records in the **Consumer withdrawal** panel of the case: the number and, if it was
   given, the consent with its date and an evidence note. The consent belongs to the
   number it was given for: another number without a new consent has none, and
-  **Delete the number and the consent** removes both. A closed case takes a number
-  only when it was settled as a refund.
+  **Delete the number and the consent** removes both. A number is recorded or changed
+  only while a refund is owed or can still be: the withdrawal is not settled yet and
+  the case is not marked as owing nothing, or its refund is one a person sends and is
+  not marked as paid out yet. Anywhere else the panel offers no number, and the API
+  answers `409`, code `no_refund_owed`; **Delete the number and the consent** still
+  works.
 - **Who sees the number.** Everybody who may read the case, and the customer, see its
   country and its last four characters. **Show the whole number** needs
   `returns:write`, and the audit log records who read it and on which case. A colleague
