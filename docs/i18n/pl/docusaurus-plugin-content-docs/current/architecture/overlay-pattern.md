@@ -197,6 +197,11 @@ Cała reszta — `entities/`, `services/`, `hooks/`, `routes.ts` — to nazwy wy
 `package-in-disguise`: cały kod nakładek wdrożenia kompiluje jeden projekt. Gdy moduł obejmuje dwa
 odrębne zakresy, utwórz dwa sąsiednie moduły i zadeklaruj zależność.
 
+Trasy modułu nakładkowego są w opisie API jak każde inne. Gdy handler sam parsuje żądanie, podaj
+schemat przy trasie, `config: { request: { body: ticketSchema } }`; bez tego trasa jest oznaczona
+jako taka, która może przyjmować więcej, niż mówi opis. Zobacz
+[Jak opisać trasę swojego modułu](../contracts/README.md#jak-opisać-trasę-swojego-modułu).
+
 **Między dwoma modułami nakładkowymi przechodzą tylko typy portów.** Moduł może importować
 `ports.ts` sąsiada, i nic poza nim, przez `import type`, gdy oba należą do tego samego wdrożenia,
 a `dependencies` w jego manifeście wymieniają sąsiada; port rozwiązuje wtedy przez `lazyPort`. Każdy

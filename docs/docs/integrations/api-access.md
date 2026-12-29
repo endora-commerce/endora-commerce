@@ -13,6 +13,12 @@ partner-documentable scope of the live OpenAPI document
 (`/api/v1/catalog/…`) and customer-session endpoints (`/api/v1/orders…`) are
 not partner surfaces — they ignore API-key credentials entirely.
 
+That document lists the parameters and the request body of every
+`/api/v1/external/*` route, so a client can be generated from it. What is
+answered, and the headers, are on this page;
+[API contracts](../contracts/README.md#what-the-document-says-about-a-route)
+says what else the document contains and what it does not.
+
 ## Authentication
 
 Every `/api/v1/external/*` request must carry an API-key bearer token:

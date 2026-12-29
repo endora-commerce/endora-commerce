@@ -197,12 +197,12 @@ function overviewRow(name: string): HTMLElement {
 
 async function openModify(language: Language = 'en'): Promise<void> {
   await userEvent.click(await screen.findByRole('tab', { name: new RegExp(core('rfq.detail.tabs.modify', language)) }));
-  await screen.findAllByRole('spinbutton', { name: core('rfq.detail.modify.agreedUnitPrice', language) });
+  await screen.findAllByRole('textbox', { name: core('rfq.detail.modify.agreedUnitPrice', language) });
 }
 
 const modifyLine = (name: string): HTMLElement => screen.getByRole('group', { name });
 const agreedInput = (line: HTMLElement): HTMLInputElement =>
-  within(line).getByRole('spinbutton', { name: core('rfq.detail.modify.agreedUnitPrice') }) as HTMLInputElement;
+  within(line).getByRole('textbox', { name: core('rfq.detail.modify.agreedUnitPrice') }) as HTMLInputElement;
 
 beforeEach(() => {
   getSpy.mockReset();

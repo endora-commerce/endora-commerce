@@ -26,6 +26,8 @@ type OneClickPurchase = {
 };
 
 export interface OneClickPlaceInput extends OneClickPurchase {
+  /** A packaging unit of the product: `quantity` counts units then, and is 1 when absent. */
+  packagingUnitId?: string;
   idempotencyKey?: string;
 }
 
@@ -183,7 +185,7 @@ export class OneClickService {
     // even when prices or the method change after the eligibility read.
     const customerCtx = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
     // Read before the basket is touched, so a failed read leaves it as it was.
-    const quantity = input.quantity ?? (await this.#defaultQuantity(input.productId));
+    const quantity = input.quantity ?? (input.packagingUnitId ? 1 : await this.#defaultQuantity(input.productId));
 
     // The line is written into a working basket of the buyer's, and the order
     // is placed from it: the buyer's own active basket — a quote-seeded one
@@ -202,6 +204,7 @@ export class OneClickService {
           productId: input.productId,
           ...(input.variantId ? { variantId: input.variantId } : {}),
           quantity,
+          ...(input.packagingUnitId ? { packagingUnitId: input.packagingUnitId } : {}),
         },
       ],
       {

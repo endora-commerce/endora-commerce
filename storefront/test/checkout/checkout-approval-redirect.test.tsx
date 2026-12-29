@@ -57,7 +57,7 @@ vi.mock('../../lib/api/orders', () => ({
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
-vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
+vi.mock('../../lib/api/account', () => ({ getMe: async () => ({ organization: { name: 'Acme', isPersonal: false } }) }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {

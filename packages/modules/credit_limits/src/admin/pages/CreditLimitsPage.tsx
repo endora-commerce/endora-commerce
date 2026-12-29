@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
   useInlineStatus,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import {
   CurrencyPicker,
@@ -457,12 +458,11 @@ function AdjustForm({
         }}
       >
         <FormField label={t('creditLimits.field.newGranted', { currency: limit.currency })} required>
-          <Input
-            type="number"
-            step="0.01"
-            min="0"
+          <DecimalInput
+            places={2}
+            min={0}
             value={grantedAmount}
-            onChange={(e): void => setGrantedAmount(e.target.value)}
+            onValueChange={setGrantedAmount}
             required
           />
         </FormField>
@@ -505,12 +505,11 @@ function GrantForm({
       <p className="text-sm text-muted-foreground">{t('creditLimits.grant.notGrantedYet')}</p>
       <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
         <FormField label={t('creditLimits.field.grantedAmount')} required>
-          <Input
-            type="number"
-            step="0.01"
-            min="0.01"
+          <DecimalInput
+            places={2}
+            min={0.01}
             value={grantedAmount}
-            onChange={(e): void => setGrantedAmount(e.target.value)}
+            onValueChange={setGrantedAmount}
             required
           />
         </FormField>

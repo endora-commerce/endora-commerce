@@ -29,6 +29,7 @@ import {
   TableHead,
   TableRow,
   Textarea,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldValuesPanel,
@@ -241,12 +242,12 @@ const RFQ_PRODUCT_RULES: ProductBrowserRules = {
 /** Feature 159 (research N-31) — nothing is "already added": a product may be a line twice. */
 const NO_IDS: readonly string[] = [];
 
-/** An agreed unit price of 0 or more, or `null` when the field holds none. */
+/** An agreed unit price of 0 or more with up to four decimal places, or `null` when the field holds none. */
 function parsePrice(input: string): number | null {
   const trimmed = input.trim();
   if (trimmed === '') return null;
   const n = Number(trimmed);
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  return Number.isFinite(n) && n >= 0 && !/\.\d{4}\d*[1-9]/.test(trimmed) ? n : null;
 }
 
 function productLine(item: ProductBrowserItem, groupKey: string | null, key: string): LineRow {
@@ -1540,7 +1541,7 @@ export function RfqCreatePage(): ReactNode {
                   const priceLoadFailed = price === null && !priceInvalid && !isResolving && priceFailed.has(row.key);
                   // No price yet is allowed on an unshared quote (FR-013): said, not flagged as an error.
                   const priceMissing = price === null && !priceInvalid && !isResolving && !priceLoadFailed;
-                  const priceNoteShown = priceMissing || priceInvalid || priceLoadFailed;
+                  const priceNoteShown = priceMissing || priceLoadFailed;
                   // `specs/202-product-visibility-rules/` (FR-041) — refused: said in words with an
                   // icon, never by colour alone, and tied to the line's first field.
                   const refused = refusedKeys.has(row.key);
@@ -1593,24 +1594,18 @@ export function RfqCreatePage(): ReactNode {
                       </TableCell>
                       <TableCell className="align-top">
                         <SeparatorSpacer count={headings.length} />
-                        <Input
+                        <DecimalInput
                           id={`${rowId}-price`}
-                          type="number"
                           min={0}
-                          step="0.0001"
+                          places={4}
                           aria-labelledby={`${itemsId}-price ${rowId}-name`}
-                          aria-invalid={priceInvalid || undefined}
                           aria-describedby={priceNoteShown ? `${rowId}-price-reason` : undefined}
                           aria-busy={isResolving || undefined}
                           value={row.agreedUnitPrice}
-                          onChange={(e): void => setPrice(row.key, e.target.value)}
+                          onValueChange={(text): void => setPrice(row.key, text)}
                         />
                         {isResolving ? (
                           <p className="mt-1 text-xs text-muted-foreground">{t('rfqCreate.loading')}</p>
-                        ) : priceInvalid ? (
-                          <p id={`${rowId}-price-reason`} className="mt-1 text-xs text-destructive">
-                            {tGroups('create.line.priceInvalid')}
-                          </p>
                         ) : priceLoadFailed ? (
                           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                             {/* Words and an icon, never colour alone (WCAG 1.4.1). */}
