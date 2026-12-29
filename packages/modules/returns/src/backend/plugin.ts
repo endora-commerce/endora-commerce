@@ -106,7 +106,7 @@ export interface ReturnsModuleOptions {
    * personal (issue #905), and so does whether a withdrawal refunds the
    * delivery and the surcharge (issue #876).
    */
-  organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
+  organizationDetails: Pick<OrganizationDetailsPort, 'findById' | 'findByIds'>;
   /**
    * The Command Bus every write runs through (Principle XIII): the consent writes
    * (issue #905), and since issue #2474 the workflow configuration, a status
@@ -166,7 +166,7 @@ export interface ReturnsModuleOptions {
    */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
   /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
-  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  customers: Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /** Issue #905 — what the withdrawal form asks about the refund. */
   refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
@@ -322,7 +322,14 @@ export function returnsModule(
     commandBus: options.commandBus,
   });
   const reasonService = new ReturnReasonService(emFactory, options.commandBus);
-  const listService = new ReturnListService({ emFactory, graphService, transitions, adminUsers: options.adminUsers, resolveTimeZone });
+  const listService = new ReturnListService({
+    emFactory,
+    graphService,
+    transitions,
+    adminUsers: options.adminUsers,
+    resolveTimeZone,
+    parties: { customers: options.customers, organizations: options.organizationDetails },
+  });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);
 

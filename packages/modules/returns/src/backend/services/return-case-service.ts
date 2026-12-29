@@ -60,6 +60,7 @@ import {
 } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
+import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
@@ -124,12 +125,12 @@ export interface ReturnCaseServiceDeps {
    * `organizations`' record reader (issue #905, design §2): whether the case's
    * Organization is personal decides whether a return is a consumer withdrawal.
    */
-  organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
+  organizationDetails: Pick<OrganizationDetailsPort, 'findById' | 'findByIds'>;
   /**
    * `customer_accounts`' reader (issue #905): the name and the address the withdrawal form
    * starts with, and the ones of a statement made through the returns form.
    */
-  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  customers: Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /** What the withdrawal form asks about the refund (issue #905), from how the order was paid. */
   refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** Free-return window in days for a sales channel (0 = no free-return option). */
@@ -1357,7 +1358,11 @@ export class ReturnCaseService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    const detail = await this.mapDetail(em, rc.id, { customerView: false });
+    const parties = await resolveCaseParties(
+      { customers: this.deps.customers, organizations: this.deps.organizationDetails },
+      [rc],
+    );
+    const detail = { ...(await this.mapDetail(em, rc.id, { customerView: false })), ...parties.get(rc.id)! };
     if (rc.consumerWithdrawal !== true || !rc.orderId) return detail;
     const order = await this.deps.orderContext.getReturnContext(rc.orderId);
     return { ...detail, buyerTaxId: order?.buyerAtPlacement?.taxId ?? null };

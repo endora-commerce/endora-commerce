@@ -65,7 +65,7 @@ describe('Admin Products contract — feature 025 SKU vs variant collision', () 
       url: `/api/v1/admin/catalog/products/${parentId}/variants`,
       payload: {
         sku: 'VAR-COLLIDE-001',
-        variantAttributeValues: { color: 'red' },
+        variantAttributeValues: {},
       },
       cookies: adminCookie,
     });

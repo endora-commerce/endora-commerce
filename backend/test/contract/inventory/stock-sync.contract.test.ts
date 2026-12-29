@@ -723,6 +723,9 @@ describe('ERP stock synchronisation (spec 219)', () => {
         products.map((p) => p.id),
       );
       const alertsBefore = (await recorded('low_stock_alert')).length;
+      // Another file of the same worker may have left digests of its own.
+      const digestsBefore = new Set((await recorded('low_stock_digest')).map((row) => row.message_id));
+      const newDigests = async () => (await recorded('low_stock_digest')).filter((row) => !digestsBefore.has(row.message_id));
 
       // The event of every changed level names the run.
       const runs = new Map<string, unknown>();
@@ -742,13 +745,13 @@ describe('ERP stock synchronisation (spec 219)', () => {
       // The digest and the events follow the answer.
       await vi.waitFor(
         async () => {
-          expect(await recorded('low_stock_digest')).toHaveLength(1);
+          expect(await newDigests()).toHaveLength(1);
           expect([...runs.keys()].sort()).toEqual(products.map((p) => p.id).sort());
         },
         { timeout: 10_000 },
       );
       off();
-      const [digest] = await recorded('low_stock_digest');
+      const [digest] = await newDigests();
       expect(digest!.message_id).toBe(`inventory.low-stock-digest:${syncId}`);
       // `a`, `b` and the one the ERP left out; `plenty` stays above its threshold.
       expect(digest!.subject).toMatch(/: 3$/);

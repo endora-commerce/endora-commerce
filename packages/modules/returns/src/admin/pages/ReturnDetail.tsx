@@ -6,7 +6,7 @@ import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow } from '../api/returns-client.js';
-import { returnStatusName } from '../labels.js';
+import { localizedText, returnStatusName } from '../labels.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from '../components/RefundStatements.js';
 import { ClosedCaseRefundCard } from '../components/ClosedCaseRefundCard.js';
@@ -34,6 +34,7 @@ import type {
   CorrectionReplacement,
   PaymentNotRecordedChoice,
   ReturnCaseDetail,
+  ReturnReasonDto,
   ReturnStatusDto,
   ReturnTransitionDto,
   SettlementPrefill,
@@ -157,6 +158,8 @@ export function ReturnDetail(): ReactNode {
   const { isPresent } = useModulePresence();
   const canWrite = hasPermission('returns:write');
   const canOpenOrder = hasPermission('orders:read');
+  const canOpenCustomer = hasPermission('customers:read') && isPresent('customers');
+  const canOpenOrganization = hasPermission('customers:read') && isPresent('organizations');
   const canOpenInvoice = hasPermission('invoices:read') && isPresent('invoices');
   const consentHintId = useId();
   const correctionRequiredHintId = useId();
@@ -175,6 +178,8 @@ export function ReturnDetail(): ReactNode {
   const [shipments, setShipments] = useState<ReturnShipmentRow[]>([]);
   // Issue #1472 — transitions are named by their target status, in the operator's language.
   const [statuses, setStatuses] = useState<ReturnStatusDto[]>([]);
+  // Issue #3791 — every reason, a switched-off one included, to name the one of each line.
+  const [reasons, setReasons] = useState<ReturnReasonDto[]>([]);
   // `undefined` while loading or for a case without an order; `null` when the order cannot be read.
   const [orderNumber, setOrderNumber] = useState<string | null | undefined>(undefined);
   const [prefill, setPrefill] = useState<SettlementPrefill | null>(null);
@@ -260,11 +265,13 @@ export function ReturnDetail(): ReactNode {
     setHeldBy([]);
     setLoadFailed(false);
     try {
-      const [detail, graph, ship] = await Promise.all([
+      const [detail, graph, ship, reasonList] = await Promise.all([
         returnsClient.get(id),
         returnsClient.statuses(),
         returnsClient.shipments(id).catch(() => []),
+        returnsClient.reasons().catch(() => []),
       ]);
+      setReasons(reasonList);
       setRc(detail);
       setTransitions(graph.transitions.filter((t) => t.fromStatusCode === detail.statusCode));
       setStatuses(graph.statuses);
@@ -725,6 +732,24 @@ export function ReturnDetail(): ReactNode {
         </CardHeader>
         <CardContent>
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
+            {rc.customer && (
+              <>
+                <dt className="text-muted-foreground">{tr('detail.customer')}</dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere]">
+                  <NameLink to={canOpenCustomer ? `/customers/${rc.customer.id}` : null}>{rc.customer.name}</NameLink>
+                </dd>
+              </>
+            )}
+            {rc.organization && (
+              <>
+                <dt className="text-muted-foreground">{tr('detail.organization')}</dt>
+                <dd className="min-w-0 [overflow-wrap:anywhere]">
+                  <NameLink to={canOpenOrganization && rc.organization.hasPage ? `/organizations/${rc.organization.id}` : null}>
+                    {rc.organization.name}
+                  </NameLink>
+                </dd>
+              </>
+            )}
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
             <dd>{formatDateTime(rc.submittedAt, language, rc.timeZone)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
@@ -788,6 +813,7 @@ export function ReturnDetail(): ReactNode {
                   <TableCell>
                     {it.productName}
                     {it.returnableAtPurchase === false ? notReturnableBadge : null}
+                    <LineStatement item={it} reasons={reasons} />
                     {it.deduction && (
                       // Issue #2787 (PR 3) — what the settlement withheld on the line, and why.
                       <p className="text-xs text-muted-foreground">
@@ -1971,6 +1997,40 @@ function AttachmentLink({ rc, attachment }: { rc: ReturnCaseDetail; attachment: 
     >
       {tr('attachments.open', { filename: attachment.filename })}
     </a>
+  );
+}
+
+/** A name that leads to its own page, or plain text when `to` is `null`. */
+function NameLink({ to, children }: { to: string | null; children: string }): ReactNode {
+  if (to === null) return children;
+  return (
+    <Link to={to} className="underline underline-offset-2">
+      {children}
+    </Link>
+  );
+}
+
+/** What the customer said about a line (issue #3791): the reason, the description as typed, the serial number. */
+function LineStatement({ item, reasons }: { item: ReturnCaseDetail['items'][number]; reasons: readonly ReturnReasonDto[] }): ReactNode {
+  const { language } = useTranslationContext();
+  const tr = useTranslation('returns');
+  const reason = localizedText(reasons.find((r) => r.id === item.reasonId)?.label, language, '');
+  const facts = [
+    { key: 'reason', value: reason },
+    { key: 'description', value: item.description?.trim() ?? '' },
+    { key: 'serialNumber', value: item.serialNumber?.trim() ?? '' },
+  ].filter((fact) => fact.value !== '');
+  if (facts.length === 0) return null;
+  return (
+    // The minimum keeps the text readable on a phone, where the table scrolls sideways.
+    <dl className="mt-1 min-w-48 max-w-prose space-y-1 text-sm">
+      {facts.map((fact) => (
+        <div key={fact.key}>
+          <dt className="inline text-muted-foreground">{tr(`detail.line.${fact.key}`)}:</dt>{' '}
+          <dd className="inline whitespace-pre-wrap [overflow-wrap:anywhere]">{fact.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

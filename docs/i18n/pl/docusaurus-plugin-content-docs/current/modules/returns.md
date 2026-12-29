@@ -16,6 +16,11 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 sprawy pokazuje *Autoryzuj i nadaj numer RMA*, *Odrzuć* i *Przenieś do …* tylko tam, gdzie pozwala na to graf statusów,
 a bez `returns:write` służy tylko do odczytu. Zamówienie jest linkiem dla osoby z uprawnieniem
 `orders:read`, a faktura korygująca dla osoby z `invoices:read`.
+Strona podaje klienta i organizację, dla której złożono sprawę, a dla osoby
+z `customers:read` prowadzą do nich linki. Administrator, który nie może zobaczyć konta,
+nie widzi nazwiska, a po usunięciu danych osobowych konta nie widzi go nikt. Pod każdym
+produktem jest powód w języku administratora (także wyłączony od tego czasu), opis tak, jak
+napisał go klient, i numer seryjny, każde z nich tylko wtedy, gdy je podano.
 Zgłoszenie odrzuca tylko przycisk *Odrzuć*, który pyta o powód, a sprawę z widocznym formularzem
 rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do …*.
 

@@ -12,7 +12,7 @@ import type { PuckDataTree } from '@endora-commerce/email-components/schema/enve
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { LOW_STOCK_DIGEST_DEFAULT } from '../email-templates/transactional-defaults.js';
+import { LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from '../email-templates/transactional-defaults.js';
 import { LOW_STOCK_DIGEST_PRODUCTS_MAX, LowStockAlertService } from './low-stock-alert-service.js';
 
 /**
@@ -33,15 +33,15 @@ interface Stored {
 const bundle = (language: 'en' | 'pl'): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
-function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl' } = {}) {
+function harness(stored: Stored[], options: { template?: boolean; language?: 'en' | 'pl'; perVariant?: string[] } = {}) {
   const products = stored.map((p) => ({ manageStock: true, ...p }));
   const mails: EmailMailerSendInput[] = [];
   const templates: TemplateEmailSendInput[] = [];
   const reads: string[][] = [];
   const em = {
     execute: async (sql: string, [ids]: [string]) => {
-      // No product counts stock per variant (issue #3558).
-      if (!sql.includes('on_hand')) return [];
+      // The products that count stock per variant (issue #3558).
+      if (!sql.includes('on_hand')) return (options.perVariant ?? []).map((id) => ({ product_id: id }));
       const asked = JSON.parse(ids) as string[];
       return products.filter((p) => asked.includes(p.id)).map((p) => ({ product_id: p.id, on_hand: String(p.onHand) }));
     },
@@ -97,18 +97,18 @@ const change = (n: number, before: number, after: number) => ({ productId: `p${n
 describe('the low-stock digest of a stock synchronisation (issue #2897)', () => {
   it('sends one e-mail naming every product that crossed, lowest stock first', async () => {
     const h = harness([product(1, 4), product(2, 0, 3)]);
-    await h.service.sendSyncDigest('run-1', [change(1, 9, 4), change(2, 8, 0)]);
+    await h.service.sendDigest('run-1', [change(1, 9, 4), change(2, 8, 0)]);
 
     expect(h.mails).toHaveLength(1);
     expect(h.mails[0]).toMatchObject({
       messageId: 'inventory.low-stock-digest:run-1',
       to: 'stock@example.test',
       kind: 'low_stock_digest',
-      subject: 'Low stock after a stock synchronisation: 2',
-      meta: { syncId: 'run-1', productCount: 2 },
+      subject: 'Low stock after a stock update: 2',
+      meta: { runId: 'run-1', productCount: 2 },
     });
     expect(h.mails[0]!.text).toBe(
-      'Products a stock synchronisation took to their low-stock threshold or below it: 2\n\n' +
+      'Products a stock synchronisation or a stock file took to their low-stock threshold or below it: 2\n\n' +
         'Product 2 (SKU SKU-002): 0, threshold 3\nProduct 1 (SKU SKU-001): 4, threshold 5\n',
     );
   });
@@ -122,7 +122,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
       { ...product(5, 0), manageStock: false },
       product(6, 5), // 6 → 5 over all warehouses
     ]);
-    await h.service.sendSyncDigest('run-2', [
+    await h.service.sendDigest('run-2', [
       change(1, 9, 0),
       change(2, 3, 0),
       change(3, 0, 5),
@@ -136,10 +136,23 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
     expect(h.mails[0]!.text).toContain('Product 6 (SKU SKU-006): 5, threshold 5');
   });
 
+  it('counts the variants of a product that counts per variant, and not its own quantity (issue #3558)', async () => {
+    const h = harness([product(1, 4), product(2, 4), product(3, 4)], { perVariant: ['p1', 'p2'] });
+    await h.service.sendDigest('run-v', [
+      { ...change(1, 12, 4), ofVariants: true as const },
+      change(2, 9, 0), // the product's own quantity, which counts nowhere
+      change(3, 9, 4),
+    ]);
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]!.meta).toMatchObject({ productCount: 2 });
+    expect(h.mails[0]!.text).toContain('SKU-001): 4');
+    expect(h.mails[0]!.text).not.toContain('SKU-002');
+  });
+
   it('sends nothing when no product crossed', async () => {
     const h = harness([product(1, 9)]);
-    await h.service.sendSyncDigest('run-3', [change(1, 12, 9)]);
-    await h.service.sendSyncDigest('run-4', []);
+    await h.service.sendDigest('run-3', [change(1, 12, 9)]);
+    await h.service.sendDigest('run-4', []);
     expect(h.mails).toEqual([]);
   });
 
@@ -147,7 +160,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
     const count = LOW_STOCK_DIGEST_PRODUCTS_MAX + 12;
     const numbers = Array.from({ length: count }, (_, i) => i + 1);
     const h = harness(numbers.map((n) => product(n, 0)));
-    await h.service.sendSyncDigest('run-5', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-5', numbers.map((n) => change(n, 9, 0)));
 
     expect(h.mails).toHaveLength(1);
     const text = h.mails[0]!.text;
@@ -159,7 +172,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
   it('reads a large run in parts and still sends one e-mail', async () => {
     const numbers = Array.from({ length: 2500 }, (_, i) => i + 1);
     const h = harness(numbers.map((n) => product(n, 0)));
-    await h.service.sendSyncDigest('run-6', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-6', numbers.map((n) => change(n, 9, 0)));
 
     expect(h.reads.map((ids) => ids.length)).toEqual([1000, 1000, 500]);
     expect(h.mails).toHaveLength(1);
@@ -183,8 +196,8 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
   it('writes the plain text in Polish from the shipped bundle', async () => {
     const h = harness([product(1, 0)], { language: 'pl' });
-    await h.service.sendSyncDigest('run-8', [change(1, 9, 0)]);
-    expect(h.mails[0]!.subject).toBe('Niskie stany po synchronizacji: 1');
+    await h.service.sendDigest('run-8', [change(1, 9, 0)]);
+    expect(h.mails[0]!.subject).toBe('Niskie stany po aktualizacji: 1');
     expect(h.mails[0]!.text).toContain('Product 1 (SKU SKU-001): 0, próg 5');
   });
 
@@ -195,7 +208,7 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
       numbers.map((n) => ({ ...product(n, 0), name: `Bolt <M${n}>` })),
       { template: true },
     );
-    await h.service.sendSyncDigest('run-9', numbers.map((n) => change(n, 9, 0)));
+    await h.service.sendDigest('run-9', numbers.map((n) => change(n, 9, 0)));
     expect(h.mails).toEqual([]);
     expect(h.templates).toHaveLength(1);
     expect(h.templates[0]).toMatchObject({ code: 'low_stock_digest', language: 'en-US' });
@@ -214,5 +227,75 @@ describe('the low-stock digest of a stock synchronisation (issue #2897)', () => 
 
     const { moreCount: _none, ...digest } = variables['digest'] as Record<string, unknown>;
     expect(renderDirectives(renderEmailText(content), { digest })).not.toContain('…');
+  });
+});
+
+describe('the message about the stock of variants (issue #3558)', () => {
+  const none = { count: 0, skus: [] as string[] };
+  const nothing = {
+    switchedToPerVariant: none,
+    stockLeftElsewhere: none,
+    partialProducts: none,
+    variantsNotInRun: none,
+    ignoredProductQuantities: none,
+  };
+  const list = (...skus: string[]) => ({ count: skus.length, skus });
+
+  it('names what the run switched and what it did not use, in one e-mail to the operator', async () => {
+    const h = harness([]);
+    await h.service.sendVariantStockReport(
+      'sync-1',
+      'MAIN',
+      { ...nothing, switchedToPerVariant: list('TEE'), partialProducts: list('CAP', 'HAT') },
+      null,
+    );
+    expect(h.mails).toHaveLength(1);
+    expect(h.mails[0]).toMatchObject({
+      messageId: 'inventory.stock-sync-variants:sync-1',
+      to: 'stock@example.test',
+      kind: 'stock_sync_variants',
+      subject: 'Stock of variants after a synchronisation: MAIN',
+    });
+    expect(h.mails[0]!.text).toContain(
+      'Not changed, because a variant of the product was missing: CAP, HAT\n' +
+        'Each variant has its own stock from now on, in every warehouse: TEE\n',
+    );
+  });
+
+  it('sends nothing for a run without variants, or one that says what the run before said', async () => {
+    const h = harness([]);
+    const same = { ...nothing, partialProducts: list('CAP'), variantsNotInRun: list('TEE-RED') };
+    await h.service.sendVariantStockReport('sync-1', 'MAIN', nothing, null);
+    await h.service.sendVariantStockReport('sync-2', 'MAIN', same, same);
+    await h.service.sendVariantStockReport('sync-3', 'MAIN', { ...same, variantsNotInRun: none }, same);
+    expect(h.mails).toEqual([]);
+  });
+
+  it('writes again for something new, also beyond the SKUs the summary lists, and for every switch', async () => {
+    const h = harness([]);
+    const before = { ...nothing, partialProducts: list('CAP') };
+    await h.service.sendVariantStockReport('a', 'MAIN', { ...nothing, partialProducts: list('HAT') }, before);
+    await h.service.sendVariantStockReport('b', 'MAIN', { ...nothing, partialProducts: { count: 2, skus: ['CAP'] } }, before);
+    const switched = { ...nothing, switchedToPerVariant: list('TEE') };
+    await h.service.sendVariantStockReport('c', 'MAIN', switched, switched);
+    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'c']);
+    expect(h.mails[1]!.text).toContain('CAP … (+1)');
+  });
+
+  it.each([
+    ['en-US', 'Not changed, because a variant of the product was missing: CAP'],
+    ['pl-PL', 'Bez zmian, bo brakowało któregoś wariantu produktu: CAP'],
+  ] as const)('renders the %s template with a line only for what there is to say', async (language, line) => {
+    const h = harness([], { template: true });
+    await h.service.sendVariantStockReport('sync-1', 'MAIN', { ...nothing, partialProducts: list('CAP') }, null);
+    expect(h.mails).toEqual([]);
+    expect(h.templates[0]).toMatchObject({ code: 'stock_sync_variants' });
+    const content = (STOCK_SYNC_VARIANTS_DEFAULT.defaultContent['languages'] as Record<string, PuckDataTree>)[language]!;
+    const text = renderDirectives(renderEmailText(content), h.templates[0]!.variables as Record<string, unknown>);
+    expect(text).toContain(line);
+    expect(text).toContain('MAIN');
+    expect(text).not.toContain('{{');
+    expect(text.match(/: CAP/g)).toHaveLength(1);
+    expect(text).not.toContain(language === 'pl-PL' ? 'własny stan' : 'own stock');
   });
 });

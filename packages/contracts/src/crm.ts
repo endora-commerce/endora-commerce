@@ -818,6 +818,11 @@ export const OpportunityWorkflowSchema = z.object({
     order: z.array(z.string()),
     quoteRequest: z.array(z.string()),
   }),
+  /**
+   * The status the `shared` quote trigger sets, `null` when it is mapped to none. In quote-led mode
+   * an operator cannot move a quote's Opportunity there (`409 CRM_QUOTE_LED_MANAGED`, `shared_stage`).
+   */
+  quoteSharedStatusCode: z.string().nullable().optional(),
 });
 export type OpportunityWorkflow = z.infer<typeof OpportunityWorkflowSchema>;
 

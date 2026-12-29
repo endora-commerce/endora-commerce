@@ -140,7 +140,7 @@ describe('Admin catalog contract — feature 068 SKU length (T011)', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${parentId}/variants`,
-      payload: { sku, variantAttributeValues: { color: 'red' } },
+      payload: { sku, variantAttributeValues: {} },
       cookies: adminCookie,
     });
     expect(res.statusCode).toBe(201);
@@ -157,7 +157,7 @@ describe('Admin catalog contract — feature 068 SKU length (T011)', () => {
       url: `/api/v1/admin/catalog/products/${parentId}/variants`,
       payload: {
         sku: skuOfLength('V256', 256),
-        variantAttributeValues: { color: 'red' },
+        variantAttributeValues: {},
       },
       cookies: adminCookie,
     });

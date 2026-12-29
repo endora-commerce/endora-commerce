@@ -542,7 +542,9 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     // unknown (a deleted product, FR-037) fall back to the SKU, then to a
     // sentence — never to the raw product id.
     productName: cartLineDisplayName(it, locale),
-    sku: it.productSku ?? null,
+    sku: it.variantSku ?? it.productSku ?? null,
+    variantSku: it.variantSku ?? null,
+    variantLabel: it.variantLabel ?? null,
     productSlug: it.productSlug ?? null,
     quantity: it.quantity,
     unitPrice: it.unitPrice,
