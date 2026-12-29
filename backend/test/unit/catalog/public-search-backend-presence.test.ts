@@ -327,7 +327,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
       expect(served.statusCode).toBe(200);
       expect(
         (served.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities,
-      ).toEqual({ priceOrdering: false, priceDisplayMode: 'none' });
+      ).toEqual({ priceOrdering: false, ratingOrdering: false, priceDisplayMode: 'none' });
     } finally {
       await nonPublic.close();
     }
