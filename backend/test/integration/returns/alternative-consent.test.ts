@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AuditLogEntry, type CommandBus } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import {
   setupBackendServer,
   teardownBackendServer,

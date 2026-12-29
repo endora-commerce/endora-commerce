@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { Order, Refund, ReturnCase } from '../../helpers/package-entities.js';
