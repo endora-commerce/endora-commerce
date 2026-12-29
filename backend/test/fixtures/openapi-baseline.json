@@ -10268,6 +10268,15 @@
         }
       }
     },
+    "/api/v1/admin/transactional-emails/embeds": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/transactional-emails/page-builder/config": {
       "get": {
         "responses": {
