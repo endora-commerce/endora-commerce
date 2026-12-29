@@ -10,12 +10,15 @@ import { startNavigation } from './NavigationFeedback';
  *
  * Without JavaScript the form is sent with its button and the server renders the choice. With it, a
  * change goes to the same address at once, so there is one rendering of price, stock and buttons.
+ * A choice that is complete goes to the variant's own address: the server's redirect there would build
+ * the form anew, and the keyboard's focus would be lost.
  * While that runs, `children` cannot be used: they would still order the variant chosen before.
  */
 export function VariantChoice({
   productPath,
   options,
   chosen,
+  variants,
   submitLabel,
   children,
 }: {
@@ -25,6 +28,8 @@ export function VariantChoice({
   options: ReactNode;
   /** The value the server holds as chosen, by field name; `''` for none. */
   chosen: Readonly<Record<string, string>>;
+  /** The variants on offer, each with the value of every field that leads to it. */
+  variants: ReadonlyArray<{ sku: string; fields: Readonly<Record<string, string>> }>;
   submitLabel: string;
   children: ReactNode;
 }): ReactNode {
@@ -55,8 +60,12 @@ export function VariantChoice({
     if (!form.current) return;
     const query = new URLSearchParams();
     for (const [name, value] of new FormData(form.current)) if (typeof value === 'string' && value !== '') query.set(name, value);
+    // Fields the form does not have are those with a single value, the same for every variant.
+    const asked = Object.keys(chosen).filter((name) => form.current?.querySelector(`[name="${CSS.escape(name)}"]`));
+    const complete = variants.find(({ fields }) => asked.every((name) => query.get(name) === fields[name]));
+    const search = complete ? `variant=${encodeURIComponent(complete.sku)}` : query.toString();
     startNavigation();
-    startTransition(() => router.replace(`${localizedPath(productPath)}?${query.toString()}`, { scroll: false }));
+    startTransition(() => router.replace(`${localizedPath(productPath)}?${search}`, { scroll: false }));
   };
 
   return (

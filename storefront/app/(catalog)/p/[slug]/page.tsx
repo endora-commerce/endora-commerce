@@ -511,6 +511,13 @@ export default async function ProductPage({
             productPath={product.paths.canonical}
             options={selection ? <VariantOptions selection={selection} stock={productStock} locale={locale} /> : null}
             chosen={Object.fromEntries((selection?.axes ?? []).map((axis) => [optionParam(axis.key), axis.chosen?.value ?? '']))}
+            variants={
+              selection
+                ? product.variants.flatMap(({ sku, offered, values }) =>
+                    offered && values ? [{ sku, fields: Object.fromEntries(Object.entries(values).map(([key, value]) => [optionParam(key), value])) }] : [],
+                  )
+                : []
+            }
             submitLabel={t('product.variants.show')}
           >
           <div className="mt-4 flex flex-col items-stretch gap-3">

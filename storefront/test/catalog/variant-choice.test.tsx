@@ -45,12 +45,13 @@ const options = (
     <input type="hidden" name="was.colour" value="red" />
   </>
 );
+const variants = [{ sku: 'TEE/B M', fields: { 'opt.colour': 'blue', 'opt.size': 'm', 'opt.fit': 'slim' } }];
 let root: Root;
 let host: HTMLElement;
 const render = async (chosen: Record<string, string>): Promise<void> => {
   await act(async () =>
     root.render(
-      <VariantChoice productPath="/p/tee" options={options} chosen={chosen} submitLabel="Show selection">
+      <VariantChoice productPath="/p/tee" options={options} chosen={chosen} variants={variants} submitLabel="Show selection">
         <button type="button">Add to cart</button>
       </VariantChoice>,
     ),
@@ -78,6 +79,12 @@ describe('VariantChoice', () => {
     expect(replaced).toEqual(['/p/tee?opt.colour=blue&was.colour=red {"scroll":false}']);
   });
 
+  it('goes to the address of the variant once the choice is complete, not through the redirect', async () => {
+    await render({ 'opt.colour': 'red', 'opt.size': 'm', 'opt.fit': 'slim' });
+    await act(async () => radio('blue').click());
+    expect(replaced).toEqual(['/p/tee?variant=TEE%2FB%20M {"scroll":false}']);
+  });
+
   it('lets nothing be bought until the page of the new choice is there', async () => {
     await render({ 'opt.colour': 'red', 'opt.size': '' });
     const buy = (): HTMLElement => host.querySelector('button[type=button]')!.parentElement!;
@@ -100,7 +107,7 @@ describe('VariantChoice', () => {
 
   it('renders only what is bought for a product without options', async () => {
     await act(async () =>
-      root.render(<VariantChoice productPath="/p/tee" options={null} chosen={{}} submitLabel="Show">x</VariantChoice>),
+      root.render(<VariantChoice productPath="/p/tee" options={null} chosen={{}} variants={[]} submitLabel="Show">x</VariantChoice>),
     );
     expect(host.innerHTML).toBe('x');
   });
