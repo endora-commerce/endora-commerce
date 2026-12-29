@@ -125,6 +125,8 @@ Gdy ostatnie użycie straci kupon z własnego koszyka klienta, `orders` odpowiad
 
 `promotionCodePort.resolveByCode(code, buyer)` zwraca `refusal` dla podanego kupującego:
 `wrong_channel`, `usage_limit_reached` albo `null`. Bez kupującego odpowiedź nie zawiera `refusal`.
+`organizationId` i `customerGroupId` mówią, dla kogo jest promocja (`null` oznacza wszystkich);
+z kupującym porównuje je wywołujący.
 
 ## API publiczne (panel administracyjny, chronione przez `promotions:read|write|delete`)
 

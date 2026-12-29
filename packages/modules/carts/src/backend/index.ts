@@ -717,6 +717,10 @@ function couponCheckOf(ctx: ModuleContext): CartCouponCheck {
     lazyPort<PromotionCodePort>(ctx, 'promotionCodePort'),
     productTaxRatesOf(ctx),
     lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+    {
+      customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+      organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+    },
   );
 }
 

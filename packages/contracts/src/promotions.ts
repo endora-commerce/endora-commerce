@@ -686,6 +686,8 @@ export interface ResolvedPromotionCode {
   validUntil: Date | null;
   /** When set, only carts of that organisation may use the code. */
   organizationId: string | null;
+  /** When set, only buyers of that customer group may use the code. */
+  customerGroupId?: string | null;
   /** Decimal string, or `null` for no minimum. Compared against the subtotal. */
   minCartSubtotal: string | null;
   /**

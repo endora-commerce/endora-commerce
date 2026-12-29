@@ -100,7 +100,7 @@ approved, rejected or sent again:
 | --- | --- |
 | `cart_changed` | The buyer changed the cart, or its payer could no longer be used (`buyingForReset` says that then) |
 | `prices_updated` | The system brought its prices up to date |
-| `coupon_dropped` | The system took the coupon off, because it expired, was withdrawn or no longer reaches its minimum spend. The answer names its `code` and the `reason` |
+| `coupon_dropped` | The system took the coupon off, because it no longer counts (see *Coupon application*). The answer names its `code` and the `reason` |
 
 The history row of a change by the system has the actor `system`. A coupon that no
 longer counts when the approver approves comes off with the approval, and the cart
@@ -710,10 +710,11 @@ code through `PromotionService.applyToCart(snapshot)`. The
 `CartCouponService.apply(cart, code)` method:
 
 1. Looks up the named `Promotion` row.
-2. Runs the pre-checks (existence, validity window, org match, sales channel,
-   usage limits, min cart subtotal) and emits a typed `CouponDropReason` on the
+2. Runs the pre-checks (existence, validity window, organization, customer
+   group, sales channel, usage limits, min cart subtotal) and emits a typed `CouponDropReason` on the
    first failure: `wrong_channel` for a coupon the basket's channel does not
-   offer, `usage_limit_reached` for one that is used up.
+   offer, `usage_limit_reached` for one that is used up, `wrong_organization` and
+   `wrong_customer_group` for one that is meant for somebody else.
 3. If pre-checks pass, calls `applyToCart` and verifies the named promotion
    is in the returned `appliedPromotions[]`.
 4. On success: writes `cart.applied_promotion_code = code`, audits
@@ -724,6 +725,7 @@ code through `PromotionService.applyToCart(snapshot)`. The
 
 `GET /api/v1/cart` calls `reevaluateOnRead(cart, items)`: a code that no longer
 counts (it expired, its usage limit is used up, the channel no longer offers it,
+it is meant for another organization or customer group,
 or the cart fell below its minimum spend after a line was
 removed) is dropped, the response surfaces `couponDroppedThisRead`, and an approved
 cart returns to its approver (see *Lifecycle*). `CartCouponCheck` holds
