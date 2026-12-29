@@ -183,7 +183,7 @@ wartości globalnych. Mechanizm znajduje się w
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` i jest czystą funkcją w pełni
 pokrytą testami jednostkowymi.
 
-Mechanizm w `packages/modules/inventory/src/backend/services/display-band-resolver.ts` przypisuje
+Osobny mechanizm przypisuje
 liczbie sztuk jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
 osobna kategoria dla `manageStock = false`).
 
