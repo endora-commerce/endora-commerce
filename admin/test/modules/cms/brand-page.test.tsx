@@ -134,6 +134,11 @@ async function loaded(): Promise<void> {
   await waitFor(() => expect(colorTrigger(copy('brand.colors.primary')).textContent).toContain('#1d4ed8'));
 }
 
+/** After a save the form is locked until the stored set has been read again (issue #3839). */
+async function readAgain(): Promise<void> {
+  await waitFor(() => expect(screen.getByRole('button', { name: copy('common.save') })).toBeEnabled());
+}
+
 async function chooseChannel(): Promise<void> {
   const picker = screen.getByRole('combobox', { name: copy('brand.scope.channelLabel') });
   fireEvent.click(picker);
@@ -288,6 +293,7 @@ describe('BrandPage', () => {
     expect(saved.schemes.dark.decorativeUrl).toBe('https://cdn.example.com/backdrop.svg');
     expect(saved.schemes.light).not.toHaveProperty('decorativeUrl');
 
+    await readAgain();
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: copy('common.save') }));
     await waitFor(() => expect(put).toHaveBeenCalledTimes(2));
@@ -458,6 +464,7 @@ describe('BrandPage', () => {
     await waitFor(() => expect(region).toHaveTextContent(copy('brand.saved')));
 
     put.mockRejectedValueOnce(new Error('down'));
+    await readAgain();
     fireEvent.click(screen.getByRole('button', { name: copy('common.save') }));
 
     expect(await screen.findByText(copy('brand.errors.saveFailed', { message: 'down' }))).toBeTruthy();

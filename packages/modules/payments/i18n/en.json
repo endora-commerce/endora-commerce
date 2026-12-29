@@ -20,5 +20,10 @@
   "email.paymentFailureReason": "The payment was not accepted.",
   "transactionalEmails.payment_status_changed.name": "Payment status changed",
   "module.description": "The platform payment capability: the built-in payment adapters (bank transfer, in-person pickup, credit limit, gateway), the payment record every order carries, and the settlement lifecycle that PSP integrations plug into. Switched off, checkout offers no payment method and the shop takes no orders.",
-  "orderPayments.settlementMismatch": "Not applied: the settlement of {notified} differs from the {expected} owed. The payment stays pending for follow-up."
+  "orderPayments.settlementMismatch": "Not applied: the settlement of {notified} differs from the {expected} owed. The payment stays pending for follow-up.",
+  "orderPayments.outside.attempts": "The payment did not come through the attempts below, so their own statuses did not change.",
+  "orderPayments.outside.paid": "The order is marked as paid.",
+  "orderPayments.outside.paidOn": "The order was marked as paid on {date}.",
+  "orderPayments.outside.refunded": "The order is marked as refunded.",
+  "orderPayments.outside.refundedOn": "The order was marked as refunded on {date}."
 }

@@ -78,7 +78,14 @@ const BUNDLE = {
     'orderDetail.invoices.title',
     'orderDetail.invoices.empty',
   ]),
-  payments: { 'orderPayments.settlementMismatch': 'differs: {notified} vs {expected}' },
+  payments: {
+    'orderPayments.settlementMismatch': 'differs: {notified} vs {expected}',
+    'orderPayments.outside.paid': 'order paid',
+    'orderPayments.outside.paidOn': 'order paid on {date}',
+    'orderPayments.outside.refunded': 'order refunded',
+    'orderPayments.outside.refundedOn': 'order refunded on {date}',
+    'orderPayments.outside.attempts': 'attempts unchanged',
+  },
 };
 
 function renderZone(options: {
@@ -218,6 +225,51 @@ describe('payments contributes the order detail payment zone', () => {
     const paid = renderZone({});
     await waitFor(() => expect(paid.textContent).toContain('orderDetail.payments.title'));
     expect(paid.textContent).not.toContain('differs:');
+  });
+
+  /** Issue #3838 — marking an order paid changes the order and none of its attempts. */
+  it('says that the order was marked as paid when no attempt records a payment', async () => {
+    const attempt = {
+      id: 'pay-1',
+      status: 'awaiting_payment',
+      amount: 100,
+      refundedAmount: 0,
+      currency: 'PLN',
+      paidAt: null as string | null,
+      refundedAt: null,
+      updatedAt: null,
+      externalReference: null,
+      refundReference: null,
+      failureReason: null,
+      attemptNo: 1,
+    };
+    const answer = (body: unknown): void => {
+      getSpy.mockImplementation(async (url: string) =>
+        url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`) ? body : { data: [] },
+      );
+    };
+    answer({ data: [attempt], order: { paymentStatus: 'paid', changedAt: '2026-12-07T10:00:00.000Z' } });
+    const marked = renderZone({});
+    await waitFor(() => expect(marked.textContent).toMatch(/order paid on .*2026/));
+    expect(marked.textContent).toContain('attempts unchanged');
+
+    // The record of the change is gone: the status is still said, without a date.
+    answer({ data: [], order: { paymentStatus: 'paid', changedAt: null } });
+    const undated = renderZone({});
+    await waitFor(() => expect(undated.textContent).toContain('order paid'));
+    expect(undated.textContent).not.toContain('attempts unchanged');
+
+    // An attempt that records the payment, and an order that is not paid, need no sentence.
+    for (const body of [
+      { data: [{ ...attempt, status: 'paid', paidAt: '2026-12-07T10:00:00.000Z' }], order: { paymentStatus: 'paid', changedAt: null } },
+      { data: [attempt], order: { paymentStatus: 'awaiting_payment', changedAt: null } },
+    ]) {
+      answer(body);
+      const plain = renderZone({});
+      await waitFor(() => expect(plain.textContent).toContain('orderDetail.payments.title'));
+      await waitFor(() => expect(plain.querySelector('table')).not.toBeNull());
+      expect(plain.textContent).not.toContain('order paid');
+    }
   });
 
   it('renders nothing while the module is switched off, and fetches no chunk', async () => {

@@ -56,6 +56,28 @@ export function activationKindOf(presence: ModulePresence | undefined): Activati
   return presence.activated ? 'on' : 'off';
 }
 
+/**
+ * Why the switch cannot be used now (issue #3838): the modules the server would
+ * refuse the flip for, by name, or `null` when it would go through. A blocker
+ * that has no switch of its own is said to be one, because "switch it off
+ * first" would send the operator to a switch that is not there.
+ */
+export function blockedReasonOf(
+  presence: ModulePresence | undefined,
+  rows: ReadonlyMap<string, ModuleRow>,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string | null {
+  const blockers = presence?.activationBlockedBy ?? [];
+  if (!presence || blockers.length === 0) return null;
+  const namesOf = (ids: readonly string[]): string =>
+    ids.map((id) => rows.get(id)?.item.name ?? id).join(', ');
+  if (!presence.activated) return t('platform.modules.activation.needsAbsent', { modules: namesOf(blockers) });
+  const locked = blockers.filter((id) => rows.get(id)?.presence?.deactivatable === false);
+  return locked.length > 0
+    ? t('platform.modules.activation.neededByLocked', { modules: namesOf(locked) })
+    : t('platform.modules.activation.neededBy', { modules: namesOf(blockers) });
+}
+
 /** Whether the deployment offers this module at all. */
 export function isPlatformAvailable(row: ModuleRow): boolean {
   const state = row.presence?.platformState ?? row.item.state;

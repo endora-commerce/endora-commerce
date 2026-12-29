@@ -287,7 +287,10 @@ export class InvoiceService {
       }
       if (existing && existing.status !== 'pending') throw proformaAlreadyIssued(existing.number);
     } else if (existing) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`);
+      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`, {
+        code: 'invoice_exists',
+        number: existing.number,
+      });
     }
 
     // Issue #2903 — a settlement that was started and not finished may have

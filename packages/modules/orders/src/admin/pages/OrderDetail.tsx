@@ -668,7 +668,7 @@ export function OrderDetail(): ReactNode {
           return (
             <DetailHeaderActions
               primary={
-                !invoicesLoaded || hasInvoice ? null : (
+                !invoicesLoaded || hasInvoice || !hasPermission('invoices:write') ? null : (
                   <Button
                     onClick={(): void => void handleIssueInvoice()}
                     disabled={busy}
@@ -680,7 +680,7 @@ export function OrderDetail(): ReactNode {
               }
               moreDisabled={busy}
               status={actionStatus.props}
-              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || pendingAction === 'issueProforma' || (hasInvoice && pendingAction === 'issueInvoice')}
+              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || pendingAction === 'issueProforma'}
             >
               <RowActionMenuItem onSelect={(): void => void handleReorder()}>
                 <RotateCcw aria-hidden="true" />
@@ -694,11 +694,6 @@ export function OrderDetail(): ReactNode {
                 <RowActionMenuItem onSelect={(): void => void handleIssueProforma()}>
                   <FileText aria-hidden="true" />
                   {tOrders('detail.issueProforma.action')}
-                </RowActionMenuItem>
-              ) : null}
-              {hasInvoice ? (
-                <RowActionMenuItem onSelect={(): void => void handleIssueInvoice()}>
-                  {issueInvoiceLabel}
                 </RowActionMenuItem>
               ) : null}
               {pdfs.map(({ document, label }) =>

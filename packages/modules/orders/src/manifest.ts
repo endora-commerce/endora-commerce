@@ -930,6 +930,11 @@ export const manifest = defineModuleManifest({
       group: 'orders',
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        {
+          key: 'order.url',
+          label: 'Link to the order’s page (empty when its address cannot be read)',
+          sampleValue: 'https://shop.example.com/orders/…',
+        },
       ],
     },
   ],
