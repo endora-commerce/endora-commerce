@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { ProjectDetail, RecordHistoryEntry } from '@endora-commerce/contracts';
+import { pickOperatorText, type ProjectDetail, type RecordHistoryEntry } from '@endora-commerce/contracts';
 import {
   RecordHistory,
   recordHistoryChanges,
@@ -400,11 +400,14 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
     const organization = project.organizations.find((candidate) => candidate.id === id);
     return organization?.name ?? t('history.value.formerOrganization');
   };
-  /** An Organization role by the names stored with the entry, in the reader's language; none is said so. */
+  /**
+   * An Organization role by the names stored with the entry, in the reader's language
+   * through `pickOperatorText` (issue #2583); none is said so.
+   */
   const roleNameOf = (raw: unknown): string => {
     const names = storedRoleNames(raw);
     if (!names) return t('organizations.noRole');
-    return names.name[language] || names.defaultName;
+    return pickOperatorText(names.name, language, names.defaultName) || names.defaultName;
   };
   /** Role names in the reader's alphabetical order; a Role nobody can name any more is left out. */
   const rolesLabel = (ids: readonly unknown[]): string => {

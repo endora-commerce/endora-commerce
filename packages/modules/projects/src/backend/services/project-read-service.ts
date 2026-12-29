@@ -1,7 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
-  pickLocalized,
   pickOperatorText,
   type AdminUserReadPort,
   type AdminUserRecord,
@@ -761,7 +760,8 @@ export class ProjectReadService {
   /**
    * Summaries of rows `ProjectAccess` let through — their children read by those ids only.
    * An Organization's role (`specs/223-project-value-and-parties/` FR-030) is named in
-   * `language`, or by its default name when none is given; it is read with the
+   * `language` through `pickOperatorText` (issue #2583) — the default name before
+   * English, and the default name when no language is given; it is read with the
    * Organizations, one statement for the page.
    */
   async #summaries(rows: readonly VisibleProjectRow[], language?: string): Promise<ProjectSummary[]> {
@@ -828,7 +828,7 @@ export class ProjectReadService {
                 ? null
                 : {
                     id: link.role_id,
-                    name: pickLocalized(link.role_name ?? {}, language ?? '') || (link.role_default_name ?? ''),
+                    name: pickOperatorText(link.role_name, language ?? '', link.role_default_name) || (link.role_default_name ?? ''),
                     archived: link.role_archived === true,
                   },
           }))
