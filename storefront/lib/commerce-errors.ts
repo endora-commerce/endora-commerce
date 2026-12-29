@@ -139,15 +139,24 @@ export const CART_ERRORS = defineUrlErrors({
   generic: 'FAILED',
 });
 
-/** `/checkout/failure?reason=<code>` — the placement's refusal. */
-export const CHECKOUT_ERRORS = defineUrlErrors({
-  api: COMMERCE_API_ERROR_KEYS,
-  own: {
-    PLACE_FAILED: 'commerce.checkout.placeFailed',
-    FAILED: 'checkout.failure.generic',
-  },
-  generic: 'FAILED',
-});
+/**
+ * `/checkout/failure?reason=<code>` — the placement's refusal, with the codes of the checkout's
+ * sections (issue #2681): each section words its own module's refusals (`refusals` in
+ * `lib/checkout/sections/contract.ts`). The core's own wording wins over a section's.
+ */
+export function checkoutErrorsWith(refusals: Readonly<Record<string, MessageKey>>) {
+  return defineUrlErrors({
+    api: { ...refusals, ...COMMERCE_API_ERROR_KEYS } as typeof COMMERCE_API_ERROR_KEYS,
+    own: {
+      PLACE_FAILED: 'commerce.checkout.placeFailed',
+      FAILED: 'checkout.failure.generic',
+    },
+    generic: 'FAILED',
+  });
+}
+
+/** `/checkout/failure?reason=<code>` — the placement's refusal, without any section's codes. */
+export const CHECKOUT_ERRORS = checkoutErrorsWith({});
 
 /**
  * The placement refusals after which the cart is not what the checkout showed: its coupon or a promotion

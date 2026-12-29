@@ -13,15 +13,19 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { AdminI18nTranslatePort, AdminUserReadPort, PermissionReadPort } from '@endora-commerce/contracts';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import { AssetVisibility } from './services/asset-visibility.js';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { PlatformLogger, SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import {
   createAssetRetentionSweeper,
   type AssetRetentionSweeper,
 } from './jobs/retention-sweeper.js';
 import { createSettingsView } from './services/storage/settings-view.js';
+import { resolvePublicUrlBase } from './services/storage/public-url-base.js';
 import { NO_CAP_PARSER_FILE_SIZE_BYTES } from './services/upload-pipeline.js';
 import { registerAssetsLibraryAdminRoutes } from './routes.admin.js';
 import { registerAssetsLibraryPublicRoutes } from './routes.public.js';
+import { registerAssetQrCodeStorefrontRoute } from './routes.qr-code.js';
+import { AssetAccessCounter } from './services/asset-access-counter.js';
+import { AssetQrCodeService } from './services/asset-qr-code.service.js';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
 
 export interface AssetsLibraryModuleOptions {
@@ -82,6 +86,14 @@ export interface AssetsLibraryModuleOptions {
    * the records that use them (research R-3).
    */
   permissions: () => Pick<PermissionReadPort, 'listPermissions'>;
+  /** The channels whose domain a QR code can be printed with (`specs/225-asset-qr-codes/`). */
+  channels: Pick<SalesChannelResolutionPort, 'listAll'>;
+  /** The address links to a channel's shop start with, or `null` when none is configured. */
+  shopAddress: (channelId: string) => Promise<string | null>;
+  /** The time zone openings are counted by day in. */
+  reportingTimeZone: () => Promise<string>;
+  /** Where a failed or bounded write of the counts is reported. */
+  logWarn: Pick<PlatformLogger, 'warn'>;
   /** Issue #2730 — `adminI18nService`; without it a reference is named in English. */
   translate?: Pick<AdminI18nTranslatePort, 'translate'>;
 }
@@ -97,6 +109,10 @@ export interface AssetsLibraryModuleHandle {
   loadRetentionDays(): Promise<number>;
   /** The retention sweep (specs/156-asset-stable-url/), as the module's clock runs it. */
   sweeper: AssetRetentionSweeper;
+  /** The QR codes of assets and what was counted (`specs/225-asset-qr-codes/`). */
+  qrCodes: AssetQrCodeService;
+  /** Counts openings; closed with the server, which writes what is still in memory. */
+  counter: AssetAccessCounter;
 }
 
 export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
@@ -138,6 +154,21 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
     options.emFactory, referenceRegistry, visibility, options.commandBus, loadRetentionDays,
   );
 
+  const counter = new AssetAccessCounter({
+    emFactory: options.emFactory,
+    timeZone: options.reportingTimeZone,
+    log: options.logWarn,
+  });
+  const qrCodes = new AssetQrCodeService({
+    emFactory: options.emFactory,
+    commandBus: options.commandBus,
+    channels: options.channels,
+    shopAddress: options.shopAddress,
+    timeZone: options.reportingTimeZone,
+    currentUrl: (asset) => service.embedUrl(asset),
+    hasFrontAddress: async () => (await adapters.localPublicBase()) !== resolvePublicUrlBase('', options.publicApiBaseUrl),
+  });
+
   const requireAdmin = options.requireAdmin;
 
   const plugin = async (app: FastifyInstance) => {
@@ -167,6 +198,7 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         requireAdmin,
         visibility,
         loadUploadPolicy: () => settings.uploadPolicy(),
+        qrCodes,
       });
     });
     await registerAssetsLibraryPublicRoutes(app, {
@@ -177,7 +209,10 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
         if (!cachedSigner) cachedSigner = HmacSigner.fromEnv();
         return cachedSigner;
       },
+      counter,
     });
+    registerAssetQrCodeStorefrontRoute(app, { qrCodes, counter });
+    app.addHook('onClose', () => counter.close());
   };
 
   const sweeper = createAssetRetentionSweeper({
@@ -198,6 +233,8 @@ export function assetsLibraryModule(options: AssetsLibraryModuleOptions): {
       adapters,
       loadRetentionDays,
       sweeper,
+      qrCodes,
+      counter,
     },
   };
 }

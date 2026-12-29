@@ -71,6 +71,7 @@ import { Migration20260724T173916ApiKeysDistributorBinding } from '@endora-comme
 // ── assets_library ──────────────────────────────────────────────────────────
 import { Migration20260505T102206AssetsLibraryInit } from '@endora-commerce/mod-assets-library/migrations';
 import { Migration20261018T141739AssetsLibraryAssetVersionsPermalinks } from '@endora-commerce/mod-assets-library/migrations';
+import { Migration20261228T210000AssetsLibraryQrCodesAccessDays } from '@endora-commerce/mod-assets-library/migrations';
 
 // ── blog ────────────────────────────────────────────────────────────────────
 import { Migration20260506T081055BlogInit } from '@endora-commerce/mod-blog/migrations';
@@ -443,6 +444,7 @@ import { Migration20260925T115728PaymentsRefundedAmount } from '@endora-commerce
 import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261229T102942PaymentsAttemptGatewayUrl } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -572,6 +574,7 @@ import { Migration20261227T182000ReturnsRefundPayout } from '@endora-commerce/mo
 import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -666,6 +669,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   // ── assets_library ──────────────────────────────────────────────────────────
   migration('assets_library', Migration20260505T102206AssetsLibraryInit),
   migration('assets_library', Migration20261018T141739AssetsLibraryAssetVersionsPermalinks),
+  migration('assets_library', Migration20261228T210000AssetsLibraryQrCodesAccessDays),
 
   // ── blog ────────────────────────────────────────────────────────────────────
   migration('blog', Migration20260506T081055BlogInit),
@@ -1038,6 +1042,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('payments', Migration20261114T001851PaymentsProcessColumns),
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
   migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
+  migration('payments', Migration20261229T102942PaymentsAttemptGatewayUrl),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),
@@ -1167,6 +1172,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261227T193000ReturnsReimbursementDeadline),
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
   migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
+  migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

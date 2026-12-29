@@ -101,7 +101,9 @@ function Summary({ limit }: { limit: CreditLimitView }): ReactNode {
         ))}
       </dl>
       {overdrawn ? (
-        <p className="flex items-center gap-2 text-sm text-destructive">
+        // Marked for attention, not an alert: a folded Commerce section opens on it, and a screen
+        // reader is not interrupted on every load.
+        <p data-section-attention="" className="flex items-center gap-2 text-sm text-destructive">
           <AlertTriangle size={14} aria-hidden="true" className="shrink-0" />
           {t('organizationPanel.overdrawn', { amount: formatMoney(-limit.availableAmount, limit.currency) })}
         </p>

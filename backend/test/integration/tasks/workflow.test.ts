@@ -155,6 +155,44 @@ describe('tasks — the workflow (US2)', () => {
       ]);
     });
 
+    /** Issue #2583 (owner ruling of 2026-12-15): a name in every translation language, English required. */
+    it('names a status in any translation language; a rename replaces the names; English stays required', async () => {
+      const added = await workflowOf(
+        await call('POST', '/statuses', {
+          code: 'awaiting_parts',
+          name: { en: 'Awaiting parts', de: 'Warten auf Teile', fr: 'En attente de pièces' },
+          category: 'open',
+          color: '#8b5cf6',
+          weight: 26,
+        }),
+        201,
+      );
+      expect(added.statuses.find((s) => s.code === 'awaiting_parts')).toMatchObject({
+        name: { en: 'Awaiting parts', de: 'Warten auf Teile', fr: 'En attente de pièces' },
+        defaultName: 'Awaiting parts',
+      });
+
+      // The editor sends every language it holds; one it leaves out is no longer named.
+      const renamed = await workflowOf(
+        await call('PATCH', '/statuses/awaiting_parts', { name: { en: 'Waiting for parts', de: 'Warten auf Teile', pl: 'Czeka na części' } }),
+      );
+      expect(renamed.statuses.find((s) => s.code === 'awaiting_parts')).toMatchObject({
+        name: { en: 'Waiting for parts', de: 'Warten auf Teile', pl: 'Czeka na części' },
+        defaultName: 'Waiting for parts',
+      });
+
+      for (const name of [{ de: 'Warten auf Teile' }, { en: 'Waiting', DE: 'Warten' }, { en: 'Waiting', de: '' }]) {
+        const refused = await call('PATCH', '/statuses/awaiting_parts', { name });
+        expect(refused.statusCode, JSON.stringify(name)).toBe(400);
+      }
+      expect((await workflow()).statuses.find((s) => s.code === 'awaiting_parts')?.name).toEqual({
+        en: 'Waiting for parts',
+        de: 'Warten auf Teile',
+        pl: 'Czeka na części',
+      });
+      await workflowOf(await call('DELETE', '/statuses/awaiting_parts'));
+    });
+
     it('a code taken is refused, and so is a code that is not snake_case', async () => {
       const taken = await call('POST', '/statuses', {
         code: 'done',

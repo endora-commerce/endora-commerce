@@ -455,6 +455,7 @@ describe('case_settled', () => {
     refundAmount: '',
     creditAmount: '',
     debtLowered: '',
+    amountDueLowered: '',
     payoutAmount: '',
     remainingCredit: '',
     outstandingCredit: '',
@@ -468,6 +469,7 @@ describe('case_settled', () => {
 
   it.each([
     ['a refund and what was withheld', settled({ withheld: ['9.60', '0.40'] }), { refundAmount: '15,00 zł', withheldAmount: '10,00 zł' }],
+    ['a refund that lowered what is left to pay (issue #3757)', settled({ amountDueLowered: '15.00' }), { amountDueLowered: '15,00 zł' }],
     ['a credit', settled({ resolutionType: 'credit' }), { creditAmount: '15,00 zł' }],
     [
       'a refund that lowered a debt, and the part to pay out',

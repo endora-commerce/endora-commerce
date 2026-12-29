@@ -154,6 +154,13 @@ płatności (potwierdzony przelew) albo przy braku modułu `payments` otrzymano 
 całkowitej. Zamówienie z odroczonym terminem płatności (kredyt kupiecki) w chwili fakturowania jest
 z założenia niezapłacone i nic z niego nie liczy się jako zapłacone.
 
+Tego, o co rozliczony zwrot obniżył kwotę do zapłaty albo dług zamówienia w limicie kredytowym,
+nigdy nie otrzymano, więc jest odejmowane od tej kwoty i nie jest zwrotem pieniędzy. Na przykład
+zamówienie na 1000,00 kupiono na limit kredytowy, zwrot na 300,00 obniżył dług, a klient zapłacił
+pozostałe 700,00: faktura podaje 700,00 jako zapłacone. Zwrot rozliczony przed 0.118.0 też jest tak
+liczony, jeśli zapisał, ile odjął od długu; to, czego starszy zwrot nie zapisał, nadal liczy się
+jako otrzymane.
+
 Każdy zwrot liczy się raz, niezależnie od tego, jak go wykonano:
 
 - zwrot przez bramkę płatności — tak, jak zapisał go moduł `payments`;

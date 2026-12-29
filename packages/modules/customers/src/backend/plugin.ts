@@ -14,6 +14,7 @@ import { CustomerDeletionService } from './services/customer-deletion-service.js
 import { CustomerPresenceService } from './services/customer-presence-service.js';
 import { AnonymizationSweepWorker } from './workers/anonymization-sweep-worker.js';
 import type {
+  PersonalOrganizationReadPort,
   AddressReadPort,
   AddressServicePort,
   AuthSessionPort,
@@ -188,6 +189,8 @@ export interface CustomersModuleOptions {
   salesRepVisibility: SalesRepVisibility;
   requireCustomer: RequireCustomerGuard;
   resolveCustomerActor: ResolveCustomerActor;
+  /** Issue #905 — whether the shop has a private customer at all. */
+  personalOrganizationReadPort: PersonalOrganizationReadPort;
   /** Reads `customers.allow_registration_without_organization` for the request's channel. */
   resolveAllowRegistrationWithoutOrganization: () => Promise<boolean>;
   /**
@@ -371,6 +374,7 @@ export function customersModule(options: CustomersModuleOptions): {
   const plugin: ModuleAttach = async (app) => {
     await registerCustomersRegisterRoutes(app, {
       registrationService,
+      personalOrganizations: options.personalOrganizationReadPort,
       signInCompletion: options.customerSignInCompletionPort,
       emailVerification: options.customerEmailVerificationPort,
     });

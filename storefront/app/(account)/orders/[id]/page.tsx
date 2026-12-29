@@ -11,7 +11,8 @@ import {
 } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
-import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
+import { formatMoney } from '../../../../lib/i18n/money';
+import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
 import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
 import type { WithdrawalAvailability } from '@endora-commerce/contracts';
@@ -122,7 +123,7 @@ export default async function OrderConfirmationPage({
     comments = [];
   }
 
-  const paymentNotice = resolvePaymentReturnNotice(paymentReturn, order.paymentStatus);
+  const paymentNotice = isClosedOrder(order.status) ? null : resolvePaymentReturnNotice(paymentReturn, order.paymentStatus);
   /**
    * The GA4 `purchase` conversion for this order (issue #277).
    *
@@ -142,7 +143,7 @@ export default async function OrderConfirmationPage({
    */
   const purchase = purchaseTrackingPayload(order);
   // Terminal orders close commenting; a pending payment surfaces a Pay CTA.
-  const isTerminal = order.status === 'completed' || order.status === 'cancelled';
+  const isTerminal = isClosedOrder(order.status);
   // Deliberately narrow, and it stays narrow after feature 085 widened the two
   // predicates below it: this is the "we are waiting for your money" hint, and
   // an order whose payment was declined gets the stronger retry hint instead —
@@ -153,14 +154,13 @@ export default async function OrderConfirmationPage({
   // Issue #3291 — read from the order's payment method: `nextAction` is only on the reply to the
   // placement, so a page that reads the order never saw it.
   const byTransfer = order.paymentMethod.kind === 'bank_transfer';
-  const transfer = byTransfer && awaitingPayment ? await getOrderTransferDetails(session, order.id) : null;
-  // Issue #264 — deliberately not gated on `isTerminal`. It was written when
-  // the settlement ingress applied a `status_on_failure` seeded `cancelled`
-  // everywhere, so a declined card left a terminal-looking order the buyer
-  // still owed money on. Feature 085 holds such an order at `on_hold` instead,
-  // which is not terminal — but the decision is unchanged, because the server
-  // owns it and the storefront must not re-derive a lifecycle rule. See
-  // `lib/payment-retry.ts`.
+  // Issue #3757 — returns of an unpaid order pay nothing out: they lower what is left to pay.
+  const stillOwes = order.paymentStatus === 'awaiting_payment' || order.paymentStatus === 'failed';
+  const amountDue = stillOwes ? order.amountDue : undefined;
+  const nothingLeft = amountDue !== undefined && amountDue.due <= 0;
+  const transfer = byTransfer && awaitingPayment && !nothingLeft ? await getOrderTransferDetails(session, order.id) : null;
+  // Issue #264 — a declined payment leaves the order open, so it can be paid again; an order that is
+  // over cannot. See `lib/payment-retry.ts`.
   const canRetryPayment = offersPaymentRetry(order);
   // Feature 085 (US3) — read, never derived. The rule needs the configured
   // status graph and the payment method's configured failure status, so the
@@ -254,15 +254,28 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {transfer ? <TransferDetails details={transfer} total={order.total} currency={order.currency} locale={locale} /> : null}
+      {amountDue ? (
+        <p className="b2b-auth__hint">
+          {format(t(nothingLeft ? 'account.order.amountDue.nothing' : 'account.order.amountDue.rest'), {
+            lowered: formatMoney(amountDue.lowered, order.currency, locale),
+            due: formatMoney(amountDue.due, order.currency, locale),
+          })}
+          {!nothingLeft && order.paymentMethod.kind === 'gateway' ? ` ${t('account.order.amountDue.contactShop')}` : null}
+        </p>
+      ) : null}
+
+      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
-          <p className="b2b-auth__hint">{t('order.payment.retry.hint')}</p>
+          <p className="b2b-auth__hint">
+            {order.paymentStatus === 'failed' ? `${t('order.payment.retry.hint')} ` : null}
+            {t('order.payment.retry.continues')}
+          </p>
           <form action={retryPaymentAction} className="mt-2 inline">
             <input type="hidden" name="id" value={order.id} />
             <button type="submit" className="btn btn--primary btn--sm">
-              {t('order.payment.retry.cta')}
+              {t(order.paymentStatus === 'failed' ? 'order.payment.retry.cta' : 'order.payment.retry.pay')}
             </button>
           </form>
         </div>
@@ -356,14 +369,16 @@ export default async function OrderConfirmationPage({
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={order} locale={locale} side={side} />
 
-      {awaitingPayment ? (
+      {awaitingPayment && !nothingLeft ? (
         <p className="b2b-auth__hint">
           {t('account.order.awaitingPayment')}{' '}
           {byTransfer
             ? transfer?.kind === 'account'
               ? t('account.order.awaitingTransfer')
               : null
-            : t('account.order.completePayment')}
+            : amountDue
+              ? null
+              : t('account.order.completePayment')}
         </p>
       ) : null}
 

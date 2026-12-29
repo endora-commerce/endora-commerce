@@ -38,6 +38,7 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkelet
 import {
   CustomFieldValuesPanel,
   DetailHeaderActions,
+  DetailSidebarLayout,
   LineGroupsEditor,
   ModalDialog,
   NoFixedPriceMarker,
@@ -95,7 +96,6 @@ import {
 } from '../reference-view.js';
 import { RfqHistory } from './RfqHistory.js';
 import { PartiesCard } from '../components/PartiesCard.js';
-import { DetailSidebarLayout } from '../components/DetailSidebarLayout.js';
 import { rfqPageNotice, shareRefusalFromArrival, type ShownShareRefusal } from './rfq-page-notice.js';
 import {
   SectionSummary,

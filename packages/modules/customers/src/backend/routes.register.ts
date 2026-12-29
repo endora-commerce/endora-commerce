@@ -9,6 +9,7 @@
 import type {} from '@fastify/cookie';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
+  type PersonalOrganizationReadPort,
   SESSION_COOKIE_NAME,
   customerRegisterRequestSchema,
   requestScopeLanguage,
@@ -27,6 +28,8 @@ import type { CustomerRegistrationService } from './services/customer-registrati
  */
 export interface CustomersRegisterDeps {
   registrationService: CustomerRegistrationService;
+  /** Issue #905 — whether the shop has a private customer, for what is shown to consumers only. */
+  personalOrganizations: PersonalOrganizationReadPort;
   /** What a completed sign-in does with the guest basket and comparison: a registration signs in (issue #3096). */
   signInCompletion: CustomerSignInCompletionPort;
   /** Asks the new account to prove its address (issue #3174). */
@@ -67,6 +70,7 @@ export async function registerCustomersRegisterRoutes(
     const body: CustomerRegistrationOptionsResponse = {
       data: {
         allowRegistrationWithoutOrganization: await deps.registrationService.allowsStandalone(),
+        personalAccountExists: await deps.personalOrganizations.anyExists(),
       },
     };
     return body;

@@ -273,15 +273,18 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     expect(refusal(res)).toEqual([422, 'withdrawal_marked']);
   });
 
-  it('loses the reason and the day with the customer data, and keeps the deadline', async () => {
+  it('loses the reason with the customer data, and keeps the day and the deadline (#3778)', async () => {
     const member = await makeMember(h.em(), business.organizationId, 'administrator', { label: 'Erased3722' });
     const id = await file(10, member);
-    const { reimbursement } = await marked(id, 5);
+    const { reimbursement, withdrawalMark } = await marked(id, 5);
     await h.container.resolve<ReturnErasureService>('returnsErasureService').eraseForAccount(member.id);
     const rc = await detail(id);
-    expect(rc.withdrawalMark).toMatchObject({ receivedOn: null, reason: null, markedAt: expect.any(String) as string });
-    expect(rc.reimbursement).toMatchObject({ receivedAt: null, dueAt: reimbursement!.dueAt, state: 'awaiting_goods' });
+    expect(rc.withdrawalMark).toMatchObject({ receivedOn: withdrawalMark!.receivedOn, reason: null, markedAt: expect.any(String) as string });
+    expect(rc.reimbursement).toMatchObject({ receivedAt: reimbursement!.receivedAt, dueAt: reimbursement!.dueAt, state: 'awaiting_goods' });
     expect(refusal(await mark(id, 5))).toEqual([409, 'personal_data_erased']);
+    // The rules still count from it, not from the day of filing: this consent came between the two.
+    const consent = { resolution: 'replacement', consentGivenAt: new Date(Date.now() - 4 * DAY).toISOString(), note: 'Agreed by phone' };
+    expect((await admin('POST', at(id, '/alternative-consent'), consent)).statusCode).toBe(200);
     expect((await undo(id)).statusCode).toBe(200);
   });
 

@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react';
-import { EditorSection, HelpTip } from '@endora-commerce/admin-kit/ui';
+import { EditorSection, EditorSectionWork, HelpTip } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   FulfilmentStrategyPicker,
@@ -34,6 +34,8 @@ export interface FulfilmentStrategyPanelProps {
   help?: ReactNode;
   /** A refused save's or a client rule's message for the strategy, tied to its select. */
   error?: string | undefined;
+  /** Whether the value differs from the stored one — a folded section says so. */
+  unsaved?: boolean;
 }
 
 export function FulfilmentStrategyPanel({
@@ -44,6 +46,7 @@ export function FulfilmentStrategyPanel({
   title,
   help,
   error,
+  unsaved = false,
 }: FulfilmentStrategyPanelProps): ReactNode {
   const t = useTranslation('core');
   // `EditorSection` names its heading `<id>-title`; the tip names that subject.
@@ -55,6 +58,7 @@ export function FulfilmentStrategyPanel({
       title={title ?? t('fulfilment.orgTitle')}
       {...(help === undefined ? {} : { action: <HelpTip subjectId={`${sectionId}-title`}>{help}</HelpTip> })}
     >
+      <EditorSectionWork dirty={unsaved} invalid={error !== undefined} />
       <div className="md:max-w-md">
         <FulfilmentStrategyPicker
           value={value}

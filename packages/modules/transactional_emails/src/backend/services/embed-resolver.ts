@@ -5,6 +5,10 @@
  * body is (`pickContentLanguage`): the reader's language across both, then
  * English, then the e-mail's first language. Used by the send + preview render
  * path.
+ *
+ * Issue #3776 — an embed none of those answer is rendered in its own first
+ * language with content rather than left out, and the module's log says so; an
+ * embed that still cannot be rendered is logged too, instead of vanishing.
  */
 
 import type { EntityManager } from '@mikro-orm/postgresql';
@@ -32,29 +36,89 @@ function treesOf(content: unknown): Record<string, PuckDataTree> {
   return out;
 }
 
-/** The tree of the first candidate row, in the e-mail body's language order. */
+/** A tree holding at least one block, at the top or in a zone. */
+function hasContent(tree: PuckDataTree): boolean {
+  const { content, zones } = tree as { content?: unknown; zones?: Record<string, unknown> };
+  if (Array.isArray(content) && content.length > 0) return true;
+  return Object.values(zones ?? {}).some((zone) => Array.isArray(zone) && zone.length > 0);
+}
+
+interface PickedTree {
+  readonly tree: PuckDataTree;
+  readonly language: string;
+  /** Answered by the embed's own first language, after the e-mail's order found nothing. */
+  readonly lastResort: boolean;
+}
+
+/**
+ * The tree of the first candidate row, in the e-mail body's language order; failing that (issue
+ * #3776), the first language with content of the first candidate holding one, in the order the
+ * row lists its languages.
+ */
 function treeForLanguage(
-  candidates: ReadonlyArray<{ content: unknown }>,
+  candidates: ReadonlyArray<{ content: unknown; languages?: readonly string[] }>,
   language: string,
   fallback?: string,
-): PuckDataTree | null {
+): PickedTree | null {
   const trees = candidates.map((candidate) => treesOf(candidate.content));
   const picked = pickContentLanguage(
     trees.map((byLanguage, index) => ({ scope: String(index), languages: Object.keys(byLanguage) })),
     language,
     fallback,
   );
-  return picked ? (trees[Number(picked.scope)]?.[picked.language] ?? null) : null;
+  const tree = picked ? trees[Number(picked.scope)]?.[picked.language] : undefined;
+  if (picked && tree) return { tree, language: picked.language, lastResort: false };
+  for (const [index, byLanguage] of trees.entries()) {
+    const listed = candidates[index]?.languages ?? [];
+    const order = [...listed, ...Object.keys(byLanguage).filter((tag) => !listed.includes(tag))];
+    for (const tag of order) {
+      const own = byLanguage[tag];
+      if (own && hasContent(own)) return { tree: own, language: tag, lastResort: true };
+    }
+  }
+  return null;
+}
+
+/** Where the resolver reports an embed it could not render as asked; the module's logger. */
+export interface EmbedResolverLog {
+  warn(obj: object, msg: string): void;
+}
+
+/** An embed and the language it is drawn in. */
+export interface PickedEmbed {
+  readonly content: PuckDataTree;
+  readonly language: string;
+}
+
+/** Every block and template, each picked as a send picks it (issue #3776, the admin preview). */
+export interface PickedEmbeds {
+  blocks: Record<string, PickedEmbed>;
+  templates: Record<string, PickedEmbed>;
+}
+
+interface ResolveScope {
+  salesChannelId: string | null;
+  language: string;
+  fallbackLanguage?: string;
 }
 
 export class EmbedResolver {
-  async resolve(
-    em: EntityManager,
-    rootTree: PuckDataTree,
-    opts: { salesChannelId: string | null; language: string; fallbackLanguage?: string },
-  ): Promise<ResolvedEmbeds> {
+  constructor(private readonly log?: EmbedResolverLog) {}
+
+  async resolve(em: EntityManager, rootTree: PuckDataTree, opts: ResolveScope): Promise<ResolvedEmbeds> {
     const blocks: Record<string, PuckDataTree> = {};
     const templates: Record<string, PuckDataTree> = {};
+    // Issue #3776 — what this render could not draw as asked, logged once at the end.
+    const renderedInOwnLanguage: Array<{ embed: 'block' | 'template'; code: string; language: string }> = [];
+    const notRendered: Array<{ embed: 'block' | 'template'; code: string }> = [];
+    const take = (embed: 'block' | 'template', code: string, picked: PickedTree | null): PuckDataTree | null => {
+      if (!picked) {
+        notRendered.push({ embed, code });
+        return null;
+      }
+      if (picked.lastResort) renderedInOwnLanguage.push({ embed, code, language: picked.language });
+      return picked.tree;
+    };
 
     // A template usually holds the header and the footer block, so an embed's own embeds are
     // resolved too (#3198). Each code is read once, which also ends a circle.
@@ -64,7 +128,8 @@ export class EmbedResolver {
       for (const code of walkBlockEmbeds(tree)) {
         if (asked.blocks.has(code)) continue;
         asked.blocks.add(code);
-        const found = treeForLanguage(await this.blocksFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+        const candidates = await this.blocksFor(em, code, opts.salesChannelId);
+        const found = take('block', code, treeForLanguage(candidates, opts.language, opts.fallbackLanguage));
         if (!found) continue;
         blocks[code] = found;
         pending.push(found);
@@ -72,13 +137,51 @@ export class EmbedResolver {
       for (const code of walkTemplateEmbeds(tree)) {
         if (asked.templates.has(code)) continue;
         asked.templates.add(code);
-        const found = treeForLanguage(await this.templatesFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+        const candidates = await this.templatesFor(em, code, opts.salesChannelId);
+        const found = take('template', code, treeForLanguage(candidates, opts.language, opts.fallbackLanguage));
         if (!found) continue;
         templates[code] = found;
         pending.push(found);
       }
     }
+    // One line per render, keyed by the codes and the language only: nothing about the recipient.
+    if (renderedInOwnLanguage.length > 0 || notRendered.length > 0) {
+      this.log?.warn(
+        {
+          requestedLanguage: opts.language,
+          fallbackLanguage: opts.fallbackLanguage ?? null,
+          renderedInOwnLanguage,
+          notRendered,
+        },
+        "e-mail blocks or templates had no content in the e-mail's language or in English: each listed was rendered in its own first language with content, or left out",
+      );
+    }
     return { blocks, templates };
+  }
+
+  /**
+   * Every active block and every template by code, each picked in the order a send picks it —
+   * the channel's row, then the global one — with the language it is drawn in (issue #3776).
+   * What the admin preview draws, so it shows what the send would; it logs nothing, as it sends
+   * nothing.
+   */
+  async resolveAll(em: EntityManager, opts: ResolveScope): Promise<PickedEmbeds> {
+    const out: PickedEmbeds = { blocks: {}, templates: {} };
+    const blockCodes = new Set((await em.find(EmailBlock, {})).map((block) => block.code));
+    for (const code of [...blockCodes].sort()) {
+      const picked = treeForLanguage(await this.blocksFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+      if (picked) out.blocks[code] = { content: picked.tree, language: picked.language };
+    }
+    const templateCodes = new Set((await em.find(EmailTemplate, {})).map((template) => template.code));
+    for (const code of [...templateCodes].sort()) {
+      const picked = treeForLanguage(
+        await this.templatesFor(em, code, opts.salesChannelId),
+        opts.language,
+        opts.fallbackLanguage,
+      );
+      if (picked) out.templates[code] = { content: picked.tree, language: picked.language };
+    }
+    return out;
   }
 
   /** The channel's block for the code, then the global one — each once. */

@@ -258,7 +258,7 @@ export async function registerCatalogPublicRoutes(
 
   // GET /api/v1/catalog/products
   app.get('/api/v1/catalog/products', async (request, reply) => {
-    const { q, ids, limit, cursor, sort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, priceBasis, page: requestedPage } =
+    const { q, ids, limit, cursor, sort: requestedSort, categorySlug, attributeFilters, changedSince, minPrice, maxPrice, priceBasis, page: requestedPage } =
       parseListQuery(request);
     const ctx = await pricedContext(request);
     // The page's prices are resolved for this caller, so a page resolved for a
@@ -270,7 +270,7 @@ export async function registerCatalogPublicRoutes(
     // storefront whether to render the controls at all (FR-023). One answer, so
     // a page cannot advertise a control the next request refuses.
     const priceControls = await priceControlsAvailable(ctx);
-    const wantsPrice = isPriceSort(sort) || minPrice !== undefined || maxPrice !== undefined;
+    const wantsPrice = isPriceSort(requestedSort) || minPrice !== undefined || maxPrice !== undefined;
     if (wantsPrice && !priceControls.available) {
       request.log.info(
         { channel: ctx.resolvedChannel.code },
@@ -279,8 +279,13 @@ export async function registerCatalogPublicRoutes(
       throw new HttpError(400, ERROR_CODES.PRICE_ORDERING_UNAVAILABLE, priceControls.reason!);
     }
     const vatRates = vatRatesFor(ctx, request.log);
+    // Issue #2678 — offered or not, a request for the rating order is answered: without it the listing
+    // is the default one, and says so here.
+    const ratingOrdering = await queryService.offersRatingOrder(ctx);
+    const sort = requestedSort === '-rating' && !ratingOrdering ? undefined : requestedSort;
     const capabilities: ProductListCapabilities = {
       priceOrdering: priceControls.available,
+      ratingOrdering,
       ...(priceControls.mode !== undefined ? { priceDisplayMode: priceControls.mode } : {}),
       ...(priceControls.available
         ? { priceRangeBasis: (await grossRangeRates(priceBasis, priceControls.mode, vatRates)) === null ? 'net' : 'gross' }
@@ -338,6 +343,8 @@ export async function registerCatalogPublicRoutes(
       // `specs/221-numbered-pagination/` FR-044 — a numbered page is cut by position in the
       // database's own ordering, whatever the search backend.
       requestedPage === undefined &&
+      // Issue #2678 — the index carries no rating either: its score depends on the channel's settings.
+      sort !== '-rating' &&
       !wantsPrice;
     if (useMeili) {
       const outcome = await searchQueryService.listProducts(

@@ -301,6 +301,8 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     // The sales channels are a section of the Commerce tab (#1515).
     // Its name says it holds the staged e-mails: "Commerce (unsaved changes)".
     fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${orgEn['detail.tabs.commerce']!}`) }));
+    // Commerce's sections fold, but the channels start open: they decide whether members sign in.
+    expect(await screen.findByRole('button', { name: new RegExp(`^${orgEn['salesChannels.title']!}`) })).toHaveAttribute('aria-expanded', 'true');
     const trade = await screen.findByRole('checkbox', { name: /Trade/ });
     fireEvent.click(trade);
     await waitFor(() => expect(writes).toEqual([`PUT ${CHANNELS_URL}`]));
@@ -486,6 +488,27 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     fireEvent.click(saveButton());
     expect(await screen.findByText(orgEn['detail.save.conflict']!)).toBeInTheDocument();
     expect(writes).toEqual([`PUT ${RESTRICTIONS_URL}`]);
+  });
+
+  it('opens the folded restrictions section when their write is refused without a field error', async () => {
+    putSpy.mockImplementation(async (url: string) => {
+      if (url === RESTRICTIONS_URL) {
+        throw new ApiError(422, { error: { code: 'RESTRICTION_REFUSED', message: 'A method is unavailable.', requestId: 'r' } } as never);
+      }
+      return { data: {} };
+    });
+    renderDetail();
+    await ready();
+    // The Commerce tab is not the one shown, so its controls are outside the accessibility tree.
+    const disclosure = screen.getByRole('button', { name: coreEn['organizations.restrictions.title']!, hidden: true });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByLabelText('Card'));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(disclosure).toHaveAttribute('aria-expanded', 'true'));
+    // Fixing it does not fold it away under the operator.
+    fireEvent.click(screen.getByLabelText('Card'));
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('keeps the host saved when a panel write fails, and retries only that panel', async () => {

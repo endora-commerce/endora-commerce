@@ -75,6 +75,8 @@ describe('the admin bell for a new case', () => {
       expect(entry.linkPath).toBe(`/returns/${CASE.id}`);
       expect(entry.subjectType).toBe('return_case');
       expect(entry.subjectId).toBe(CASE.id);
+      // Hidden while the returns module is off: its link would lead nowhere.
+      expect(entry.sourceModuleId).toBe('returns');
     }
   });
 

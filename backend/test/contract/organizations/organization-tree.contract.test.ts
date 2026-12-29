@@ -69,7 +69,7 @@ describe('organization tree HTTP contract (US1)', () => {
     });
     expect(ancestors.statusCode).toBe(200);
     let parsed = organizationAncestorsResponseSchema.parse(ancestors.json());
-    expect(parsed.items.map((i) => i.id)).toEqual([head.id]);
+    expect(parsed.items).toEqual([expect.objectContaining({ id: head.id })]);
 
     // Move branch under `other`.
     const move = await h.app.inject({
@@ -85,7 +85,7 @@ describe('organization tree HTTP contract (US1)', () => {
       cookies: { b2b_session: 'stub-admin-session' },
     });
     parsed = organizationAncestorsResponseSchema.parse(ancestors.json());
-    expect(parsed.items.map((i) => i.id)).toEqual([other.id]);
+    expect(parsed.items).toEqual([expect.objectContaining({ id: other.id })]);
 
     // Detach → root again.
     const detach = await h.app.inject({

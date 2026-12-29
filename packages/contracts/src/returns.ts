@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BANK_ACCOUNT_NUMBER_INPUT_MAX } from './bank-account-number.js';
 import { calendarDateSchema, isoDateTimeSchema, uuidSchema } from './common.js';
-import { moneySum } from './money-decimal.js';
+import { compareDecimals, moneyDifference, moneySum } from './money-decimal.js';
 import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
@@ -520,7 +520,7 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   state: reimbursementStateSchema.nullable(),
   /**
    * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
-   * `null` on a case an operator marked, once the customer's personal data was erased.
+   * `null` on a case an operator marked whose day was lost: an erasure before issue #3778 took it.
    */
   receivedAt: isoDateTimeSchema.nullable(),
   receivedNote: z.string().nullable(),
@@ -560,7 +560,7 @@ export const markConsumerWithdrawalRequestSchema = z
   .strict();
 export type MarkConsumerWithdrawalRequest = z.infer<typeof markConsumerWithdrawalRequestSchema>;
 
-/** The mark as the case shows it. The day and the reason are `null` once the customer's personal data was erased. */
+/** The mark as the case shows it. The reason is `null` once the customer's personal data was erased; the day stays (issue #3778). */
 export const consumerWithdrawalMarkSchema = z.object({
   receivedOn: calendarDateSchema.nullable(),
   reason: z.string().nullable(),
@@ -635,6 +635,17 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
+   * Issue #3757 — on a case settled as a refund while no payment was recorded for the order: nothing
+   * was paid out, and what the customer has to pay for the order is lower by this much.
+   */
+  amountDueLowered: z.number().finite().nonnegative().optional(),
+  /**
+   * Issue #3757 — with `amountDueLowered`: the customer paid more than was left to pay all the same,
+   * so this much is owed to them. From the payment's own amount; an order an operator marked as paid
+   * says nothing of it. The operator's view only.
+   */
+  owedAfterPayment: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
    * (Directive 2011/83 art. 13(1)) on the case that completes it. The approved
@@ -697,6 +708,13 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * case is not authorized — and on the buyer's view, which names no operator.
    */
   authorizedBy: returnCaseAuthorizerSchema.nullable(),
+  /**
+   * Issue #3791 — who filed the case and for which organization, within the reader's reach. `null`
+   * for a guest, an erased account and one the reader may not see. The operator's view only.
+   */
+  customer: z.object({ id: uuidSchema, name: z.string() }).nullable().optional(),
+  /** `hasPage`: whether the admin still has a page for it; a deleted organization has none. */
+  organization: z.object({ id: uuidSchema, name: z.string(), hasPage: z.boolean() }).nullable().optional(),
   // --- 180 phase B (contracts/admin-api.md §B2) ---
   /** The purchase as the customer stated it; `null` on order cases. */
   purchase: z.object({ proofNumber: z.string().nullable(), date: calendarDateSchema }).nullable(),
@@ -1357,6 +1375,8 @@ export const settlementDecisionViewSchema = z.object({
     }),
   ),
   moneyState: settlementMoneyStateSchema,
+  /** Issue #3757 — it pays nothing out, and lowers what is left to pay for an order without a recorded payment. */
+  lowersAmountDue: z.literal(true).optional(),
   /** Issue #3395 — on an order still owed on a credit limit when it was decided. */
   creditDebt: returnCreditDebtSchema.optional(),
   /**
@@ -1475,6 +1495,14 @@ export const closedCaseRefundStatementRequestSchema = z.discriminatedUnion('outc
 ]);
 export type ClosedCaseRefundStatementRequest = z.infer<typeof closedCaseRefundStatementRequestSchema>;
 
+/**
+ * Issue #3757 — what a refund does on an order with no recorded payment:
+ * - `amount_due_lowered` — nothing is paid out, and what the customer has to pay for the order goes down;
+ * - `payment_received` — the operator states that the money did arrive, so it is refunded.
+ */
+export const paymentNotRecordedChoiceSchema = z.enum(['amount_due_lowered', 'payment_received']);
+export type PaymentNotRecordedChoice = z.infer<typeof paymentNotRecordedChoiceSchema>;
+
 export const settlementPrefillSchema = z.object({
   /**
    * Issue #2903 — present when this case's settlement was decided and not
@@ -1508,6 +1536,11 @@ export const settlementPrefillSchema = z.object({
    * settlement as a refund or a credit is then refused.
    */
   creditDebt: z.object({ owed: z.number().finite().nonnegative().nullable() }).optional(),
+  /**
+   * Issue #3757 — present on an open case whose order has no recorded payment, and is not owed on a
+   * credit limit. A settlement as a refund or a credit then has to say `paymentNotRecorded`.
+   */
+  paymentNotRecorded: z.literal(true).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1638,7 +1671,7 @@ export const settlementRequestSchema = z.object({
       });
     })
     .default([]),
-  /** Required for a refund, unless it only lowers a debt on a credit limit and pays nothing out (issue #3395). */
+  /** Required for a refund that pays something out (issues #3395, #3757). */
   refundPaymentMethodId: uuidSchema.optional(),
   /**
    * Issue #3395 — what the caller expects a refund to pay out: the return's value,
@@ -1648,6 +1681,16 @@ export const settlementRequestSchema = z.object({
    * settlement decided earlier is finished.
    */
   payoutAmount: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
+  /**
+   * Issue #3757 — required for a refund or a credit of an order with no recorded payment (the prefill
+   * says `paymentNotRecorded`); without it the settlement is refused `422 RETURN_PAYMENT_NOT_RECORDED`.
+   * `amount_due_lowered` is for a refund only: it takes no payment method, pays nothing out, and is
+   * refused with damages withheld. When the order has been paid since, it is refused `409
+   * RETURN_PAYMENT_RECORDED`. `payment_received` settles as on a paid order, and does not mark the
+   * order as paid; it is ignored when the order's payment is recorded. An order owed on a credit limit
+   * ignores both.
+   */
+  paymentNotRecorded: paymentNotRecordedChoiceSchema.optional(),
   /**
    * Issue #2903 — the operator checked that nothing was paid or issued for the
    * order's earlier returns by an attempt that did not finish. Asked for only
@@ -1922,6 +1965,13 @@ export const returnNotificationHealthSchema = z.object({
 });
 export type ReturnNotificationHealth = z.infer<typeof returnNotificationHealthSchema>;
 
+/**
+ * `GET /api/v1/admin/returns/withdrawal-readiness` (issue #905): private customers can order, and no
+ * product is marked as returnable, so none of them can withdraw from a contract in the shop.
+ */
+export const returnWithdrawalReadinessSchema = z.object({ returnableProductsMissing: z.boolean() });
+export type ReturnWithdrawalReadiness = z.infer<typeof returnWithdrawalReadinessSchema>;
+
 export const bulkTransitionResultSchema = z.object({
   moved: z.array(uuidSchema),
   skipped: z.array(z.object({ id: uuidSchema, reason: z.string() })),
@@ -2170,6 +2220,17 @@ export interface OrderReturnRefund {
   amount: string;
   settlementState: 'issued' | 'pending_manual' | 'failed';
   /**
+   * Issue #3757 — the part of `amount` that was not paid out, because the order had no recorded
+   * payment: what the customer has to pay for the order is lower by it. A two-place decimal string.
+   * Absent: none.
+   */
+  amountDueLowered?: string;
+  /**
+   * Issue #3764 — the part of `amount` that lowered what was still owed for the order on a credit
+   * limit, and so was never received or given back. A two-place decimal string. Absent: none.
+   */
+  creditDebtLowered?: string;
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2200,19 +2261,43 @@ export interface OrderReturnRefund {
  * gateway. A gateway order's money refund is already on its payment, and one
  * still waiting for a person has not happened. The invoice and the figures of
  * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ * What only lowered the amount to pay or a debt was never given back (issues #3757, #3764).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
     refunds
       .filter(
         (refund) =>
-          refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+          refund.settlementState === 'issued' &&
+          (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
-      .map((refund) => refund.amount),
+      .map(amountGivenBack),
   );
+}
+
+/** What a settled return lowered instead of giving it back: the amount to pay (issue #3757) or a debt on a credit limit (issue #3764). */
+export function amountLowered(refund: Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneySum([refund.amountDueLowered ?? '0.00', refund.creditDebtLowered ?? '0.00']);
+}
+
+/** The rest of {@link amountLowered}: what is paid out, or raises a credit limit. */
+export function amountGivenBack(refund: Pick<OrderReturnRefund, 'amount' | 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneyDifference(refund.amount, amountLowered(refund));
+}
+
+/**
+ * Issue #3757 — an order's total less what its settled returns lowered the amount to pay or its debt by,
+ * never below 0. An order marked as paid with no captured payment received this much.
+ */
+export function totalLessLowered(
+  total: string | number,
+  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>[],
+): string {
+  const left = moneyDifference(total, moneySum(refunds.map(amountLowered)));
+  return compareDecimals(left, 0) > 0 ? left : '0.00';
 }
 
 /**
@@ -2628,6 +2713,12 @@ export interface OrderReturnContext {
    * Organization still owes for the order, so a return lowers that debt first.
    */
   owedOnCreditLimit: boolean;
+  /**
+   * Issue #3757 — whether the order's payment is recorded. `false` while it is *awaiting payment* or
+   * *failed*: a refund then pays nothing out unless the operator states that the money did arrive.
+   * Left out: it is recorded. Read after `owedOnCreditLimit`, which goes first.
+   */
+  paymentRecorded?: boolean;
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the

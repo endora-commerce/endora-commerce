@@ -58,7 +58,7 @@ function method(): PaymentMethodRecord {
   };
 }
 
-function harness(owed: { amount: string; currency: string } = { amount: '100.00', currency: 'PLN' }): Harness {
+function harness(owed: { amount: string; currency: string } = { amount: '100.00', currency: 'PLN' }, due?: number): Harness {
   const payment = {
     id: 'pay-1',
     orderId: 'ord-1',
@@ -139,6 +139,7 @@ function harness(owed: { amount: string; currency: string } = { amount: '100.00'
     effects,
     { warn: (details, message) => warnings.push({ details, message }) },
     bus,
+    { findByOrderId: async () => (due === undefined ? null : { lowered: 100 - due, due }) },
   );
 
   return { handler, payment, applied, transitions, drained, events, warnings, flushes: () => flushes };
@@ -192,6 +193,37 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
 
     expect(res.status).toBe('paid');
     expect(h.events.map((e) => e.name)).toEqual(['payment.received.v1']);
+  });
+
+  it('takes the amount a return lowered the order to, and holds it as received (#3757)', async () => {
+    const h = harness(undefined, 70);
+
+    const res = await settle(h, { amount: 70, currency: 'PLN' });
+
+    expect(res.status).toBe('paid');
+    expect(res.settlementMismatch).toBeUndefined();
+    expect(h.payment.amount).toBe('70.00');
+    expect(h.applied).toEqual([{ orderId: 'ord-1', paymentStatus: 'paid' }]);
+  });
+
+  it('still takes the first amount of an attempt opened before the return (#3757)', async () => {
+    const h = harness(undefined, 70);
+
+    expect((await settle(h, { amount: 100, currency: 'PLN' })).status).toBe('paid');
+    expect(h.payment.amount).toBe('100.00');
+  });
+
+  it.each([
+    { reported: { amount: 80, currency: 'PLN' }, differs: { amountDiffers: true, currencyDiffers: false } },
+    { reported: { amount: 70, currency: 'EUR' }, differs: { amountDiffers: false, currencyDiffers: true } },
+  ])('keeps $reported.amount $reported.currency a mismatch with the lowered amount (#3757)', async ({ reported, differs }) => {
+    const h = harness(undefined, 70);
+
+    const res = await settle(h, reported);
+
+    expectLeftPending(h);
+    expect(h.payment.amount).toBe('100.00');
+    expect(res.settlementMismatch).toMatchObject({ ...differs, expectedAmount: '70.00' });
   });
 
   it('applies a settlement that reports no amount or currency as before', async () => {

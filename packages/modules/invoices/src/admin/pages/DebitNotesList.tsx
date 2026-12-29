@@ -2,7 +2,7 @@ import { documentDayOf } from '@endora-commerce/contracts';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { FileDown, FileText } from 'lucide-react';
-import { apiBaseUrl, apiClient, ApiError, formatDate, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { apiBaseUrl, apiClient, ApiError, formatDate, formatMoney, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
@@ -30,6 +30,7 @@ const DEBIT_NOTE_LIST_MAX_LIMIT = 200;
 export function DebitNotesList(): ReactNode {
   const { language } = useTranslationContext();
   const ti = useTranslation('invoices');
+  const returnsPresent = useModulePresence().isPresent('returns');
   const pager = useCursorPagination({ scope: 'debit-notes', maxPageSize: DEBIT_NOTE_LIST_MAX_LIMIT });
   const { syncPage } = pager;
   const [rows, setRows] = useState<AdminDebitNoteListItem[]>([]);
@@ -89,11 +90,16 @@ export function DebitNotesList(): ReactNode {
     {
       id: 'return',
       header: ti('debitNotes.columns.return'),
-      render: (n) => (
-        <Link to={`/returns/${n.returnCaseId}`} className="font-mono text-xs underline underline-offset-2">
-          {n.returnReference ?? n.returnCaseId.slice(0, 8)}
-        </Link>
-      ),
+      render: (n) => {
+        const reference = n.returnReference ?? n.returnCaseId.slice(0, 8);
+        // The case has no page while the returns module is off.
+        if (!returnsPresent) return <span className="font-mono text-xs">{reference}</span>;
+        return (
+          <Link to={`/returns/${n.returnCaseId}`} className="font-mono text-xs underline underline-offset-2">
+            {reference}
+          </Link>
+        );
+      },
     },
     {
       id: 'total',

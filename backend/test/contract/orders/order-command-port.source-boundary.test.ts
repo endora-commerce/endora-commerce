@@ -31,7 +31,8 @@ import {
  * checkout (`order.place`, which `orderCommandPort.place` also runs since
  * US11): each is sent a
  * `source` in the body, the query string and request headers, plus a spoofed
- * extension, and the entry it records carries none. The route schemas strip
+ * extension (on the checkout, refused since issue #2681 when no module claims
+ * its key), and the entry it records carries none. The route schemas strip
  * unknown body keys rather than refusing them, so the assertion is on the
  * recorded entry.
  *
@@ -155,10 +156,32 @@ describe('order entries’ source cannot come from HTTP input (#1823)', () => {
         deliveryMethodId: SEED_DELIVERY_METHOD_ID,
         paymentMethodId: SEED_PAYMENT_METHOD_ID,
         ...SPOOF,
-        extensions: { attacker: SPOOF },
       },
     });
     expect(res.statusCode, res.body).toBe(201);
     expect(await recordedSources((res.json() as { data: { id: string } }).data.id, 'order.place')).toEqual([null]);
+  });
+
+  // Issue #2681 — the checkout's `extensions` reaches the `order.place` hooks since 0.118.0, so a
+  // spoofed one is no longer dropped with the other unknown keys: a key no present hook module
+  // claims is refused before anything is written, and no entry is recorded at all.
+  it('POST /api/v1/orders refuses an extension no module claims, recording nothing', async () => {
+    await seedCartForStubCustomer(h.em());
+    const before = await h.em().fork().count(AuditLogEntry, { action: 'order.place' });
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/orders',
+      cookies: CUSTOMER,
+      payload: {
+        deliveryAddressId: SEED_ADDRESS_DELIVERY_ID,
+        billingAddressId: SEED_ADDRESS_BILLING_ID,
+        deliveryMethodId: SEED_DELIVERY_METHOD_ID,
+        paymentMethodId: SEED_PAYMENT_METHOD_ID,
+        extensions: { spoofed: SPOOF },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(422);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('COMMAND_EXTENSION_UNCLAIMED');
+    expect(await h.em().fork().count(AuditLogEntry, { action: 'order.place' })).toBe(before);
   });
 });

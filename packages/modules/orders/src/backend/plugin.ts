@@ -74,6 +74,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
+import { OrderAmountDueService } from './services/order-amount-due-service.js';
 import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
@@ -710,6 +711,7 @@ export function commerceModule(options: OrdersModuleOptions) {
         events: options.eventBus as OrderEventBus,
         facts: options.refundMarkFacts,
       }),
+      orderAmountDue: new OrderAmountDueService({ emFactory: options.emFactory, facts: options.refundMarkFacts }),
       orderService,
       orderStatusGraphService,
       orderTransitionService,

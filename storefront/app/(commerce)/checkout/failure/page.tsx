@@ -3,7 +3,7 @@ import { FailurePanel } from '../../../../components/checkout/FailurePanel';
 import { PaymentFailurePanel } from '../../../../components/checkout/PaymentFailurePanel';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
-import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
+import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
 import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
@@ -15,7 +15,9 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { CHECKOUT_ERRORS, refusalChangedCart } from '../../../../lib/commerce-errors';
+import { refusalChangedCart } from '../../../../lib/commerce-errors';
+import { checkoutSections } from '../../../../lib/checkout/sections/compose';
+import { placementErrors } from '../../../../lib/checkout/sections/host';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
 import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
@@ -83,7 +85,9 @@ export default async function CheckoutFailurePage({
         : null;
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
-      : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
+      : (couponText ??
+        // Issue #2681 — a checkout section words its own module's refusal codes.
+        urlErrorText(placementErrors(checkoutSections()), fallbackReason, { ...figures, currency }, locale));
     return (
       <FailurePanel
         reason={text}
@@ -119,6 +123,9 @@ export default async function CheckoutFailurePage({
   // still in flight. Either way this page's verdict is out of date.
   if (landing.kind === 'success') return await localeRedirect(checkoutSuccessUrl(order.id));
   if (landing.kind === 'pending') return await localeRedirect(paymentReturnUrl(order.id, outcome));
+
+  // The order is over, so it is not waiting to be paid: its own page says where it stands.
+  if (isClosedOrder(order.status)) return await localeRedirect(`/orders/${order.id}`);
 
   return (
     <PaymentFailurePanel

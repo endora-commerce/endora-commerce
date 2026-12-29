@@ -1,3 +1,4 @@
+import type { LookupRequest } from '@endora-commerce/admin-kit/components';
 import { apiClient } from '@endora-commerce/admin-kit/lib';
 import type {
   Promotion,
@@ -32,7 +33,6 @@ export interface UpsertPromotionPayload {
 
 export type RuleTargetKind =
   | 'customer-groups'
-  | 'organizations'
   | 'categories'
   | 'payment-methods'
   | 'delivery-methods';
@@ -79,6 +79,15 @@ export const promotionsClient = {
     apiClient
       .get<{ data: { items: RuleTargetItem[] } }>(`/api/v1/admin/promotions/rule-targets/${kind}`)
       .then((r) => r.data.items),
+  /** The first organizations by name, the matches of `search`, or the ones `ids` names. */
+  ruleTargetOrganizations: ({ search, ids }: LookupRequest): Promise<RuleTargetItem[]> => {
+    const query = new URLSearchParams({ ...(search ? { search } : {}), ...(ids ? { ids: ids.join(',') } : {}) }).toString();
+    return apiClient
+      .get<{ data: { items: RuleTargetItem[] } }>(
+        `/api/v1/admin/promotions/rule-targets/organizations${query ? `?${query}` : ''}`,
+      )
+      .then((r) => r.data.items);
+  },
   listCoupons: (id: string): Promise<Coupon[]> =>
     apiClient.get<{ data: Coupon[] }>(`/api/v1/admin/promotions/${id}/coupons`).then((r) => r.data),
   bulkSetCouponActive: (

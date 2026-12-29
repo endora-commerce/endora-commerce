@@ -175,3 +175,20 @@ export function decideFileResponse(request: FileRequest): FileDecision {
   }
   return redirect({ kind: 'url', url: canonicalLocation(row, form, query.download === '1') });
 }
+
+/**
+ * Whether an answered request is somebody opening a public file by its direct link
+ * (`specs/225-asset-qr-codes/` FR-012): a `GET` without a version — a page embeds a file with one,
+ * and so does the address a QR code leads to, so a scan is not counted twice — and not a request
+ * for a later part of a file already opened.
+ */
+export function isDirectOpening(request: {
+  readonly method: string;
+  readonly range: string | undefined;
+  readonly row: Pick<FileRow, 'visibility'> | null;
+  readonly version: string | undefined;
+}): boolean {
+  if (request.method !== 'GET' || request.version !== undefined) return false;
+  if (request.row?.visibility !== 'public') return false;
+  return request.range === undefined || /^\s*bytes\s*=\s*0-/i.test(request.range);
+}

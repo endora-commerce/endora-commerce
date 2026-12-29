@@ -162,6 +162,8 @@ means pricing the document would multiply the corpus by the customer base.
   `maxPrice`) is never answered by Meilisearch: the catalogue routes such a
   listing to PostgreSQL, where `price_lists`' precomputed price surface orders
   it by the prices the cards show for that viewer.
+- **Sorting by rating** (`?sort=-rating`) is not answered by Meilisearch either: the index holds no
+  ratings.
 
 ### Sorting
 

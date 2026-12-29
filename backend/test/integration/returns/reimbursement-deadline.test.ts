@@ -354,6 +354,8 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     for (const id of [late, payout, unfinished]) expect(await rung(id)).toEqual(['overdue']);
     for (const id of [onTrack, atHome, paid, excluded]) expect(await rung(id)).toEqual([]);
     expect(await rung(late, outsider.adminUserId)).toEqual([]);
+    const entry = await h.em().fork().findOneOrFail(AdminNotification, { subjectId: late, kind: 'returns.reimbursement_due' }, { filters: false });
+    expect(entry.sourceModuleId, 'hidden while the returns module is off').toBe('returns');
     // What the question asks for is what the pass told: nothing is asked about again.
     expect(await hasWork()).toEqual([false, false, false, false]);
 

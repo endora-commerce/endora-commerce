@@ -97,6 +97,8 @@ export class NewsletterErasureService {
 
   /** The next page of distinct owning account ids after `after`, in id order (keyset paging). */
   async #owningAccounts(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the subscriptions of those that were deleted or anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(NewsletterSubscriber, 's')

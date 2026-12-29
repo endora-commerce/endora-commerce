@@ -39,6 +39,7 @@ export const core = defineMessages({
     'catalog.loadMore': 'Load more',
     'catalog.sort.priceAsc': 'Price: lowest first',
     'catalog.sort.priceDesc': 'Price: highest first',
+    'catalog.sort.ratingDesc': 'Highest rated',
     'catalog.price.heading': 'Price',
     'catalog.price.headingNet': 'Net price',
     'catalog.price.headingGross': 'Gross price',
@@ -333,7 +334,7 @@ export const core = defineMessages({
       'The payment was left before it was finished, so nothing was charged.',
     'checkout.paymentFailure.payAgain': 'Pay for this order again',
     'checkout.paymentFailure.retryHint':
-      'You can start the payment again for this same order.',
+      'The button takes you back to the payment you started. If that payment is over, it starts a new one for this same order. If the payment page no longer works, contact the shop.',
     'checkout.paymentFailure.noRetryHint':
       'This order cannot be paid online at the moment. Open it to see what to do next.',
     'checkout.paymentFailure.viewOrder': 'View order details',
@@ -351,10 +352,13 @@ export const core = defineMessages({
     // Issue #264 — paying an order again after the first attempt did not go
     // through. Shown on the order page, which is where a buyer looks for it.
     'order.payment.retry.cta': 'Pay again',
+    'order.payment.retry.pay': 'Pay for this order',
+    'order.payment.retry.continues':
+      'If you have started a payment, the button takes you back to it. If its page no longer works, contact the shop.',
     'order.payment.retry.hint':
       'Your payment did not go through. Nothing has been charged — you can pay for this order again.',
     'order.payment.retry.inProgress':
-      'A payment is already in progress for this order. Finish it on the payment page or wait for it to time out before starting a new one.',
+      'A payment for this order is already open, but we cannot take you back to its page. Finish it on the payment page if you still have it open. If you do not, contact the shop.',
     'order.payment.retry.failed': 'We could not start the payment. Please try again in a moment.',
     // Feature 085 — the buyer cancelling an order they placed, offered exactly
     // when the platform says they may.
@@ -701,6 +705,7 @@ export const core = defineMessages({
     'catalog.loadMore': 'Pokaż więcej',
     'catalog.sort.priceAsc': 'Cena: od najniższej',
     'catalog.sort.priceDesc': 'Cena: od najwyższej',
+    'catalog.sort.ratingDesc': 'Najwyżej oceniane',
     'catalog.price.heading': 'Cena',
     'catalog.price.headingNet': 'Cena netto',
     'catalog.price.headingGross': 'Cena brutto',
@@ -985,7 +990,7 @@ export const core = defineMessages({
       'Płatność została przerwana przed jej dokończeniem, więc nic nie zostało obciążone.',
     'checkout.paymentFailure.payAgain': 'Zapłać ponownie za to zamówienie',
     'checkout.paymentFailure.retryHint':
-      'Możesz ponownie rozpocząć płatność za to samo zamówienie.',
+      'Przycisk prowadzi do rozpoczętej płatności. Jeśli ta płatność już się zakończyła, rozpocznie nową za to samo zamówienie. Jeśli strona płatności już nie działa, skontaktuj się ze sklepem.',
     'checkout.paymentFailure.noRetryHint':
       'Tego zamówienia nie można teraz opłacić online. Otwórz je, aby zobaczyć, co dalej.',
     'checkout.paymentFailure.viewOrder': 'Zobacz szczegóły zamówienia',
@@ -999,10 +1004,13 @@ export const core = defineMessages({
     'checkout.paymentPending.checkAgain': 'Sprawdź ponownie',
     'checkout.paymentPending.viewOrder': 'Zobacz szczegóły zamówienia',
     'order.payment.retry.cta': 'Zapłać ponownie',
+    'order.payment.retry.pay': 'Zapłać za zamówienie',
+    'order.payment.retry.continues':
+      'Jeśli płatność została już rozpoczęta, przycisk do niej prowadzi. Jeśli jej strona już nie działa, skontaktuj się ze sklepem.',
     'order.payment.retry.hint':
       'Płatność nie doszła do skutku. Nic nie zostało obciążone — możesz opłacić to zamówienie ponownie.',
     'order.payment.retry.inProgress':
-      'Dla tego zamówienia trwa już płatność. Dokończ ją na stronie płatności albo poczekaj, aż wygaśnie, zanim rozpoczniesz nową.',
+      'Płatność za to zamówienie jest już otwarta, ale nie możemy otworzyć jej strony ponownie. Dokończ ją na stronie płatności, jeśli nadal masz ją otwartą. Jeśli nie, skontaktuj się ze sklepem.',
     'order.payment.retry.failed': 'Nie udało się rozpocząć płatności. Spróbuj ponownie za chwilę.',
     'order.cancel.cta': 'Anuluj zamówienie',
     'order.cancel.hint':
