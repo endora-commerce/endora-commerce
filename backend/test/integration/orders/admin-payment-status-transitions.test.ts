@@ -160,6 +160,21 @@ describe('admin payment-status transitions are enforced by the server (issue #15
 
   // --- I1 — the four operator edges --------------------------------------------
 
+  it('is told beside the attempts, which it does not change (issue #3838)', async () => {
+    const orderId = await seedOrder('awaiting_payment');
+    const read = async (): Promise<{ paymentStatus: string; changedAt: string | null }> => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}/payments`, cookies: admin });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { order: { paymentStatus: string; changedAt: string | null } }).order;
+    };
+    expect(await read()).toEqual({ paymentStatus: 'awaiting_payment', changedAt: null });
+    const before = Date.now();
+    expect((await change(orderId, 'paid')).statusCode).toBe(200);
+    const after = await read();
+    expect(after.paymentStatus).toBe('paid');
+    expect(Date.parse(after.changedAt!)).toBeGreaterThanOrEqual(before - 1000);
+  });
+
   it.each([
     ['awaiting_payment', 'paid'],
     ['failed', 'paid'],

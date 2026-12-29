@@ -42,7 +42,7 @@ vi.mock('../../lib/server-context', () => ({
 }));
 vi.mock('../../lib/api/rfq', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api/rfq')>('../../lib/api/rfq');
-  return { ...actual, listRfqs: async () => rows };
+  return { ...actual, listRfqSection: async () => ({ data: rows, counts: { current: rows.length, closed: 0 } }) };
 });
 
 async function renderList(): Promise<string> {

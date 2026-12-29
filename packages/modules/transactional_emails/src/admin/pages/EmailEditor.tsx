@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   UnsavedChangesHint,
   contentLanguageName,
@@ -12,7 +12,7 @@ import type {
   SalesChannelListResponse,
   TransactionalEmailDetail,
 } from '@endora-commerce/contracts';
-import { apiClient, isDraftEqual, useAuth } from '@endora-commerce/admin-kit/lib';
+import { apiClient, isDraftEqual, useAuth, useEditorRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   Alert,
@@ -37,7 +37,7 @@ import {
   listEmailTemplatesForApply,
   loadEmailTemplateCanvas,
 } from '@endora-commerce/page-builder-admin/email';
-import { ignoreLoadCompletion, PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
+import { CanvasPlaceholder, ignoreLoadCompletion, PageBuilderEditorLayout } from '@endora-commerce/page-builder-admin';
 import { EmailEditorPane } from '../components/EmailEditorPane.js';
 
 /**
@@ -140,9 +140,9 @@ export function EmailEditor(): React.ReactElement {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [subjectMissing, setSubjectMissing] = useState(false);
-  // Issue #3779 — the canvas takes its document when it mounts, so a copy onto it remounts it.
+  // Issue #3779 — the canvas takes its document when it mounts, so whatever replaces the document
+  // (a read, a copy, a reset, discarded changes) mounts it again.
   const [canvasGeneration, setCanvasGeneration] = useState(0);
-
   useEffect(() => {
     let live = true;
     void listActiveSalesChannels().then((res) => {
@@ -153,29 +153,34 @@ export function EmailEditor(): React.ReactElement {
     };
   }, []);
 
-  const load = useCallback(
-    async (lang?: string) => {
-      setError(null);
-      try {
-        const d = await transactionalEmailsClient.get(code, channelId, lang || undefined);
-        setDetail(d);
-        setLanguage(d.scope.language);
-        const opening = openingOf(d);
-        setSubject(opening.subject);
-        setContent(opening.content);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
+  // Issue #3829 — `detail` is what was read, `channelId` and `language` are what was chosen. Between
+  // a choice and its answer nothing of the document before it is shown, edited or stored.
+  const [outdated, setOutdated] = useState(false);
+  const holdsChoice =
+    !outdated &&
+    detail !== null &&
+    detail.code === code &&
+    detail.scope.salesChannelId === channelId &&
+    detail.scope.language === language;
+  const read = useEditorRead(
+    holdsChoice ? null : `${code}:${channelId ?? 'global'}:${language}`,
+    () => transactionalEmailsClient.get(code, channelId, language || undefined),
+    (d) => {
+      const opening = openingOf(d);
+      setDetail(d);
+      setOutdated(false);
+      setLanguage(d.scope.language);
+      setSubject(opening.subject);
+      setContent(opening.content);
+      setCanvasGeneration((n) => n + 1);
     },
-    [code, channelId],
   );
-
-  useEffect(() => {
-    void load(language || undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [code, channelId]);
+  const loaded = holdsChoice ? detail : null;
 
   const save = async (): Promise<boolean> => {
+    if (!loaded) return false;
+    // The channel and language the document was read for, never the ones in the pickers (#3829).
+    const { scope } = loaded;
     setNotice(null);
     // The API refuses an empty subject with a generic validation error. Say
     // which field, and put the cursor in it, before the request is made.
@@ -189,9 +194,18 @@ export function EmailEditor(): React.ReactElement {
     setBusy(true);
     setError(null);
     try {
-      await transactionalEmailsClient.saveContent(code, channelId, language, { subject, content });
+      await transactionalEmailsClient.saveContent(code, scope.salesChannelId, scope.language, { subject, content });
       setNotice(t('editor.saved'));
-      await load(language);
+      const saved = await transactionalEmailsClient.get(code, scope.salesChannelId, scope.language).catch(() => null);
+      // A read that failed is made again, in place of the canvas.
+      if (saved === null) setOutdated(true);
+      else {
+        setDetail(saved);
+        const stored = openingOf(saved);
+        // What was typed while the save ran is not in the answer, and stays an unsaved change.
+        setSubject((now) => (now === subject ? stored.subject : now));
+        setContent((now) => (now === content ? stored.content : now));
+      }
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -208,7 +222,7 @@ export function EmailEditor(): React.ReactElement {
   // Issue #1461 (CONTENT-02) — the subject and canvas against what was loaded.
   // Switching the channel or the language reloads both, so those switches ask
   // first too, not only a link out of the editor.
-  const opening = detail ? openingOf(detail) : null;
+  const opening = loaded ? openingOf(loaded) : null;
   const dirty = opening !== null && (subject !== opening.subject || !isDraftEqual(content, opening.content));
   const unsavedGuard = useUnsavedChangesGuard({
     dirty,
@@ -217,42 +231,56 @@ export function EmailEditor(): React.ReactElement {
       if (!opening) return;
       setSubject(opening.subject);
       setContent(opening.content);
+      setCanvasGeneration((n) => n + 1);
     },
   });
 
   // Issue #3779 — a language with no text of its own opens empty, says so, and takes another
   // language's subject and body only when the operator asks. Nothing is stored until they save.
-  const unwritten = detail !== null && !hasOwnText(detail);
-  const copySources = copySourcesOf(detail);
+  const unwritten = loaded !== null && !hasOwnText(loaded);
+  const copySources = copySourcesOf(loaded);
   const copyFrom = async (source: string): Promise<void> => {
+    if (!loaded) return;
+    const { scope } = loaded;
     setError(null);
     setNotice(null);
+    setBusy(true);
     try {
-      const from = await transactionalEmailsClient.get(code, channelId, source);
+      const from = await transactionalEmailsClient.get(code, scope.salesChannelId, source);
       setSubject(from.effective.subject);
       setContent(from.effective.content as Data);
       setCanvasGeneration((n) => n + 1);
       setNotice(
         t('editor.copied', {
           source: contentLanguageName(from.effective.language, adminLanguage),
-          target: contentLanguageName(language, adminLanguage),
+          target: contentLanguageName(scope.language, adminLanguage),
         }),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
+  };
+  const choose = (channel: string | null, lang: string): void => {
+    setNotice(null);
+    setError(null);
+    setSubjectMissing(false);
+    setChannelId(channel);
+    setLanguage(lang);
   };
   const requestCopy = (source: string): void => unsavedGuard.confirm(() => void copyFrom(source));
 
   const reset = async (): Promise<void> => {
     const ok = await confirm({ message: t('editor.resetConfirm'), confirmLabel: t('editor.reset'), destructive: true });
-    if (!ok) return;
+    if (!ok || !loaded) return;
+    const { scope } = loaded;
     setBusy(true);
     setError(null);
     try {
-      await transactionalEmailsClient.resetContent(code, channelId, language);
+      await transactionalEmailsClient.resetContent(code, scope.salesChannelId, scope.language);
       setNotice(t('editor.resetDone'));
-      await load(language);
+      setOutdated(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -268,6 +296,7 @@ export function EmailEditor(): React.ReactElement {
     );
   }
 
+  const scope = loaded?.scope;
   return (
     <EmailVariablesProvider variables={mergeEmailVariables(detail?.variables)}>
       <PageBuilderEditorLayout
@@ -275,18 +304,18 @@ export function EmailEditor(): React.ReactElement {
           <>
             <PageHeader
               title={detail?.name ?? code}
-              description={detail ? emailSourceLabels.label(t, detail.effective.source) : undefined}
+              description={loaded ? emailSourceLabels.label(t, loaded.effective.source) : undefined}
               actions={
                 <div className="flex flex-wrap items-center gap-2">
                   <UnsavedChangesHint dirty={dirty} />
-                  <Button variant="outline" onClick={() => void reset()} disabled={!canWrite || busy}>
+                  <Button variant="outline" onClick={() => void reset()} disabled={!canWrite || busy || !loaded}>
                     {t('editor.reset')}
                   </Button>
                   <SaveButtonGroup
                     onSave={() => void save()}
                     onSaveAndExit={() => void saveAndExit()}
                     saving={busy}
-                    disabled={!canWrite}
+                    disabled={!canWrite || !loaded}
                     saveLabel={t('editor.save')}
                     savingLabel={t('editor.saving')}
                     saveAndExitLabel={t('editor.saveAndExit')}
@@ -299,9 +328,9 @@ export function EmailEditor(): React.ReactElement {
                 <AlertDescription>{t('editor.readOnly')}</AlertDescription>
               </Alert>
             )}
-            {error ? (
+            {error ?? read.error ? (
               <Alert id="te-error" variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{error ?? read.error}</AlertDescription>
               </Alert>
             ) : null}
             {/* A live region that is there before it has anything to say, so
@@ -324,9 +353,10 @@ export function EmailEditor(): React.ReactElement {
               <Select
                 id="te-scope"
                 value={channelId ?? ''}
+                disabled={busy}
                 onChange={(e) => {
                   const next = e.target.value === '' ? null : e.target.value;
-                  unsavedGuard.confirm(() => setChannelId(next));
+                  unsavedGuard.confirm(() => choose(next, language));
                 }}
               >
                 <option value="">{t('scope.global')}</option>
@@ -342,13 +372,11 @@ export function EmailEditor(): React.ReactElement {
               <Select
                 id="te-lang"
                 value={language}
+                disabled={busy}
                 aria-describedby={unwritten ? 'te-lang-empty' : undefined}
                 onChange={(e) => {
                   const next = e.target.value;
-                  unsavedGuard.confirm(() => {
-                    setLanguage(next);
-                    void load(next);
-                  });
+                  unsavedGuard.confirm(() => choose(channelId, next));
                 }}
               >
                 {/* Issue #2457 — every content language of a sales channel whose
@@ -364,7 +392,7 @@ export function EmailEditor(): React.ReactElement {
               <Label htmlFor="te-subject">{t('editor.subject')}</Label>
               <EmailSubjectWithVariables
                 id="te-subject"
-                value={subject}
+                value={loaded ? subject : ''}
                 onChange={(next) => {
                   setSubject(next);
                   if (subjectMissing && next.trim().length > 0) {
@@ -372,7 +400,7 @@ export function EmailEditor(): React.ReactElement {
                     setError(null);
                   }
                 }}
-                disabled={!canWrite}
+                disabled={!canWrite || !loaded}
                 invalid={subjectMissing}
                 describedBy="te-error"
               />
@@ -385,14 +413,14 @@ export function EmailEditor(): React.ReactElement {
                 </p>
                 {canWrite && copySources[0] ? (
                   <div className="flex items-center gap-1">
-                    <Button type="button" variant="outline" size="sm" onClick={() => requestCopy(copySources[0]!)}>
+                    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => requestCopy(copySources[0]!)}>
                       <Copy aria-hidden="true" />
                       {t('editor.copyFrom', { language: contentLanguageName(copySources[0], adminLanguage) })}
                     </Button>
                     {copySources.length > 1 ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button type="button" variant="outline" size="sm" aria-label={t('editor.copyFromOther')}>
+                          <Button type="button" variant="outline" size="sm" disabled={busy} aria-label={t('editor.copyFromOther')}>
                             <ChevronDown aria-hidden="true" />
                           </Button>
                         </DropdownMenuTrigger>
@@ -413,33 +441,36 @@ export function EmailEditor(): React.ReactElement {
         }
         builderLabel={t('editor.content')}
         builder={
-          <EmailEditorPane
-            // Issue #3779 — keyed by the scope of the document loaded, not the one picked: the
-            // canvas reads its document when it mounts, and the picker changes before the new
-            // language's document has arrived.
-            editorKey={`${code}:${detail?.scope.salesChannelId ?? 'global'}:${detail?.scope.language ?? ''}:${canvasGeneration}`}
-            // Issue #3034 — what the canvas completes while it loads is no edit.
-            onLoadNormalized={ignoreLoadCompletion}
-            data={content}
-            onChange={setContent}
-            readOnly={!canWrite}
-            salesChannelId={channelId}
-            previewLanguage={language || null}
-            fallbackLanguage={detail?.languages[0] ?? null}
-            onSaveAsTemplate={async (meta, canvasData) => {
-              await saveCanvasAsEmailTemplate({
-                ...meta,
-                data: canvasData,
-                salesChannelIds: channelId ? [channelId] : [],
-                // Issue #3776 — named with the language being saved, which the e-mail may be
-                // written in but the template's channel need not offer.
-                languages: templateLanguagesOf(detail, language),
-                activeLanguage: language || null,
-              });
-            }}
-            onListTemplatesForApply={() => listEmailTemplatesForApply(channelId)}
-            onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, language || null)}
-          />
+          loaded && scope ? (
+            <EmailEditorPane
+              // Issue #3779 — keyed by the document that was read, not by what is picked: the canvas
+              // takes its document when it mounts.
+              editorKey={`${code}:${scope.salesChannelId ?? 'global'}:${scope.language}:${canvasGeneration}`}
+              // Issue #3034 — what the canvas completes while it loads is no edit.
+              onLoadNormalized={ignoreLoadCompletion}
+              data={content}
+              onChange={setContent}
+              readOnly={!canWrite}
+              salesChannelId={scope.salesChannelId}
+              previewLanguage={scope.language}
+              fallbackLanguage={loaded.languages[0] ?? null}
+              onSaveAsTemplate={async (meta, canvasData) => {
+                await saveCanvasAsEmailTemplate({
+                  ...meta,
+                  data: canvasData,
+                  salesChannelIds: scope.salesChannelId ? [scope.salesChannelId] : [],
+                  // Issue #3776 — named with the language being saved, which the e-mail may be
+                  // written in but the template's channel need not offer.
+                  languages: templateLanguagesOf(loaded, scope.language),
+                  activeLanguage: scope.language,
+                });
+              }}
+              onListTemplatesForApply={() => listEmailTemplatesForApply(scope.salesChannelId)}
+              onResolveTemplateLayout={(templateId) => loadEmailTemplateCanvas(templateId, scope.language)}
+            />
+          ) : (
+            <CanvasPlaceholder read={read} />
+          )
         }
       />
       {confirmDialog}
