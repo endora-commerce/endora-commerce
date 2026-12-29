@@ -581,7 +581,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0,${warehouse.code}`]);
     });
 
-    it('refuses a quantity for a variant deleted while the write waited, and keeps the stock shared (issue #3793)', async () => {
+    it('a write that overlaps the deletion of its variant ends as if it came first (issue #3793)', async () => {
       const { warehouse, shirt } = await shelf(5);
       await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
       const letGo = await holdProduct(shirt);
@@ -590,9 +590,29 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       await sql(`delete from product_variants where id = ?`, [shirt.red]);
       await letGo();
       const response = await answer;
-      expect(response.statusCode, response.body).toBe(422);
-      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 5, stockMode: 'shared' });
-      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 5, reserved: 2 }]);
+      expect(response.statusCode, response.body).toBe(200);
+      // Retired after the commit, as the deletion's clean-up would have retired it had it come second.
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 4, reserved: 2, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 0, stockMode: 'per_variant' });
+      expect(await exported(shirt)).toEqual([]);
+    });
+
+    it('stores the write when retiring the rows of deleted variants after it fails, and the catch-up retires them later (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      const failing = vi
+        .spyOn(CatalogProductReadService.prototype, 'listVariantsByProductIds')
+        .mockRejectedValue(new Error('catalog unreachable'));
+      try {
+        await setStock(shirt, warehouse.id, shirt.blue, 3);
+      } finally {
+        failing.mockRestore();
+      }
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: false }]);
+      await retireAllDeletedVariants(h.em, new CatalogProductReadService(h.em));
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: true }]);
     });
 
     it('refuses a quantity for a variant whose row was retired while the write waited, and writes nothing there (issue #3793)', async () => {
@@ -929,6 +949,37 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         [shirt.id, shirt.blue, DEFAULT_WAREHOUSE_ID],
       );
       expect(blue).toEqual({ on_hand: 2 });
+    });
+
+    it('leaves live the row of a variant created and ordered after the file read the variants (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      const original = CatalogProductReadService.prototype.listVariantsByProductIds;
+      let green: string | null = null;
+      // Right after the file asked for the variants, before its transaction: a new variant, and an order for it.
+      const reading = vi
+        .spyOn(CatalogProductReadService.prototype, 'listVariantsByProductIds')
+        .mockImplementation(async function (this: CatalogProductReadService, ...args: Parameters<typeof original>) {
+          const variants = await original.apply(this, args);
+          if (green === null && args[0].includes(shirt.id)) {
+            green = await createMinimumVariant(h.em(), shirt.id, `${shirt.sku}-G`);
+            await order(shirt, [{ variantId: green, quantity: 1 }]);
+          }
+          return variants;
+        });
+      try {
+        const stored = await upload(`product_sku,variant_id,on_hand\n${shirt.sku},${shirt.red},2\n${shirt.sku},${shirt.blue},1\n`);
+        expect(stored.statusCode, stored.body).toBeLessThan(300);
+      } finally {
+        reading.mockRestore();
+      }
+      expect(green).not.toBeNull();
+      const [row] = await sql<{ on_hand: number; reserved: number; retired: boolean }>(
+        `select on_hand, reserved, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ?`,
+        [shirt.id, green],
+      );
+      expect(row).toEqual({ on_hand: 0, reserved: 1, retired: false });
+      // Its quantity can be written: the variant is live.
+      expect((await putStock(shirt, warehouse.id, green, 2)).statusCode).toBe(200);
     });
 
     it('reports a wrong variant id and an unreadable quantity by their rows, and stores the others', async () => {
