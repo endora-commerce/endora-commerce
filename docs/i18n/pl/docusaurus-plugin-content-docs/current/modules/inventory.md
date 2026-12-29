@@ -263,21 +263,44 @@ Dopóki moduł `inventory` jest wyłączony, nic nie jest zwalniane: wiersze alo
 zostają dokładnie takie, jakie były, oczekiwanie nie liczy się jako nieudana próba, a zwolnienie
 wykonuje się w ciągu minuty od ponownego włączenia modułu.
 
+### Kiedy stan maleje {#stock-goes-down}
+
+Sztuki zamówienia są rezerwowane przy jego złożeniu. **Gdy zamówienie zostanie wysłane, są zdejmowane ze stanu**: *Na stanie* i *Zarezerwowane* maleją o ilości z zamówienia, więc *Można zamówić* w tej chwili się nie zmienia. Każda sztuka jest zdejmowana raz:
+
+- Zamówienie liczy się jako wysłane, gdy wejdzie w status wybrany w ustawieniu **Status zamówienia, w którym towar jest wysłany** (*Ustawienia* → *Zamówienia*, `orders.stock.sent_status`, domyślnie *Przesyłka wysłana*), albo w status *Zakończone*, który liczy się zawsze. Jeśli wybranego statusu już nie ma, ekran ustawień o tym ostrzega, a stan zdejmuje tylko *Zakończone*.
+- Zamówienie cofnięte z wysłanego, na przykład do *Wstrzymane*, nie odzyskuje swoich sztuk. Ponowne wysłanie niczego nie zdejmuje drugi raz.
+- *Na stanie* nigdy nie spada poniżej 0, podobnie *Zarezerwowane*.
+- Produkt, który przy wysłaniu zamówienia osiąga swój próg niskiego stanu, dostaje jeden alert dla tego zamówienia, bez względu na liczbę pozycji.
+
+**Anulowanie wysłanego zamówienia niczego nie oddaje na stan.** Sztuki opuściły magazyn, więc anulowanie niczego nie dodaje do *Na stanie*. Okno anulowania wysłanego zamówienia o tym mówi i wymienia produkty oraz ilości. **Gdy przesyłka wróci, dodaj je ręcznie**, w zakładce *Magazyn* produktu.
+
+**Zwrot nie przywraca stanu.** Przyjęcie ani rozliczenie zgłoszenia zwrotu nie zmienia żadnej liczby stanu. Sztuki, które wróciły, dodaj ręcznie, gdy je sprawdzisz.
+
+**Z ERP.** Zamówienie, które potwierdził Twój ERP (jego odwołanie zewnętrzne z tego systemu ma stan `synced`), zostaje dla ERP w każdym magazynie, który obejmuje [synchronizacja stanów](#stock-synchronisation-from-an-erp) tego ERP. Jego sztuki pozostają zarezerwowane do najbliższej synchronizacji ERP, która zapisuje własne stany ERP i zwalnia je. Każde inne zamówienie jest zdejmowane ze stanu przy wysłaniu, także w sklepie z ERP. Dotyczy to również zamówienia, które ERP potwierdza dopiero po jego wysłaniu: platforma zdjęła już jego sztuki, a najbliższe stany z ERP nadal je liczą, bo ERP nie wie, że zamówienie wyjechało. Do tej synchronizacji *Można zamówić* jest **za wysokie** o sztuki zamówienia. Trwa to od wysłania do pierwszej synchronizacji po tym, jak ERP ma zamówienie.
+
+**Przełącznik.** **Zdejmuj wysłane sztuki ze stanu** (`orders.stock.consume_on_sent`, domyślnie włączony) wyłącza to wszystko. Gdy jest wyłączony, sztuki wysłanego zamówienia zostają w *Na stanie* i *Zarezerwowane* do inwentaryzacji albo synchronizacji, a anulowanie oddaje rezerwację, jak przed wprowadzeniem tej zmiany. Wyłączenie nie cofa niczego, co już zdjęto. Nie działa, gdy moduł *Magazyn* jest wyłączony; zamówienie wysłane w tym czasie jest zdejmowane ze stanu po powrocie modułu.
+
+**Zamówienia wysłane przed aktualizacją nie są w tym wydaniu zdejmowane ze stanu.** Ich sztuki zostają w *Na stanie* i *Zarezerwowane*, dopóki coś nie stanie się z zamówieniem:
+
+- przeniesienie go do *Zakończone* albo poza jego status wysłany zdejmuje wtedy jego sztuki;
+- anulowanie go z jego statusu wysłanego też zdejmuje jego sztuki i niczego nie oddaje;
+- zamówienia, które wysłano i przed aktualizacją cofnięto do wcześniejszego statusu, nie da się odróżnić od niewysłanego: jego anulowanie oddaje rezerwację, jak dotąd.
+
 ### Liczenie półki, gdy zamówienia wychodzą {#counting-the-shelf}
 
-Sztuki zamówienia są rezerwowane przy jego złożeniu i **dziś pozostają zarezerwowane, i liczone w polu *Na stanie*, także po wysłaniu lub zakończeniu zamówienia**. Nic nie zdejmuje ich ze stanu, gdy paczka wyjeżdża. Zwalniają je tylko dwie rzeczy: anulowanie oraz [synchronizacja stanów](#stock-synchronisation-from-an-erp), która podaje swój `sourceSystem` i ma to zamówienie w tym systemie. W sklepie bez takiej synchronizacji sztuki każdego wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*.
-
-*Na stanie* nie jest więc tym, co leży na półce. Ekrany stanów pokazują obok trzy liczby dla każdego magazynu:
+*Na stanie* to to, co jest w magazynie, poza sztukami wysłanych zamówień, których jeszcze nie zdjęto ze stanu. Ekrany stanów pokazują obok trzy liczby dla każdego magazynu:
 
 - **Zarezerwowane, jeszcze niewysłane** — sztuki zamówień, które nie opuściły magazynu. Leżą na półce.
-- **Zarezerwowane, wysłane lub zakończone** — sztuki zamówień w statusie *Przesyłka wysłana* lub *Zakończone*. Nie ma ich już na półce, ale *Na stanie* nadal je liczy.
+- **Wysłane, jeszcze nie zdjęte ze stanu** — sztuki wysłanych zamówień, które *Na stanie* nadal liczy: zamówień wysłanych przed aktualizacją, zamówień potwierdzonych przez ERP, których jego najbliższa synchronizacja jeszcze nie rozliczyła, zamówień wysłanych przy wyłączonym przełączniku i zamówień, których zdjęcie ze stanu jeszcze czeka, na przykład na ponowne włączenie modułu *Magazyn*. Nie ma ich już na półce.
 - **Można zamówić** — *Na stanie* minus wszystko, co zarezerwowane. Liczba ujemna oznacza sprzedaż na zamówienie (backorder).
 
 Obie liczby zarezerwowanych zawsze sumują się do wszystkich zarezerwowanych. Liczą zamówienia każdej organizacji, niezależnie od tego, które organizacje widzi administrator, bo stan magazynowy jest wspólny dla wszystkich.
 
-**Co wpisać po policzeniu półki.** Wpisz to, co jest na półce, **plus** sztuki już wysłane. Gdy w magazynie są takie sztuki, edytor produktu mówi o tym pod polem ilości: *Wpisz to, co jest na półce, plus N (już wysłane, nadal liczone na stanie).* Na przykład przy 8 sztukach na półce i 2 już wysłanych wpisz 10: *Można zamówić* pokaże wtedy to, co naprawdę jest wolne. Wpisanie samych 8 sztuk z półki odjęłoby 2 wysłane sztuki dwa razy, raz w polu *Na stanie* i raz w *Zarezerwowane*.
+**Co wpisać po policzeniu półki.** Wpisz to, co jest na półce, **plus** sztuki wysłane i jeszcze niezdjęte ze stanu. Gdy w magazynie są takie sztuki, edytor produktu mówi o tym pod polem ilości: *Wpisz stan z półki plus N: sztuki już wysłane, które stan magazynowy jeszcze liczy, do rozliczenia zamówienia albo najbliższej synchronizacji z ERP.* Na przykład przy 8 sztukach na półce i 2 wysłanych, jeszcze niezdjętych, wpisz 10: *Można zamówić* pokaże wtedy to, co naprawdę jest wolne. Wpisanie samych 8 sztuk z półki odjęłoby 2 wysłane sztuki dwa razy, raz teraz i raz przy rozliczeniu ich zamówienia. Gdy podpowiedzi nie ma, wpisz to, co jest na półce.
 
-Liczby zwracają `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` i `available` dla każdego magazynu oraz ich sumy `cumulative…`) i `GET /api/v1/admin/inventory/products/:productId/variant-levels` (to samo dla każdego poziomu oraz `sentByWarehouse` dla każdego wariantu). `inventory` pyta moduł `orders` o wysłane pozycje pokazanych produktów przez `orderReadPort.listSentLines` i sam sumuje otwarte rezerwacje tych pozycji; odpowiedzi zawierają wyłącznie sumy. Rezerwacja utworzona przed 0.118.0 nie zapisała wiersza stanu; jest liczona na wierszu produktu, wariantu i magazynu swojej pozycji, tak jak liczy ją zwolnienie rezerwacji. Gdy `orders` nie może odpowiedzieć, obie trasy odpowiadają `503`, zamiast pokazać 0 wysłanych sztuk.
+Liczby zwracają `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` i `available` dla każdego magazynu oraz ich sumy `cumulative…`) i `GET /api/v1/admin/inventory/products/:productId/variant-levels` (to samo dla każdego poziomu oraz `sentByWarehouse` dla każdego wariantu). `inventory` pyta moduł `orders` o wysłane pozycje pokazanych produktów przez `orderReadPort.listSentLines` i sam sumuje otwarte rezerwacje tych pozycji; odpowiedzi zawierają wyłącznie sumy. Rezerwacja zdjęta ze stanu nie jest już otwarta, więc nie ma jej wśród nich. Rezerwacja utworzona przed 0.118.0 nie zapisała wiersza stanu; jest liczona na wierszu produktu, wariantu i magazynu swojej pozycji, tak jak liczy ją zwolnienie rezerwacji. Gdy `orders` nie może odpowiedzieć, obie trasy odpowiadają `503`, zamiast pokazać 0 wysłanych sztuk.
+
+**Dla integratorów.** Zdjęcie sztuk ze stanu to `InventoryReservationApplyPort.consumeForOrderItems` (`@endora-commerce/mod-inventory/ports`), działanie następcze `stock.consume` pierwszego wejścia zamówienia w status wysłany, ponawiane tak jak zwolnienie. Zapisuje w rezerwacji `consumed_at` i `released_at` z jedną chwilą, więc każdy odczyt otwartych rezerwacji przestaje ją liczyć. Blokuje rezerwacje rosnąco według id, a potem wiersze stanu rosnąco według (produkt, wariant, magazyn), w kolejności, w jakiej biorą je wszystkie inne zapisy stanu. Jedna obsługa stanu zamówienia wykonuje czekające zdjęcie ze stanu przed zwolnieniem tego samego zamówienia, bez względu na to, które przyjdzie pierwsze. To, które systemy źródłowe synchronizują które magazyny, jest zapisane w `stock_sync_sources`, przez każdą zakończoną synchronizację, która podaje swój `sourceSystem`.
 
 ## Synchronizacja stanów z ERP {#stock-synchronisation-from-an-erp}
 
@@ -351,10 +374,11 @@ byłoby wtedy odjęte dwa razy — raz w stanie z ERP i raz w `reserved`. Gdy sy
 `sourceSystem`, zatwierdzenie zwalnia alokację każdego zamówienia, którego referencja zewnętrzna z
 tego systemu ma stan `synced` i została zapisana najpóźniej w chwili `snapshotAt`. Późniejsze
 zamówienie pozostaje odjęte do następnej synchronizacji: gdy czas jest niepewny, platforma zaniża
-stan, nigdy go nie zawyża. Anulowanie zamówienia zwolnionego w ten sposób niczego nie oddaje na
+stan, nigdy go nie zawyża — z wyjątkiem zamówienia wysłanego tutaj, zanim ERP je ma (zob. [Kiedy stan maleje](#stock-goes-down)). Anulowanie zamówienia zwolnionego w ten sposób niczego nie oddaje na
 platformie; ERP przywróci tę ilość w kolejnych stanach. Bez `sourceSystem` nic nie jest zwalniane.
 Referencje zapisuje integracja przekazująca zamówienia do ERP przez
-`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania, a sztuki wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*: zob. [Liczenie półki, gdy zamówienia wychodzą](#counting-the-shelf).
+`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, sztuki zamówienia są zdejmowane ze stanu przy jego wysłaniu, jak w sklepie bez ERP: zob. [Kiedy stan maleje](#stock-goes-down).
+Rezerwacji już zdjętej ze stanu synchronizacja ani nie zwalnia, ani nie odejmuje ponownie od *Zarezerwowane*.
 
 Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość: rezerwacja pominiętego
 wariantu nadal się liczy.

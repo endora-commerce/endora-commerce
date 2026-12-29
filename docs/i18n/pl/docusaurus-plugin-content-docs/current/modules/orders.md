@@ -470,8 +470,17 @@ pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić 
 
 Anulowanie zamówienia zwalnia to, co zamówienie trzymało: jego **rezerwacje stanów magazynowych**
 oraz — w przypadku zamówienia złożonego w ramach limitu kredytowego — jego **rezerwację limitu**.
-Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Te zwolnienia to
+Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Gdy zamówienie zostanie
+wysłane po raz pierwszy, jego sztuki są **zdejmowane ze stanu** (`stock.consume`). To są
 *działania następcze* przejścia.
+
+**Wysłane zamówienie nie oddaje stanu.** Anulowanie zamówienia, które zostało wysłane — także
+takiego, które najpierw cofnięto z wysłanego — zdejmuje jego sztuki ze stanu zamiast je zwalniać, a
+okno anulowania wymienia, co dodać ręcznie, gdy przesyłka wróci. To, który status liczy się jako
+wysłany, przypadek ERP i przełącznik, który to wyłącza, opisuje strona modułu Magazyn, w części
+*Kiedy stan maleje*. Oba ustawienia, **Status zamówienia, w którym towar jest wysłany** i **Zdejmuj
+wysłane sztuki ze stanu**, należą do tego modułu. Odpowiedź panelu administracyjnego dla takiego
+zamówienia zawiera `stockOnCancel`, czyli pozycje zamówienia i ich sztuki.
 
 Działanie następcze jest zapisywane **w tej samej transakcji co status**, jako wiersz w tabeli
 `order_transition_effects`, i wykonywane zaraz potem, w tym samym żądaniu. W zwykłym przypadku
@@ -509,7 +518,8 @@ zwolnienie następuje w ciągu jednego przebiegu zadania w tle (minuty) od ponow
 modułu.
 
 - Przy wyłączonym `inventory` anulowane zamówienie zachowuje swoje rezerwacje do czasu powrotu
-  modułu.
+  modułu, a sztuki wysłanego zamówienia są wtedy zdejmowane ze stanu. Anulowanie, które czeka za
+  zdjęciem sztuk tego samego zamówienia, nigdy ich nie oddaje.
 - Przy wyłączonym `credit_limits` zamówienie złożone w ramach limitu nadal można anulować albo
   oznaczyć jako opłacone; jego rezerwacja zostanie zwolniona po powrocie modułu. Złożenie nowego
   zamówienia w ramach limitu kredytowego jest przy wyłączonym module nadal odrzucane.
