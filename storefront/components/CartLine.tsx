@@ -6,6 +6,8 @@ import {
   belowMinimumText,
   cartLineFixQuantity,
   cartLineFloor,
+  cartLineUnavailableText,
+  isShortOfStock,
   type CartLineBelowMinimum,
   type CartLineEditError,
 } from '../lib/cartMinimum';
@@ -48,6 +50,7 @@ export interface CartLineViewModel {
   unavailable?: boolean;
   unavailableReason?:
     | 'out_of_stock'
+    | 'insufficient_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
     | 'variant_required'
@@ -55,6 +58,8 @@ export interface CartLineViewModel {
     | 'no_variants'
     | 'awaiting_seller'
     | null;
+  /** On `insufficient_stock`, where the shop shows exact stock numbers: how many pieces can be ordered. */
+  orderableQuantity?: number;
   /** Resolved + display-ready name; the parent looked it up. */
   productName: string;
   /** Optional SKU surfaced above the name: the variant's, or the product's without a variant. */
@@ -164,11 +169,14 @@ export function CartLine({
       </>
     );
   };
+  const activeLocale = locale ?? 'en-US';
   const unavailableLabel =
     line.unavailable && line.unavailableReason
-      ? strings.unavailable[line.unavailableReason]
+      ? line.unavailableReason === 'insufficient_stock'
+        ? cartLineUnavailableText(line, activeLocale)
+        : strings.unavailable[line.unavailableReason]
       : null;
-  const activeLocale = locale ?? 'en-US';
+  const stockShort = line.unavailable === true && isShortOfStock(line);
   // Feature 155 (FR-037) — the product record is gone: nothing about the line can be
   // changed or kept, so the only action left is to remove it.
   // Issue #3558 — nor about a line whose product needs a variant it does not have: the buyer
@@ -203,7 +211,7 @@ export function CartLine({
   return (
     <div
       className={`cart-line grid grid-cols-[56px_1fr_130px_110px_130px_28px] items-center gap-[14px] border-b border-line px-[22px] py-[14px] last:border-b-0${
-        line.unavailable ? ' opacity-60' : ''
+        line.unavailable && !stockShort ? ' opacity-60' : ''
       }`}
     >
       <div
@@ -237,7 +245,7 @@ export function CartLine({
           <span className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{line.variantLabel}</span>
         ) : null}
         {unavailableLabel ? (
-          <span className={`mt-[2px] text-[11px] ${gone ? 'font-semibold text-bad' : 'text-muted'}`}>
+          <span className={`mt-[2px] text-[11px] ${gone || stockShort ? 'font-semibold text-bad' : 'text-muted'}`}>
             {unavailableLabel}
           </span>
         ) : null}

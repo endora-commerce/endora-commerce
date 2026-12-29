@@ -594,6 +594,32 @@ bierze tylko koszyki, które nadal na to czekają.
   jest wyłączony albo go nie zainstalowano, obie są odrzucane. Kompozycja, która dostarcza własny
   `cartShoppingListBridge`, zachowuje go.
 
+## Pozycje, których nie da się zrealizować {#lines-that-cannot-be-filled}
+
+Widok koszyka (`GET /api/v1/cart`) mówi przy każdej pozycji, czy zamówienie zostałoby odrzucone z powodu
+stanu, zanim kupujący je złoży. Sklep pokazuje to przy pozycji, w podsumowaniu zamówienia i na stronie po
+odrzuconym zamówieniu, a dopóki jakiejś pozycji brakuje, nie pozwala złożyć zamówienia.
+
+| `unavailableReason` | Znaczenie |
+| --- | --- |
+| `out_of_stock` | Nie można teraz zamówić ani jednej sztuki |
+| `insufficient_stock` | Można zamówić mniej sztuk, niż jest w pozycji. `orderableQuantity` podaje ile, tylko gdy `inventory.display_mode` ma wartość `exact` |
+
+- Odpowiada moduł stanów magazynowych (`inventoryOrderabilityPort`) i liczy tak samo jak składanie
+  zamówienia: odejmuje sztuki zarezerwowane przez otwarte zamówienia, a pozycje korzystające z tego samego
+  stanu ocenia po kolei. Opisuje to strona modułu stanów.
+- Pozycja odrzucona z innego powodu (nie ma już produktu albo wariantu, brak ceny) podaje ten powód.
+- Szybkie zamówienie i zapisana lista pomijają wyprzedaną pozycję, podają ją z kodem `STOCK_UNAVAILABLE`
+  albo `out_of_stock` i dodają resztę; tak samo działa ponowienie zamówienia. Pozycja, z której część sztuk
+  można zamówić, jest dodawana, a koszyk mówi, co jest z nią nie tak. Pozycja dodana pojedynczo na stronie
+  produktu nie jest sprawdzana, podobnie jak pozycja dodana przez operatora i zaakceptowana oferta: koszyk
+  powie o tym przy następnym odczycie.
+- To stan na daną chwilę. Przy składaniu zamówienia stan jest sprawdzany jeszcze raz, pod blokadą, a
+  odmowa to `409 STOCK_UNAVAILABLE`. Jej szczegóły podają produkt (`productId`, `sku`, `productName`),
+  `variantId` i zamawianą ilość, nigdy to, ile zostało.
+- Gdy moduł stanów jest wyłączony, żadna pozycja nie jest oznaczana jako brakująca, a zamówienia są
+  składane bez sprawdzania stanu.
+
 ## Minimalne ilości zamówienia
 
 Koszyk stosuje minimalne ilości zamówienia z katalogu — minimum produktu w sztukach i minimum

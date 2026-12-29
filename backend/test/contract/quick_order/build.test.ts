@@ -206,6 +206,7 @@ describe('Quick-order Excel import + build', () => {
       const em = h.em();
       const channels = await buyerChannelIds(em);
       A = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-A-${RUN}`,
         nameEn: `Anchor ${RUN}`,
         namePl: `Kotwa ${RUN}`,
@@ -213,12 +214,14 @@ describe('Quick-order Excel import + build', () => {
         channelIds: channels,
       });
       D = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-D-${RUN}`,
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
       });
       H = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-H-${RUN}`,
         nameEn: `Hidden hinge ${RUN}`,
         namePl: `Ukryty zawias ${RUN}`,
@@ -226,6 +229,7 @@ describe('Quick-order Excel import + build', () => {
         channelIds: [],
       });
       G = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-G-${RUN}`,
         nameEn: `Gated gasket ${RUN}`,
         namePl: `Zastrzeżona uszczelka ${RUN}`,
@@ -237,6 +241,7 @@ describe('Quick-order Excel import + build', () => {
         allowedOrganizationIds: [OTHER_TEST_ORGANIZATION_ID],
       });
       X = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-X-${RUN}`,
         nameEn: `Retired rivet ${RUN}`,
         namePl: `Wycofany nit ${RUN}`,
@@ -245,6 +250,7 @@ describe('Quick-order Excel import + build', () => {
       });
       await em.getConnection().execute(`update "products" set "archived_at" = now() where "id" = ?`, [X.id]);
       Q = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-Q-${RUN}`,
         nameEn: `Quoted quill ${RUN}`,
         namePl: `Wyceniane pióro ${RUN}`,
@@ -254,6 +260,7 @@ describe('Quick-order Excel import + build', () => {
       em.create(PriceDisplayModeOverride, { scope: 'product', targetId: Q.id, mode: 'none' });
       await em.flush();
       P = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOB-P-${RUN}`,
         nameEn: `Priceless pin ${RUN}`,
         namePl: `Bezcenna szpilka ${RUN}`,
@@ -632,6 +639,7 @@ describe('Quick-order Excel import + build', () => {
       for (let index = 0; index < 250; index += 1) {
         products.push(
           await createMinimumProduct(em, {
+            manageStock: false,
             sku: `QOS-${RUN}-${index}`,
             nameEn: `Step part ${index} ${RUN}`,
             namePl: `Część ${index} ${RUN}`,

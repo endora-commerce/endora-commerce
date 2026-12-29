@@ -18,6 +18,7 @@ import { readAmount, readCount, readCurrency, readSku, writeAmount, writeCount, 
  *   minimum order value and the basket's subtotal, as the backend rounds them;
  * - `PRODUCT_VARIANT_REQUIRED` / `PRODUCT_VARIANT_NOT_FOUND` — `sku`, the product's (#3558): a code
  *   in a fixed shape, never its name;
+ * - `STOCK_UNAVAILABLE` — `sku`, the product's: which product the shop has too few of;
  * - `PROMOTION_USAGE_LIMIT_REACHED` — `total` and `currency`: what the refused order costs
  *   without the promotion whose last use went to another order;
  * - `ORDER_TOTAL_INCREASED` — `total` and `currency`: what the refused order costs now, more
@@ -42,7 +43,7 @@ export interface UrlErrorFigures {
   sku?: string | undefined;
 }
 
-const VARIANT_CODES = new Set(['PRODUCT_VARIANT_REQUIRED', 'PRODUCT_VARIANT_NOT_FOUND']);
+const SKU_CODES = new Set(['PRODUCT_VARIANT_REQUIRED', 'PRODUCT_VARIANT_NOT_FOUND', 'STOCK_UNAVAILABLE']);
 const MINIMUM_CODES = new Set(['PRODUCT_BELOW_MINIMUM_QUANTITY', 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY']);
 
 /** The refusal's code and `details`, read by shape (this module is reached from client code). */
@@ -92,7 +93,7 @@ export function errorFiguresQuery(err: unknown): string {
       qs.set('subtotal', subtotal);
       qs.set('currency', currency);
     }
-  } else if (VARIANT_CODES.has(found.code)) {
+  } else if (SKU_CODES.has(found.code)) {
     const sku = writeSku(found.details['sku']);
     if (sku !== null) qs.set('sku', sku);
   } else if (found.code === 'PROMOTION_USAGE_LIMIT_REACHED' || found.code === 'ORDER_TOTAL_INCREASED') {
@@ -164,6 +165,9 @@ export function urlErrorText(
         { count: formatCount(minimum, locale) },
       );
     }
+  } else if (key === 'commerce.error.STOCK_UNAVAILABLE') {
+    const sku = readSku(figures.sku);
+    if (sku !== null) return format(t('commerce.errorFigures.STOCK_UNAVAILABLE'), { sku });
   } else if (key === 'commerce.error.PRODUCT_VARIANT_REQUIRED' || key === 'commerce.error.PRODUCT_VARIANT_NOT_FOUND') {
     const sku = readSku(figures.sku);
     if (sku !== null) {

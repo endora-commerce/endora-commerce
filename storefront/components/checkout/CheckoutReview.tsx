@@ -48,7 +48,7 @@ export interface RefusedTotal {
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
-type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'variantSku' | 'variantLabel' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'variantSku' | 'variantLabel' | 'unavailable' | 'unavailableReason' | 'orderableQuantity' | 'belowMinimum' | 'lineGross'>;
 type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & {
   items: readonly ReviewItem[];
   /** What the discount takes off the net subtotal; absent on an older backend. */
@@ -90,6 +90,12 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
     }
   }
   return lines;
+}
+
+/** The preview's lines and the cart's own refusals: a line the cart will not order is not offered here either. */
+function withCartRefusals(lines: readonly CheckoutBelowMinimumLine[], cart: ReviewCart): CheckoutBelowMinimumLine[] {
+  const named = new Set(lines.map((line) => line.cartItemId));
+  return [...lines, ...cartMinimums(cart).filter((line) => line.kind === 'product_unavailable' && !named.has(line.cartItemId))];
 }
 
 const absDecimal = (value: string): string => value.replace(/^-/, '');
@@ -187,7 +193,7 @@ export function CheckoutReview({
   }, [action, initial, cartRevision]);
 
   const totals = result.kind === 'ready' ? result.totals : null;
-  const lines = totals ? totals.belowMinimumLines ?? [] : cartMinimums(cart);
+  const lines = totals ? withCartRefusals(totals.belowMinimumLines ?? [], cart) : cartMinimums(cart);
   const quote = totals?.quoteCommitmentRefusal ?? null;
   // Issue #3309 — the payer the quote names: refused, or not the one this page shows any more.
   const namedPayer = totals?.quotePayer ?? null;

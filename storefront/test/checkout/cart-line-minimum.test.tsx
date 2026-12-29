@@ -171,6 +171,19 @@ describe('CartLine whose product is gone (FR-037)', () => {
   });
 });
 
+describe('CartLine the shop has too few of', () => {
+  it('says how many can be ordered and keeps the quantity editable', () => {
+    const html = render(line({ unavailable: true, unavailableReason: 'insufficient_stock', orderableQuantity: 2 }));
+    expect(html).toContain('You can order at most 2 pcs now.');
+    expect(html).toContain('type="number"');
+    expect(html).not.toContain('opacity-60');
+  });
+
+  it('says a sold-out line is out of stock', () => {
+    expect(render(line({ unavailable: true, unavailableReason: 'out_of_stock' }))).toContain('Out of stock.');
+  });
+});
+
 describe('cartBlocksCheckout', () => {
   it('is true for a line whose product is gone', () => {
     expect(cartBlocksCheckout({ items: [{ unavailable: true, unavailableReason: 'not_purchasable' }] })).toBe(true);

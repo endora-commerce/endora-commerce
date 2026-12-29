@@ -21,6 +21,7 @@ import {
   ERROR_CODES,
   OrganizationCannotTransactError,
   organizationPermissionPreHandler,
+  type OrderableLineShortage,
   type OrganizationPermissionPort,
   listingPriceMoney,
   type ListingPricePort,
@@ -46,6 +47,7 @@ import {
 } from './services/cart-availability.js';
 import { cartAudience, refuseMoreLinesThanACartHolds, type CartActor, type CartService } from './services/cart-service.js';
 import type { CartUpsellService, UpsellPrice } from './services/cart-upsell-service.js';
+import type { CartLineStock } from './services/cart-line-stock.js';
 import type { CartCouponService } from './services/cart-coupon-service.js';
 import type { CartConversionService } from './services/cart-conversion-service.js';
 import { lineVariantNames, lineVariantReasons, type LineVariantReason } from './services/cart-line-variants.js';
@@ -89,6 +91,8 @@ const ANON_COOKIE = 'b2b_cart_anon';
 
 export interface CartsDeps {
   cartService: CartService;
+  /** Which lines an order would be refused for; absent (some rigs), no line says so. */
+  lineStock?: Pick<CartLineStock, 'shortagesFor'>;
   /**
    * The customer-session guard, declared on the routes below that validate a
    * body: a declared guard runs before schema validation, a check inside the
@@ -637,6 +641,13 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
       basketScopeLanguage(actor.salesChannelId, actor.languageTag) ?? preferredLanguage,
     );
 
+    // What the placement would refuse for its stock, said on the line before the order is placed.
+    const shortages =
+      (await deps.lineStock?.shortagesFor(
+        { salesChannelId: actor.salesChannelId, organizationId: cart.organizationId },
+        items.map((it) => ({ key: it.id, productId: it.productId, variantId: it.variantId ?? null, quantity: it.quantity })),
+      )) ?? new Map<string, OrderableLineShortage>();
+
     // Feature 027 §R5 — re-pricing on read (FR-008), through the chain
     // placement charges by (issue #168): the agreed price, the price list, the
     // Product's own price, and a refusal for a line placement would refuse.
@@ -757,6 +768,7 @@ export async function registerCartRoutes(app: FastifyInstance, deps: CartsDeps):
         buyingForReset,
         variantReasons,
         variantNames,
+        shortages,
       ),
     );
   }
@@ -1237,6 +1249,8 @@ function serializeCart(
   /** Issue #3558 — the lines that name no variant, or one that is gone. */
   variantReasons: ReadonlyMap<string, LineVariantReason> = new Map(),
   variantNames: ReadonlyMap<string, { sku: string; label: string }> = new Map(),
+  /** The lines an order would be refused for: sold out, or fewer left than they ask for. */
+  shortages: ReadonlyMap<string, OrderableLineShortage> = new Map(),
 ): CartFullPayload {
   let currency = items[0]?.currency ?? 'PLN';
   // Each line at the price it is shown at, for the subtotal (issue #417: exact).
@@ -1266,6 +1280,7 @@ function serializeCart(
     const minimum = minimumViews?.get(it.id) ?? null;
     const refusal = pricingRefusals?.get(it.id);
     const variantReason = variantReasons.get(it.id);
+    const shortage = shortages.get(it.id);
     // Feature 043 — append the packaging-unit name to the display name when the
     // line was added as a packaging unit (e.g. "<name> (Paleta)").
     const packagingUnitName = it.packagingUnitName ?? null;
@@ -1281,7 +1296,7 @@ function serializeCart(
       quantity: it.quantity,
       unitPrice: { amount: unitPriceAmount, currency: lineCurrency },
       lineTotal: { amount: cartLineAmount(recomputed ? recomputed.amount : it.unitPrice, it.quantity), currency: lineCurrency },
-      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined || variantReason !== undefined,
+      unavailable: (minimum?.unavailable ?? false) || refusal !== undefined || variantReason !== undefined || shortage !== undefined,
       // FR-037 — a line whose product record is gone, in the vocabulary the
       // storefront already renders. Issue #168 — a line placement would refuse
       // reads the same way: sold on request only is `not_purchasable`, no
@@ -1295,7 +1310,14 @@ function serializeCart(
               : variantReason
             : refusal === 'unpriced'
               ? ('no_price_in_customer_list' as const)
-              : null,
+              : shortage
+                ? shortage.soldOut
+                  ? ('out_of_stock' as const)
+                  : ('insufficient_stock' as const)
+                : null,
+      ...(shortage && !shortage.soldOut && shortage.orderableQuantity !== null
+        ? { orderableQuantity: shortage.orderableQuantity }
+        : {}),
       ...(minimum
         ? { minOrderQuantity: minimum.minOrderQuantity, belowMinimum: minimum.belowMinimum }
         : {}),

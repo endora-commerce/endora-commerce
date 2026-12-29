@@ -830,6 +830,52 @@ export interface InventoryStockReadPort {
   ): { sql: string; params: string[] };
 }
 
+/** A basket line as {@link InventoryOrderabilityPort} judges it. */
+export interface OrderableLineInput {
+  /** The caller's own key: the answer is a map by it. */
+  key: string;
+  productId: string;
+  variantId?: string | null;
+  /** In pieces, as the order would take it. */
+  quantity: number;
+}
+
+/** Why an order of the line would be refused for its stock. */
+export interface OrderableLineShortage {
+  /** `true` when not one piece can be ordered; `false` when only the quantity is too high. */
+  soldOut: boolean;
+  /**
+   * How many pieces the line can have, and only where the channel shows its buyers exact numbers
+   * (`inventory.display_mode` = `exact`); `null` everywhere else.
+   */
+  orderableQuantity: number | null;
+}
+
+/**
+ * Container name: `inventoryOrderabilityPort`. Owner: `inventory`.
+ *
+ * Whether an order of these lines would be refused for its stock, before anybody places it: the one
+ * reader for the basket, the checkout, quick order, saved lists and ordering again. It answers what
+ * the placement would answer at this moment, from the same rows and by the same rules: the
+ * channel's warehouses, `onHand - reserved`, the variant's own stock or the shared one, the
+ * fulfilment strategy, and what the lines before it in the basket take.
+ *
+ * Advisory: it locks nothing, so the placement can still refuse a line this answered nothing about.
+ *
+ * **Owner off:** the seam fails closed. A consumer declares the edge `degrades-without` and asks
+ * for the owner's presence first; an order is then placed without a stock check, so nothing is short.
+ */
+export interface InventoryOrderabilityPort {
+  /** The lines that would be refused, by `key`; a line that can be ordered has no entry. */
+  shortagesFor(input: {
+    salesChannelId: string;
+    /** The organization's own fulfilment strategy, as the placement reads it; absent for none. */
+    organization?: FulfilmentLayer;
+    /** In the order of the basket. */
+    lines: readonly OrderableLineInput[];
+  }): Promise<Map<string, OrderableLineShortage>>;
+}
+
 // --- the bulk import surface -------------------------------------------------
 //
 // D-74, the second half of the same ruling `catalog` carries: `import_export`

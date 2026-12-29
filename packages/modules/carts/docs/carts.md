@@ -627,6 +627,36 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   both are refused. A composition that contributes its own
   `cartShoppingListBridge` keeps it.
 
+## Lines that cannot be filled {#lines-that-cannot-be-filled}
+
+The cart view (`GET /api/v1/cart`) says of each line whether an order would be
+refused for its stock, before the buyer places it. The storefront shows it on
+the line, in the checkout summary and on the page after a refused order, and
+does not offer the order while a line is short.
+
+| `unavailableReason` | Meaning |
+| --- | --- |
+| `out_of_stock` | Not one piece can be ordered now |
+| `insufficient_stock` | Some can, but fewer than the line asks for. `orderableQuantity` says how many, only where `inventory.display_mode` is `exact` |
+
+- The answer is the inventory module's (`inventoryOrderabilityPort`), counted as
+  the order placement counts: what open orders reserve is taken off, and lines
+  of the same stock are judged one after another. The inventory page describes it.
+- A line refused for another reason (its product or variant is gone, or it has
+  no price) says that reason.
+- Quick order and a saved list leave a sold-out line out, name it with
+  `STOCK_UNAVAILABLE` or `out_of_stock`, and add the rest; ordering again does
+  the same. A line of which some pieces can be ordered is added, and the cart
+  says what is wrong with it. A line added one by one on the product page is not
+  checked, and neither is a line an operator adds or an accepted quote: the cart
+  says it on its next read.
+- It is a statement of the moment. The placement checks the stock again under
+  its locks and refuses with `409 STOCK_UNAVAILABLE`; the refusal's details name
+  the product (`productId`, `sku`, `productName`), its `variantId` and the
+  quantity asked for, never what is left.
+- While the inventory module is off, no line is reported as short and orders are
+  placed without a stock check.
+
 ## Order minimums
 
 The cart applies the catalogue's minimum order quantities — the product's

@@ -27,6 +27,7 @@ import type {
   ListingPricePort,
   OrderQuoteSourcePort,
   ProductDisplayModePort,
+  InventoryOrderabilityPort,
   OrganizationDetailsPort,
   RelatedPayerPolicyPort,
   OrganizationTaxProfilePort,
@@ -57,6 +58,7 @@ import { Cart as CartEntity } from './entities/cart.entity.js';
 import { createCartReadPort, createCartWritePort } from './services/cart-read-port.js';
 import { CartShoppingListRegistry } from './services/cart-shopping-list-registry.js';
 import { CartService } from './services/cart-service.js';
+import { CartLineStock } from './services/cart-line-stock.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
 import { CartCouponCheck } from './services/cart-coupon-check.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
@@ -376,6 +378,7 @@ export function registerModule(ctx: ModuleContext): void {
             // `specs/170-organization-roles/` PR-12 — the sign-in merge is
             // judged against the member's `carts.create`.
             lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
+            lineStockOf(ctx),
           ),
       )
       .singleton(),
@@ -512,6 +515,7 @@ export function registerModule(ctx: ModuleContext): void {
       requireCustomer,
       organizationPermissions,
       cartService,
+      lineStock: lineStockOf(ctx),
       catalogProducts: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
       catalogAvailability: lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
       // Feature 163 (T113a, R28) — basket and up-sell links use the effective key.
@@ -749,6 +753,15 @@ function couponServiceOf(
     couponCheckOf(ctx),
     approval,
   );
+}
+
+/** `inventory` is `degrades-without`: its presence is asked in front of the port, at every call. */
+function lineStockOf(ctx: ModuleContext): CartLineStock {
+  return new CartLineStock({
+    isPresent: () => effectiveState.isPresent('inventory'),
+    orderability: lazyPort<InventoryOrderabilityPort>(ctx, 'inventoryOrderabilityPort'),
+    organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+  });
 }
 
 /** The policy port while `related_payers` is present, else `null` (`degrades-without`). */
