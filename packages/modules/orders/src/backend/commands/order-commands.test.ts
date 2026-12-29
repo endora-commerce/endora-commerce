@@ -171,6 +171,56 @@ describe('order.status_transition (186 US4)', () => {
     expect(order.completedAt).toBeInstanceOf(Date);
   });
 
+  // Issue #3841 — the first time an order is seen sent is stamped, and owes taking its pieces off.
+  it('stamps sentAt and records stock.consume when the order first enters a sent status', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBeInstanceOf(Date);
+    const [, , owed] = h.effects.record.mock.calls[0] as unknown as [unknown, unknown, Array<{ effect: string; reason: string }>];
+    expect(owed).toEqual([{ effect: 'stock.consume', reason: 'order_sent' }]);
+    // The audit entry stays `{ status }`.
+    expect(h.entries[0]?.stateAfter).toEqual({ status: 'shipment_sent' });
+  });
+
+  it('keeps sentAt and owes nothing when an order already seen sent enters a sent status again', async () => {
+    const h = harness();
+    const sentAt = new Date('2026-12-01T10:00:00Z');
+    const order = seedOrder(h.em, { status: 'processing', sentAt } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBe(sentAt);
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
+  it('follows the sent statuses the caller read from the setting', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand(
+          { effects: h.effects },
+          { orderId: order.id, from: 'processing', to: 'shipment_sent', sentStatusCodes: new Set(['dispatched', 'completed']) },
+        ),
+      ),
+    );
+
+    expect(order.sentAt ?? null).toBeNull();
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
   it('refuses an order that moved since the caller read it, recording nothing', async () => {
     const h = harness();
     const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);

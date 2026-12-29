@@ -14,8 +14,9 @@ import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixture
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
 
 /**
- * Issue #3841 — an order's pieces stay reserved, and counted on hand, after the order is sent,
- * until a stock synchronisation that names its source system releases them. The stock screens
+ * Issue #3841 — an order sent before its pieces were taken off at sending (an order sent before
+ * the upgrade, written here by setting its status directly) keeps them reserved, and counted on
+ * hand, until it is settled or a stock synchronisation that names its source system releases them. The stock screens
  * tell those pieces apart from the ones still waiting to be sent, so that an operator who counts
  * the shelf knows what to type.
  *
@@ -158,7 +159,9 @@ describe('reserved pieces of sent orders (issue #3841) [integration]', () => {
     expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 10, reserved: 3, reservedNotSent: 0, reservedSent: 3, available: 7 });
   });
 
-  it('drops the pieces of a sent order that is cancelled', async () => {
+  // Since issue #3841's consumption: cancelling from a sent status takes the pieces off the stock,
+  // because they have left the warehouse, rather than giving the reservation back.
+  it('drops the pieces of a sent order that is cancelled, and takes them off on hand', async () => {
     const { warehouse, shirt } = await shelf(10);
     const kept = await order(shirt, 1);
     const cancelled = await order(shirt, 2);
@@ -168,7 +171,18 @@ describe('reserved pieces of sent orders (issue #3841) [integration]', () => {
 
     const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${cancelled}/status`, payload: { to: 'cancelled' }, cookies: ADMIN });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 10, reserved: 1, reservedNotSent: 0, reservedSent: 1, available: 9 });
+    expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 8, reserved: 1, reservedNotSent: 0, reservedSent: 1, available: 7 });
+  });
+
+  it('shows nothing as sent, not yet taken off, once the lifecycle has sent the order', async () => {
+    const { warehouse, shirt } = await shelf(10);
+    const orderId = await order(shirt, 3);
+    for (const to of ['on_hold', 'shipment_sent']) {
+      const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/status`, payload: { to }, cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 7, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 7 });
+    expect(await sentOfRed(shirt)).toEqual([]);
   });
 
   it('drops the pieces a stock synchronisation with a source system releases', async () => {
