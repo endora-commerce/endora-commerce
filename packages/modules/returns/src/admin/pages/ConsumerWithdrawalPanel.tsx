@@ -19,7 +19,8 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
 import type { AlternativeResolution, ReturnCaseDetail } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
 import { RefundAccountField } from '../components/RefundAccountField.js';
-import { browserTimeZone, consentDateError, localDateTimeValue, type ConsentDateError } from '../lib/consent-date.js';
+import { lateWithdrawal } from '../lib/late-withdrawal.js';
+import { browserTimeZone, consentDateError, localDateTimeValue, withdrawalStatedAt, type ConsentDateError } from '../lib/consent-date.js';
 import { ResolutionRadioGroup } from '../components/ResolutionRadioGroup.js';
 
 /** The id of the panel, which the settlement form's hint moves focus to. */
@@ -87,6 +88,8 @@ export function ConsumerWithdrawalPanel(props: {
   const { hasPermission } = useAuth();
   const consent = rc.alternativeResolutionConsent;
   const settled = rc.resolutionType !== null;
+  // What to check before refusing, so only while the case can still be refused.
+  const late = settled || closed ? null : lateWithdrawal(rc);
   const resolutionLabel = (resolution: string): string => tc(`returns.detail.resolution.${resolution}`);
 
   return (
@@ -96,7 +99,15 @@ export function ConsumerWithdrawalPanel(props: {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">{t('consent.explanation')}</p>
-        {rc.buyerTaxId ? <p>{t('consent.buyerTaxId', { taxId: rc.buyerTaxId })}</p> : null}
+        {late ? (
+          <Alert variant={late.inShopPeriod ? 'default' : 'warning'}>
+            <AlertDescription>
+              {t(late.inShopPeriod ? 'consent.lateInShopPeriod' : 'consent.late', { date: formatDateTime(late.endedAt, language) })}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {/* The sentence is about a personal account; whoever marked the case has judged the purchase (issue #3722). */}
+        {rc.buyerTaxId && !rc.withdrawalMark ? <p>{t('consent.buyerTaxId', { taxId: rc.buyerTaxId })}</p> : null}
         {consent ? (
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">{t('consent.resolution')}</dt>
@@ -142,7 +153,7 @@ export function ConsumerWithdrawalPanel(props: {
         {dialog === 'record' && (
           <RecordConsentDialog
             caseId={rc.id}
-            submittedAt={rc.submittedAt}
+            submittedAt={withdrawalStatedAt(rc)}
             replacing={consent !== null}
             initialResolution={consent?.resolution ?? null}
             resolutionLabel={resolutionLabel}

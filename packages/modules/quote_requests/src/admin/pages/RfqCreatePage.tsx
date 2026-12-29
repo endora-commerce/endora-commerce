@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { EyeOff, Trash2 } from 'lucide-react';
+import { AlertCircle, EyeOff, RotateCw, Trash2 } from 'lucide-react';
 import {
   ApiError,
   apiClient,
@@ -708,6 +708,18 @@ export function RfqCreatePage(): ReactNode {
       return next;
     });
   }, []);
+  // Issue #3742 — the lines whose price could not be loaded (retries spent, or refused): said
+  // on the line with *Try again*, never taken for "no price yet". Any new question clears it.
+  const [priceFailed, setPriceFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const markPriceFailed = useCallback((key: string, on: boolean): void => {
+    setPriceFailed((prev) => {
+      if (prev.has(key) === on) return prev;
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const queue = createPricePrefillQueue({
@@ -722,6 +734,10 @@ export function RfqCreatePage(): ReactNode {
           },
         );
         return res.data[0]?.price?.amount ?? null;
+      },
+      onFailure: (key) => {
+        markResolving(key, false);
+        markPriceFailed(key, true);
       },
       onResult: (key, amount) => {
         markResolving(key, false);
@@ -744,13 +760,15 @@ export function RfqCreatePage(): ReactNode {
       queue.dispose();
       queueRef.current = null;
     };
-  }, [markResolving]);
+  }, [markResolving, markPriceFailed]);
 
   /** Ask for a line's price, when it may be prefilled at all; otherwise drop any question it had. */
   const prefill = useCallback(
     (row: Pick<LineRow, 'key' | 'productId' | 'quantityInput' | 'priceSource'>, cust: { id: string; organizationId: string } | null): void => {
       const queue = queueRef.current;
       if (!queue) return;
+      // A failure answered the line's previous question; whatever it asks now, it is no longer said.
+      markPriceFailed(row.key, false);
       const quantity = parsePositiveInt(row.quantityInput);
       // No channel settled yet, no price: a request is never sent without one
       // (owner decision 2026-10-29 "A"), so a channel-less price would answer nothing.
@@ -770,7 +788,7 @@ export function RfqCreatePage(): ReactNode {
       });
       markResolving(row.key, true);
     },
-    [markResolving],
+    [markResolving, markPriceFailed],
   );
 
   // A customer change (including the one the page was opened with) clears every
@@ -855,12 +873,25 @@ export function RfqCreatePage(): ReactNode {
     );
     queueRef.current?.forget(key);
     markResolving(key, false);
+    markPriceFailed(key, false);
   };
 
   const removeLine = (key: string): void => {
     setLines((prev) => prev.filter((r) => r.key !== key));
     queueRef.current?.forget(key);
     markResolving(key, false);
+    markPriceFailed(key, false);
+  };
+
+  /**
+   * Issue #3742 — *Try again* on a line whose price could not be loaded: the line asks afresh.
+   * The button gives way to the loading note, so focus moves to the line's price field — where
+   * the operator may also type the price instead.
+   */
+  const retryPrice = (key: string, priceFieldId: string): void => {
+    const row = linesRef.current.find((r) => r.key === key);
+    if (row) prefill(row, customer);
+    document.getElementById(priceFieldId)?.focus();
   };
   // One confirm per opening of the browser (see `appendLines`).
   const browserConfirmed = useRef(false);
@@ -883,6 +914,8 @@ export function RfqCreatePage(): ReactNode {
   const parsedByKey = new Map(parsedLines.map((l) => [l.row.key, l]));
   const linesSavable = parsedLines.every((l) => l.quantity !== null && !l.priceInvalid);
   const allPriced = parsedLines.every((l) => l.price !== null);
+  // Issue #3742 — the unpriced lines whose price could not be loaded, as the gate and the status say.
+  const failedPriceCount = parsedLines.filter((l) => l.price === null && priceFailed.has(l.row.key)).length;
   // R3-R1: no preset (several payer links) means no save until the operator picks the payer.
   const partiesChosen = customer !== null && chosenPayer !== null;
   // Exact decimal arithmetic (issue #417).
@@ -1498,9 +1531,11 @@ export function RfqCreatePage(): ReactNode {
                   const { quantity, price, priceInvalid } = parsedByKey.get(row.key)!;
                   const rowId = `${itemsId}-${row.key}`;
                   const isResolving = resolving.has(row.key);
+                  // Issue #3742 — a price that could not be loaded is not "no price yet": said as a failure.
+                  const priceLoadFailed = price === null && !priceInvalid && !isResolving && priceFailed.has(row.key);
                   // No price yet is allowed on an unshared quote (FR-013): said, not flagged as an error.
-                  const priceMissing = price === null && !priceInvalid && !isResolving;
-                  const priceNoteShown = priceMissing || priceInvalid;
+                  const priceMissing = price === null && !priceInvalid && !isResolving && !priceLoadFailed;
+                  const priceNoteShown = priceMissing || priceInvalid || priceLoadFailed;
                   // `specs/202-product-visibility-rules/` (FR-041) — refused: said in words with an
                   // icon, never by colour alone, and tied to the line's first field.
                   const refused = refusedKeys.has(row.key);
@@ -1571,6 +1606,24 @@ export function RfqCreatePage(): ReactNode {
                           <p id={`${rowId}-price-reason`} className="mt-1 text-xs text-destructive">
                             {tGroups('create.line.priceInvalid')}
                           </p>
+                        ) : priceLoadFailed ? (
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            {/* Words and an icon, never colour alone (WCAG 1.4.1). */}
+                            <p id={`${rowId}-price-reason`} className="flex items-start gap-1 text-xs font-medium text-destructive">
+                              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              <span>{tGroups('create.line.priceFailed')}</span>
+                            </p>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              // Named with the line, as its remove button is: one *Try again* per failed row.
+                              aria-labelledby={`${rowId}-retry ${rowId}-name`}
+                              onClick={(): void => retryPrice(row.key, `${rowId}-price`)}
+                            >
+                              <RotateCw aria-hidden="true" />
+                              <span id={`${rowId}-retry`}>{tGroups('create.line.priceRetry')}</span>
+                            </Button>
+                          </div>
                         ) : priceMissing ? (
                           <p id={`${rowId}-price-reason`} className="mt-1 text-xs text-muted-foreground">
                             {t('rfqCreate.line.priceMissing')}
@@ -1600,6 +1653,13 @@ export function RfqCreatePage(): ReactNode {
                 }}
             />
           )}
+          {/* Issue #3742 — the prices that could not be loaded, said once for the screen reader.
+              Mounted before it has text, so the failure is announced (WCAG 4.1.3). */}
+          <p role="status" className="text-sm text-muted-foreground empty:hidden">
+            {failedPriceCount > 0
+              ? tPlural('quote_requests', 'create.line.pricesFailed', failedPriceCount, { count: failedPriceCount })
+              : null}
+          </p>
           {/* Mounted before it has text, so the clearing is announced (WCAG 4.1.3). */}
           {draftReady !== null ? (
             <p role="status" className="text-sm text-muted-foreground empty:hidden">
@@ -1759,7 +1819,7 @@ export function RfqCreatePage(): ReactNode {
                       : ready !== null && chosenPayer === null
                         ? tGroups('parties.payer.required')
                         : canSave && !allPriced
-                          ? tGroups('create.gate.prices')
+                          ? tGroups(failedPriceCount > 0 ? 'create.gate.pricesFailed' : 'create.gate.prices')
                           : canSave && defaultPending
                             ? tGroups('create.gate.defaults')
                             : null

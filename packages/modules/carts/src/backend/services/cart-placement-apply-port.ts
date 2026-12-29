@@ -4,7 +4,6 @@ import type {
   CartApprovalStatus,
   CartCustomerContext,
   CartReadPort,
-  CartRecord,
   CartWithItems,
   CatalogProductReadPort,
 } from '@endora-commerce/contracts';
@@ -12,15 +11,22 @@ import { CartNoLongerOpen } from '../commands/cart-line.commands.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
-import type { CartLinePriceDrift, CartPlacementApplyPort, CartUnusableCoupon } from '../../ports/index.js';
+import type {
+  CartApprovalJudgement,
+  CartLinePriceDrift,
+  CartPlacementApplyPort,
+  CartUnusableCoupon,
+} from '../../ports/index.js';
 import { toCartItemRecord, toCartRecord } from './cart-read-port.js';
-import { agreementOf, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
+import { agreementOf, currentCartLinePrices, storedPriceDiffers, storeLinePrices, type CartLineAgreement, type CartLinePricing } from './cart-line-pricing.js';
 import { CartAlreadyOrdered, CartChangedWhileOrdering, changedCart, changedLine, moveToNextCart } from './cart-placement-changes.js';
 import { discardWorkingBasketOn } from './working-basket.js';
 import { basketAwaitsApproval, type CartApprovalPolicyReads } from './cart-approval-policy.js';
 import { approvedContentsFingerprint } from './cart-approval-contents.js';
 import type { CartCouponCheck } from './cart-coupon-check.js';
+import type { AutomaticCartApproval, CartApprovalLimitService } from './cart-approval-limit-service.js';
 import type { CartApprovalService } from './cart-approval-service.js';
+import { stageCartHistory } from './cart-audit-service.js';
 
 /**
  * `cartPlacementApplyPort` — the basket half of order placement, run on the
@@ -65,25 +71,37 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     private readonly approval?: Pick<CartApprovalService, 'writeSystemChange' | 'dropCoupon'>,
     /** Whether an approved basket's coupon still counts; without it the amount approved is another. */
     private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
+    /** Whether the Organization's approval limit covers the basket (`specs/225-cart-approval-limit/`). */
+    private readonly approvalLimit?: Pick<CartApprovalLimitService, 'approvalWithin'>,
   ) {}
 
   async awaitsApproval(
-    input: {
-      cart: Pick<CartRecord, 'customerAccountId' | 'approvalStatus'> & Partial<Pick<CartRecord, 'id'>>;
-      organizationId: string;
-      organizationRoleId?: string | null;
-    },
+    input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],
     em?: EntityManager,
   ): Promise<boolean> {
+    return (await this.judgeApproval(input, em ?? this.emFactory())).awaits;
+  }
+
+  async judgeApproval(
+    input: Parameters<CartPlacementApplyPort['judgeApproval']>[0],
+    em: EntityManager,
+  ): Promise<CartApprovalJudgement> {
     const approvedContentsCurrent =
-      input.cart.approvalStatus === 'approved' &&
-      (await this.#approvedContentsCurrent(em ?? this.emFactory(), input.cart.id));
-    return basketAwaitsApproval(this.approvalPolicy, {
+      input.cart.approvalStatus === 'approved' && (await this.#approvedContentsCurrent(em, input.cart.id));
+    let automatic: AutomaticCartApproval | null = null;
+    const awaits = await basketAwaitsApproval(this.approvalPolicy, {
       cart: { customerAccountId: input.cart.customerAccountId, approvalStatus: input.cart.approvalStatus },
       organizationId: input.organizationId,
       ...(input.organizationRoleId !== undefined ? { organizationRoleId: input.organizationRoleId } : {}),
       approvedContentsCurrent,
+      withinLimit: async () => {
+        const { id } = input.cart;
+        const cart = this.approvalLimit && id && isUuidShape(id) ? await em.findOne(Cart, { id }) : null;
+        automatic = cart && (await this.approvalLimit!.approvalWithin(em, cart));
+        return automatic !== null;
+      },
     });
+    return { awaits, automatic };
   }
 
   /**
@@ -178,7 +196,7 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
 
   async closeForOrder(
     em: EntityManager,
-    input: { judged: CartWithItems; orderId: string },
+    input: Parameters<CartPlacementApplyPort['closeForOrder']>[1],
   ): Promise<void> {
     const { cart: judged, items: judgedItems } = input.judged;
     // Read again: the manager still holds the rows placement read at its start.
@@ -201,6 +219,15 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     // A working basket holds one order's lines and is followed by no next cart.
     if (added.length > 0 && cart.status !== 'active') throw new CartChangedWhileOrdering(cart.id);
 
+    if (input.automaticApproval) {
+      const { limit, amount, currency } = input.automaticApproval;
+      stageCartHistory(em, {
+        cartId: cart.id,
+        actorType: 'system',
+        action: 'approval_auto_granted',
+        metadata: { limit, amount, currency },
+      });
+    }
     // command-coverage-ignore: `orders` audits the placement as one operation (see `completeCart`).
     await em.nativeDelete(CartItem, { id: { $in: judgedItems.map((line) => line.id) } });
     await completeCart(em, cart, input.orderId);
@@ -315,43 +342,10 @@ export class CartPlacementApplyService implements CartPlacementApplyPort {
     items: readonly T[],
     agreement: (item: T) => CartLineAgreement,
   ): Promise<Array<{ item: T; differs: boolean; drift: CartLinePriceDrift }>> {
-    if (!cart.salesChannelId) {
-      throw new Error(`[carts] cart ${cart.id} records no sales channel to price it on.`);
-    }
-    // Placement is a signed-in buyer's, whoever places it.
-    // D-287 P0 — the basket's customer, whose own group the lines were added
-    // at; the drift check must price on it too or it would report drift on
-    // every line of a customer with their own group.
-    const ctx = await this.linePricing.contextFor(em, {
-      organizationId,
-      signedIn: true,
-      salesChannelId: cart.salesChannelId,
-      customerAccountId: cart.customerAccountId ?? null,
-      // `specs/182-related-payers/` FR-117 — the drift check prices in the cart's context.
-      pricingOrganizationId: cart.buyingForTerms === 'payer' ? (cart.buyingForOrganizationId ?? null) : null,
-    });
-    const products = await this.catalogProducts.findByIds([
-      ...new Set(items.map((it) => it.productId)),
-    ]);
-    const productById = new Map(products.map((p) => [p.id, p]));
-    // D-287 P0 — every line in one batched resolution; it was one per line,
-    // inside the placement transaction.
-    const answers = await this.linePricing.orderablePrices(
-      ctx,
-      items.flatMap((item) => {
-        const product = productById.get(item.productId);
-        return product
-          ? [
-              {
-                key: item.id,
-                product,
-                variantId: item.variantId ?? null,
-                quantity: item.quantity,
-                agreed: agreement(item),
-              },
-            ]
-          : [];
-      }),
+    const { answers } = await currentCartLinePrices(
+      { linePricing: this.linePricing, catalogProducts: this.catalogProducts },
+      em,
+      { organizationId, cart, items, agreement },
     );
     const out: Array<{ item: T; differs: boolean; drift: CartLinePriceDrift }> = [];
     for (const item of items) {

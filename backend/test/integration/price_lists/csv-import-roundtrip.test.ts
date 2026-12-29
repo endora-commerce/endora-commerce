@@ -3,6 +3,7 @@ import type { PriceBook, PriceBookRow, PriceBookRowsDryRun, PriceBookDiffRow } f
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setupPricingFixture, type PricingFixture } from '../../helpers/pricing-fixture.js';
 import { priceBookApi, type ApiClient } from '../../helpers/price-book-admin.js';
+import { csvLines } from '../../helpers/csv-lines.js';
 import {
   exportCsv,
   parseCsv,
@@ -111,13 +112,7 @@ describe('the CSV import round trip (161 T091)', () => {
   const contents = (rows: ReadonlyArray<Parameters<typeof content>[0]>): string[] => rows.map(content).sort();
 
   /** The data lines of an export, order-insensitive. */
-  const dataLines = (text: string): string[] =>
-    text
-      .replace(/^﻿/, '')
-      .split('\r\n')
-      .slice(1)
-      .filter((l) => l !== '')
-      .sort();
+  const dataLines = (text: string): string[] => csvLines(text).slice(1).sort();
 
   it('an exported E3 book re-imported previews no change, in merge and in replace mode', async () => {
     const id = await e3Acme();

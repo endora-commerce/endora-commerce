@@ -503,7 +503,7 @@ describe('OrderCreatePage — the sticky save bar (#1449)', () => {
     const submit = screen.getByText('orderCreate.submit');
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);
-    expect(await within(bar()).findByRole('alert')).toHaveTextContent('Refused by the server.');
+    await waitFor(() => expect(within(bar()).getByRole('alert')).toHaveTextContent('Refused by the server.'));
     expect(screen.getAllByText('Refused by the server.')).toHaveLength(1);
     expect(navigateSpy).not.toHaveBeenCalled();
   });

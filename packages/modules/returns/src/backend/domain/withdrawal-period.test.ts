@@ -5,6 +5,7 @@ import {
   isWithdrawalAvailableAt,
   isWithinStatutoryPeriod,
   periodEndAfter,
+  startOfDay,
   withdrawalPeriod,
   withdrawalPeriodAnchor,
 } from './withdrawal-period.js';
@@ -118,5 +119,14 @@ describe('withdrawalPeriod', () => {
     const inGrace = at('2026-11-05T09:00:00Z');
     expect(isWithdrawalAvailableAt(period, inGrace)).toBe(true);
     expect(isWithinStatutoryPeriod(period, inGrace)).toBe(false);
+  });
+});
+
+describe('startOfDay', () => {
+  it('is midnight in the zone, also on the days the clock changes', () => {
+    expect(startOfDay('2026-12-01', WARSAW)).toEqual(at('2026-11-30T23:00:00.000Z'));
+    expect(startOfDay('2026-07-01', WARSAW)).toEqual(at('2026-06-30T22:00:00.000Z'));
+    expect(startOfDay('2026-03-29', WARSAW)).toEqual(at('2026-03-28T23:00:00.000Z'));
+    expect(startOfDay('2026-10-25', WARSAW)).toEqual(at('2026-10-24T22:00:00.000Z'));
   });
 });

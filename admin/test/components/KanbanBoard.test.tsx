@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import {
   KanbanBoard,
@@ -564,7 +564,7 @@ describe('KanbanBoard — optimistic move', () => {
     await settle(50);
 
     expect(laneOfCard('t1')).toBe('doing');
-    expect(screen.getByRole('button', { name: 'Move First' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move First' })).toHaveFocus());
   });
 });
 

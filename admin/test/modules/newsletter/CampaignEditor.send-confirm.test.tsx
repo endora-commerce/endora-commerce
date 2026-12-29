@@ -136,7 +136,7 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     expect(dialog).toHaveTextContent('Winter prices → 1,240 (campaign.send.audience.all)');
     expect(within(dialog).getByRole('button', { name: 'Send to 1,240 subscribers' })).toBeInTheDocument();
     // An irreversible mass send is not defaulted into by Enter.
-    expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'common.action.cancel' })).toHaveFocus());
 
     await answerConfirm(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -168,7 +168,7 @@ describe('CampaignEditor — send asks first, naming the audience (#1462)', () =
     await userEvent.click(confirmButton);
     reject(new Error('boom'));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('campaign.send.failed');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('campaign.send.failed'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(confirmButton).not.toHaveAttribute('aria-disabled');
     expect(sendCampaign).toHaveBeenCalledTimes(1);

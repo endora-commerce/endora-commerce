@@ -238,7 +238,7 @@ describe('useConfirmDialog — an action run inside the dialog (#1464)', () => {
     const { dialog } = await open();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not delete: boom');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Could not delete: boom'));
     expect(dialog).toHaveAccessibleDescription(expect.stringContaining('Could not delete: boom'));
     expect(within(dialog).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
     expect(within(dialog).getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-busy');
@@ -414,7 +414,7 @@ describe('useConfirmDialog — focus after a confirmed answer (returnFocusTo)', 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(resolver).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Next row' })).toHaveFocus());
   });
 
   it('returns focus to the opener on Cancel, without resolving the target', async () => {

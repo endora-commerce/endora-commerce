@@ -66,11 +66,10 @@ describe('price prefill queue', () => {
     calls[0]!.reject(new Error('down'));
     await flush();
     expect(calls).toHaveLength(6);
-    // A failed resolution reports "no price", so the line is left for manual entry.
-    expect(results).toEqual([
-      ['p2', '20.00'],
-      ['p1', null],
-    ]);
+    // Issue #3742: a failed resolution is not "no price" — it is retried
+    // (price-prefill-queue.retry.test.ts), so nothing is reported for p1 yet.
+    expect(results).toEqual([['p2', '20.00']]);
+    queue.dispose();
   });
 
   it('applies responses in whatever order they complete', async () => {

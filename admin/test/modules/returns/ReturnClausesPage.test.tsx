@@ -207,7 +207,7 @@ describe('ReturnClausesPage (180 T074)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Enter the label and the text in en.')).toBeInTheDocument();
     expect(within(dialog).getByRole('tab', { name: 'en' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(dialog).getByLabelText('Label')).toHaveFocus();
+    await waitFor(() => expect(within(dialog).getByLabelText('Label')).toHaveFocus());
     expect(api.post).not.toHaveBeenCalled();
   });
 

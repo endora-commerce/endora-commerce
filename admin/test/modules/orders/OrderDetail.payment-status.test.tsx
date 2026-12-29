@@ -262,8 +262,10 @@ describe('OrderDetail — the payment-status control (085 FR-024, #1470)', () =>
     await userEvent.click(within(dialog).getByRole('radio', { name: 'orderDetail.paymentStatus.refunded' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'common.statusChange.continue' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'common.statusChange.confirm' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'Tylko opłacone zamówienie można oznaczyć jako zwrócone.',
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        'Tylko opłacone zamówienie można oznaczyć jako zwrócone.',
+      ),
     );
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });

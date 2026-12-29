@@ -73,9 +73,12 @@ describe('crm opportunity history (contract)', () => {
       'actor',
       'after',
       'before',
+      'callerSource',
       'id',
       'references',
     ]);
+    // An administrator made the change in the panel: no calling system is named (#2720).
+    expect(transition?.callerSource).toBeNull();
     // Neither entry carries a text with a token in it.
     expect(transition?.references).toEqual([]);
     expect(creation?.references).toEqual([]);

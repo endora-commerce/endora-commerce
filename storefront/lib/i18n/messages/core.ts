@@ -93,6 +93,10 @@ export const core = defineMessages({
     'quickOrder.page.dropzone': 'Drag a CSV or Excel file here, or click to choose',
     'quickOrder.page.pasteLabel': '…or paste CSV',
     'quickOrder.page.preview': 'Preview',
+    'quickOrder.page.fileTooLarge':
+      'The file is larger than {limit} KB, the most this page can send. Split it into smaller files and import them one at a time.',
+    'quickOrder.page.pasteTooLarge':
+      'The pasted list is larger than {limit} KB, the most this page can send. Split it into smaller lists and import them one at a time.',
     'quickOrder.built.cart': 'Cart built from your import.',
     'quickOrder.built.goToCheckout': 'Go to checkout',
     'quickOrder.built.quote': 'Quote request created',
@@ -302,6 +306,7 @@ export const core = defineMessages({
       'Something went wrong while placing your order. Your cart has been kept, so you can try again.',
     'checkout.failure.cartKept':
       'Your cart is unchanged — nothing was charged and no order was created.',
+    'checkout.failure.nothingOrdered': 'Nothing was charged and no order was created.',
     'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
     'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
@@ -739,6 +744,10 @@ export const core = defineMessages({
     'quickOrder.page.dropzone': 'Przeciągnij tutaj plik CSV lub Excel albo kliknij, aby go wybrać',
     'quickOrder.page.pasteLabel': '…albo wklej CSV',
     'quickOrder.page.preview': 'Pokaż podgląd',
+    'quickOrder.page.fileTooLarge':
+      'Plik jest większy niż {limit} KB, czyli więcej, niż ta strona może wysłać. Podziel go na mniejsze pliki i zaimportuj je po kolei.',
+    'quickOrder.page.pasteTooLarge':
+      'Wklejona lista jest większa niż {limit} KB, czyli więcej, niż ta strona może wysłać. Podziel ją na mniejsze listy i zaimportuj je po kolei.',
     'quickOrder.built.cart': 'Koszyk utworzony z importu.',
     'quickOrder.built.goToCheckout': 'Przejdź do kasy',
     'quickOrder.built.quote': 'Utworzono zapytanie ofertowe',
@@ -942,6 +951,7 @@ export const core = defineMessages({
       'Coś poszło nie tak przy składaniu zamówienia. Twój koszyk został zachowany, możesz spróbować ponownie.',
     'checkout.failure.cartKept':
       'Twój koszyk pozostał bez zmian — nic nie zostało obciążone, zamówienie nie zostało utworzone.',
+    'checkout.failure.nothingOrdered': 'Nic nie zostało pobrane, a zamówienie nie powstało.',
     'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
     'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',
