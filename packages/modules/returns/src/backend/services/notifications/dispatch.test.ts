@@ -222,6 +222,27 @@ describe('a withdrawal', () => {
     expect(pl).not.toMatch(/(dziś|dzisiaj|właśnie|przed chwilą|teraz|niedawno)/i);
   });
 
+  it('gives the operator the text to send, in the statement’s language, with the time it was received', async () => {
+    const h = harness({ rc, statement: statement(), now: () => new Date('2026-11-20T08:00:00Z') });
+    const out = await h.dispatch.acknowledgementText(CASE_ID);
+    expect(out!.language).toBe('pl-PL');
+    expect(out!.text).toContain(`otrzymaliśmy ${formatReceivedAt(statement().submittedAt, 'pl-PL', 'Europe/Warsaw')}.`);
+    expect(out!.text).toContain('Imię i nazwisko: Ewa Nowak');
+    expect(out!.text).toContain('filer@example.test');
+    expect(h.send, 'nothing is sent').not.toHaveBeenCalled();
+    const erased = harness({ rc, statement: statement({ consumerName: null, confirmationEmail: null }), customerEmail: null });
+    expect((await erased.dispatch.acknowledgementText(CASE_ID))!.text).not.toContain('Ewa Nowak');
+    expect(await harness({ rc, statement: null }).dispatch.acknowledgementText(CASE_ID)).toBeNull();
+  });
+
+  it('tells the operator why one try did not send it', async () => {
+    const down = harness({ rc, statement: statement(), send: async () => ({ status: 'no_transport' }) as never });
+    await expect(down.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'no_transport' });
+    const nowhere = harness({ rc, statement: statement({ confirmationEmail: null }), customerEmail: null });
+    await expect(nowhere.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'no_recipient' });
+    await expect(harness({ rc, statement: statement() }).dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
+  });
+
   it('names what a withdrawal from the whole order did not include', async () => {
     const part = harness({ rc, statement: statement({ wholeOrder: false, notIncluded: [{ productName: 'Gift card', quantity: 1 }] }) });
     await part.dispatch.acknowledge(CASE_ID);

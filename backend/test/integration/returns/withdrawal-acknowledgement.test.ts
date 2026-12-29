@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type {
+  ReturnCaseDetail,
+  SubmitWithdrawalResult,
+  WithdrawalAcknowledgementSendResult,
+  WithdrawalAcknowledgementText,
+} from '@endora-commerce/contracts';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
+import { seedCrmAdmin } from '../../helpers/seed-crm.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { MailerSendInput, MailerSendOutcome } from '../../../../packages/modules/email/src/backend/services/mailer.js';
@@ -16,7 +24,7 @@ import {
 } from '../../../../packages/modules/returns/src/backend/services/withdrawal-acknowledgement-service.js';
 import { formatReceivedAt } from '../../../../packages/modules/returns/src/backend/services/notifications/messages.js';
 import { UNSENT_ACKNOWLEDGEMENT_BELL_KIND } from '../../../../packages/modules/returns/src/backend/services/notifications/admin-bell.js';
-import { resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { captureReturnsNotificationJobs, type CapturedReturnsJob } from './notification-jobs.js';
 
@@ -42,6 +50,7 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
   let h: BackendServerHandle;
   let mailer: SwitchableMailer;
   let consumer: ReturnsFixtureMember;
+  let reader: Awaited<ReturnType<typeof seedCrmAdmin>>;
   const jobs: CapturedReturnsJob[] = [];
 
   beforeAll(async () => {
@@ -57,9 +66,11 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
       await em.flush();
     });
     consumer = await makeMember(h.em().fork(), org, 'member', { label: 'AckConsumer' });
+    reader = await seedCrmAdmin(h.em(), 'returns_reader_905_ack', ['returns:read']);
   }, 90_000);
 
   afterAll(async () => {
+    reader.undo();
     releaseMembers();
     await teardownBackendServer(h);
   });
@@ -167,5 +178,70 @@ describe('905 — the acknowledgement of a withdrawal goes out in the end', () =
     expect(mail, 'sent by the pass').toBeDefined();
     expect(mail!.text).toContain(`We received your statement of withdrawal on ${formatReceivedAt(received, 'en-US', 'Europe/Warsaw')}.`);
     expect(mail!.text).not.toMatch(/\b(today|just now)\b/i);
+  });
+  describe('the operator', () => {
+    const admin = (method: 'GET' | 'POST', url: string, cookies: Record<string, string> = ADMIN_COOKIE) =>
+      h.app.inject({ method, url, cookies });
+    const dataOf = <T>(res: { json: () => unknown }): T => (res.json() as { data: T }).data;
+    const detailOf = async (id: string) => dataOf<ReturnCaseDetail>(await admin('GET', `/api/v1/admin/returns/${id}`));
+
+    it('sees on the case whether it went out, how often it was tried and why it failed', async () => {
+      const { id } = await filed();
+      mailer.down = true;
+      await pass(new Date(Date.now() + 10 * MIN));
+      const delivery = (await detailOf(id)).withdrawalStatement!.acknowledgementDelivery!;
+      expect(delivery).toMatchObject({ attempts: 1, lastFailure: 'failed', hasAddress: true, addressErased: false });
+      expect(delivery.lastAttemptAt).not.toBeNull();
+      const buyer = await asMember(h, consumer, 'GET', `/api/v1/returns/${id}`);
+      expect((buyer.json() as { data: ReturnCaseDetail }).data.withdrawalStatement).not.toHaveProperty('acknowledgementDelivery');
+    });
+
+    it('sends it again through the same send, audited without the address, with returns:write only', async () => {
+      const { id } = await filed();
+      const url = `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`;
+      expect((await admin('POST', url, reader.cookies)).statusCode).toBe(403);
+
+      mailer.down = true;
+      const failed = await admin('POST', url);
+      expect(failed.statusCode, failed.body).toBe(200);
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(failed)).toEqual({ sent: false, reason: 'failed' });
+      expect((await detailOf(id)).withdrawalStatement!.acknowledgementDelivery).toMatchObject({ lastFailure: 'failed' });
+
+      mailer.down = false;
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(await admin('POST', url))).toEqual({ sent: true, reason: null });
+      expect(mails(id)).toHaveLength(1);
+      expect(mails(id)[0]!.messageId).toBe(`return_withdrawal_acknowledgement:${id}`);
+      expect((await detailOf(id)).withdrawalStatement!.acknowledgementSentAt).not.toBeNull();
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(await admin('POST', url)), 'sent already').toEqual({ sent: true, reason: null });
+      expect(mails(id)).toHaveLength(1);
+
+      const entries = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.withdrawal_acknowledgement.send' });
+      expect(entries).toHaveLength(2);
+      expectNoAuditValues(entries, [consumer.email, 'Ewa Nowak', consumer.organizationId, consumer.id]);
+    });
+
+    it('gets the text to send itself when it cannot go out, in the statement’s language', async () => {
+      const { id } = await filed();
+      const received = (await statementOf(id)).submittedAt;
+      await setStatement(id, { confirmationEmail: null });
+      const res = await admin('GET', `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/text`, reader.cookies);
+      expect(res.statusCode, res.body).toBe(200);
+      const text = dataOf<WithdrawalAcknowledgementText>(res);
+      expect(text.language).toBe('en-US');
+      expect(text.subject).toMatch(/We received your withdrawal from the contract \(order .+\)/);
+      expect(text.text).toContain(`We received your statement of withdrawal on ${formatReceivedAt(received, 'en-US', 'Europe/Warsaw')}.`);
+      expect(text.text).toContain('Name: Ewa Nowak');
+      expect(dataOf<WithdrawalAcknowledgementSendResult>(await admin('POST', `/api/v1/admin/returns/${id}/withdrawal-acknowledgement/send`))).toEqual({
+        sent: false,
+        reason: 'no_recipient',
+      });
+      expect((await detailOf(id)).withdrawalStatement!.acknowledgementDelivery).toMatchObject({ hasAddress: false, addressErased: false });
+    });
+
+    it('finds nothing for a case without a statement, or an unknown one', async () => {
+      const unknown = randomUUID();
+      expect((await admin('POST', `/api/v1/admin/returns/${unknown}/withdrawal-acknowledgement/send`)).statusCode).toBe(404);
+      expect((await admin('GET', `/api/v1/admin/returns/${unknown}/withdrawal-acknowledgement/text`)).statusCode).toBe(404);
+    });
   });
 });
