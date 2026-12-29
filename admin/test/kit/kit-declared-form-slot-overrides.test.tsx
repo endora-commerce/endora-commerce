@@ -165,10 +165,13 @@ describe('the kit applies forms[].slots (T095, D-300.17)', () => {
     expect(await screen.findByRole('textbox', { name: 'Kod księgowy' })).toBeInTheDocument();
   });
 
-  it('never shows another language’s text: without the reader’s, the contribution’s own', async () => {
-    mount([{ key: 'acme_erp.code', label: { source: 'operator', text: { en: 'Ledger code' } }, hidden: false, operatorKinds: ['label'] }], 'pl');
-    expect(await screen.findByRole('textbox', { name: 'Kod ERP' })).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Ledger code' })).toBeNull();
+  it('shows the operator’s English text where the reader’s language has none, never a third language’s (issue #2599)', async () => {
+    mount(
+      [{ key: 'acme_erp.code', label: { source: 'operator', text: { de: 'Hauptbuchcode', en: 'Ledger code' } }, hidden: false, operatorKinds: ['label'] }],
+      'pl',
+    );
+    expect(await screen.findByRole('textbox', { name: 'Ledger code' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Kod ERP' })).toBeNull();
   });
 
   it('renders nothing for a hidden slot and keeps the slots of its module anchored on it', async () => {

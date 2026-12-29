@@ -198,6 +198,13 @@ list meanwhile, the move is refused, the list is reloaded and the screen says
 so. Exactly one status is the **start status** — the one a new opportunity
 begins in — and it must be an open one.
 
+A status's name is required; beside it, the status can be named in every
+language enabled on the **Languages** screen, one field per language, each one
+optional. A reader sees the status in their language, then by a name stored for
+the same primary language, then by its name, then in English, then by its code.
+A name stored in a language that is no longer enabled is still shown, and a save
+keeps it.
+
 A transition is a directed step from one status to another. An opportunity can
 only make a step that is configured, so the set of transitions is what the
 status control offers a sales representative. A closing status may have

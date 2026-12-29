@@ -12,6 +12,7 @@
  * copy of step 1 that the vectors could only hold where they look.
  */
 import {
+  pickOperatorText,
   applyFieldMoves,
   formLayout,
   formLayoutSlotTab,
@@ -149,9 +150,10 @@ export function declaredFormTabs(input: Pick<DeclaredFormLayoutInput, 'effective
 
 /**
  * An effective label, help or placeholder in the reader's language: a code
- * layer's bundle key through `t`, an operator's text in `language` only —
- * never another language's (FR-092) — and `undefined` when there is none, so
- * the host's own text applies.
+ * layer's bundle key through `t`, an operator's text by `pickOperatorText`'s
+ * order — the reader's language, else English, which every operator text has
+ * (FR-092, issue #2599) — and `undefined` when there is none, so the host's own
+ * text applies.
  */
 export function effectiveTextOf(
   text: EffectiveText | undefined,
@@ -160,7 +162,7 @@ export function effectiveTextOf(
 ): string | undefined {
   if (text === undefined) return undefined;
   if (text.source === 'code') return t(text.module, text.key);
-  return text.text[language];
+  return pickOperatorText(text.text, language, null) || undefined;
 }
 
 export interface DeclaredFamilyMembersInput {

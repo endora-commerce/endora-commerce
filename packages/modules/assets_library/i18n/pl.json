@@ -84,6 +84,7 @@
   "folders.title": "Foldery",
   "folders.root": "Nieposortowane (root)",
   "folders.namePlaceholder": "Nazwa folderu",
+  "folders.newFolder": "Nowy folder",
   "folders.newSubfolder": "Nowy podfolder",
   "folders.deleteConfirm": "Usunąć ten folder? Jego zawartość zostanie najpierw przeniesiona do folderu nadrzędnego.",
   "folders.permalinkNotice": "Pliki w tym folderze ze stałym linkiem: {count}. Ich linki nadal działają: pliki trafiają do folderu nadrzędnego.",
