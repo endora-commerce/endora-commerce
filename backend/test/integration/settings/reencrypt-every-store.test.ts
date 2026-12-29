@@ -89,6 +89,7 @@ describe('settings reencrypt-secrets over every store', () => {
         currencyCode: 'PLN',
         pricePresentation: 'net',
         enabled: false,
+        earlyRunOnChange: false,
       }),
     );
     await em.flush();
