@@ -3,7 +3,7 @@ import { FailurePanel } from '../../../../components/checkout/FailurePanel';
 import { PaymentFailurePanel } from '../../../../components/checkout/PaymentFailurePanel';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
-import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
+import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
 import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
@@ -123,6 +123,9 @@ export default async function CheckoutFailurePage({
   // still in flight. Either way this page's verdict is out of date.
   if (landing.kind === 'success') return await localeRedirect(checkoutSuccessUrl(order.id));
   if (landing.kind === 'pending') return await localeRedirect(paymentReturnUrl(order.id, outcome));
+
+  // The order is over, so it is not waiting to be paid: its own page says where it stands.
+  if (isClosedOrder(order.status)) return await localeRedirect(`/orders/${order.id}`);
 
   return (
     <PaymentFailurePanel
