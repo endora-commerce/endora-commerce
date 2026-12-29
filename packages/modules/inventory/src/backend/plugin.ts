@@ -5,6 +5,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AvailabilityNotificationService } from './services/availability-notification-service.js';
 import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
+import { perVariantProducts } from './services/stock-scope.js';
 import type { StockImportNotifier } from './services/stock-import-notices.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
@@ -280,6 +281,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
         options.commandBus,
         options.eventBus,
         options.stockImportNotifier,
+        (productIds) => perVariantProducts(options.emFactory(), productIds),
       );
       await registerInventoryAdminRoutes(app, {
         emFactory: options.emFactory,

@@ -38,6 +38,7 @@ import {
 import { countedRows, perVariantProducts, productStockMode, withStableStockMode, type ProductStockMode } from './stock-scope.js';
 import { cumulativeFigures, splitReserved, type SentRow } from './stock-figures.js';
 import { readSentReservations } from './sent-reservations.js';
+import { retireSwitchedProducts } from './retired-variants.js';
 
 export interface PerWarehouseStockRow {
   warehouseId: string;
@@ -585,6 +586,10 @@ export class StockLevelService {
         }),
       ),
     );
+    // Issue #3793 — the write made the product count per variant: a deleted variant's row counts nowhere.
+    if (change.cumulativeBefore !== undefined) {
+      await retireSwitchedProducts(this.emFactory, this.catalogProducts, [change.productId]);
+    }
     return {
       before: change.before,
       after: change.after,
@@ -699,6 +704,8 @@ export class StockLevelService {
         variantIds: async () => (await variantsNow()).map((variant) => variant.id),
       }),
     );
+    // Issue #3793 — a deleted variant's reservation moved to a row of its own, which counts nowhere.
+    await retireSwitchedProducts(this.emFactory, this.catalogProducts, [product.id]);
     return { productId: product.id, stockMode: 'per_variant', zeroedWarehouses };
   }
 

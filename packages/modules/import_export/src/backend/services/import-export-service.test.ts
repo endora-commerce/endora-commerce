@@ -73,7 +73,7 @@ describe('ImportExportService — per-entity permissions', () => {
     expect(entities).toEqual([
       {
         name: 'stock',
-        exportHeader: ['product_sku', 'variant_id', 'on_hand', 'reserved'],
+        exportHeader: ['product_sku', 'variant_id', 'on_hand', 'reserved', 'warehouse_code'],
         importHeader: ['product_sku', 'variant_id', 'on_hand'],
         canExport: true,
         canImport: false,

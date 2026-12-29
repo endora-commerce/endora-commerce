@@ -388,10 +388,11 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryStockImportPort',
     ctx
       .asFunction(
-        ({ commandBus, stockImportNotifier }: InventoryCradle) =>
+        ({ commandBus, stockImportNotifier, emFactory }: InventoryCradle) =>
           new InventoryStockImportService(
             commandBus,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            emFactory,
             ctx.log,
             stockImportNotifier,
           ),
