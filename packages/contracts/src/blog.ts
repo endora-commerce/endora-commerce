@@ -794,6 +794,8 @@ export const BLOG_RESERVED_URL_PREFIXES = new Set<string>([
   'author',
   'api',
   '_next',
+  // Spec 225 — `/q/<code>` is the address a printed QR code of a file holds.
+  'q',
   'manifest.webmanifest',
   'favicon.ico',
   'robots.txt',
