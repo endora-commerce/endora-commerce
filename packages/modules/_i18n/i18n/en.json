@@ -1013,6 +1013,7 @@
   "errors.INVALID_TRANSITION": "This status change is not allowed.",
   "errors.INVALID_TRANSITION.case_closed": "This case is closed, so its consent can no longer change.",
   "errors.INVALID_TRANSITION.consent_frozen": "The return is settled, so the consumer's consent it was settled under can no longer change.",
+  "errors.INVALID_TRANSITION.customer_erased": "The customer's data was erased and nothing is left to pay out, so no account number can be recorded.",
   "errors.INVALID_TRANSITION.corrective_invoice_not_pending": "This case has no corrective invoice waiting to be issued.",
   "errors.INVALID_TRANSITION.debit_note_not_pending": "This case has no debit note waiting to be issued.",
   "errors.INVALID_TRANSITION.delivery_refused_closed": "This case is closed, so whether its parcel was refused can no longer change.",
