@@ -263,6 +263,15 @@ describe('RulesList (T064)', () => {
     expect(within(rowOf('/self')).getByText(k('loop.self'))).toBeInTheDocument();
   });
 
+  it('says what to do with a rule that can never redirect (#3689)', async () => {
+    state.rows = [rule({ health: 'source_protected', tier: 'none' }), rule({ id: RULE_2, sourceDisplay: '/fine' })];
+    render();
+    await screen.findByText('/fine');
+    expect(within(rowOf('/old-drill.html')).getByText(k('health.source_protected'))).toBeInTheDocument();
+    expect(within(rowOf('/old-drill.html')).getByText(k('health.source_protected.hint'))).toBeInTheDocument();
+    expect(within(rowOf('/fine')).queryByText(k('health.source_protected.hint'))).toBeNull();
+  });
+
   it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
     state.rows = [
       ROWS[1],

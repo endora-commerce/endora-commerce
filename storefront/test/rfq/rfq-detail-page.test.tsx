@@ -204,6 +204,22 @@ describe('quote page — the VAT of a quote that became an order', () => {
     expect(await renderDetail()).toContain('net €18.50 · VAT €4.26 · gross €22.76');
   });
 
+  it('says whose VAT it shows: the payer’s once another organization is printed as payer (issue #3309)', async () => {
+    const { branch, contact } = saved.parties!;
+    const withParties = (payer?: typeof branch) =>
+      Object.assign(detail, { taxRate: 0.23, parties: { branch, contact, ...(payer ? { payer: { ...payer, kind: 'linked' } } : {}) } });
+    const [ofPayer, ofBuyer] = [t('account.quoteRequest.totals.vatOfPayer'), t('account.quoteRequest.totals.vatMayChange')];
+
+    withParties({ ...branch, organizationId: 'org-payer', name: 'Payer SA' });
+    let html = await renderDetail();
+    expect([html.includes(ofPayer), html.includes(ofBuyer)]).toEqual([true, false]);
+    for (const payer of [undefined, branch]) {
+      withParties(payer);
+      html = await renderDetail();
+      expect([html.includes(ofPayer), html.includes(ofBuyer)]).toEqual([false, true]);
+    }
+  });
+
   it('prints the net and names no VAT when its order cannot be read', async () => {
     Object.assign(detail, { taxRate: 0, taxRateStatus: 'unknown' });
     const html = await renderDetail();

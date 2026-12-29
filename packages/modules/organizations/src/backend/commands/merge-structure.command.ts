@@ -24,7 +24,9 @@ import type { SubmitJoinRequestDeps } from './join-request-transitions.command.j
  *
  *  1. the role map, once: the loser's custom roles the survivor lacks are
  *     copied into it, and loser role → survivor role goes into the merge's host
- *     context for the members phase;
+ *     context for the members phase. "Lacks" compares names trimmed and
+ *     lower-cased; a copy whose canonical form the survivor already holds is
+ *     flagged `nameCollisionKept` (issue #2733);
  *  2. the loser's pending invitations, re-pointed with the mapped role; its
  *     open join requests, re-pointed, each `pending` one re-routed against
  *     the merged company (`specs/191-membership-join-requests/` verdict A2);
@@ -67,12 +69,21 @@ export function makeMergeStructureCommand(deps: MergeStructureDeps, input: Merge
       let roleMap = organizationMergeRoleMap(context);
       if (context['roleMap'] === undefined) {
         const copies = new Map<string, string>();
+        // Issue #2733 — a copy whose canonical name the survivor already holds is kept
+        // beside it, flagged, as the upgrade kept such roles: the partial unique index
+        // skips it, and its holders keep the permissions they had.
+        const canonicalTaken = new Set(
+          (await em.find(OrganizationRole, { organizationId: survivorId, kind: 'custom' })).map((role) => role.nameNormalized),
+        );
         for (const role of await customRolesToCopy(em, survivorId, loserId)) {
+          const nameCollisionKept = canonicalTaken.has(role.nameNormalized);
+          canonicalTaken.add(role.nameNormalized);
           const copy = em.create(OrganizationRole, {
             organizationId: survivorId,
             kind: 'custom',
             name: role.name,
             nameNormalized: role.nameNormalized,
+            nameCollisionKept,
             description: role.description,
             permissions: [...role.permissions],
             memberDefaultsOffered: [...role.memberDefaultsOffered],

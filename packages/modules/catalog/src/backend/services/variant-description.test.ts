@@ -43,6 +43,8 @@ describe('describeVariant (issue #3558)', () => {
 
   it('keeps the key of an attribute that is gone, last, and leaves an empty value out', () => {
     expect(labels({ gone: 'x', size: 'M', color: '' })['en-US']).toBe('Size: M · gone: x');
+    expect(labels({ size: 'M', color: [] })['en-US']).toBe('Size: M');
+    expect(labels({ color: [] })['en-US']).toBe('SHIRT-RED-M');
   });
 
   it('takes another region of the language before the default text', () => {

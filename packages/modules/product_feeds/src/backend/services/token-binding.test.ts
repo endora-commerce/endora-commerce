@@ -34,6 +34,7 @@ const VALUES: FeedWriteValues = {
   scheduleCron: null,
   scheduleTimezone: null,
   enabled: true,
+  earlyRunOnChange: false,
 };
 
 function contextWith(existing: ProductFeed | null): CommandContext {

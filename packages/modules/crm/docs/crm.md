@@ -963,8 +963,9 @@ told apart from stalled: an opportunity can be either, both or neither.
 On **CRM → Configuration → Statuses & moves**, edit an open status and fill in
 **Alert threshold (days)** — a whole number from 1 to 365; empty means no alert.
 The same dialog takes the status's **Win probability (%)**, from 0 to 100,
-recorded with each opportunity when it becomes stalled; empty means
-none, and no figure is ever guessed for it. Neither field is offered for a
+which weights the value of stalled opportunities in analytics (see
+[Stall analytics](#stall-analytics)); empty means none, and no figure is ever
+guessed for it. Neither field is offered for a
 won, lost or closed status, and changing a status to one of those clears both.
 The statuses table shows each threshold under **Alert threshold**.
 
@@ -1406,7 +1407,7 @@ organizations gets figures over those organizations only.
 | Figure | What it is | Which opportunities count |
 | --- | --- | --- |
 | Average handling time | The time from creating an opportunity to closing it, averaged. Given for every closed opportunity together, and for won and lost apart. | Those closed in the range. An opportunity that was reopened is not counted until it is closed again. |
-| Average time in status | How long an opportunity stays in a status: from the change that put it there to its next change, averaged over every time the status was entered. An opportunity that is still in the status is counted up to now. Choose the statuses to show, or see them all. | Every entry into the status that happened in the range. |
+| Average time in status | How long an opportunity stays in a status: from the change that put it there to its next change, averaged over every time the status was entered. An opportunity that is still in the status is counted up to now. Choose the statuses to show, or see them all. A status with an alert threshold also shows the threshold — marked on the chart — and how many of the stays were longer than it. | Every entry into the status that happened in the range. |
 | Most effective sales reps | How many opportunities each sales rep closed as won, and what they were worth — for the whole range, and month by month (calendar months, in the reporting time zone). The sales rep is the person the opportunity is assigned to **now**: an opportunity reassigned after it was won counts for its current assignee. | Those closed as won in the range and assigned to somebody. |
 | Most valuable opportunities | The ten opportunities with the highest value, each a link to the opportunity. Choose whether the range goes by the creation date or by the closing date. | Those created — or closed — in the range that have a value. |
 | Average opportunity value | The mean value of an opportunity. | Those created in the range that have a value. |
@@ -1439,7 +1440,7 @@ stored in advance.
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/admin/crm/analytics/handling-time` | `crm:analytics` | `averageSeconds` and `closedCount`, and the same pair for `won` and for `lost`. |
-| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | A row per status: `statusCode`, `averageSeconds`, `sampleCount`. Repeat `statusCode=` to choose statuses; without it, every status of the workflow in its order. |
+| `GET /api/v1/admin/crm/analytics/time-in-status` | `crm:analytics` | A row per status: `statusCode`, `averageSeconds`, `sampleCount`, `thresholdDays` (the status's alert threshold today, `null` without one) and `overThresholdCount` (how many of the stays were longer than it, `null` without a threshold). Repeat `statusCode=` to choose statuses; without it, every status of the workflow in its order. |
 | `GET /api/v1/admin/crm/analytics/rep-effectiveness` | `crm:analytics` | A row per calendar month and sales rep: `month` (`YYYY-MM`), `adminUser`, `wonCount`, and `wonValue` per currency. |
 | `GET /api/v1/admin/crm/analytics/top-opportunities` | `crm:analytics` | The opportunities with the highest value: `limit` (10 unless given, 100 at most) **for each currency**, ordered by currency and then highest first. `basis=created` unless `basis=closed`. |
 | `GET /api/v1/admin/crm/analytics/average-value` | `crm:analytics` | A row per currency: `currency`, `average`, `count`. |
@@ -1453,6 +1454,68 @@ in `services/reporting-time-zone.ts`) and, optionally, `salesChannelId` and
 answers `{ data, timeZone }`: the figure, and the IANA name of the zone its days
 and months were counted in. A figure with nothing to average answers `null`,
 not zero.
+
+### Stall analytics {#stall-analytics}
+
+Under the other figures, the **Stalled opportunities** section of the screen
+says how opportunities stall (see [Stalled opportunities](#stalled-opportunities)
+for what *stalled* and *overdue* mean). A day there is the same 24-hour period
+counted from the moment an opportunity entered its status.
+
+| Figure | What it is | Which opportunities count |
+| --- | --- | --- |
+| Stalled now | How many open opportunities are stalled, how many are overdue and how many are both, with their value. | The open opportunities as they are **now**. The range does not narrow it; the sales channel and the sales rep do. |
+| Stalls over time | How many opportunities stalled per day — per month for a range longer than 62 days — those that crossed their threshold apart from those recorded quietly, with their value when they stalled. | Every stall recorded in the range. An opportunity that stalled twice counts twice. |
+| After stalling | What became of each opportunity that stalled: won, lost, closed with no outcome, moved on to another status (or left the status and came back), or still stalled in the same stay. | Every opportunity with a stall recorded in the range, once, by its first stall in it, at its value then. |
+
+*Stalled now* and *After stalling* can be broken down by **status**, **sales
+rep**, **source** or **organization**; the chosen breakdown is the figure's own
+and does not change the others. In *Stalled now* the status and the sales rep
+are the opportunity's current ones. In *After stalling* they are the ones it
+had **when it stalled** — so a reassigned opportunity stays with the sales rep
+it stalled under, and the sales rep filter selects by that sales rep too —
+while the source and the organization are the current ones: after two
+organizations are merged, a stall counts for the organization the opportunity
+belongs to now. The organization breakdown lists the 50 organizations with the
+most opportunities and says so when there are more; the totals cover all of
+them.
+
+**Weighted value.** Beside the value, a figure shows a **weighted** value: the
+value × the win probability of the status — the status's probability now in
+*Stalled now*, and the one recorded when the opportunity stalled in the other
+two. It covers only the opportunities whose status has a probability, and says
+how many have none. While no status in a figure has a probability, there is no
+weighted value at all — not a 0 — and the figure says so, with a link to the
+workflow for whoever may change it. While no status has an alert threshold,
+nothing can stall: the figures say so instead of "nothing is stalled", with the
+same link, and *Stalls over time* shades the days before the first recorded
+stall as not recorded. Values
+are per currency, as everywhere on the screen.
+
+**What history from before stalls were recorded cannot show.** A stall is
+recorded from the moment the module checks for it, so *Stalls over time* and
+*After stalling* begin with the first recorded stall: the section says
+"Stalls are recorded from …" with its date, and before any stall it says that
+nothing has been recorded yet. No stall is made up for the time before: when
+the opportunities' statuses had no thresholds, nothing can say whether a stay
+was stalled by the threshold in force then, when it would have been noticed,
+who would have been told or what the opportunity was worth at the time. The
+only view of earlier stays is *Average time in status*, which measures every
+stay against the threshold the status has **today**, and says so. Changing a
+threshold later changes that column, never a stall already recorded.
+
+A manager restricted to a set of organizations, and a sales rep who reaches
+only the organizations they are assigned to, see the stall figures over those
+organizations only, as with every other figure. While CRM is switched off, the
+three endpoints answer 503.
+
+| Verb + Path | Permission | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/admin/crm/analytics/stalled-now` | `crm:analytics` | `groupBy` (`status` unless `assignee`, `source` or `organization`), optional `salesChannelId` and `assignedAdminUserId`, no range. A row per group: `key` (`kind`, `id`, `name`), `stalled` and `overdue` (`count` and `values`: `currency`, `total`, `weighted`, `unweightedCount`), `both` (`count`); then `totals` and `truncated`. |
+| `GET /api/v1/admin/crm/analytics/stall-trend` | `crm:analytics` | The range and filters of the other figures. `bucket` (`day` or `month`), `firstRecordedAt` (the earliest stall the reader may see, `null` before any), and a row per period that holds a stall: `period` (`YYYY-MM-DD` or `YYYY-MM`), `crossed`, `silent`. |
+| `GET /api/v1/admin/crm/analytics/stall-outcomes` | `crm:analytics` | The range and filters of the other figures, and `groupBy`. A row per group: `key`, then `won`, `lost`, `closed`, `movedOn`, `stillStalled`; then `totals` and `truncated`. |
+
+Each answers `{ data, timeZone }`, as the other figures do.
 
 ## Quote requests and a computed value
 
@@ -1882,7 +1945,8 @@ unlinked, each assignment, tag change, note, message, attachment and event.
 Each entry says **when**, **what** (`action`), **who** (`actor`) and the state
 **before** and **after**:
 
-- `actor.kind` is `admin` with the person's id and name, or `system` — nobody
+- `actor.kind` is `admin` with the person's id and name, `customer` for a change
+  a customer made in the storefront, without saying who, or `system` — nobody
   did it by hand: an order moved the opportunity, or the opportunity was created
   automatically;
 - a status change carries `before.status` and `after.status`, what caused it

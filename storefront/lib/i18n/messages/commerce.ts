@@ -97,6 +97,7 @@ export const commerce = defineMessages({
     'commerce.cart.coupon.rejected.wrongChannel': 'This coupon does not apply in this sales channel.',
     'commerce.cart.coupon.rejected.wrongCustomerGroup': 'This coupon is not available for your customer group.',
     'commerce.cart.coupon.rejected.wrongOrganization': 'This coupon is not available for your organization.',
+    'commerce.cart.coupon.rejected.usageLimitReached': 'This coupon has been used the maximum number of times.',
     'commerce.cart.coupon.rejected.formatInvalid':
       "Coupon codes use only uppercase letters, digits, '-' and '_'.",
     'commerce.cart.coupon.rejected.generic': 'This coupon code could not be applied.',
@@ -186,6 +187,14 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'The selected delivery method no longer matches your basket’s currency. Choose another available method.',
     'commerce.checkout.currencyPaymentChanged': 'The selected payment method no longer matches this shop’s currency. Use another available payment method.',
     'commerce.checkout.currencyPaymentRefresh': 'The selected payment method no longer matches this shop’s currency. Refresh checkout to see updated payment options.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'The delivery method {name} is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.paymentMethodGone': 'The payment method {name} is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.payerGone': 'The payer {name} is no longer available. Your own organization is selected, please check it.',
+    'commerce.checkout.draft.deliveryAddressGone': 'The delivery address you chose is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.billingAddressGone': 'The billing address you chose is no longer available. Another one is selected, please check it.',
+    'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a pickup point again after checking the delivery method.',
+    'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
@@ -193,6 +202,9 @@ export const commerce = defineMessages({
     'commerce.checkout.coupon.belowMinSpend': 'Your cart does not meet this coupon’s minimum spend.',
     'commerce.checkout.coupon.notAvailable': 'This coupon is not available for your account.',
     'commerce.checkout.coupon.generic': 'This coupon could not be applied.',
+    'commerce.checkout.couponRemoved.named':
+      'The coupon {code} no longer applies and was removed from your cart, so the order was not placed.',
+    'commerce.checkout.couponRemoved.total': 'The order now costs {total}. You can place it again at this price.',
     'commerce.checkout.paymentMethod': 'Payment method',
     'commerce.checkout.orderingUnavailable': 'Ordering is currently unavailable.',
 
@@ -402,6 +414,8 @@ export const commerce = defineMessages({
       'The available credit limit ({available}) does not cover this order ({total}). Reduce the order or choose a different payment method.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'The value of the order ({subtotal}) is below the minimum order value of this store ({minimum}).',
+    'commerce.errorFigures.ORDER_TOTAL_INCREASED':
+      'The order now costs {total}, more than the checkout showed, so it was not placed. Check the summary and place it again if the new price is right for you.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
@@ -433,8 +447,22 @@ export const commerce = defineMessages({
     // `specs/219-quote-base-document/` (FR-054) — placement refused: a newer quote replaced this one.
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'The quote these prices were agreed on was replaced by a newer one, so the cart cannot be ordered at them. Order from the newer quote, or remove the quoted items from your cart.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'This order comes from a quote that names its payer, and it can only be paid by that payer. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'The payer named on the quote can no longer pay for this order, so it cannot be placed. Contact your sales representative.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'The quote names another company as the payer, and your role does not allow ordering with a payer. Ask a person in your organization whose role allows it.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'The quote names a different payer than your cart. In the cart, choose who you are buying for as the quote says, then go to checkout again.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'This order comes from a quote and must be paid by the payer named on it. Reload the checkout and try again.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Your role does not allow this. Ask an administrator of your organization for this permission.',
+    'commerce.error.ORDER_COUPON_REMOVED':
+      'The coupon on your cart no longer applies and was removed, so the order was not placed.',
+    'commerce.error.ORDER_TOTAL_INCREASED':
+      'The price of the order went up while you were ordering, so it was not placed. Check the summary and place it again.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
       'A promotion in your cart has reached its usage limit, so the order was not placed. Go back to your cart to see the current price.',
     'commerce.error.ONE_CLICK_UNAVAILABLE': 'One-click buy is not available for this product right now.',
@@ -532,6 +560,7 @@ export const commerce = defineMessages({
     'commerce.cart.coupon.rejected.wrongChannel': 'Ten kupon nie obowiązuje w tym kanale sprzedaży.',
     'commerce.cart.coupon.rejected.wrongCustomerGroup': 'Ten kupon nie jest dostępny dla Twojej grupy klientów.',
     'commerce.cart.coupon.rejected.wrongOrganization': 'Ten kupon nie jest dostępny dla Twojej organizacji.',
+    'commerce.cart.coupon.rejected.usageLimitReached': 'Ten kupon został już wykorzystany maksymalną liczbę razy.',
     'commerce.cart.coupon.rejected.formatInvalid':
       "Kody kuponów mogą zawierać tylko wielkie litery, cyfry oraz znaki '-' i '_'.",
     'commerce.cart.coupon.rejected.generic': 'Nie udało się zastosować kuponu.',
@@ -615,6 +644,14 @@ export const commerce = defineMessages({
     'commerce.checkout.currencyPreviewMismatch': 'Wybrana metoda dostawy nie odpowiada już walucie koszyka. Wybierz inną dostępną metodę.',
     'commerce.checkout.currencyPaymentChanged': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Skorzystaj z innej dostępnej metody płatności.',
     'commerce.checkout.currencyPaymentRefresh': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Odśwież stronę, aby sprawdzić aktualne metody płatności.',
+    // Issue #3642 — checkout reopened after a refused order, with what the buyer chose kept.
+    'commerce.checkout.draft.deliveryMethodGone': 'Metoda dostawy {name} nie jest już dostępna. Zaznaczono inną, sprawdź ją.',
+    'commerce.checkout.draft.paymentMethodGone': 'Metoda płatności {name} nie jest już dostępna. Zaznaczono inną, sprawdź ją.',
+    'commerce.checkout.draft.payerGone': 'Płatnik {name} nie jest już dostępny. Zaznaczono Twoją organizację, sprawdź to.',
+    'commerce.checkout.draft.deliveryAddressGone': 'Wybrany adres dostawy nie jest już dostępny. Zaznaczono inny, sprawdź go.',
+    'commerce.checkout.draft.billingAddressGone': 'Wybrany adres rozliczeniowy nie jest już dostępny. Zaznaczono inny, sprawdź go.',
+    'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Sprawdź metodę dostawy i wybierz punkt odbioru ponownie.',
+    'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
@@ -622,6 +659,9 @@ export const commerce = defineMessages({
     'commerce.checkout.coupon.belowMinSpend': 'Wartość koszyka nie osiąga minimalnej kwoty wymaganej dla tego kuponu.',
     'commerce.checkout.coupon.notAvailable': 'Ten kupon nie jest dostępny dla Twojego konta.',
     'commerce.checkout.coupon.generic': 'Nie udało się zastosować tego kuponu.',
+    'commerce.checkout.couponRemoved.named':
+      'Kupon {code} już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone.',
+    'commerce.checkout.couponRemoved.total': 'Zamówienie kosztuje teraz {total}. Możesz je złożyć ponownie w tej cenie.',
     'commerce.checkout.paymentMethod': 'Metoda płatności',
     'commerce.checkout.orderingUnavailable': 'Składanie zamówień jest obecnie niedostępne.',
 
@@ -827,6 +867,8 @@ export const commerce = defineMessages({
       'Dostępny limit kredytowy ({available}) nie pokrywa wartości tego zamówienia ({total}). Zmniejsz zamówienie albo wybierz inną metodę płatności.',
     'commerce.errorFigures.ORDER_BELOW_MINIMUM_VALUE':
       'Wartość zamówienia ({subtotal}) jest niższa od minimalnej wartości zamówienia w tym sklepie ({minimum}).',
+    'commerce.errorFigures.ORDER_TOTAL_INCREASED':
+      'Zamówienie kosztuje teraz {total}, czyli więcej, niż pokazywała kasa, więc nie zostało złożone. Sprawdź podsumowanie i złóż je ponownie, jeśli nowa cena ci odpowiada.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
@@ -857,8 +899,22 @@ export const commerce = defineMessages({
       'Nie można teraz potwierdzić cen uzgodnionych w ofercie, więc nie można złożyć zamówienia z koszyka po tych cenach. Usuń z koszyka pozycje z oferty, aby zamówić po aktualnych cenach.',
     'commerce.error.QUOTE_VALIDITY_ENDED.superseded':
       'Oferta, w której uzgodniono te ceny, została zastąpiona nowszą, więc nie można złożyć zamówienia z koszyka po tych cenach. Zamów z nowszej oferty albo usuń z koszyka pozycje z oferty.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE':
+      'To zamówienie pochodzi z oferty, w której wskazano płatnika, i może je opłacić tylko ten płatnik. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_usable':
+      'Płatnik wskazany w ofercie nie może już zapłacić za to zamówienie, więc nie można go złożyć. Skontaktuj się z opiekunem handlowym.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.not_permitted':
+      'W ofercie jako płatnika wskazano inną firmę, a Twoja rola nie pozwala zamawiać z płatnikiem. Poproś osobę w Twojej organizacji, której rola na to pozwala.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.choose_in_cart':
+      'W ofercie wskazano innego płatnika niż w Twoim koszyku. W koszyku wybierz, dla kogo kupujesz, zgodnie z ofertą, i wróć do składania zamówienia.',
+    'commerce.error.QUOTE_PAYER_NOT_USABLE.mismatch':
+      'To zamówienie pochodzi z oferty i musi je opłacić płatnik wskazany w ofercie. Odśwież stronę składania zamówienia i spróbuj ponownie.',
     'commerce.error.ORGANIZATION_PERMISSION_REQUIRED':
       'Twoja rola na to nie pozwala. Poproś administratora swojej organizacji o to uprawnienie.',
+    'commerce.error.ORDER_COUPON_REMOVED':
+      'Kupon w Twoim koszyku już nie obowiązuje i został usunięty, więc zamówienie nie zostało złożone.',
+    'commerce.error.ORDER_TOTAL_INCREASED':
+      'Cena zamówienia wzrosła w trakcie jego składania, więc nie zostało złożone. Sprawdź podsumowanie i złóż je ponownie.',
     'commerce.error.PROMOTION_USAGE_LIMIT_REACHED':
       'Promocja w Twoim koszyku osiągnęła limit użyć, więc zamówienie nie zostało złożone. Wróć do koszyka, aby zobaczyć aktualną cenę.',
     'commerce.error.ONE_CLICK_UNAVAILABLE': 'Zakup jednym kliknięciem nie jest teraz dostępny dla tego produktu.',

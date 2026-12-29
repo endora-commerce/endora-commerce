@@ -58,6 +58,28 @@ dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestan
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
 
+## Otwieranie pliku z eksportu w arkuszu kalkulacyjnym {#open-in-a-spreadsheet}
+
+Każdy plik z eksportu jest w UTF-8, zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), a komórki
+rozdziela przecinkami. Znacznik mówi arkuszowi, że litery są zapisane w UTF-8, więc `ą` i `ż`
+pozostają bez zmian. Import przyjmuje plik ze znacznikiem i bez niego. Program, który sam czyta
+eksport, musi pominąć znacznik (U+FEFF) przed nazwą pierwszej kolumny.
+
+Excel w języku polskim, jak i w innych językach z przecinkiem dziesiętnym, oczekuje średników. Po
+dwukrotnym kliknięciu może więc pokazać cały wiersz w jednej kolumnie. Otwórz wtedy plik z pustego
+skoroszytu: **Dane → Z pliku tekstowego/CSV**, wybierz plik, **Pochodzenie pliku: 65001: Unicode
+(UTF-8)** i **Ogranicznik: Przecinek**. W LibreOffice Calc wybierz **Unicode (UTF-8)** i przecinek
+w oknie, które pojawia się przy otwieraniu pliku. W obu programach ustaw kolumny z kodami, na przykład
+SKU, jako tekst, inaczej arkusz może usunąć zera z początku.
+
+Pozostałe pliki CSV pobierane w panelu też zaczynają się tym znacznikiem i rozdzielają komórki
+przecinkami: zamówienia, zwroty, kody kuponów, subskrybenci newslettera, wpisy formularzy, problemy
+z przebiegu feedu produktowego i raport z testu przekierowań. Plik feedu produktowego nie ma
+znacznika, bo czyta go kanał sprzedaży.
+
+Plik zapisany z takiego Excela ze średnikami też da się zaimportować: zobacz *Kolumny*
+w sekcji *Import produktów*.
+
 ## Jak działa import (każda encja poza produktami, przekierowaniami URL, opiniami o produktach, stronami filtrów i arkuszem metadanych SEO)
 
 Import działa w jednej transakcji. Jeśli którykolwiek wiersz nie przejdzie walidacji, cała paczka
@@ -276,8 +298,8 @@ wierszy i 1 000 odrzuconych komórek; gdy jest ich więcej, `truncated` podaje p
 Zastosowany plik to jedna zmiana w dzienniku audytu, a `?fileName=` nazywa ją na liście ostatnich
 importów, gdzie można ją cofnąć: zobacz *Cofanie importu* na stronie modułu SEO.
 
-Eksport zapisuje jeden wiersz na nadpisanie, według typu strony, klucza i języka, zaczyna się
-znacznikiem kolejności bajtów UTF-8 (BOM) i nie zawiera nadpisań usuniętych stron. Import
+Eksport zapisuje jeden wiersz na nadpisanie, według typu strony, klucza i języka,
+i nie zawiera nadpisań usuniętych stron. Import
 niezmienionego pliku z eksportu niczego nie zmienia.
 
 #### Metadane SEO kategorii i stron CMS z Magento 2 {#seo-sheet-from-magento}
@@ -698,9 +720,7 @@ SEO**. Oba pliki z kolumnami SEO mają nazwy `products-catalog-seo-<data>.csv`
 i `products-seo-<data>.csv`, z datą komputera, który je pobiera; plik katalogu zachowuje nazwę nadaną
 przez serwer. Gdy moduł SEO jest wyłączony, nie ma wyboru: **Eksportuj CSV** pobiera plik katalogu.
 
-Przy `all` lub `seo` plik zaczyna się znacznikiem kolejności bajtów UTF-8 (BOM), dzięki czemu arkusz
-kalkulacyjny otwiera go jako UTF-8; domyślny plik `catalog` go nie ma, tak jak dotąd. Import akceptuje
-plik ze znacznikiem i bez niego. Plik większy niż limit importu 10 MiB importuje się ponownie
+Plik większy niż limit importu 10 MiB importuje się ponownie
 w częściach wierszy, z wierszem nagłówka w każdej części.
 
 ```http

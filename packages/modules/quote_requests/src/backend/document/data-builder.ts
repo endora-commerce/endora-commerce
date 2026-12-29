@@ -30,7 +30,7 @@ import { localized } from '../../document/texts.js';
 import { quoteBooleanTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 import { displayAttributeValue, mergedAttributeValues } from '../services/line-attribute-values.js';
 import type { PartiesQuote } from '../services/party-candidates-service.js';
-import type { QuoteVat } from '../services/quote-vat.js';
+import { payerShown, type QuoteVat } from '../services/quote-vat.js';
 import { rfqAudience } from '../services/rfq-service.js';
 
 /**
@@ -86,7 +86,7 @@ export interface QuoteDocumentDataBuilderDeps {
   readonly storefrontUrl: (salesChannelId: string) => Promise<string | null>;
   /** The VAT the quote shows (issue #3166): its order's once it became one, else the present rate. */
   readonly quoteVat: (
-    quote: Pick<QuoteRequest, 'id' | 'organizationId' | 'convertedOrderId'>,
+    quote: QuoteDocumentQuote,
     productIds: readonly string[],
   ) => Promise<QuoteVat>;
   /**
@@ -201,7 +201,7 @@ export class QuoteDocumentDataBuilder {
     const variantParents = [...new Set(lines.filter((line) => line.variantId).map((line) => line.productId))];
     // `specs/199-quote-request-parties/` FR-006, I-5 — a shared request before its first response
     // carries no payer, whoever it is sent to; an operator draft's preview does.
-    const payerPrinted = quote.payerOrganizationId != null && !(quote.sharedWithCustomer && quote.payerFixedAt == null);
+    const payerPrinted = payerShown(quote);
     const [organization, customer, rep, channel, vat, products, variants, attributes, definitions, parties] =
       await Promise.all([
         this.deps.organizations.findById(quote.organizationId),

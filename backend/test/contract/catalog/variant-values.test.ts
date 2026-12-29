@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { adminProductVariantsResponseSchema, type AdminProductVariantProblems, type CatalogProductCommandPort, type CustomFieldDefinitionReadPort } from '@endora-commerce/contracts';
 import { createAttributeFixture } from '@endora-commerce/demo-composition';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -180,6 +181,33 @@ describe('the values of a variant (issue #3579)', () => {
     await created(id, {});
   });
 
+  it('stores a number sent as text as the number, and a number on a text axis as its text', async () => {
+    const [width, cut, set] = [`width_${RUN}`, `cut_${RUN}`, randomUUID()];
+    const em = h.em().fork();
+    await em.execute(
+      `insert into attribute_sets (id, code, name, is_system, created_at, updated_at) values (?, ?, '{}'::jsonb, false, now(), now())`,
+      [set, `numbers_${RUN}`],
+    );
+    for (const [position, [key, valueType]] of ([[width, 'number'], [cut, 'string']] as const).entries()) {
+      const { definition } = await createAttributeFixture(em, { key, isVariantAxis: true, options: [], label: {}, labelDefault: key, valueType });
+      await em.execute(
+        `insert into attribute_set_attributes (attribute_set_id, custom_field_definition_id, position) values (?, ?, ?)`,
+        [set, definition.id, position],
+      );
+    }
+    const id = await product();
+    await em.execute(`update products set attribute_set_id = ? where id = ?`, [set, id]);
+    const stored = async (variantId: string) =>
+      (await em.execute<Array<{ v: unknown }>>(`select variant_attribute_values as v from product_variants where id = ?`, [variantId]))[0]!.v;
+
+    const variant = await created(id, { [width]: '42', [cut]: 7 });
+    expect(await stored(variant)).toEqual({ [width]: 42, [cut]: '7' });
+    expect(await create(id, { [width]: 42, [cut]: '7' })).toMatchObject({ status: 409, body: { error: { code: 'VARIANT_COMBINATION_EXISTS' } } });
+    await runAsSystem(() => port().updateVariant(id, variant, { variantAttributeValues: { [width]: '1.5', [cut]: 7 } }));
+    expect(await stored(variant)).toEqual({ [width]: 1.5, [cut]: '7' });
+    expect(await create(id, { [width]: '42 cm' })).toMatchObject({ status: 400, body: { error: { details: { attributeKey: width, value: '42 cm' } } } });
+  });
+
   it('takes an option that another process made after this one read the options', async () => {
     const id = await product();
     // Read, and with that cached here; then an option written behind the cache's back.
@@ -190,6 +218,25 @@ describe('the values of a variant (issue #3579)', () => {
       [COLOUR],
     );
     await created(id, { [COLOUR]: 'amber', [SIZE]: 's' });
+  });
+
+  it('takes the stored values sent back when another write changes them just before this one', async () => {
+    const id = await product();
+    const variant = await created(id, { [COLOUR]: 'red' });
+    const bus = (h.container.cradle as never as { commandBus: CommandBus }).commandBus;
+    const run = bus.run.bind(bus);
+    const between = vi.spyOn(bus, 'run').mockImplementationOnce(async (...args) => {
+      await h.em().execute(`update product_variants set variant_attribute_values = ?::jsonb where id = ?`, [JSON.stringify({ [COLOUR]: 'blue' }), variant]);
+      return run(...args);
+    });
+    try {
+      expect(await update(id, variant, { variantAttributeValues: { [COLOUR]: 'red' } })).toMatchObject({ status: 200 });
+      expect(between).toHaveBeenCalledTimes(1);
+      const [row] = await h.em().execute<Array<{ v: unknown }>>(`select variant_attribute_values as v from product_variants where id = ?`, [variant]);
+      expect(row!.v).toEqual({ [COLOUR]: 'red' });
+    } finally {
+      between.mockRestore();
+    }
   });
 
   it('drops nobody\'s definitions however often it refuses', async () => {

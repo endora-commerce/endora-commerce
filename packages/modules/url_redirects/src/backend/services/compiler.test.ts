@@ -424,6 +424,12 @@ describe('compileChannel — dropped rules and flags (213 T033)', () => {
     expect(publicIds(result)).toEqual([]);
   });
 
+  it('drops a rule whose source lies in a protected storefront area (#3689)', async () => {
+    const result = await compile([rule('cart', '/cart/old', '/y'), rule('old', '/old', '/y')]);
+    expect(codesOf(result, 'cart')).toEqual(['source_protected']);
+    expect(publicIds(result)).toEqual(['old']);
+  });
+
   it('drops every rule of an inactive channel', async () => {
     const result = await compile([rule('one', '/x', '/y'), entityRule('two', '/old', 'product', 'p-restricted')], {
       channel: channel(A, { active: false }),

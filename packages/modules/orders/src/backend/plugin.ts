@@ -56,6 +56,7 @@ import type {
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
+  WithdrawalFunctionReadPort,
   LinePricePort,
   LinePricesPort,
   OrderStatusRegistry,
@@ -73,11 +74,12 @@ import type {
 } from '@endora-commerce/contracts';
 import { createBusinessIdGenerator } from './services/business-id-generator.js';
 import { registerOrderRoutes } from './routes.js';
+import { OrderRefundMarkService, type OrderRefundMarkFacts } from './services/order-refund-mark-service.js';
 import type { PurchaseConversionService } from './services/purchase-conversion-service.js';
 import type { OrderConfirmationRenderers } from './email-templates/order-confirmation.js';
 // Feature 035 — shipping-method adapter framework + shipment lifecycle.
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
-import type { OrdersTranslate } from './orders-prose.js';
+import type { OrdersTranslate, OrdersTranslatePlural } from './orders-prose.js';
 
 /**
  * Composition root for the commerce surface — carts + orders + invoice
@@ -248,6 +250,8 @@ export interface OrdersModuleOptions {
   invoicePdf: () => InvoicePdfPort | null;
   /** `invoices`' transfer details for the confirmation e-mail; `null` while that module is off. */
   orderTransferDetails: () => OrderTransferDetailsPort | null;
+  /** `returns`' withdrawal form, for the confirmation e-mail; `null` while that module is off. */
+  withdrawalFunction: () => WithdrawalFunctionReadPort | null;
   /**
    * `quote_requests`' row read model, for the one question placement has of it:
    * may this order name the request its basket was seeded from
@@ -383,6 +387,8 @@ export interface OrdersModuleOptions {
    * instance.
    */
   transitionEffects: OrderTransitionEffectService;
+  /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
+  refundMarkFacts: OrderRefundMarkFacts;
   /** The module's logger; the transition engine warns through it. */
   log?: PlatformLogger;
   /**
@@ -396,6 +402,10 @@ export interface OrdersModuleOptions {
    * built-in English or Polish.
    */
   translateCore?: OrdersTranslate;
+  /** This module's bundle by count, for the sentence under the first lines of a long order (issue #3670). */
+  translatePlural?: OrdersTranslatePlural;
+  /** The order's page in the shop it was placed in, `null` when its address is not known (issue #3670). */
+  orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>;
   /** `price_lists`' display mode, by which the order e-mail shows net or gross rows (issue #904). Absent, net. */
   displayModes?: ProductDisplayModePort;
   /**
@@ -554,6 +564,8 @@ export function commerceModule(options: OrdersModuleOptions) {
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),
         ...(options.translateCore ? { translateCore: options.translateCore } : {}),
+        ...(options.translatePlural ? { translatePlural: options.translatePlural } : {}),
+        ...(options.orderPageUrl ? { orderPageUrl: options.orderPageUrl } : {}),
         ...(options.displayModes ? { displayModes: options.displayModes } : {}),
         neighbours: {
           organizationDetails: options.organizationDetails,
@@ -569,6 +581,7 @@ export function commerceModule(options: OrdersModuleOptions) {
           cartPlacementApply: options.cartPlacementApply,
           cartRead: options.cartRead,
           orderTransferDetails: options.orderTransferDetails,
+          withdrawalFunction: options.withdrawalFunction,
           quoteRequestRead: options.quoteRequestRead,
           customFieldCarry: options.customFieldCarry,
           paymentPlacementApply: options.paymentPlacementApply,
@@ -691,6 +704,12 @@ export function commerceModule(options: OrdersModuleOptions) {
     if (options.exposeOrderCommentService) options.exposeOrderCommentService(orderCommentService);
 
     await registerOrderRoutes(app, {
+      orderRefundMarkService: new OrderRefundMarkService({
+        emFactory: options.emFactory,
+        commandBus: options.commandBus,
+        events: options.eventBus as OrderEventBus,
+        facts: options.refundMarkFacts,
+      }),
       orderService,
       orderStatusGraphService,
       orderTransitionService,

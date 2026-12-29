@@ -33,6 +33,7 @@ export class OrganizationRole {
     | 'id'
     | 'name'
     | 'nameNormalized'
+    | 'nameCollisionKept'
     | 'description'
     | 'permissions'
     | 'memberDefaultsOffered'
@@ -54,9 +55,22 @@ export class OrganizationRole {
   @Property({ type: 'string', length: 80, nullable: true })
   name: string | null = null;
 
-  /** `lower(btrim(name))`, written by the Command for the uniqueness rule (FR-004). */
-  @Property({ type: 'string', length: 80, nullable: true })
+  /**
+   * The canonical form of `name` (`canonicalRoleName`, issue #2733), written by
+   * the Command for the uniqueness rule (FR-004). `text`, because NFKC can make
+   * a name longer than the 80 characters `name` allows.
+   */
+  @Property({ type: 'text', nullable: true })
   nameNormalized: string | null = null;
+
+  /**
+   * Issue #2733 — `true` on a role the upgrade found colliding, in the canonical
+   * form, with an older role of the Organization (or a merge copied in beside
+   * one). The partial unique index skips it, so both roles are kept; the
+   * Commands keep it while the name stays and clear it on a rename.
+   */
+  @Property({ type: 'boolean' })
+  nameCollisionKept: boolean = false;
 
   @Property({ type: 'string', length: 500, nullable: true })
   description: string | null = null;

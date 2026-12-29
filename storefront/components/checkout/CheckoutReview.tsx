@@ -20,6 +20,7 @@ import { useCheckoutSubmitGuard } from './CheckoutForm';
 import { useCheckoutCoupon } from './CouponField';
 import { PlaceOrderButton } from './PlaceOrderButton';
 import { PAYMENT_OPTIONS_CHANGED } from './PaymentMethods';
+import { QuotePayerNotice } from './QuotePayerNotice';
 import { QuoteValidityNotice } from './QuoteValidityNotice';
 import { TableScroll } from '../TableScroll';
 
@@ -35,6 +36,15 @@ export type CheckoutPreview =
   | { kind: 'currency-mismatch'; detail: CheckoutCurrencyMismatch | null }
   | { kind: 'product-refusal'; code: 'CART_PRODUCT_UNPRICED' | 'PRODUCT_NOT_FOUND' }
   | { kind: 'idle' | 'checking' | 'unavailable' };
+
+/** Issue #3654 — the last order was refused, because it costs more than this review showed. */
+export interface RefusedTotal {
+  /** The sentence with what the order cost then, and the one without a figure. */
+  text: string;
+  bare: string;
+  /** What the order cost then; `null` when the address did not hold an amount and a currency. */
+  now: { amount: number; currency: string } | null;
+}
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
@@ -88,7 +98,7 @@ const absDecimal = (value: string): string => value.replace(/^-/, '');
 export function CheckoutReview({
   action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
   quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, side = 'net',
-  initialPaymentNotice = null,
+  initialPaymentNotice = null, refusedTotal = null,
 }: {
   action: CheckoutPreviewAction;
   initial: InitialCheckoutPreview;
@@ -106,6 +116,7 @@ export function CheckoutReview({
   /** The side the shop shows this buyer prices on: gross where it shows them gross only. */
   side?: 'net' | 'gross';
   initialPaymentNotice?: string | null;
+  refusedTotal?: RefusedTotal | null;
 }): ReactNode {
   const t = useTranslator(locale);
   const anchor = useRef<HTMLDivElement>(null);
@@ -178,6 +189,10 @@ export function CheckoutReview({
   const totals = result.kind === 'ready' ? result.totals : null;
   const lines = totals ? totals.belowMinimumLines ?? [] : cartMinimums(cart);
   const quote = totals?.quoteCommitmentRefusal ?? null;
+  // Issue #3309 — the payer the quote names: refused, or not the one this page shows any more.
+  const namedPayer = totals?.quotePayer ?? null;
+  const quotePayer = namedPayer === null ? null
+    : namedPayer.refusal ?? ((namedPayer.payerOrganizationId ?? '') === selection.payerOrganizationId ? null : 'mismatch');
   const isPayer = Boolean(selection.payerOrganizationId);
   const estimate = !isPayer && !selection.billingAddressId;
   const usesBuyerCredit = !isPayer && buyerCreditMethodIds.includes(selection.paymentMethodId);
@@ -205,9 +220,20 @@ export function CheckoutReview({
     : result.kind === 'product-refusal' ? t(commerceApiErrorKey(result.code) ?? unavailableKey)
     : result.kind === 'unavailable' ? t(unavailableKey)
     : creditRefusal || (deliveryMethodCount === 0 ? t('commerce.checkout.currencyNoDelivery') : null);
+  // The refusal is about the choices the page opened with. Its figure is told only while the summary
+  // shows the same total, or can show none.
+  const refused = refusedTotal !== null && sameSelection(selection, initial.selection) ? refusedTotal : null;
+  const refusedNow = refused?.now ?? null;
+  const tellsRefused = refusedNow !== null && (totals
+    ? totals.currency === refusedNow.currency && compareDecimals(totals.total, refusedNow.amount) === 0
+    : result.kind === 'unavailable');
+  const told = checking ? null
+    : totals ? { amount: totals.total, currency: totals.currency }
+      : tellsRefused ? refusedNow : null;
   const block = placeOrderBlock({
     canTransact, deliveryMethodCount, paymentMethodCount: selection.paymentMethodId ? 1 : 0,
     belowMinimum: !canPlaceOrder({ belowMinimumLines: lines }), quoteEnded: quote !== null,
+    quotePayerRefused: quotePayer !== null,
   });
   // A preview that could not be read stops nobody, a named payer included: placement checks the amounts.
   const previewBlocksPlacement = checking || result.kind === 'currency-mismatch' || result.kind === 'product-refusal' ||
@@ -215,7 +241,7 @@ export function CheckoutReview({
   const blocked = block ?? (previewBlocksPlacement ? 'preview' : null);
   useCheckoutSubmitGuard((data) => blocked === null && sameSelection(selection, readSelection(data)));
   const blockedBy = block === 'below-minimum' ? 'checkout-below-minimum'
-    : block === 'quote-ended' ? 'checkout-quote-ended' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
+    : block === 'quote-ended' ? 'checkout-quote-ended' : block === 'quote-payer' ? 'checkout-quote-payer' : blocked === 'preview' && notice ? 'checkout-preview-status' : undefined;
 
   // Keep the non-orderable, no-method review as a cart snapshot, never as a
   // fallback for a refused preview or a mixture of stored currencies.
@@ -258,6 +284,7 @@ export function CheckoutReview({
       {initialPaymentNotice && selection.payerOrganizationId === initial.selection.payerOrganizationId
         ? <p role="alert" className="b2b-auth__hint">{initialPaymentNotice}</p> : null}
       <QuoteValidityNotice id="checkout-quote-ended" refusal={quote} locale={locale} quoteRequestsPresent={quoteRequestsPresent} t={t} />
+      <QuotePayerNotice id="checkout-quote-payer" refusal={quote === null ? quotePayer : null} locale={locale} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
       {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (
@@ -323,6 +350,17 @@ export function CheckoutReview({
           <h3>{t('checkout.payer.totalsTitle')}</h3>
           <p className="b2b-auth__hint">{notice}</p>
         </section>
+      ) : null}
+
+      {/* Issue #3654 — the total the buyer is looking at: placement refuses an order that costs more. */}
+      {told ? (
+        <>
+          <input type="hidden" name="expectedTotal" value={String(told.amount)} />
+          <input type="hidden" name="expectedTotalCurrency" value={told.currency} />
+        </>
+      ) : null}
+      {refused ? (
+        <p role="alert" className="b2b-auth__error">{tellsRefused ? refused.text : refused.bare}</p>
       ) : null}
 
       <div className="b2b-auth__actions items-center justify-between">

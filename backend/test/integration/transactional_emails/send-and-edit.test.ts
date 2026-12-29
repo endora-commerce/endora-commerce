@@ -4,6 +4,8 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { AdminUser } from '../../helpers/package-entities.js';
+import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { resetEmailContents } from '../../helpers/shared-rows.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { TransactionalEmailService } from '../../../../packages/modules/transactional_emails/src/backend/services/transactional-email.service.js';
@@ -54,6 +56,30 @@ describe('transactional emails — edit + send (US1)', () => {
     expect(res.statusCode).toBe(200);
     const items = (res.json() as { data: { items: Array<{ code: string }> } }).data.items;
     expect(items.some((i) => i.code === 'order_confirmation')).toBe(true);
+  });
+
+  it('opens in the operator’s language, and a named language still wins (#3241)', async () => {
+    type Detail = { scope: { language: string }; effective: { subject: string } };
+    const readsIn = async (value: 'pl' | null): Promise<void> => {
+      const em = h.em();
+      (await em.findOneOrFail(AdminUser, { id: TEST_ADMIN_ID })).preferredLanguage = value;
+      await em.flush();
+    };
+    const open = async (query = ''): Promise<Detail> => {
+      const res = await h.app.inject({ method: 'GET', url: `${BASE}/order_confirmation${query}`, cookies: ADMIN_COOKIE });
+      expect(res.statusCode).toBe(200);
+      return (res.json() as { data: Detail }).data;
+    };
+    expect((await open()).scope.language).toBe('en-US');
+    await readsIn('pl');
+    try {
+      const polish = await open();
+      expect(polish.scope.language).toBe('pl-PL');
+      expect(polish.effective.subject).toBe((await open('?language=pl-PL')).effective.subject);
+      expect((await open('?language=en-US')).scope.language).toBe('en-US');
+    } finally {
+      await readsIn(null);
+    }
   });
 
   it('returns the module default before any customization', async () => {

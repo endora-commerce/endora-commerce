@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/** The product page's head: read anonymously, and as the buyer only on a channel closed to anonymous visitors. */
+/** The product page's head: whom it is read as, and the one address it names whatever the query. */
 
 const ctx: { locale: string; viewerSession?: string } = { locale: 'pl-PL' };
 vi.mock('../../lib/server-context', () => ({
@@ -53,5 +53,16 @@ describe('the product head', () => {
     expect(readers).toEqual(['a']);
     delete ctx.viewerSession;
     expect(await title()).toBe('Nie znaleziono produktu');
+  });
+
+  // `specs/215-product-reviews/` FR-035: every page of reviews is the product's page.
+  it.each(['1', '2', '3', 'x'])('names the product’s own address as canonical at ?reviewsPage=%s', async (reviewsPage) => {
+    closed = false;
+    const { alternates, robots } = await generateMetadata({
+      params: Promise.resolve({ slug: 'wiertarka' }),
+      searchParams: Promise.resolve({ reviewsPage }),
+    } as never);
+    expect(alternates?.canonical).toBe('/pl/p/wiertarka');
+    expect(robots).toBeUndefined();
   });
 });

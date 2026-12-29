@@ -677,10 +677,10 @@ export type RfqComparisonAgainstLastSeen = z.infer<typeof rfqComparisonAgainstLa
 // ---------------------------------------------------------------------------
 
 /**
- * Where a payer candidate comes from (contracts/payer-candidates.md §2): a
- * usable `related_payers` link of the branch, the root of the branch's tree,
- * or the branch itself. An Organization between the branch and the root is
- * never a candidate.
+ * Where a payer candidate comes from: a usable `related_payers` link of the
+ * branch, or the branch itself. `root` — the head office of the branch without
+ * a link — is no longer produced (issue #3309): a head office pays for a branch
+ * only through a payer link, and is then `linked`. The value stays readable.
  */
 export const quoteRequestPayerKindSchema = z.enum(['linked', 'root', 'self']);
 export type QuoteRequestPayerKind = z.infer<typeof quoteRequestPayerKindSchema>;
@@ -953,6 +953,19 @@ export const quoteRequestAmountSchema = z.object({
 });
 export type QuoteRequestAmount = z.infer<typeof quoteRequestAmountSchema>;
 
+/**
+ * Who made a quote request — the admin list's *Origin* column and its `source` filter. `admin`:
+ * an operator created it on the Admin UI's create screen (it starts as `Created from admin`).
+ * `customer`: it was raised through the buyer's path and submitted (`submittedAt` is set by that
+ * path only) — the customer's own request, *Submit again*, a basket, a shopping list converted to
+ * a quote, and also an operator's *Clone to quote* on an order and an operator's quick-order
+ * build, which take the buyer's path and so read `customer` today. Not the create body's `origin`, which names the record a quote was opened
+ * from (`OriginReference`).
+ */
+export const QUOTE_REQUEST_SOURCES = ['admin', 'customer'] as const;
+export const quoteRequestSourceSchema = z.enum(QUOTE_REQUEST_SOURCES);
+export type QuoteRequestSource = z.infer<typeof quoteRequestSourceSchema>;
+
 export const quoteRequestSummarySchema = z.object({
   id: uuidSchema,
   businessId: z.string(),
@@ -1010,6 +1023,11 @@ export const quoteRequestSummarySchema = z.object({
   payerOrganizationId: uuidSchema.nullable().optional(),
   payerName: z.string().nullable().optional(),
   contactDisplayName: z.string().nullable().optional(),
+  /**
+   * Who made the quote ({@link quoteRequestSourceSchema}), which outlives the status
+   * `Created from admin`. **Admin list only.**
+   */
+  source: quoteRequestSourceSchema.optional(),
 });
 export type QuoteRequestSummary = z.infer<typeof quoteRequestSummarySchema>;
 
@@ -1080,6 +1098,8 @@ export const adminQuoteRequestListQuerySchema = z.object({
   payerOrganizationId: uuidSchema.optional(),
   customerAccountId: uuidSchema.optional(),
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+  /** Only the quotes an operator created (`admin`), or only those raised the buyer's way (`customer`); absent = both. */
+  source: quoteRequestSourceSchema.optional(),
   sort: z.enum(ADMIN_QUOTE_REQUEST_LIST_SORTS).default('updatedAt:desc'),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(ADMIN_QUOTE_REQUEST_LIST_PAGE_SIZE_MAX).default(25),
@@ -1224,8 +1244,7 @@ export const adminCreateQuoteRequestSchema = z
     /**
      * `specs/199-quote-request-parties/` (FR-001) — the payer, one of the
      * branch's current payer candidates. Absent: the preset (the one linked
-     * payer, else the root, else the branch); with several payer links there is
-     * none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
+     * payer, else the branch); with several payer links there is none, and the route refuses `422 RFQ_PAYER_REQUIRED`.
      */
     payerOrganizationId: uuidSchema.optional(),
     headerNote: z.string().max(2000).optional(),
@@ -1408,7 +1427,7 @@ const partyOrganizationRefSchema = z.object({
 
 /**
  * The answer of the party-candidates route. Candidates are in the rule's order
- * (linked payers, the root, the branch); `preset` is `null` with several links.
+ * (linked payers, then the branch); `preset` is `null` with several links.
  * `contacts` are every member account of the branch and of the root, deleted
  * ones and ones that left excluded. Organizations outside the operator's scope
  * are included, with these fields only (PQ-3).

@@ -153,8 +153,9 @@ is stalled.
 3. **Given** a range, **then** an *After stalling* figure shows, of the opportunities that stalled in the
    range, how many were later won, lost, closed, moved on, or are still stalled, with the value at the
    moment they stalled.
-4. **Given** any of these figures, **then** it can be broken down by representative, status, source and
-   organization.
+4. **Given** *Stalled now* or *After stalling*, **then** it can be broken down by status, sales rep, source
+   and organization; *Stalls over time* splits crossed from silent over time and has no breakdown
+   (ruled at the design review of 2026-12-28, matching `contracts/admin-ui.md` §3).
 5. **Given** the existing *Time in status* figure, **then** it also shows each status's current threshold
    and how many of the measured stays exceeded it, labelled as measured against today's threshold.
 6. **Given** a chart, **then** a table carries the same numbers for screen readers.

@@ -371,6 +371,16 @@ export default async function QuoteRequestDetailPage({
             </table>
           </TableScroll>
         </FoldingTable>
+        {/* Issue #3309 — the order's own VAT once it is one; until then that of the payer the quote shows, else the buyer's. */}
+        {vatRows.length > 0 && rfq.status !== 'Completed' ? (
+          <p className="mt-2 text-[13px] text-muted">
+            {t(
+              rfq.parties?.payer && rfq.parties.payer.organizationId !== rfq.parties.branch.organizationId
+                ? 'account.quoteRequest.totals.vatOfPayer'
+                : 'account.quoteRequest.totals.vatMayChange',
+            )}
+          </p>
+        ) : null}
       </div>
 
       {/*

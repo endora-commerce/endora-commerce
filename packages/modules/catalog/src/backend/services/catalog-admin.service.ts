@@ -176,7 +176,7 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
 import {
-  assertVariantValues,
+  checkedVariantValues,
   assertVariantValuesFree,
   namesUnknownKeyOrOption,
   variantAxesBySet,
@@ -250,7 +250,8 @@ import {
   type AttributeOptionCommandTarget,
   type AttributeOptionResult,
 } from '../commands/attribute-commands.js';
-import { requireLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import { assetNotFound, requireLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import { downloadProblem, refuseFieldsWrittenElsewhere } from './product-request-fields.js';
 import {
   attributeSetExists,
   findSkuHolder,
@@ -573,6 +574,7 @@ export class CatalogAdminService {
     _auditCtx?: AdminAuditContext,
     caller?: CallerOptions,
   ): Promise<Product> {
+    refuseFieldsWrittenElsewhere(req);
     refusePriceFields(req.attributeValues as Record<string, unknown> | undefined, 'attributeValues.');
     // Feature 172 (FR-014) — refused before the Command opens a transaction;
     // the set guard inside it refuses the same keys again for every other path.
@@ -653,6 +655,15 @@ export class CatalogAdminService {
           // Feature 155 (FR-001, FR-003) — the order rules, when the request names them.
           ...(req.minOrderQuantity !== undefined ? { minOrderQuantity: req.minOrderQuantity } : {}),
           ...(req.returnable !== undefined ? { returnable: req.returnable } : {}),
+          // Feature 010 — the stock flags, as the update writes them (issue #3600).
+          ...(req.manageStock !== undefined ? { manageStock: req.manageStock } : {}),
+          ...(req.backorderEnabled !== undefined ? { backorderEnabled: req.backorderEnabled } : {}),
+          ...(req.lowStockThreshold !== undefined ? { lowStockThreshold: req.lowStockThreshold } : {}),
+          ...(req.lowStockThresholdMode !== undefined ? { lowStockThresholdMode: req.lowStockThresholdMode } : {}),
+          ...(req.fulfilmentStrategy !== undefined ? { fulfilmentStrategy: req.fulfilmentStrategy } : {}),
+          ...(req.fulfilmentStrategyWarehouseOrder !== undefined
+            ? { fulfilmentStrategyWarehouseOrder: req.fulfilmentStrategyWarehouseOrder }
+            : {}),
         });
         // Feature 002 (T023): the keys in `attributeValues` MUST belong to
         // the Product's AttributeSet. The entity defaults `attributeSetId`
@@ -916,6 +927,7 @@ export class CatalogAdminService {
     /** The attribute codes whose value this write set, changed or removed (WP-P7b). */
     changedAttributeKeys: string[];
   }> {
+    refuseFieldsWrittenElsewhere(req);
     refusePriceFields(req.attributeValues as Record<string, unknown> | undefined, 'attributeValues.');
     if (!isUuidShape(id)) {
       throw new HttpError(404, ERROR_CODES.PRODUCT_NOT_FOUND, 'Product not found.');
@@ -927,6 +939,15 @@ export class CatalogAdminService {
     // Spec 202 (FR-033) — the bulk edit's per-write visibility check, first: a hidden product
     // answers as a missing one, before any other refusal could tell them apart.
     if (gate?.beforeWrite) await gate.beforeWrite(em);
+    // Issue #3600 — the stored type may be sent again (the SKU upsert always sends it); no other.
+    if (req.type !== undefined && req.type !== product.type) {
+      throw new HttpError(
+        409,
+        ERROR_CODES.FIELD_IMMUTABLE,
+        `The type of a product cannot be changed: it is "${product.type}".`,
+        { field: 'type' },
+      );
+    }
     // Feature 155 (FR-001, D5) — refused before anything on the row changes.
     assertOrderMinimumAllowed(product.type, req.minOrderQuantity);
     // Feature 174 (C2/C3 code review 1) — the existence rules the scoped save holds for the same
@@ -945,6 +966,14 @@ export class CatalogAdminService {
       if (missing.length > 0) {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `unknown_category_ids: ${missing.join(', ')}`);
       }
+    }
+    // Issue #3600 — the scoped save's check of the download, only when the request names it.
+    const download = await downloadProblem(this.assets, product, req);
+    if (download?.kind === 'file') throw assetNotFound(download.assetId);
+    if (download) {
+      throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, download.message, {
+        field: req.downloadUrl === undefined ? 'downloadAssetId' : 'downloadUrl',
+      });
     }
     // Feature 174 (R7, contract §6) — a product-row write is Save-overwritable: it moves the
     // editor's version, and a `version` the caller sends is compared first (stale → 409).
@@ -991,8 +1020,9 @@ export class CatalogAdminService {
     // Issue #241 — a field is changed only when its value moves: a write that
     // restates what is stored records no audit entry and announces nothing.
     if (req.name && req.name !== product.name) { product.name = req.name; changedFields.push('name'); }
-    if (req.description && req.description !== product.description) {
-      product.description = req.description;
+    // Issue #3601 — `null` and an empty text both clear the description, stored as `null`.
+    if (req.description !== undefined && (req.description || null) !== (product.description || null)) {
+      product.description = req.description || null;
       changedFields.push('description');
     }
     if (req.stockMode !== undefined && req.stockMode !== (product.stockMode ?? null)) {
@@ -1140,6 +1170,15 @@ export class CatalogAdminService {
       product.returnable = req.returnable;
       changedFields.push('returnable');
     }
+    // Feature 002 (T047) — the download, checked above on the row this write leaves (issue #3600).
+    if (req.downloadAssetId !== undefined && req.downloadAssetId !== (product.downloadAssetId ?? null)) {
+      product.downloadAssetId = req.downloadAssetId;
+      changedFields.push('downloadAssetId');
+    }
+    if (req.downloadUrl !== undefined && req.downloadUrl !== (product.downloadUrl ?? null)) {
+      product.downloadUrl = req.downloadUrl;
+      changedFields.push('downloadUrl');
+    }
     // Feature 163 (FR-023) — the global publication window, written as a pair:
     // an omitted bound keeps its stored value, and the pair that results must
     // start before it ends. It never touches a channel's window (FR-013).
@@ -1206,6 +1245,8 @@ export class CatalogAdminService {
       // Feature 155 (FR-005) — always present, whether or not this write touched it.
       minOrderQuantity: product.minOrderQuantity ?? null,
       returnable: product.returnable,
+      downloadAssetId: product.downloadAssetId ?? null,
+      downloadUrl: product.downloadUrl ?? null,
       // Feature 163 (FR-023) — the global publication window.
       publishFrom: product.publishFrom?.toISOString() ?? null,
       publishUntil: product.publishUntil?.toISOString() ?? null,
@@ -2919,18 +2960,19 @@ export class CatalogAdminService {
         `SKU "${req.sku}" already taken by an existing Product.`,
       );
     }
+    const axes = await this.#axesFor(parent, null, req.variantAttributeValues);
     const variantId = randomUUID();
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.create',
       objectType: 'product_variant',
       objectId: variantId,
       run: async ({ em: cem }) => {
-        await this.#checkVariantValues(cem, parent, null, req.variantAttributeValues, sameValues);
+        const variantAttributeValues = await this.#checkVariantValues(cem, axes, parentProductId, null, req.variantAttributeValues, sameValues);
         const v = cem.create(ProductVariant, {
           id: variantId,
           parentProductId,
           sku: req.sku,
-          variantAttributeValues: req.variantAttributeValues,
+          variantAttributeValues,
           ...(req.stockLevel !== undefined ? { stockLevel: req.stockLevel } : {}),
         });
         try {
@@ -2959,6 +3001,7 @@ export class CatalogAdminService {
     sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     let changed = false;
+    const axes = req.variantAttributeValues === undefined ? [] : await this.#axesForStored(parentProductId, variantId, req.variantAttributeValues);
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -2982,9 +3025,7 @@ export class CatalogAdminService {
         const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
         const before = state();
         if (req.variantAttributeValues !== undefined) {
-          const parent = await em.findOneOrFail(Product, { id: parentProductId });
-          await this.#checkVariantValues(em, parent, v, req.variantAttributeValues, sameValues);
-          v.variantAttributeValues = req.variantAttributeValues;
+          v.variantAttributeValues = await this.#checkVariantValues(em, axes, parentProductId, v, req.variantAttributeValues, sameValues);
         }
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
@@ -2998,29 +3039,50 @@ export class CatalogAdminService {
     }, caller);
   }
 
-  /** Issue #3579 — refuses values the variant may not have, inside the write's transaction. */
+  /**
+   * Issue #3579 — the variant axes to check values against. The definitions are cached: when they
+   * would refuse a key or an option that another process made a moment ago, they are read afresh.
+   * Asked before the write's transaction, so that the read does not wait for a second connection
+   * while the transaction holds one.
+   */
+  async #axesFor(parent: Product, stored: ProductVariant | null, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    // Also asked when what is stored is sent back: another write can change it before this one's transaction.
+    if (Object.keys(values).length === 0) return [];
+    const axes = await this.#variantAxes(this.emFactory(), parent);
+    try {
+      checkedVariantValues(axes, values, stored?.variantAttributeValues);
+    } catch (refusal) {
+      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
+      return this.#requireAttributeRead().withStoredDefinitions(axes);
+    }
+    return axes;
+  }
+
+  /** {@link #axesFor} a stored variant; none for one that does not exist, which the write answers. */
+  async #axesForStored(parentProductId: string, variantId: string, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) return [];
+    const em = this.emFactory();
+    const stored = await em.findOne(ProductVariant, { id: variantId, parentProductId });
+    return stored ? this.#axesFor(await em.findOneOrFail(Product, { id: parentProductId }), stored, values) : [];
+  }
+
+  /** Issue #3579 — the values to store; refuses those the variant may not have, inside the write's transaction. */
   async #checkVariantValues(
     em: EntityManager,
-    parent: Product,
+    axes: readonly CatalogAttributeView[],
+    parentProductId: string,
     stored: ProductVariant | null,
-    values: Record<string, unknown>,
+    sent: Record<string, unknown>,
     sameValues: SameVariantValues,
-  ): Promise<void> {
-    if (sameValue(stored?.variantAttributeValues ?? {}, values)) return;
-    let axes = await this.#variantAxes(em, parent);
-    try {
-      assertVariantValues(axes, values, stored?.variantAttributeValues);
-    } catch (refusal) {
-      // The definitions are cached: an option made a moment ago in another process may be missing here.
-      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
-      axes = await this.#requireAttributeRead().withStoredDefinitions(axes);
-      assertVariantValues(axes, values, stored?.variantAttributeValues);
-    }
-    if (sameValues === 'accept') return;
+  ): Promise<Record<string, unknown>> {
+    if (sameValue(stored?.variantAttributeValues ?? {}, sent)) return sent;
+    const values = checkedVariantValues(axes, sent, stored?.variantAttributeValues);
+    if (sameValues === 'accept') return values;
     // Two writes with the same values wait for each other here, and the second sees the first.
-    await em.execute(`select 1 from products where id = ? for no key update`, [parent.id]);
-    const others = await em.find(ProductVariant, { parentProductId: parent.id, ...(stored ? { id: { $ne: stored.id } } : {}) });
+    await em.execute(`select 1 from products where id = ? for no key update`, [parentProductId]);
+    const others = await em.find(ProductVariant, { parentProductId, ...(stored ? { id: { $ne: stored.id } } : {}) });
     assertVariantValuesFree(axes, values, others);
+    return values;
   }
 
   async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {

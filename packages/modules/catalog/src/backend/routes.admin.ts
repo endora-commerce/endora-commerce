@@ -83,6 +83,7 @@ import type { ProductScopesService } from './services/product-scopes.service.js'
 import type { ScopeOverviewService } from './services/scope-overview.service.js';
 import type { AttributeScopePreviewService } from './services/attribute-scope-preview.js';
 import type { UrlKeyService } from './services/url-key.service.js';
+import { noteSentBody, refuseNotedFieldsWrittenElsewhere } from './services/product-request-fields.js';
 import { registerCatalogUrlKeyAdminRoutes } from './routes.admin.url-keys.js';
 import {
   patchProductScopesRequestSchema,
@@ -327,12 +328,13 @@ export async function registerCatalogAdminRoutes(
   app.post(
     '/api/v1/admin/catalog/products',
     {
-      preValidation: notePriceFields(PRICE_FIELDS_REFUSED_ON_PRODUCTS),
+      preValidation: [notePriceFields(PRICE_FIELDS_REFUSED_ON_PRODUCTS), noteSentBody],
       preHandler: requireAdmin('catalog:write'),
       schema: { body: createProductRequestSchema },
     },
     async (request, reply) => {
       refuseNotedPriceFields(request, 'product');
+      refuseNotedFieldsWrittenElsewhere(request);
       // `specs/193-admin-form-extensions/` FR-013, FR-127 — `extensions` is the slot fields'
       // values, handed to `product.create`'s hooks unchanged.
       const { extensions, ...body } = createProductRequestSchema.parse(request.body);
@@ -361,12 +363,13 @@ export async function registerCatalogAdminRoutes(
   app.patch<{ Params: { id: string } }>(
     '/api/v1/admin/catalog/products/:id',
     {
-      preValidation: notePriceFields(PRICE_FIELDS_REFUSED_ON_PRODUCTS),
+      preValidation: [notePriceFields(PRICE_FIELDS_REFUSED_ON_PRODUCTS), noteSentBody],
       preHandler: requireAdmin('catalog:write'),
       schema: { body: updateProductRequestSchema },
     },
     async (request) => {
       refuseNotedPriceFields(request, 'product');
+      refuseNotedFieldsWrittenElsewhere(request);
       // `specs/193-admin-form-extensions/` FR-127 — parsed first: a malformed list is refused
       // before anything is written. The answer carries the named modules' values, as the
       // detail read does, so a slot save shows what it saved.

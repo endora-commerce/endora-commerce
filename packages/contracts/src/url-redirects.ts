@@ -173,6 +173,8 @@ export const urlRedirectHealthSchema = z.enum([
   'channel_inactive',
   'dropped_loop',
   'unsafe_target',
+  /** The source lies in an area no rule may answer in, protected after the rule was saved. */
+  'source_protected',
   'disabled',
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */

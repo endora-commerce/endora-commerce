@@ -34,6 +34,32 @@ based on another one:
 must expect values it does not know yet: `QuoteRequestStatus` is marked extensible, and an
 unknown value is to be treated as closed, neither open nor orderable.
 
+## The admin list: status and origin {#admin-list-status-origin}
+
+The admin list shows one status per quote, and who made the quote in an **Origin** column of its
+own. `Created from admin` says who made a quote rather than where it stands, so the list names an
+open quote by its state instead:
+
+- **Not shared** — an operator's quote the customer cannot see yet;
+- **Awaiting customer** — the customer has the next move: a shared operator's quote, or a request
+  the operator answered with a revision the customer has not accepted yet;
+- **Pending** — a customer's request waiting for the operator's answer.
+
+A closed quote shows its status. The quote's own screen keeps showing the stored status, and the
+list's status filter still offers the stored statuses, *Created from admin* included.
+
+**Origin** is *Admin* for a quote an operator created on the *Create quote request* screen, and
+*Customer* for one raised the buyer's way: the customer's own request, *Submit again*, a basket and
+a shopping list converted to a quote. **An operator's *Clone to quote* on an order and an operator's
+quick-order build read *Customer* today too**: both take the buyer's path, which records the customer
+as the quote's creator. It does not change
+as the quote moves on, so an approved or expired operator's quote is still *Admin*. The origin
+filter beside the status filter narrows the list to either; on the API it is `source=admin` or
+`source=customer`, and each row answers `source`. The **Sharing** filter is under *More filters*.
+
+Saved views store the origin filter and the column. A view saved before the column existed keeps
+the columns it was saved with; add the column to it from the column picker and save it again.
+
 ## Public surface
 
 Customer endpoints require a customer session, and the three that create a
@@ -60,7 +86,7 @@ answered an error makes one quote request, not two.
 | `POST /api/v1/quote-requests/:id/reject-revision` | customer | Reject the latest revision with optional reason. |
 | `POST /api/v1/quote-requests/:id/resubmit` | customer | Clone an old Quote Request into a new Pending one at the customer's current prices. Needs `quote_requests.create`. |
 | `POST /api/v1/quote-requests/:id/convert-to-order` | customer | Seed the customer's cart from an Approved RFQ at the agreed unit prices and return the checkout URL. Needs `carts.create`. |
-| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
+| `GET /api/v1/admin/quote-requests` | admin | One page of the list, scoped by sales-rep assignment. The server applies `assignmentScope`, `organizationId`, `status`, `q` (business id, organization or customer name, or a whole id), `sharing` (`unshared` or `shared`; absent = both), `source` (`admin` or `customer`; absent = both — see *The admin list: status and origin*), `sort` (`updatedAt` or `total`, `asc` / `desc`) and the page (`page`, `pageSize` up to 200, default 25); `pagination` carries `page`, `pageSize` and `total`. |
 | `GET /api/v1/admin/quote-requests/:id` | admin | Detail with full actor identity in the event log, and per line the reference price and the customer's proposal — see *Reference price*. |
 | `GET /api/v1/admin/quote-requests/:id/history` | admin | The request's history as readable entries — see *History*. |
 | `GET /api/v1/admin/quote-requests/:id/line-catalog` | admin | The identification data of the quote's lines (product code, thumbnail, attribute cells, kind) — see *Line catalogue*. |
@@ -114,7 +140,7 @@ shared.
 The Admin UI marks an unshared quote with the **Not shared** badge on its
 screen and in the list, and its screen says under the header that only your
 team can see it and the customer is not notified until it is shared. The list's
-**Sharing** filter (`sharing=unshared` or `shared` on the API) narrows it to
+**Sharing** filter, under *More filters* (`sharing=unshared` or `shared` on the API), narrows it to
 unshared or shared quotes.
 
 ### While a quote is unshared {#while-a-quote-is-unshared}
@@ -417,12 +443,11 @@ shared with the customer.
 - the **payer** — the Organization that pays (`payerOrganizationId`).
 
 **Payer candidates and the preset.** The payer is one of the branch's candidates, in this order:
-its payer links from `related_payers` that are usable on the quote's channel now, the head office
-(when the branch is not the root itself), and the branch. One usable link presets the payer to
-it; several links leave the payer empty for the operator to pick (an operator's create then has to
-name one, `422 RFQ_PAYER_REQUIRED`); no link presets the head office (the branch, for a root).
-Organizations between the branch and the root are never candidates. With `related_payers` off,
-there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
+its payer links from `related_payers` that are usable on the quote's channel now, and the branch.
+One usable link presets the payer to it; several links leave the payer empty for the operator to
+pick (an operator's create then has to name one, `422 RFQ_PAYER_REQUIRED`); no link presets the
+branch. A head office pays for a branch only through a payer link, as on any order: without one it
+is not a candidate (issue #3309). With `related_payers` off, there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
 contacts and the preset for the create and change screens, and
 `GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
 the representative reaches. Both need `rfqs:handle`.
@@ -433,10 +458,28 @@ approval of a customer's request — and is never changed afterwards except by a
 merge. A payer that has stopped being a candidate is refused at that moment
 (`422 RFQ_PAYER_NOT_CANDIDATE`, token `stale`) until the operator picks a current one.
 
+**Who pays for the order.** An order placed from the quote is paid by the payer the quote names. The
+checkout keeps that payer and offers no other, and an order naming another payer, or none, is
+refused (`422 QUOTE_PAYER_NOT_USABLE`, token `mismatch`). When the named payer cannot pay now, the
+order is stopped and the checkout says what to do:
+
+| Token | When | The buyer is told |
+| --- | --- | --- |
+| `not_usable` | The payer has no usable link to the buyer any more, is a head office named without a link, or `related_payers` is off. | To contact the seller. |
+| `not_permitted` | The buyer's role does not allow ordering with a payer. | To ask a person whose role does. |
+| `choose_in_cart` | The basket is bought for a different payer than the quote's, or the link is on the payer's terms and the basket is not bought for it. | To choose *Buying for* in the basket. |
+
+`POST /api/v1/orders/preview-total` answers the same beforehand as `quotePayer`. A quote that names
+no payer — one from before quotes had a payer, or with several links and none picked — leaves the
+choice to the buyer, as on any order. A payer cannot be changed once it is fixed, so for a stopped
+order add the payer link, or make a new quote from this one with the right payer.
+
 **Changing the parties.** `PATCH /api/v1/admin/quote-requests/:id/parties` (`rfqs:handle`,
 `If-Match`) takes `customerAccountId`, `organizationId` and `payerOrganizationId`, at least one. It
 runs the hookable Command `quote_request.change_parties` and answers the admin detail. The branch
-changes only on an unshared quote and only to a branch assigned to the quote's channel; the payer
+changes only on an unshared quote and only to a branch assigned to the quote's channel, for which
+the quote's payer may pay too — so a draft whose branch pays for itself does not move to a sister
+branch, and that branch needs a new quote; the payer
 changes only while it is not fixed, or fills an empty one; the contact changes while the quote is
 open, and on an `Approved` quote only from a contact who is not a member of the branch (a
 head-office account, an account that left the branch, or a deleted one) to an eligible member of
@@ -753,8 +796,10 @@ currency, agreement }`, or `null` for a request the caller cannot see.
 Each row of the admin list also answers `statusName`, the status's name in the
 response language beside its `status` code, and other modules name a status
 through `quoteRequestReadPort.statusName(status, language)` — the same wording
-global search uses, so no module keeps a copy of it. (Global search alone shows
-the sharing state in place of *Created from admin*.)
+global search uses, so no module keeps a copy of it. (In place of *Created from
+admin*, global search shows the sharing state, and the Admin UI list the state
+described in [The admin list: status and origin](#admin-list-status-origin);
+`statusName` stays the stored status's name.)
 
 ## History
 
@@ -895,12 +940,17 @@ item count and the net.
 
 **Which VAT rate.** A quote stores net prices and no VAT rate. Until it becomes
 an order, each line shows the rate an order placed now would be charged for its
-product, from the organization's VAT status and registered country and the tax
-rules, which can differ between product types. A line added while editing has a
+product by the tax rules, which can differ between product types. The VAT status and the country are
+those of the payer the quote shows: its VAT status, and the country of the address the quote prints
+for it, else its registered country. Where the buyer pays, or the quote shows no payer, they are the
+buyer's VAT status and registered country. A customer's request shows no payer before the first
+response, so until then its VAT is the buyer's, for the administrator too. A line added while editing has a
 rate once the change is saved; until then its section shows the net only. Once it became an order, it shows
 the rates stored on that order's lines, also when the VAT status or a tax rule
 changes later: in the buyer's and the administrator's detail and list replies
-and in the PDF. Where the lines have several rates, the detail prints a VAT
+and in the PDF. The order's own VAT follows the billing address chosen at the checkout, and its payer,
+which the customer page, the admin detail and the built-in PDF layout say under
+the totals. Where the lines have several rates, the detail prints a VAT
 row per rate. When the whole order has one rate, that rate is also shown for a
 product the order no longer holds. Where the rates cannot be read — the order's
 lines are gone, a product of the quote is not in an order with several rates, or
@@ -1640,10 +1690,11 @@ total gross.
   Print it as a column, or tick *Print as a link* on the product name column
   to make each name a link to its page (off by default).
 
-The built-in layout prints position, product, SKU, quantity, packaging unit,
-list price and discount % (both only when a line is discounted), price after
-discount, VAT rate, net and gross, the line note under its line, and the
-totals, in English and Polish.
+The built-in layout prints position, product, quantity, list price and
+discount % (both only when a line is discounted), price after discount, VAT
+rate, net and gross, the line note under its line, and the totals, in English
+and Polish. The variant, the SKU and the packaging unit stand under the
+product's name, each when the line has it, so a long name keeps its room.
 
 **Groups on the PDF.** A grouped quote prints each group that holds a line as
 a heading row — its name and item count — then its lines, then a subtotal row

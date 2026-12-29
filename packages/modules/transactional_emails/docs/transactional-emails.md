@@ -57,7 +57,8 @@ substitutes at send time.
   (`transactional_emails.*`). The resolved logo is exposed to every email as
   `{{var branding.logoUrl}}`.
 - **Variables** — Magento-2-style directives over the content + subject:
-  `{{var path}}`, `{{if path}}…{{/if}}`, `{{for alias in list}}…{{/for}}`. Values
+  `{{var path}}`, `{{if path}}…{{/if}}` (with an optional
+  `{{else}}`), `{{for alias in list}}…{{/for}}`. Values
   are HTML-escaped in the HTML body and raw in the plain-text alternative. A
   missing value resolves to empty — an email is never sent with an unresolved
   `{{…}}` and a missing variable never fails a send. The admin editor exposes an
@@ -79,7 +80,12 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   detail response lists the offered languages as `editableLanguages`. A regional
   variant with no content of its own (`de-AT`) opens on the content of its
   primary language (`de-DE`), which is also what its recipients get until it is
-  saved. Unlike the CMS and blog editors
+  saved. The editor opens in the administrator's own language where the e-mail has
+  content in it, and otherwise in the default content language of the sales channel —
+  for all channels, of the shop's default channel — or in the e-mail's first language.
+  This only chooses what is shown first; which language is saved or sent does not
+  change. The e-mail block and e-mail template editors open in the administrator's
+  language in the same way. Unlike the CMS and blog editors
   it has no collapsible settings panel — those three say which message is on the
   canvas or are part of it, so they are never hidden. The e-mail block and e-mail
   template editors use the same shell with the **Language** alone.

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { withdrawalHref } from '../../../../lib/returns/withdrawal';
 import { revalidatePath } from 'next/cache';
 import { addReturnComment, getMyReturn, getReturnFormConfig } from '../../../../lib/api/returns';
 import { RETURN_ATTACHMENT_TYPES, RETURN_FORM_LIMITS, acceptAttribute } from '../../../../lib/returns/attachments';
@@ -219,6 +220,16 @@ export default async function ReturnDetailPage({
           documents={await settlementDocuments(session, detail, t)}
           t={t}
         />
+      ) : null}
+      {detail.withdrawalStatement && !isColleaguesCase ? (
+        <p className="mt-3">
+          <LocalizedLink
+            href={`${withdrawalHref(detail.withdrawalStatement.orderId)}/received?case=${detail.id}`}
+            className="b2b-account__link b2b-account__link--standalone"
+          >
+            {t('account.withdraw.statementLink')}
+          </LocalizedLink>
+        </p>
       ) : null}
 
       <CasePurchaseContact view={view} t={t} locale={locale} />

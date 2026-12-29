@@ -120,6 +120,11 @@ organizację albo przez wszystkich. Gość, który się nie zalogował, nie ma j
 więc promocja może zniknąć po zalogowaniu. Powyższa odmowa dotyczy tylko zamówienia, które w tej
 samej chwili przegrało ostatnie użycie z innym. Przy promocji bez kuponu podaje, ile zamówienie
 kosztuje teraz, w `details.total` i `details.currency`; złożone ponownie, przechodzi w tej kwocie.
+Gdy ostatnie użycie straci kupon z własnego koszyka klienta, `orders` odpowiada zamiast tego
+`409 ORDER_COUPON_REMOVED`, a kupon znika z koszyka.
+
+`promotionCodePort.resolveByCode(code, buyer)` zwraca `refusal` dla podanego kupującego:
+`wrong_channel`, `usage_limit_reached` albo `null`. Bez kupującego odpowiedź nie zawiera `refusal`.
 
 ## API publiczne (panel administracyjny, chronione przez `promotions:read|write|delete`)
 

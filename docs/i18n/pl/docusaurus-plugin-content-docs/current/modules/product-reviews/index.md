@@ -205,7 +205,8 @@ Moduł dodaje dwie pozycje w sekcji **Katalog** menu bocznego; obie można też 
   zgłoszeniem nadużycia, od najczęściej zgłaszanych.
 
 Listy można przeszukiwać po tytule, tekście i nazwie publicznej oraz filtrować według kanału
-sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. Na każdej zakładce poza *Oczekujące* można
+sprzedaży, języka, weryfikacji, źródła i otwartych zgłoszeń. W części *Więcej filtrów* jest też filtr
+według produktu, dla administratora z uprawnieniem **Wyświetlanie katalogu**. Na każdej zakładce poza *Oczekujące* można
 też filtrować i sortować według oceny; *Oczekujące* nie oferuje ani jednego, ani drugiego, więc kolejki
 nie da się przeglądać według oceny.
 
@@ -318,14 +319,18 @@ sprawdzania opinii ([Informacja o weryfikacji opinii](#verification-statement)) 
 z linkami do pozostałych. Produkt bez opinii też ma tę sekcję, z informacją o weryfikacji. Listy
 produktów — katalog, wyniki wyszukiwania, strony kategorii i strony filtrów — pokazują średnią i liczbę
 opinii przy każdym produkcie, który je ma, chyba że ustawienie **Średnia na listach produktów** jest
-wyłączone; one również prowadzą do opinii o produkcie.
+wyłączone; one również prowadzą do opinii o produkcie. Tak samo jest na kafelkach produktów wbudowanej
+strony głównej i przy powiązanych produktach artykułu na blogu.
 
 Przy opinii w innym języku niż język strony jest podany jej język. Zalogowany klient może użyć przycisku
 **Zgłoś** przy opinii, która nie jest jego ([Zgłoszenia nadużyć](#abuse-reports)).
 
 Opinie nigdy nie opóźniają strony produktu. Strona jest wysyłana od razu, a opinie dochodzą w tej samej
 odpowiedzi; jeśli nie uda się ich odczytać w trzy sekundy, strona jest pokazywana bez nich. Lista
-produktów czeka na średnie najwyżej pół sekundy. W przeglądarce bez JavaScriptu opinie są w źródle
+produktów czeka na średnie najwyżej pół sekundy. Strona główna i artykuł na blogu nie czekają: są wysyłane od razu,
+a średnie dochodzą później albo po pół sekundy są pomijane. Gdy ustawienie **Średnia na listach produktów** jest
+wyłączone albo kanał nie oferuje opinii, sklep w ogóle nie pyta o średnie, a zmiana któregokolwiek
+z tych ustawień dociera do niego od razu. W przeglądarce bez JavaScriptu opinie są w źródle
 strony, ale się nie wyświetlają.
 
 Sklep pokazuje **zatwierdzone** opinie o produkcie, od najnowszych, z liczbą opinii, średnią oceną
@@ -417,6 +422,11 @@ Konta klientów, *Zgody na e-maile*.
 - **W Moich opiniach** (`/account/reviews`) klient w każdej chwili wyraża albo wycofuje zgodę.
 - **Każdy e-mail ma link**, który wycofuje zgodę bez logowania, a strona **Zgody na e-maile** na koncie
   klienta ją pokazuje. Jedno i drugie działa także przy wyłączonym module.
+- **Działa też przycisk wypisania w programie pocztowym.** Każdy e-mail ma nagłówki
+  `List-Unsubscribe` oraz, gdy adres sklepu zaczyna się od `https`, `List-Unsubscribe-Post`
+  (RFC 8058). Przycisk wycofuje tę samą zgodę co link, od razu i bez logowania; adres sklepu
+  `/consent/withdraw/one-click` robi to tylko na żądanie POST programu pocztowego.
+  Samo otwarcie tego adresu niczego nie wycofuje: prowadzi na stronę linku z jej przyciskiem.
 
 Treść przy polu wymienia nadawcę i sklep. Zmienisz ją w **Ustawieniach → Tłumaczenia** (`requestConsent.text`);
 zostaw w niej `{company}`, bo bez nazwy nadawcy sklep nie pyta o zgodę w danym
@@ -481,7 +491,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | Pokazywane opinie z | tylko z tego kanału | *Z każdego udostępniającego kanału* pokazuje opinie wszystkich kanałów ustawionych na udostępnianie. Kanał, który zatrzymuje swoje opinie, nigdy nie pokazuje cudzych. |
 | Pokazywane języki opinii | wszystkie języki, najpierw język strony | *Tylko język strony* pokazuje i liczy tylko opinie w języku strony. |
 | Opinii na stronę | 10 | Od 1 do 50. |
-| Średnia na listach produktów | włączone | Wyłączone: listy produktów nie pokazują średniej. |
+| Średnia na listach produktów | włączone | Wyłączone: listy produktów, strona główna i artykuły na blogu nie pokazują średniej. |
 | Informacja o weryfikacji opinii | brak | Własna [informacja o weryfikacji](#verification-statement) sklepu dla każdego języka. Język bez niej pokazuje informację wbudowaną. |
 | Słowa wstrzymujące opinię | brak | Zobacz [Publikacja](#publishing). |
 | Powiadomienia o opiniach do moderacji | włączone | Dotyczy całej platformy. Wyłączone: brak powiadomień o opiniach do moderacji. |
@@ -495,6 +505,7 @@ zamówienia i liczbą dni dla próśb o opinię, które obowiązują wszędzie.
 | --- | --- | --- |
 | `GET /api/v1/product-reviews/products/:productId?page=` | każdy | Zatwierdzone opinie i ich liczby |
 | `GET /api/v1/product-reviews/summaries?productIds=` | każdy | Liczba opinii i średnia dla maksymalnie 60 produktów, na listy produktów |
+| `GET /api/v1/product-reviews/listing` | każdy | Czy listy produktów w kanale pokazują średnie: `{ "listingStars": true }` tylko wtedy, gdy kanał oferuje opinie, a ustawienie **Średnia na listach produktów** jest włączone |
 | `GET /api/v1/product-reviews/products/:productId/eligibility` | zalogowany klient | Czy klient może ocenić produkt, a jeśli nie, to dlaczego |
 | `POST /api/v1/product-reviews` | zalogowany klient | Zapisuje opinię |
 | `GET /api/v1/me/product-reviews?page=` | zalogowany klient | Własne opinie klienta ze wszystkich kanałów, ze statusem |

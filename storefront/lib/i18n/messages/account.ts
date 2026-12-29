@@ -366,6 +366,7 @@ export const account = defineMessages({
     'account.members.revoke.confirm': 'Revoke invitation',
     'account.members.revoke.pending': 'Revoking…',
     'account.members.col.actions': 'Actions',
+    'account.members.col.person': 'Person',
     'account.members.pending.heading': 'Pending invitations',
     'account.members.pending.sent': 'Sent',
     'account.members.pending.expires': 'Expires',
@@ -912,6 +913,10 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': "Seller's note:",
     'account.quoteRequest.totals.net': 'Net total',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT is shown for your organization. On the order it may change with the billing address or the payer.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT is shown for the payer. On the order it may change with the billing address.',
     'account.quoteRequest.totals.gross': 'Gross total',
     'account.quoteRequest.history': 'Change history',
     'account.quoteRequest.event.created': 'Request created',
@@ -1421,6 +1426,7 @@ export const account = defineMessages({
     'account.members.revoke.confirm': 'Cofnij zaproszenie',
     'account.members.revoke.pending': 'Cofanie…',
     'account.members.col.actions': 'Działania',
+    'account.members.col.person': 'Osoba',
     'account.members.pending.heading': 'Oczekujące zaproszenia',
     'account.members.pending.sent': 'Wysłano',
     'account.members.pending.expires': 'Wygasa',
@@ -1955,6 +1961,10 @@ export const account = defineMessages({
     'account.quote.lineDescriptionLabel': 'Opis od sprzedawcy:',
     'account.quoteRequest.totals.net': 'Suma netto',
     'account.quoteRequest.totals.vat': 'VAT ({rate}%)',
+    'account.quoteRequest.totals.vatMayChange':
+      'VAT podano dla Twojej organizacji. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego lub płatnika.',
+    'account.quoteRequest.totals.vatOfPayer':
+      'VAT podano dla płatnika. W zamówieniu może się zmienić w zależności od adresu rozliczeniowego.',
     'account.quoteRequest.totals.gross': 'Suma brutto',
     'account.quoteRequest.history': 'Historia zmian',
     'account.quoteRequest.event.created': 'Utworzono zapytanie',

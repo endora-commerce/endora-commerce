@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { organizationWasConsumerAt } from './return-case-service.js';
+import { organizationWasConsumerAt, placedByConsumer } from '../domain/consumer-order.js';
 
 /**
  * `specs/177-tax-id-scope/` T059 (FR-040; `contracts/convert-to-company.md` §6)
@@ -28,5 +28,29 @@ describe('organizationWasConsumerAt', () => {
 
   it('answers false when nothing is known about the organization', () => {
     expect(organizationWasConsumerAt(null, new Date())).toBe(false);
+  });
+});
+
+describe('placedByConsumer (#905)', () => {
+  const placedAt = new Date('2026-11-01T00:00:00.000Z');
+  const recorded = (personalAccount: boolean, taxId: string | null = null) => ({
+    placedAt,
+    buyerAtPlacement: { personalAccount, taxIdGiven: taxId !== null, taxId },
+  });
+  const company = { isPersonal: false, convertedToCompanyAt: null };
+  const personal = { isPersonal: true, convertedToCompanyAt: null };
+
+  it('goes by what the order recorded, whatever the organization is now', () => {
+    expect(placedByConsumer(recorded(true), company)).toBe(true);
+    expect(placedByConsumer(recorded(false), personal)).toBe(false);
+  });
+
+  it('a tax ID given at checkout does not take the right away', () => {
+    expect(placedByConsumer(recorded(true, 'PL5260001246'), personal)).toBe(true);
+  });
+
+  it('goes by the organization on an order that recorded nothing', () => {
+    expect(placedByConsumer({ placedAt, buyerAtPlacement: null }, personal)).toBe(true);
+    expect(placedByConsumer({ placedAt }, company)).toBe(false);
   });
 });

@@ -62,6 +62,12 @@ describe('OrderReadPort.findIdsByBusinessIdLike', () => {
     expect(await port.findIdsByBusinessIdLike('   ', 100)).toEqual([]);
   });
 
+  it('finds an order by its whole number, whatever its case, and by no part of it', async () => {
+    expect(await port.findIdsByBusinessId(` ${sample.businessId.toLowerCase()} `)).toEqual([sample.id]);
+    expect(await port.findIdsByBusinessId(sample.businessId.slice(0, -1))).not.toContain(sample.id);
+    expect(await port.findIdsByBusinessId('  ')).toEqual([]);
+  });
+
   it('returns nothing for a fragment no order carries', async () => {
     expect(await port.findIdsByBusinessIdLike('zzz-no-such-order-zzz', 100)).toEqual([]);
   });

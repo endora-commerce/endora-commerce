@@ -19,7 +19,7 @@ first** (record the failing run in the commit message or PR description). Each P
 | PR | Tasks | Branch | Waits for |
 | --- | --- | --- | --- |
 | **PR 1** — threshold column, stall facts, job, alert, marks (#381) | T001 – T059 | `feat/crm-stalled-opportunities` | — (OQ-1 … OQ-13 ruled 2026-12-27) |
-| **PR 2** — analytics (#382, #381's analytics half) | T100 – T139 | `feat/crm-stalled-opportunities-analytics` off `origin/master` after PR 1 merges | PR 1 merged |
+| **PR 2** — analytics (#382, #381's analytics half) | T100 – T144 | `feat/crm-stalled-opportunities-analytics` off `origin/master` after PR 1 merges | PR 1 merged |
 
 ---
 
@@ -228,26 +228,30 @@ first** (record the failing run in the commit message or PR description). Each P
 
 ### Setup
 
-- [ ] T100 Changesets: contracts (minor — `thresholdDays`/`overThresholdCount`, the three figure schemas) and the `crm`
-  package (minor).
+- [x] T100 Changesets: contracts (minor — `thresholdDays`/`overThresholdCount`, the three figure schemas) and the `crm`
+  package (minor). `.changeset/224-crm-stall-analytics-contracts.md`, `.changeset/224-crm-stall-analytics.md` (no test: a
+  changeset has none; `check:release-intent` is its instrument).
 
 ### Contracts
 
-- [ ] T101 [P] [US5] Failing `CON/crm.test.ts` cases for `contracts/admin-api.md` §4: time-in-status rows with and without the
+- [x] T101 [P] [US5] Failing `CON/crm.test.ts` cases for `contracts/admin-api.md` §4: time-in-status rows with and without the
   two fields; `stalled-now`, `stall-trend`, `stall-outcomes` envelopes; `groupBy` enum; `weighted` nullable; `bucket` enum.
-- [ ] T102 [US5] Implement in `CON/crm.ts`. `pnpm run build:packages`.
+  Seen red (6 failing), then green.
+- [x] T102 [US5] Implement in `CON/crm.ts`. `pnpm run build:packages`. Met with one field beyond `contracts/admin-api.md`
+  §4: each per-currency value carries `unweightedCount`, how many of its opportunities have no win probability — FR-054's
+  "says how many have none" has nothing to say it with otherwise.
 
 ### Time in status — extend, do not duplicate (FR-053)
 
-- [ ] T103 [P] [US5] Failing cases in `BT/integration/crm/analytics.test.ts`: each row carries the status's current
+- [x] T103 [P] [US5] Failing cases in `BT/integration/crm/analytics.test.ts`: each row carries the status's current
   `thresholdDays`; `overThresholdCount` counts the range's stays longer than threshold × 24 h (ended and still running); `null`
   for a status without threshold; changing the threshold changes `overThresholdCount` (it is "against today's threshold")
-  and leaves `sampleCount`/`averageSeconds` unchanged.
-- [ ] T104 [US5] Implement in `AnalyticsService.timeInStatus` using `exceedsThresholdSql` (the sweep of T006 stays green).
+  and leaves `sampleCount`/`averageSeconds` unchanged. Seen red, then green.
+- [x] T104 [US5] Implement in `AnalyticsService.timeInStatus` using `exceedsThresholdSql` (the sweep of T006 stays green).
 
 ### The three figures (FR-050 – FR-057)
 
-- [ ] T105 [P] [US5] Failing `BT/integration/crm/stall-analytics.test.ts`:
+- [x] T105 [P] [US5] Failing `BT/integration/crm/stall-analytics.test.ts`:
   *stalled now* — per status / assignee (incl. unassigned row) / source / organization; overdue counted for statuses without a
   threshold; `both`; PLN and EUR never summed; weighted only over statuses with a probability, `null` when none; agrees with the
   list's `stalled=true` count (SC-002);
@@ -258,33 +262,75 @@ first** (record the failing run in the commit message or PR description). Each P
   assignee breakdown by the snapshot; organization by the current organization after a merge;
   *visibility* — a confined administrator and a sales representative (#305 reach) get figures over their organizations only;
   a reader reaching none gets empty figures with no statement run.
-- [ ] T106 [P] [US5] Failing `BT/contract/crm/analytics.contract.test.ts` cases: the three routes' shapes, 422 on an inverted
-  range, 403 without `crm:analytics`, `timeZone` in every answer.
-- [ ] T107 [US5] Implement `AnalyticsService.stalledNow`, `.stallTrend`, `.stallOutcomes` (one grouped statement each,
+  Seen red, then green (16 cases). Met differently in two places: *a reader reaching none … with no statement run*, and the
+  organization breakdown's 50-row cut with `truncated`, are held by the unit test
+  `CRMP/src/backend/services/analytics-service.stall.test.ts` (tenancy mocked; seen red, then green) — every seeded
+  organization is governed by a representative, so no integration fixture yields an empty reach, and 51 organizations
+  would only test a `slice`. The trend answers only the periods that hold a stall; the card fills the chart's axis.
+- [x] T106 [P] [US5] Failing `BT/contract/crm/analytics.contract.test.ts` cases: the three routes' shapes, 422 on an inverted
+  range, 403 without `crm:analytics`, `timeZone` in every answer. Seen red, then green.
+- [x] T107 [US5] Implement `AnalyticsService.stalledNow`, `.stallTrend`, `.stallOutcomes` (one grouped statement each,
   `contracts/admin-api.md` §4.5) and the three routes in `CRM/backend/routes/routes.analytics.ts`; inject
-  `organizationDetailsPort` and the stall fragments at the composition root.
-- [ ] T108 [US5] Failing `BT/integration/crm/off-state.test.ts` additions: the three routes 503 while CRM is off; then confirm.
+  `organizationDetailsPort` and the stall fragments at the composition root. The stall moment (`now`, `today`, the
+  quote-led flag) comes from `OpportunityStallMarks.moment()`, so the definition stays the one of
+  `domain/opportunity-stall.ts`.
+- [x] T108 [US5] Failing `BT/integration/crm/off-state.test.ts` additions: the three routes 503 while CRM is off; then confirm.
+  Seen red on the three new routes, then green.
 
 ### Admin UI
 
-- [ ] T110 [P] [US5] Failing component tests for `StalledNowCard`, `StallTrendCard`, `StallOutcomesCard` and the extended
+- [x] T110 [P] [US5] Failing component tests for `StalledNowCard`, `StallTrendCard`, `StallOutcomesCard` and the extended
   `TimeInStatusCard`: chart wrapper `aria-hidden`, a table with the same numbers, per-currency lines, weighted shown only when
   non-null, group-by select, loading/empty/failed states, the "Recorded from" and 24-hour sentences.
-- [ ] T111 [US5] Implement the cards (`CRM/admin/pages/analytics/`), `analytics-api.ts`, the section in `AnalyticsPage.tsx`, the
-  threshold `markLine` and two columns on `TimeInStatusCard`.
-- [ ] T112 [US5] Palette keywords on `open-crm-analytics` (manifest English; `actions.openCrmAnalytics.keywords` in both bundles);
-  `registered-bundles-shape.test.ts` green.
-- [ ] T113 [US5] i18n: every PR-2 key of `contracts/admin-ui.md` §5, en + pl.
+  `admin/test/modules/crm/stall-analytics.test.tsx`, seen red (15 failing), then green.
+- [x] T111 [US5] Implement the cards (`CRM/admin/pages/analytics/`), `analytics-api.ts`, the section in `AnalyticsPage.tsx`, the
+  threshold `markLine` and two columns on `TimeInStatusCard`. The `markLine` draws one dashed line per distinct threshold,
+  named by the statuses that carry it.
+- [x] T112 [US5] Palette keywords on `open-crm-analytics` (manifest English; `actions.openCrmAnalytics.keywords` in both bundles);
+  `registered-bundles-shape.test.ts` green. Held by a case in `CRMP/src/admin/index.test.ts`, seen red, then green.
+  `registered-bundles-shape.test.ts` went red on *stuck*, an English word no `en.json` uses: added to its allowlist.
+- [x] T113 [US5] i18n: every PR-2 key of `contracts/admin-ui.md` §5, en + pl. The two *Time in status* columns and its note
+  sit in that card's existing namespace (`analytics.status.col.threshold`, `analytics.status.col.overThreshold`,
+  `analytics.status.thresholdNote`); §5 now names them so. `workflow.field.winProbabilityHint` says again that the probability weights the
+  stall analytics values. No separate red run: the bundle shape is held by `CRMP/src/admin/index.test.ts` (whose key-family
+  case was extended for `analytics.stall.groupBy.*` and `analytics.stall.outcome.*`) and by T110's tests.
 
 ### Documentation
 
-- [ ] T120 [P] *Stall analytics* section in `CRMP/docs/crm.md` and the Polish page: each figure, what it selects, weighted value,
-  breakdowns, visibility, and **what history before the upgrade cannot show** (R-15).
+- [x] T120 [P] *Stall analytics* section in `CRMP/docs/crm.md` and the Polish page: each figure, what it selects, weighted value,
+  breakdowns, visibility, and **what history before the upgrade cannot show** (R-15). A `### Stall analytics
+  {#stall-analytics}` subsection of *Analytics*; the *Setting a threshold* sentence says again what the probability weights.
+  No test: `check:docs-translations` and `check:module-docs` are its instruments.
 
 ### Verification (PR 2)
 
-- [ ] T139 As T059, for PR 2's files; designer review of the analytics section.
+- [x] T139 As T059, for PR 2's files; designer review of the analytics section. Verification done 2026-12-28. Designer
+  review done 2026-12-28 and applied, each finding failing first in `admin/test/modules/crm/stall-analytics.test.tsx`
+  (14 red) and, for the kit, `admin/test/kit/kit-analytics.test.tsx` (4 red): the three figures full width with a
+  keyboard-scrollable, named table; the no-threshold empty state of the stalled list (with its *Set alert thresholds*
+  link for `crm:configure`) on *Stalled now*, and its link on the *nothing recorded yet* state of the other two; the
+  kit's `FigureCard` gains `emptyAction` and `headingLevel`, and `ChartColors` gains `surface`, `success`, `danger`,
+  `warn`, `info` (additive); outcome colours from those tokens, segment borders, patterns on *lost* and *still
+  stalled*, and the second series of a figure as a patterned tint; the days before the first recorded stall shaded
+  *Not recorded*; *Stalled now* asked whatever the range fields hold; level-3 headings; row and column headers, totals
+  in a footer, an off-screen caption; the *Group by* label naming its figure; the probability note's link; the
+  shortened and re-worded texts; counts in the reader's language; short axis dates; threshold labels inside the
+  chart's top end. US5 scenario 4 amended in `spec.md` (spec ruling).
 
+### Review findings (PR 2, 2026-12-28)
+
+- [x] T140 `firstRecordedAt` is held to the reader's scope by a fact in B older than anything in A (F9): the representative
+  confined to A gets A's earliest, the platform administrator and the one confined to B get F9's. Seen failing with the
+  scope removed from `first_fact`, then restored. `BT/integration/crm/stall-analytics.test.ts`.
+- [x] T141 T105's *confined administrator*: an administrator confined to B gets figures over B only. The platform confines
+  an administrator only through the sales-representative role (`organizations`' `adminTenantScopePort`; any other role
+  reaches every Organization), so the case is that role's second reader, not another kind of administrator.
+- [x] T142 `first_fact` reads the earliest fact in reach with `order by f."recorded_at" limit 1` on
+  `crm_opportunity_stalls_recorded_at_index` (PR 1's migration), instead of `min()` over every fact.
+- [x] T143 FR-054: a currency line with nothing weighted says how many have no probability when another currency of the
+  same cell is weighted. Seen failing first in `admin/test/modules/crm/stall-analytics.test.tsx`.
+- [x] T144 `analytics.status.col.overThreshold` (pl) reads *Powyżej dzisiejszego progu*; the admin-kit changeset says the
+  five new `ChartColors` fields are required of code that builds the object itself.
 ---
 
 ## Traceability

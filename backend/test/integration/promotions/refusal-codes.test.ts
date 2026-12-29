@@ -58,11 +58,11 @@ const ATTRIBUTE_NOT_ELIGIBLE: Record<Language, (key: string) => string> = {
   pl: (key) =>
     `Atrybutu ${key} nie można używać w regułach promocyjnych. Włącz to dla atrybutu w katalogu albo wybierz inny atrybut.`,
 };
-const USAGE_LIMIT_WITH_COUPON: Record<Language, (code: string) => string> = {
-  en: (code) =>
-    `The promotion of coupon ${code} has reached its usage limit, so the order was not placed. Remove the coupon or go back to your cart to see the current price.`,
-  pl: (code) =>
-    `Promocja kuponu ${code} osiągnęła limit użyć, więc zamówienie nie zostało złożone. Usuń kupon albo wróć do koszyka, aby zobaczyć aktualną cenę.`,
+const COUPON_REMOVED: Record<Language, (code: string, total: string) => string> = {
+  en: (code, total) =>
+    `The coupon ${code} no longer applies and was removed from the cart, so the order was not placed. It now costs ${total} PLN. You can place it again at this price.`,
+  pl: (code, total) =>
+    `Kupon ${code} już nie obowiązuje i został usunięty z koszyka, więc zamówienie nie zostało złożone. Kosztuje teraz ${total} PLN. Możesz je złożyć ponownie w tej cenie.`,
 };
 
 const RULE = { kind: 'condition', field: { kind: 'builtin', key: 'cartTotal' }, op: 'gte', values: [1000] };
@@ -257,7 +257,7 @@ describe('promotions refusals carry their own code and sentence (issue #628)', (
    * placed — the state "reached between the cart and placement" is in.
    */
   it.each(['en', 'pl'] as const)(
-    'PROMOTION_USAGE_LIMIT_REACHED when the last use went between the cart and placement (%s)',
+    'ORDER_COUPON_REMOVED when the coupon’s last use went between the cart and placement (%s)',
     async (language) => {
       await seedCartForStubCustomer(h.em());
       const promotion = await promotionServiceFor(h).upsert({
@@ -267,6 +267,8 @@ describe('promotions refusals carry their own code and sentence (issue #628)', (
         usageLimitGlobal: 1,
       });
       created.promotions.push(promotion.id);
+      const channel = await h.salesChannels.resolver.getSystemDefault();
+      await h.salesChannels.membershipService.addToChannel(channel.id, 'promotion', promotion.id);
       const code = `I628LAST${unique()}`;
       const coupon = await adminCall('POST', `/api/v1/admin/promotions/${promotion.id}/coupons`, { code });
       expect(coupon.statusCode, coupon.body).toBe(201);
@@ -296,14 +298,12 @@ describe('promotions refusals carry their own code and sentence (issue #628)', (
           },
         }),
         409,
-        'PROMOTION_USAGE_LIMIT_REACHED',
+        'ORDER_COUPON_REMOVED',
       );
 
-      expect(error.details).toEqual({ code: 'with_coupon', promotionId: promotion.id, couponCode: code });
-      expectTranslated(error, language, {
-        en: USAGE_LIMIT_WITH_COUPON.en(code),
-        pl: USAGE_LIMIT_WITH_COUPON.pl(code),
-      });
+      expect(error.details).toMatchObject({ couponCode: code, reason: 'usage_limit_reached', currency: 'PLN' });
+      const total = String(error.details?.['total']);
+      expectTranslated(error, language, { en: COUPON_REMOVED.en(code, total), pl: COUPON_REMOVED.pl(code, total) });
       // The buyer is never shown the promotion's id.
       expect(error.message).not.toContain(promotion.id);
     },

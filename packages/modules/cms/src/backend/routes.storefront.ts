@@ -104,7 +104,8 @@ export async function registerCmsStorefrontRoutes(
    * addresses, and a page's address is the same in every language it is served
    * in; the language is resolved when the document is fetched, by `by-slug`.
    *
-   * `slugs` narrows it to the few pages a caller looks for, such as the storefront's footer.
+   * `slugs` narrows it to the few pages a caller looks for, such as the storefront's footer, and
+   * `footer=1` adds the pages the operator chose for it (issue #3044).
    */
   app.get('/api/v1/cms/pages/by-channel', async (request) => {
     const query = cmsPageIndexQuerySchema.safeParse(request.query ?? {});
@@ -113,11 +114,13 @@ export async function registerCmsStorefrontRoutes(
         issues: query.error.issues,
       });
     }
-    const pages = await deps.storefrontResolver.listPublishedPages({
-      resolvedChannel: resolvedChannel(request),
-      slugs: query.data.slugs,
-    });
-    return { data: { pages } };
+    return {
+      data: await deps.storefrontResolver.listPublishedPages({
+        resolvedChannel: resolvedChannel(request),
+        slugs: query.data.slugs,
+        footer: query.data.footer === '1',
+      }),
+    };
   });
 
   app.get('/api/v1/cms/blocks/by-code', async (request) => {

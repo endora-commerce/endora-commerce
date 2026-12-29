@@ -148,7 +148,8 @@ describe('restoring a rejected basket (issue #755)', () => {
       cartId: rejectedCartId,
       reason: REASON,
       restoredLineCount: 1,
-      skippedLines: [{ productId: GONE_PRODUCT_ID, reason: 'not_purchasable' }],
+      // Issue #2143 — worded on the way out, in the buyer's language; the basket's own record keeps the reason alone.
+      skippedLines: [{ productId: GONE_PRODUCT_ID, reason: 'not_purchasable', message: 'Tego produktu nie można tu kupić' }],
     });
   });
 

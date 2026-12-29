@@ -436,7 +436,7 @@
   "inventoryTab.variants.title": "Stock by variant",
   "inventoryTab.variants.loadError": "Could not load the stock of the variants.",
   "inventoryTab.variants.none": "This product has no variants yet.",
-  "inventoryTab.variants.sharedHelp": "All variants use the product’s stock above. You can give each variant its own stock instead.",
+  "inventoryTab.variants.sharedHelp": "All variants use the product’s stock above. Each can have its own instead.",
   "inventoryTab.variants.perVariantHelp": "Each variant has its own stock. A variant without a quantity is out of stock.",
   "inventoryTab.variants.column.variant": "Variant",
   "inventoryTab.variants.column.reserved": "Reserved",
@@ -1994,5 +1994,11 @@
   "bulkOperations.notification.email.footer": "View the bulk actions page in the admin panel for details.",
   "bulkOperations.notification.unknownError": "unknown error",
   "variantLabel.yes": "Yes",
-  "variantLabel.no": "No"
+  "variantLabel.no": "No",
+  "assetReferences.productGallery": "Product \"{name}\" — gallery position {position}",
+  "assetReferences.productAttachment": "Product \"{name}\" — attachment \"{attachment}\"",
+  "assetReferences.productDownload": "Product \"{name}\" — virtual download",
+  "assetReferences.productContent": "Product \"{name}\" — content \"{attribute}\"",
+  "assetReferences.categoryMainImage": "Category \"{name}\" — main image",
+  "assetReferences.categoryContent": "Category \"{name}\" — page content"
 }

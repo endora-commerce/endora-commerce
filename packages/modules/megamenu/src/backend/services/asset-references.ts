@@ -54,6 +54,7 @@ function megamenuAssetReferenceDescriptor(
         kind: 'megamenu_item_target',
         entityId: r.item_id,
         label: `Megamenu "${r.menu_name}"`,
+        message: { key: 'assetReferences.menu', params: { name: r.menu_name } },
       }));
     },
   };

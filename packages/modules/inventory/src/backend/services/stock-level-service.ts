@@ -612,9 +612,8 @@ export class StockLevelService {
     const variantsNow = () => this.catalogProducts.listVariantsByProductIds([product.id]);
     const variants = await variantsNow();
     const named = new Set(levels.map((level) => level.variantId.toLowerCase()));
-    const missing = variants.filter((variant) => !named.has(variant.id)).map((variant) => variant.sku);
-    if (missing.length > 0) {
-      throw new HttpError(422, 'VALIDATION_FAILED', `Give a quantity for every variant of the product. Missing: ${missing.join(', ')}.`);
+    if (variants.some((variant) => !named.has(variant.id))) {
+      throw new HttpError(422, 'VALIDATION_FAILED', 'Give a quantity for every variant of the product; some are missing.');
     }
     if (named.size > variants.length) throw new HttpError(422, 'VALIDATION_FAILED', 'The product has no such variant.');
     const { zeroedWarehouses } = await this.commandBus.run(

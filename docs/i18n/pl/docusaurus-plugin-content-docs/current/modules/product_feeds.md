@@ -377,6 +377,39 @@ wysyłane żadne powiadomienie. Jeśli feed ma pozostać bez produktów, wyłąc
 publiczny adres URL. Plik dostarczony już na serwer partnera pozostaje tam, więc usuń go po stronie
 partnera.
 
+#### Wcześniejsze uruchomienia {#early-runs}
+
+Najlepszym wyborem jest harmonogram ustawiony krótko przed pobraniem pliku przez serwis: uwzględnia
+wszystkie zmiany, także cen i stanów magazynowych. Gdy produkt wycofany ze sprzedaży nie może czekać
+tak długo, włącz dodatkowo na karcie Ustawienia opcję **Generuj też wcześniej, gdy produkt zacznie lub
+przestanie być dostępny w sprzedaży**. Domyślnie jest wyłączona i ustawia się ją dla każdego feedu
+osobno.
+
+- **Co się liczy:** status produktu, także w jednym kanale lub języku, daty publikacji (również
+  chwila, w której nadchodzą), odbiorcy, widoczność, archiwizacja, usunięcie oraz przypisanie do
+  kanału sprzedaży feedu i odpięcie od niego. Liczą się zmiany od chwili włączenia opcji.
+- **Co się nie liczy:** zmiana kategorii, atrybutu, ceny lub stanu magazynowego. Czeka na
+  harmonogram, także wtedy, gdy używają jej kryteria feedu.
+- **Kiedy feed się uruchamia:** po pięciu minutach bez kolejnej takiej zmiany albo trzydzieści minut
+  po pierwszej. Platforma sprawdza to co pięć minut, więc start może nastąpić do pięciu minut
+  później. Edycja masowa lub import daje jedno uruchomienie.
+- **Jak często:** dwa wcześniejsze uruchomienia dzieli co najmniej godzina albo dziesięciokrotność
+  czasu ostatniego generowania, jeśli jest dłuższa. Żadne nie rusza, gdy uruchomienie z harmonogramu
+  przypada w ciągu trzydziestu minut.
+
+Strona feedu informuje, że zmiana czeka i kiedy najwcześniej ruszy generowanie. Na liście generowań
+takie uruchomienie ma wyzwalacz *Wcześniejsze*.
+
+Większość zmian nie wskazuje kanału, którego dotyczy, więc feed może się uruchomić także z powodu
+produktu, którego nie zawiera. **Jeśli feed jest wysyłany do partnera, każde wcześniejsze
+uruchomienie wysyła cały plik**, nawet 24 razy na dobę; sprawdź, czy partner to przyjmuje. Serwis,
+który sam pobiera plik, pokazuje poprzedni do następnego pobrania.
+
+Zostaw feedowi także harmonogram: zmiana nie jest zapisywana, gdy moduł jest wyłączony, a pojedyncza
+może przepaść, gdy serwer zatrzyma się dokładnie w tej chwili. Wcześniejsze uruchomienie, które się
+nie uda, też nie jest ponawiane wcześniej. We wszystkich trzech przypadkach zmianę wprowadzi
+uruchomienie z harmonogramu albo ręczne.
+
 ### Link i jego wymiana
 
 Publiczny adres URL zawiera losowy token. Karta **Feed link** pokazuje go w całości, gdy tylko feed
@@ -489,7 +522,7 @@ widzi.
 `currencyCode`, `pricePresentation`, `taxCountry`, `languageCode` i `feedTemplateId`: każde decyduje,
 jakie produkty zawiera plik lub jakie ceny niesie (język i szablon także, bo produkt, którego
 wymaganego pola, linku, obrazu lub mapowania kategorii nie da się wypełnić, jest pomijany). Nazwa,
-slug, harmonogram i **Włączony** nie są polami wyboru i ograniczony administrator nadal może je
+slug, harmonogram, opcja wcześniejszych uruchomień i **Włączony** nie są polami wyboru i ograniczony administrator nadal może je
 zmieniać. Pole liczy się jako zmienione tylko wtedy, gdy jego wartość różni się od zapisanej — waluta
 i kraj podatkowy pisane dowolną wielkością liter, pusty kraj podatkowy jako brak oraz reguła wyboru
 w dowolnej kolejności kluczy to ta sama wartość — więc zapisanie formularza ustawień z samą nową
@@ -515,7 +548,7 @@ publiczny adres URL ani plik, a zapisany link i cel dostarczania pozostają bez 
 - Jest oceniana według roli administratora w chwili żądania; zmiana przypisania działa od
   następnego żądania. Każda odmowa jest zapisywana w logu na poziomie `warn` z identyfikatorem
   administratora i akcją.
-- **Bez odmowy**: edycja nazwy, sluga, harmonogramu lub **Włączony**, usunięcie, unieważnienie
+- **Bez odmowy**: edycja nazwy, sluga, harmonogramu, wcześniejszych uruchomień lub **Włączony**, usunięcie, unieważnienie
   linku, generowania, szablony, mapowania kategorii, a z dostarczania odczyt, lista prób, usunięcie
   celu i **Test połączenia**, który sprawdza połączenie i nie dostarcza żadnych danych produktów.
   Niektóre z nich odpowiadają ograniczonemu administratorowi inaczej, jak opisano niżej.
@@ -918,7 +951,17 @@ Dwa elementy BullMQ, rejestrowane tylko wtedy, gdy `BACKEND_ROLE !== 'api'`:
   sygnalizuje, że działa, generuje plik, publikuje go, a następnie stosuje retencję. Zadanie jest
   idempotentne przy ponownym dostarczeniu.
 - wspólne dla modułu czyszczenie co 5 minut, które zwalnia przejęcia bez aktualnego sygnału życia,
-  oznacza generowanie jako `failed(worker_lost)` i usuwa częściowy obiekt.
+  oznacza generowanie jako `failed(worker_lost)` i usuwa częściowy obiekt. W tym samym przebiegu
+  ruszają [wcześniejsze uruchomienia](#early-runs), na które przyszedł czas.
+
+Wcześniejsze uruchomienie zaczyna się od znacznika w wierszu feedu (`change_waiting_since`,
+`change_last_at`), bo każdy proces słyszy tylko zmiany, które sam zapisał. `product.updated.v1`
+oznacza każdy feed z włączoną opcją, gdy jego `changedFields` wymienia status, okno publikacji,
+odbiorców, widoczność lub archiwum. Tak samo działa `product.deleted.v1` oraz
+`sales_channels.lifecycle_changed` z `invalidateAll`, bo usunięcie kanału przenosi produkty do kanału
+domyślnego bez zdarzenia o przypisaniu. `sales_channels.membership_changed` oznacza feedy swojego
+kanału. Proces zapisuje najwyżej jedno takie polecenie na 30 sekund. Znacznik kasuje najbliższe
+uruchomienie, które przejmie feed.
 
 Harmonogramy poszczególnych feedów to BullMQ Job Schedulers o kluczach `feed:<id>`; mechanizm
 uzgadniający przy starcie tworzy lub aktualizuje harmonogram każdego włączonego feedu z

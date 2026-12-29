@@ -149,6 +149,7 @@ function readPort(order: OrderRecord, items: OrderItemRecord[]): OrderReadPort {
     listItems: async () => items,
     listItemsForOrders: async () => items,
     findIdsByBusinessIdLike: async () => [order.id],
+    findIdsByBusinessId: async () => [order.id],
     salesChannelIdsForCustomer: async () => [order.salesChannelId],
     findStatusDefinition: async () => null,
     isTerminal: async () => false,

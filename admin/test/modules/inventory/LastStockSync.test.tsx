@@ -94,9 +94,9 @@ describe('the last stock synchronisation', () => {
       },
     });
     const { container } = await mount();
-    await screen.findByText(/no longer counts: 1$/);
+    await screen.findByText('Products that still share their stock because another warehouse has stock of them, so the variant quantities were not used: 1');
     expect([...container.querySelectorAll('summary')].map((line) => line.textContent)).toEqual([
-      'Products now counted per variant whose stock in another warehouse no longer counts: 1',
+      'Products that still share their stock because another warehouse has stock of them, so the variant quantities were not used: 1',
       'Products counted per variant from this synchronisation on: 250 (the first 2 are listed)',
     ]);
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['SHIRT-2', 'SHIRT-1', 'SHIRT-2']);

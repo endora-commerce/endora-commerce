@@ -145,6 +145,7 @@ describe('Quick order build to the basket in the request language (issue #1293)'
     variantId: null,
     quantity: 1,
     reason: 'product_not_found',
+    message: expect.any(String) as string,
   });
 
   it('adds the product in a language it is on: `pl-PL`', async () => {

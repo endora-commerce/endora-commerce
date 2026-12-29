@@ -47,7 +47,9 @@
 # and buyer, saves and deletes URL redirect rules through the admin API,
 # switches `url_redirects.enabled`, closes the channel to anonymous visitors and
 # creates products, and asserts what the running storefront answers within 60 s
-# of each change (T056, T056a). It runs on the same boot, as its own invocation
+# of each change (T056, T056a). It also switches `product_reviews` on, has the buyer write a
+# review and the operator publish it, and asserts that the product page states one count
+# (specs/215-product-reviews/ SC-003). It runs on the same boot, as its own invocation
 # **after** the read-only one has finished — never beside it — and puts back
 # everything it changed in `afterAll`, a failed test included. Its verdict is the
 # runner's exit code; the findings file is the read-only run's alone. Run it on
