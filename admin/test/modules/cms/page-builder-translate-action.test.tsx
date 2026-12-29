@@ -177,7 +177,7 @@ describe('translating (US1, US3, US6)', () => {
     await userEvent.click(screen.getByRole('button'));
     await userEvent.selectOptions(screen.getByLabelText('pageBuilder.translate.sourceLabel'), 'pl-PL');
     await userEvent.click(screen.getByRole('button', { name: 'pageBuilder.translate.confirm' }));
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'pageBuilder.translate.nothing');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveProperty('textContent', 'pageBuilder.translate.nothing'));
     expect(props.translate).not.toHaveBeenCalled();
   });
 
@@ -231,7 +231,7 @@ describe('translating (US1, US3, US6)', () => {
     });
     await userEvent.click(screen.getByRole('button'));
     await userEvent.click(screen.getByRole('button', { name: 'pageBuilder.translate.confirm' }));
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Provider rejected the credentials.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveProperty('textContent', 'Provider rejected the credentials.'));
     expect(screen.getByRole('button', { name: 'pageBuilder.translate.confirm' })).toHaveProperty('disabled', false);
     expect(props.onTranslated).not.toHaveBeenCalled();
   });

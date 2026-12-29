@@ -176,7 +176,7 @@ describe('OrderDetail — the order-status control (#1470)', () => {
     await userEvent.click(within(dialog).getByRole('radio', { name: 'Cancelled' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'common.statusChange.continue' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'common.statusChange.confirm' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not allowed from here.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Not allowed from here.'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 

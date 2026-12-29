@@ -156,7 +156,7 @@ describe('newsletter deletes ask first (#1464)', () => {
     expect(dialog).toHaveTextContent('“VIP”');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete tag' }));
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Tag "vip" is used by a campaign or an automation.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Tag "vip" is used by a campaign or an automation.'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 

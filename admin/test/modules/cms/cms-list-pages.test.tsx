@@ -216,8 +216,7 @@ describe('CMS lists — focus after a delete (WCAG 2.4.3)', () => {
     await openRowMenu('About');
     await userEvent.click(await screen.findByRole('menuitem', { name: en['listActions.delete']! }));
     await answerConfirm(true);
-    const create = await screen.findByRole('link', { name: en['pagesList.new']! });
-    await waitFor(() => expect(document.activeElement).toBe(create));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: en['pagesList.new']! })));
   });
 });
 
