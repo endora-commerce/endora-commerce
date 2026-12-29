@@ -205,6 +205,21 @@ export const splitProductStockResponseSchema = z.object({
 export type SplitProductStockResponse = z.infer<typeof splitProductStockResponseSchema>;
 
 /**
+ * Issue #3841 — what the reserved pieces of a stock row are. Until an order's pieces are taken off
+ * the stock, they stay reserved after the order is sent, and are still counted in `onHand`.
+ *
+ * - `reservedSent` — reserved by orders in a status in which the goods have left the seller
+ *   (`shipment_sent`, `completed`); never more than `reserved`.
+ * - `reservedNotSent` — the rest of `reserved`: `reservedSent + reservedNotSent = reserved`.
+ * - `available` — `onHand − reserved`, what can still be ordered; negative on a backorder.
+ */
+const reservedSplitShape = {
+  reservedNotSent: z.number().int().nonnegative(),
+  reservedSent: z.number().int().nonnegative(),
+  available: z.number().int(),
+};
+
+/**
  * `GET /api/v1/admin/inventory/products/:productId/variant-levels` — issue #3558: the variants of a
  * product with the stock each has in every warehouse where it has a row. While `stockMode` is
  * `shared` the product's own stock serves them all and these quantities count nowhere.
@@ -224,8 +239,15 @@ export const productVariantLevelsResponseSchema = z.object({
             warehouseId: uuidSchema,
             onHand: z.number().int().nonnegative(),
             reserved: z.number().int().nonnegative(),
+            ...reservedSplitShape,
           }),
         ),
+        /**
+         * Issue #3841 — pieces of the variant reserved by orders already sent or completed, by
+         * warehouse, whichever stock row they are reserved on: while the variants share the
+         * product's stock they are on the product's row. Only warehouses with more than 0.
+         */
+        sentByWarehouse: z.array(z.object({ warehouseId: uuidSchema, quantity: z.number().int().positive() })),
       }),
     ),
     /** Ordered pieces that are reserved on the product's stock and move to their variants with the first quantity of one. */
@@ -248,6 +270,7 @@ export const stockLevelRowSchema = z.object({
       warehouseCode: z.string(),
       onHand: z.number().int().nonnegative(),
       reserved: z.number().int().nonnegative(),
+      ...reservedSplitShape,
       /**
        * Effective low-stock threshold for this (product, warehouse).
        * Resolved via: explicit row in `product_warehouse_low_stock_thresholds`
@@ -258,6 +281,11 @@ export const stockLevelRowSchema = z.object({
     }),
   ),
   cumulativeOnHand: z.number().int().nonnegative(),
+  /** Issue #3841 — the sums of `perWarehouse`'s `reserved`, `reservedNotSent`, `reservedSent` and `available`. */
+  cumulativeReserved: z.number().int().nonnegative(),
+  cumulativeReservedNotSent: z.number().int().nonnegative(),
+  cumulativeReservedSent: z.number().int().nonnegative(),
+  cumulativeAvailable: z.number().int(),
   /**
    * Issue #3558 — `shared`: the product's own stock serves all its variants. `per_variant`: each
    * variant has its own, and a quantity set for the product itself does not count.
