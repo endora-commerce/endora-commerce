@@ -11,6 +11,7 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
   },
   "overlayModules": [
     "carrier_fixture",
+    "checkout_section_fixture",
     "command_hook_fixture",
     "command_middleware_fixture",
     "erp_challenger_fixture",
@@ -42,6 +43,20 @@ export const DIVERGENCE_REPORT: DivergenceReport = {
         ]
       },
       "reason": "Core keeps an Organization’s columns its own. This fixture adds one nullable column to `organizations`, for when the organization’s last note was written, through the generated schema-extension step an installed package would use: ledgered under the fixture’s id, and kept as orphaned with its values when the fixture is hard-uninstalled. On the organizations admin reads it is served under `extensions.overlay_notes_fixture` only to an administrator who asks for it with `?extensions=overlay_notes_fixture` and holds `overlay_notes_fixture:read`; for anyone else the key is absent and the column is not read. No core column is changed, and nothing core runs reads it on its own."
+    },
+    {
+      "key": "command-hook:checkout_section_fixture:order.place#take-delivery-note",
+      "kind": "command-hook",
+      "module": "checkout_section_fixture",
+      "subject": "order.place",
+      "owner": "orders",
+      "rung": 2,
+      "detail": {
+        "kind": "command-hook",
+        "phase": "beforeCommit",
+        "id": "take-delivery-note"
+      },
+      "reason": "Core places an order in one audited Command. This fixture takes part in that placement only when the request hands it a slice of its own, as a shop’s checkout section does: it parses the slice, records an audit entry of its own naming who placed the order and what it was handed, never the value, and refuses the order with its own code when the slice is malformed or carries its veto word, so the whole placement rolls back. A placement without its slice passes through untouched."
     },
     {
       "key": "command-hook:command_hook_fixture:crm.opportunity.create#observe-opportunity-create",

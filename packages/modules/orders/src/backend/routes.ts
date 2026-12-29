@@ -20,7 +20,7 @@ import {
   organizationPermissionPreHandler,
   OrganizationCannotTransactError,
   orderPreviewTotalRequestSchema,
-  placeOrderRequestSchema,
+  placeOrderRouteRequestSchema,
   requestScopeLanguage,
   setOrderTransitionsRequestSchema,
   updateOrderSavedViewRequestSchema,
@@ -311,9 +311,15 @@ export async function registerOrderRoutes(
   // --- Customer surface -------------------------------------------------
   app.post(
     '/api/v1/orders',
-    { preHandler: requireCustomer, schema: { body: placeOrderRequestSchema } },
+    { preHandler: requireCustomer, schema: { body: placeOrderRouteRequestSchema } },
     async (request, reply) => {
-      const body = placeOrderRequestSchema.parse(request.body);
+      // Issue #2681 — `extensions` is the input of the storefront checkout's sections, handed to
+      // the `order.place` Command's extension input and nothing else: each present hook module
+      // receives its own slice, a key none claims is refused before anything is written, and the
+      // placement request itself is the body without it. Additive: a body without it is placed
+      // exactly as before. Who placed the order (`origin`) is decided from the request's actor in
+      // `placeOrder`, never from the body; `extensions` is neither logged nor recorded here.
+      const { extensions, ...body } = placeOrderRouteRequestSchema.parse(request.body);
       const ctx = resolveCustomerContext(request);
       if (assertOrganizationCanTransact) {
         try {
@@ -400,7 +406,11 @@ export async function registerOrderRoutes(
       const order = await orderService.placeOrder(
         ctx,
         { ...body, salesChannelId: requestChannel.id },
-        { language: await request.responseLanguage(), ...(languageTag ? { languageTag } : {}) },
+        {
+          language: await request.responseLanguage(),
+          ...(languageTag ? { languageTag } : {}),
+          ...(extensions !== undefined ? { caller: { extensions } } : {}),
+        },
       );
       reply.status(201);
       return { data: await serializeForBuyer(order, ctx.customerAccountId) };
