@@ -85,7 +85,7 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 | Metoda i ścieżka | Odbiorca | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonimowy | Jak kanał sprzedaży żądania pokazuje stan |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu z łącznym stanem liczonym tylko z magazynów przypisanych do kanału wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona); `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu, jaki może objąć zamówienie: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia w kanale wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona), a w `variants` stan każdego wariantu, gdy każdy ma własny; `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonimowy lub zalogowany | Zapisuje adres e-mail podany w treści żądania na powiadomienie o ponownej dostępności |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | zalogowany klient | Zapisuje adres e-mail konta klienta na powiadomienie o ponownej dostępności |
 
@@ -183,9 +183,16 @@ wartości globalnych. Mechanizm znajduje się w
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` i jest czystą funkcją w pełni
 pokrytą testami jednostkowymi.
 
-Mechanizm w `packages/modules/inventory/src/backend/services/display-band-resolver.ts` przypisuje
-łącznemu stanowi jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
+Osobny mechanizm przypisuje
+liczbie sztuk jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
 osobna kategoria dla `manageStock = false`).
+
+Odpowiedź o stanie dla sklepu, `GET /api/v1/storefront/inventory/stock/:id`, liczy sztuki, które zamówienie
+może jeszcze objąć: w każdym magazynie ilość na stanie pomniejszoną o rezerwacje, według reguły składania
+zamówienia. Produkt z 7 sztukami na stanie, z których wszystkie są zarezerwowane, jest tam niedostępny, a sklep
+proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stanie i ilość zarezerwowaną.
+Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
+(każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
 ## Strategie realizacji
 
@@ -220,6 +227,13 @@ pozycje tego samego produktu nie mogą obiecać tych samych sztuk. Magazyn domy�
 `warehouse_channel_assignments` dla kanału sprzedaży zamówienia. Równoczesne zamówienia są
 wykonywane po kolei; to, które przegra, kończy się `409 STOCK_UNAVAILABLE`, chyba że produkt ma
 `backorderEnabled = true`, a `inventory.allow_negative_stock` jest włączone dla kanału — wtedy pozycja przechodzi z `is_backorder = true`.
+
+**Przed zamówieniem.** `inventoryOrderabilityPort.shortagesFor` odpowiada, które pozycje koszyka zostałyby
+odrzucone przy składaniu zamówienia, i nie zakłada przy tym blokady: te same magazyny kanału, te same
+liczone wiersze pomniejszone o rezerwacje, te same strategie, a każda pozycja oceniana jest względem tego, co
+zostawiły poprzednie. O odrzuconej pozycji mówi, czy produkt jest wyprzedany, czy zostało za mało sztuk; ile
+można zamówić, podaje tylko wtedy, gdy `inventory.display_mode` ma wartość `exact`. Koszyk pyta o każdą
+pokazywaną pozycję (zobacz stronę Koszyki).
 
 Zwolnienie jest **działaniem następczym** anulowania. Moduł `orders` zapisuje je w tej samej
 transakcji co status anulowania, podejmuje próbę w tym samym żądaniu i ponawia je w tle, aż się

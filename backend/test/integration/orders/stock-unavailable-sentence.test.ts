@@ -74,6 +74,7 @@ describe('STOCK_UNAVAILABLE names the product and the quantity ordered (issue #8
     expect(details).toEqual({
       productId: SEED_PRODUCT_101_ID,
       sku: 'EXAMPLE-SIMPLE-001',
+      variantId: null,
       productName: expect.any(String),
       requestedQuantity: 1,
     });
@@ -106,6 +107,7 @@ describe('STOCK_UNAVAILABLE names the product and the quantity ordered (issue #8
       'productName',
       'requestedQuantity',
       'sku',
+      'variantId',
     ]);
     expect(message).not.toMatch(/\b0\b|left|remaining/i);
   });

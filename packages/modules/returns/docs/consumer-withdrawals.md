@@ -16,7 +16,8 @@ in [Returns](./returns.md#consumer-withdrawal).
   whole order or from chosen products, also before delivery. The button *Withdraw from contract here* is on the page
   of the order and in the order confirmation e-mail. A link in the footer of the shop leads to the choice of the
   order.
-- **It confirms it at once.** The customer gets an e-mail with their statement and its date and time.
+- **It confirms it at once.** The customer gets an e-mail with their statement and its date and time. When the e-mail
+  cannot be sent, the platform tries again every hour during the first day, then once a day, until it is sent.
 - **It asks for an account number where one is needed.** When the money cannot go back the way it was paid, the form
   asks for a bank account number and for consent to a bank transfer. For an order paid by bank transfer it asks only
   for the number. Both are optional and never stop the withdrawal.
@@ -102,6 +103,7 @@ A complaint does not take away the right to withdraw while the 14 days run:
 | Not settled yet | No. The form names the product and asks the customer to contact you | You decide with the complaint |
 
 - A replacement or a repair does not start the 14 days again.
+- The customer's page of the case says why such a product gives back less: what was paid, the reduction and the number of the complaint.
 - A reduction for several units is shared evenly. Of the units of one product, those without a reduction count first.
 - The settlement form proposes the amount. You can change it up to the amount shown there.
 - When a customer wrote to you in time while the complaint was open, the date of that statement counts. File the return
@@ -138,6 +140,16 @@ than a refund needs the consumer's consent. The customer gets no e-mail about th
 
 You can change the day or the reason, or undo the mark, until the case is settled or money has moved for it. Undoing it
 also deletes the consents and the account number recorded for the refund.
+
+### When the confirmation did not go out {#acknowledgement-not-sent}
+
+The case of a withdrawal has a card *Confirmation of the withdrawal*. It says when the e-mail was sent, or why it has not
+been. After five failed tries, administrators who may view returns get a notification, once.
+
+- **Send the confirmation again** on the card tries it at once, for example after the e-mail settings were repaired.
+  You need the permission to edit returns.
+- **Show the text to send yourself** gives the confirmation in the customer's language. When it cannot go out — the address is wrong or
+  was erased — copy or print it and send it to the customer yourself. The law asks that the consumer gets it.
 
 ### Refund in time {#refund-in-time}
 

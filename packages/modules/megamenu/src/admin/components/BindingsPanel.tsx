@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CheckCircle2, Circle, Trash2 } from 'lucide-react';
 import type {
   MegamenuBinding,
+  MegamenuItem,
   SalesChannelDetail,
   SalesChannelSummary,
 } from '@endora-commerce/contracts';
@@ -25,10 +26,13 @@ import { apiClient } from '@endora-commerce/admin-kit/lib';
 import { useConfirmDialog, useRemovalFocus } from '@endora-commerce/admin-kit/components';
 
 import { megamenuClient } from '../api/megamenu-client.js';
+import { missingLabels } from '../lib/missing-labels.js';
 
 interface BindingsPanelProps {
   menuId: string;
   bindings: MegamenuBinding[];
+  /** The tree as saved: what an activation puts on the storefront, whatever is being edited. */
+  items: MegamenuItem[];
   onChanged: () => void;
 }
 
@@ -49,7 +53,7 @@ interface SalesChannelsResponse {
  * — so the result of each is said in this section's `InlineStatus` (issue #1512, CONTENT-09;
  * DEC-08), and no button here is filled: the header Save is the screen's one primary (Von Restorff).
  */
-export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProps): ReactNode {
+export function BindingsPanel({ menuId, bindings, items, onChanged }: BindingsPanelProps): ReactNode {
   const t = useTranslation('megamenu');
   const [channels, setChannels] = useState<SalesChannelSummary[]>([]);
   const [pickedChannelId, setPickedChannelId] = useState('');
@@ -113,13 +117,17 @@ export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProp
     }
   };
 
+  const scopeOf = (binding: MegamenuBinding): { channel: string; language: string } => ({
+    channel: channelById.get(binding.salesChannelId)?.code ?? binding.salesChannelId,
+    language: binding.language,
+  });
+
   const remove = async (binding: MegamenuBinding): Promise<void> => {
     setError(null);
     status.clear();
-    const scope = { channel: channelById.get(binding.salesChannelId)?.code ?? binding.salesChannelId, language: binding.language };
     const removed = await confirm({
       title: t('bindings.removeConfirm.title'),
-      message: t('bindings.removeConfirm.message', scope),
+      message: t('bindings.removeConfirm.message', scopeOf(binding)),
       confirmLabel: t('bindings.removeConfirm.action'),
       cancelLabel: t('common.cancel'),
       destructive: true,
@@ -132,11 +140,42 @@ export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProp
     onChanged();
   };
 
+  const missingIn = (language: string): string[] => missingLabels(items, [language], t('tree.noLabel'))[0]?.items ?? [];
+
+  /** The other megamenu the storefront shows in the binding's scope now, by name. */
+  const liveElsewhere = async (binding: MegamenuBinding): Promise<string | null> => {
+    const { data } = await megamenuClient.listMenus();
+    const live = data.find(
+      (menu) =>
+        menu.id !== menuId && menu.bindings.some((other) => other.active && bindingKey(other) === bindingKey(binding)),
+    );
+    return live?.name ?? null;
+  };
+
+  /** Replacing the menu the storefront shows is asked first, naming it; into an empty scope it is not. */
   const activate = async (binding: MegamenuBinding): Promise<void> => {
     setBusy(true);
     setError(null);
     status.clear();
     try {
+      const replaced = await liveElsewhere(binding);
+      if (replaced !== null) {
+        const missing = missingIn(binding.language);
+        const agreed = await confirm({
+          title: t('bindings.activateConfirm.title'),
+          message: (
+            <div className="space-y-2">
+              <p>{t('bindings.activateConfirm.message', { ...scopeOf(binding), name: replaced })}</p>
+              {missing.length > 0 ? (
+                <p>{t('missingLabels.warning', { language: binding.language, items: missing.join(', ') })}</p>
+              ) : null}
+            </div>
+          ),
+          confirmLabel: t('bindings.activate'),
+          cancelLabel: t('common.cancel'),
+        });
+        if (!agreed) return;
+      }
       const result = await megamenuClient.activate(menuId, {
         salesChannelId: binding.salesChannelId,
         language: binding.language,
@@ -156,9 +195,17 @@ export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProp
   };
 
   const deactivate = async (binding: MegamenuBinding): Promise<void> => {
-    setBusy(true);
     setError(null);
     status.clear();
+    const agreed = await confirm({
+      title: t('bindings.deactivateConfirm.title'),
+      message: t('bindings.deactivateConfirm.message', scopeOf(binding)),
+      confirmLabel: t('bindings.deactivate'),
+      cancelLabel: t('common.cancel'),
+      destructive: true,
+    });
+    if (!agreed) return;
+    setBusy(true);
     try {
       await megamenuClient.deactivate(menuId, {
         salesChannelId: binding.salesChannelId,
@@ -245,10 +292,18 @@ export function BindingsPanel({ menuId, bindings, onChanged }: BindingsPanelProp
           <TableBody>
             {bindings.map((binding) => {
               const channel = channelById.get(binding.salesChannelId);
+              const missing = missingIn(binding.language).length;
               return (
                 <TableRow key={`${binding.salesChannelId}-${binding.language}`}>
                   <TableCell className="font-mono text-xs">{channel?.code ?? binding.salesChannelId}</TableCell>
-                  <TableCell className="font-mono text-xs">{binding.language}</TableCell>
+                  <TableCell>
+                    <span className="font-mono text-xs">{binding.language}</span>
+                    {missing > 0 ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {t('missingLabels.count', { count: String(missing) })}
+                      </span>
+                    ) : null}
+                  </TableCell>
                   <TableCell>
                     {binding.active ? (
                       <Badge>

@@ -19,7 +19,9 @@ abstraction.
 - **Configure from Settings** — set the app name, short name, theme/background
   color, upload an icon, and turn caching and push on/off in **Settings → PWA**.
   Each value can be global or overridden per Sales Channel. Changes apply within
-  about a minute, no deploy needed.
+  about a minute, no deploy needed. Under *Global (all channels)* the screen shows
+  and saves the global values only, and names the channels that keep settings of
+  their own; the subscribed devices counted there are those of all channels.
   The app's name, colours and icons can be read without signing in, also on a
   channel closed to anonymous visitors: a browser needs them to install the app.
 - **Faster, offline-resilient storefront** — with caching on, repeat visits load

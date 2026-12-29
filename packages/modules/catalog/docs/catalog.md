@@ -1211,7 +1211,8 @@ product detail and the `PATCH` answer each named module's values under
 
 Two rules on a product decide how it may be ordered and whether it may be sent
 back. Both are edited in the **Order rules** card on the product editor's
-**Inventory** tab.
+**Inventory** tab. While the Inventory module is switched off that tab is not
+shown, and the card and the packaging units are at the end of **Details**.
 
 > **Upgrading: every existing product starts as not returnable.** A product on
 > which nobody has set **Returnable** reads as not returnable, and that includes

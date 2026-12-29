@@ -15,7 +15,8 @@ przyczyny. Ta strona mówi, co platforma robi sama, a co należy do sklepu. Opis
 - **Przyjmuje odstąpienie.** Osoba prywatna zalogowana na konto, z którego złożono zamówienie, może odstąpić od umowy
   dotyczącej całego zamówienia albo wybranych produktów, także przed dostawą. Przycisk *Odstąp od umowy tutaj* jest na
   stronie zamówienia i w e-mailu z potwierdzeniem zamówienia. Link w stopce sklepu prowadzi do wyboru zamówienia.
-- **Od razu je potwierdza.** Klient dostaje e-mail ze swoim oświadczeniem oraz jego datą i godziną.
+- **Od razu je potwierdza.** Klient dostaje e-mail ze swoim oświadczeniem oraz jego datą i godziną. Gdy e-maila nie da
+  się wysłać, platforma próbuje ponownie co godzinę w pierwszej dobie, potem raz dziennie, aż zostanie wysłany.
 - **Prosi o numer rachunku, gdy jest potrzebny.** Jeśli pieniądze nie mogą wrócić tą samą drogą, formularz prosi o
   numer rachunku bankowego i o zgodę na zwrot przelewem. Przy zamówieniu opłaconym przelewem prosi tylko o numer. Oba
   pola są nieobowiązkowe i nigdy nie wstrzymują odstąpienia.
@@ -101,6 +102,7 @@ Reklamacja nie odbiera prawa do odstąpienia od umowy, dopóki biegnie 14 dni:
 | Jeszcze nierozliczona | Nie. Formularz wymienia produkt i prosi klienta o kontakt ze sklepem | Decydujesz razem z reklamacją |
 
 - Wymiana ani naprawa nie rozpoczynają 14 dni od nowa.
+- Strona sprawy u klienta mówi, dlaczego za taki produkt wraca mniej: podaje zapłaconą cenę, obniżkę i numer reklamacji.
 - Obniżka za kilka sztuk dzieli się po równo. Spośród sztuk jednego produktu najpierw liczą się te bez obniżki.
 - Formularz rozliczenia proponuje kwotę. Możesz ją zmienić, najwyżej do kwoty, którą tam widać.
 - Gdy klient napisał do Ciebie w terminie, a reklamacja była jeszcze otwarta, liczy się data tego oświadczenia. Zgłoś
@@ -136,6 +138,18 @@ niż zwrot pieniędzy wymaga zgody konsumenta. Klient nie dostaje e-maila o ozna
 
 Dzień i powód możesz zmienić, a oznaczenie cofnąć, dopóki sprawa nie jest rozliczona ani nie zwrócono pieniędzy.
 Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
+
+### Gdy potwierdzenie nie zostało wysłane {#acknowledgement-not-sent}
+
+Sprawa odstąpienia ma kartę *Potwierdzenie odstąpienia od umowy*. Mówi ona, kiedy e-mail został wysłany albo dlaczego
+nie został. Po pięciu nieudanych próbach administratorzy, którzy mogą przeglądać zwroty, dostają powiadomienie, jeden
+raz.
+
+- **Wyślij potwierdzenie ponownie** na karcie próbuje od razu, na przykład po naprawieniu ustawień e-maili. Potrzebne
+  jest uprawnienie do edycji zwrotów.
+- **Pokaż treść do samodzielnego wysłania** podaje potwierdzenie w języku klienta. Gdy nie da się go wysłać — adres jest
+  błędny albo został usunięty — skopiuj je lub wydrukuj i wyślij klientowi samodzielnie. Prawo wymaga, aby konsument je
+  otrzymał.
 
 ### Zwraca pieniądze w terminie {#refund-in-time}
 

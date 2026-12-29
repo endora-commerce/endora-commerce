@@ -20,6 +20,7 @@ const listLanguages = vi.fn();
 const listCountries = vi.fn();
 const listCurrencies = vi.fn();
 const listTranslations = vi.fn();
+const listTranslatedLanguages = vi.fn();
 
 vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => ({
   dictionaryClient: {
@@ -27,6 +28,7 @@ vi.mock('../../../../packages/modules/dictionaries/src/admin/api/client', () => 
     listCountries: (...args: unknown[]) => listCountries(...args),
     listCurrencies: (...args: unknown[]) => listCurrencies(...args),
     listTranslations: (...args: unknown[]) => listTranslations(...args),
+    listTranslatedLanguages: (...args: unknown[]) => listTranslatedLanguages(...args),
   },
 }));
 
@@ -142,8 +144,9 @@ const block = (): Element | null => document.querySelector('[data-empty-state]')
 
 describe.each(CASES)('$name tab — empty states (#1448)', ({ scope, render, answer }) => {
   beforeEach(() => {
-    for (const mock of [listLanguages, listCountries, listCurrencies, listTranslations]) mock.mockReset();
+    for (const mock of [listLanguages, listCountries, listCurrencies, listTranslations, listTranslatedLanguages]) mock.mockReset();
     listTranslations.mockResolvedValue({ data: [] });
+    listTranslatedLanguages.mockResolvedValue({ data: {} });
   });
 
   it('says the dictionary holds nothing yet, with no Clear filters', async () => {
@@ -178,8 +181,9 @@ describe.each(CASES)('$name tab — empty states (#1448)', ({ scope, render, ans
  */
 describe.each(CASES)('$name tab — the empty dictionary for a reader (#3238)', ({ scope, render, renderReader, addKey, answer }) => {
   beforeEach(() => {
-    for (const mock of [listLanguages, listCountries, listCurrencies, listTranslations]) mock.mockReset();
+    for (const mock of [listLanguages, listCountries, listCurrencies, listTranslations, listTranslatedLanguages]) mock.mockReset();
     listTranslations.mockResolvedValue({ data: [] });
+    listTranslatedLanguages.mockResolvedValue({ data: {} });
   });
 
   it('shows a reader the reader text and no Add', async () => {
@@ -203,8 +207,9 @@ describe.each(CASES)('$name tab — the empty dictionary for a reader (#3238)', 
 
 describe('Languages tab — the status filter counts as a filter (#1448)', () => {
   it('offers Clear filters when only the status filter hides every row, and resets it', async () => {
-    for (const mock of [listLanguages, listCountries, listTranslations]) mock.mockReset();
+    for (const mock of [listLanguages, listCountries, listTranslations, listTranslatedLanguages]) mock.mockReset();
     listTranslations.mockResolvedValue({ data: [] });
+    listTranslatedLanguages.mockResolvedValue({ data: {} });
     CASES[0]!.answer('one');
     renderWithI18n(<LanguagesTab canWrite />, {
       ...bundle('languages'),

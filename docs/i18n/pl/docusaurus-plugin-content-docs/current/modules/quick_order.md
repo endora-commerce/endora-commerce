@@ -185,7 +185,10 @@ kupującego, samego kupującego i skrótu sesji. Kupujący z innej organizacji a
 zalogowany w innej sesji niczego nie odczytają. Wszystkie trzy wymagają zalogowanego kupującego, a
 żaden identyfikator podglądu nie trafia do adresu URL. Zapis wymaga uprawnienia importu
 (`carts.create` albo `quote_requests.create`); odczyt i usunięcie własnego podglądu wymagają tylko
-sesji.
+sesji. Wiersz wariantu jest odczytywany z polem `variantLabel`, nazwą wariantu w języku żądania,
+którą strona pokazuje w kolumnie *Wariant*. Pole jest tylko wtedy, gdy SKU wiersza oznacza ten
+wariant, a kupujący widzi jego produkt; w przeciwnym razie strona pokazuje SKU. Nazwa nie jest
+zapisywana, a `PUT`, który ją odeśle, zostanie przyjęty bez niej.
 
 - **Limit wierszy to `quick_order.import_max_rows`** w chwili zapisu podglądu (ograniczany do
   1–10 000). Liczą się wiersze wczytane przez import, rozpoznane i odrzucone. Wiersze ponad limit
@@ -273,7 +276,12 @@ oznaczonych jako **`quick_searchable`** (osobna flaga logiczna w `product_attrib
 zarządzaniu atrybutami w panelu). Wartości atrybutów bez tej flagi nigdy nie są dopasowywane.
 Wymaga sesji; ograniczone do kanału sprzedaży.
 Produkt sprzedawany w wariantach ma w wyniku `variantRequired: true`: zamiast go dodać, strona
-prowadzi na stronę produktu, na której wybiera się wariant.
+prowadzi na stronę produktu, na której wybiera się wariant. Taki produkt można też znaleźć po SKU
+wariantu lub jego części. Wynik ma wtedy pole `variants`: każdy wariant, którego SKU pasuje, z jego
+`variantId`, `sku` i `label` (na przykład `Kolor: Niebieski · Rozmiar: M`), najwyżej 10 w kolejności
+SKU. Strona pokazuje je pod produktem, każdy z własną ilością i przyciskiem **Dodaj**. Dopóki
+wpisany tekst jest częścią SKU samego produktu, wariantów nie ma na liście, bo pasowałyby wszystkie;
+pełne SKU wariantu zawsze go pokazuje.
 Dostępność i nazwy wyników zależą od języka żądania: `Accept-Language` jest czytany jako lista z
 wagami `q` dopasowywana do języków kanału sprzedaży, a w braku dopasowania obowiązuje język domyślny
 kanału. W tym samym języku oceniane są produkty przy budowaniu i przy zakupie jednym kliknięciem.

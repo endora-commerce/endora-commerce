@@ -26,6 +26,7 @@ import {
   type DictionaryOrphanRow,
   type DictionaryReferenceRegistryPort,
   type DictionaryTranslation as DictionaryTranslationView,
+  type DictionaryTranslatedLanguagesResponse,
   type DictionaryTranslationListResponse,
   type LanguageAdminPort,
   type LanguageCountry as LanguageCountryView,
@@ -268,6 +269,15 @@ export async function registerDictionaryAdminRoutes(
     async (request, reply) => {
       await deps.languageAdmin.remove(request.params.code);
       return reply.status(204).send();
+    },
+  );
+
+  app.get<{ Params: { entryType: string } }>(
+    '/api/v1/admin/dictionary/translations/:entryType',
+    { preHandler: readGate },
+    async (request): Promise<DictionaryTranslatedLanguagesResponse> => {
+      const entryType = dictionaryEntryTypeSchema.parse(request.params.entryType);
+      return { data: await deps.translationService.listLanguagesByEntry(entryType) };
     },
   );
 

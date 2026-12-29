@@ -389,10 +389,6 @@ export const DERIVED_FACTS_IN_PROSE: Readonly<Record<string, ProseLedgerEntry>> 
     'a template telling an author where to put a file. It spelled ' +
     '`backend/src/modules/<id>/` until F4 closed, which is the whole argument: the layout ' +
     'is derived and a page that restates it goes stale in silence.',
-  'modules/inventory#0ab317c1':
-    'cites `packages/modules/inventory/src/backend/services/display-band-resolver.ts` by ' +
-    'address. The file is real and the sentence is worth keeping; the repair is to name ' +
-    'the module and the file rather than the path.',
   'modules/inventory#15fb54cc':
     'cites `packages/modules/inventory/src/backend/services/threshold-resolver.ts` by ' +
     'address. The file is real and the sentence is worth keeping; the repair is to name ' +

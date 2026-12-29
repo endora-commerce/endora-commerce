@@ -12,10 +12,12 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { caseReference } from '../domain/case-reference.js';
 import { consentDateRefusal, withdrawalStatedAt } from '../domain/consumer-withdrawal.js';
 import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
+import type { AdminBell } from './notifications/admin-bell.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 
@@ -44,6 +46,11 @@ export interface ReturnRefundAccountServiceDeps {
   /** A case that ended without a refund takes no account number any more. */
   readonly graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
   readonly now?: () => Date;
+  /**
+   * Issue #905 — tells the administrators of a number the hourly pass
+   * could not clear, once per case. Absent: the log alone says it.
+   */
+  readonly bell?: Pick<AdminBell, 'announceRefundAccountNotCleared'>;
 }
 
 export class ReturnRefundAccountService {
@@ -150,7 +157,8 @@ export class ReturnRefundAccountService {
 
   /**
    * One pass, inside the system scope the worker opened. The consent stays as evidence. A case that
-   * fails holds back no other; the next pass tries it again.
+   * fails holds back no other; the next pass tries it again, and the administrators are told of it
+   * once (issue #905).
    */
   async clearExpired(now: Date, log: { warn(context: Record<string, unknown>, message: string): void }): Promise<number> {
     const rows = expired(now);
@@ -188,9 +196,34 @@ export class ReturnRefundAccountService {
             { returnCaseId: id, error: error instanceof Error ? error.message : String(error) },
             'returns: an account number could not be cleared; the next pass retries',
           );
+          await this.tellNotCleared(id, now, log);
         }
       }
       if (due.length < REFUND_ACCOUNT_BATCH_SIZE) return cleared;
+    }
+  }
+
+  /**
+   * The administrators hear of a number that could not be cleared, once per case: the time they were
+   * told is kept on the case, outside the Command that failed. A bell that could not tell anybody — the
+   * notifications switched off, nobody who may read returns, a failure — is tried again by the next pass.
+   */
+  private async tellNotCleared(id: string, now: Date, log: { warn(context: Record<string, unknown>, message: string): void }): Promise<void> {
+    if (!this.deps.bell) return;
+    try {
+      const em = this.deps.emFactory();
+      const rc = await em.findOne(ReturnCase, { id });
+      if (!rc || rc.refundAccountClearFailureNotifiedAt) return;
+      const told = await this.deps.bell.announceRefundAccountNotCleared({ id: rc.id, reference: caseReference(rc) });
+      if (told.status !== 'recorded' || told.adminUserIds.length === 0) return;
+      // command-coverage-ignore: that the administrators were told is a delivery record, not a change anybody made.
+      await em.nativeUpdate(ReturnCase, { id }, { refundAccountClearFailureNotifiedAt: now });
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      log.warn(
+        { returnCaseId: id, error: error instanceof Error ? error.message : String(error) },
+        'returns: the administrators could not be told of an account number not cleared; the next pass retries',
+      );
     }
   }
 

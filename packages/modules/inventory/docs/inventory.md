@@ -88,7 +88,7 @@ permission repairs each found in a module page.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonymous | Which display mode the request's sales channel uses |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock with cumulative on-hand summed only over the caller's channel-bound warehouses (narrowed further by the caller's Organization warehouse allow-list when one is set); `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock as an order can take it: on hand less reserved, in the warehouses an order on the caller's channel is placed against (narrowed further by the caller's Organization warehouse allow-list when one is set), and in `variants` the stock of each variant when every variant has its own; `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonymous or signed-in | Subscribe an e-mail address (in the body) to a back-in-stock signal |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | signed-in customer | Subscribe the customer's own e-mail address to a back-in-stock signal |
 
@@ -183,8 +183,9 @@ Five new fields live on `products` and ride through `PATCH /api/v1/admin/catalog
 `(product, category[], global)` triple lookup runs per-key (high / medium / low) so a product can override only `low` while inheriting `high` and `medium` from the global default. The resolver lives at
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` and is a pure function with full unit-test coverage.
 
-The display-band resolver in
-`packages/modules/inventory/src/backend/services/display-band-resolver.ts` then maps cumulative on-hand to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+The display-band resolver then maps a number of pieces to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+
+The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart. The number is the total over those warehouses, so with a fulfilment strategy that takes a line from one warehouse only (every strategy except `default_first`), an order can be refused although the total covers it.
 
 ## Fulfilment strategies
 
@@ -205,6 +206,8 @@ The order-placement path writes one `stock_allocations` row per order item. Canc
 ## Reserve / release contract
 
 `OrderService.placeOrder` locks the stock rows of the whole basket with one `SELECT … FOR UPDATE` inside the placement transaction: every `(product_id, variant_id, warehouse_id)` row of a line that tracks stock, in each of the channel's candidate warehouses, ascending by product, variant (product-level rows first) and warehouse — the order in which a stock synchronisation's completion and a cancellation's release lock them as well. For a product whose variants share its stock that is every row of the product, since each may carry reservations. A product that does not track stock locks nothing. Each line is planned against what the lines before it in the basket left, so two lines of the same product cannot both promise the same units. The default warehouse is resolved from `warehouse_channel_assignments` for the order's sales channel. Concurrent placers serialise; the loser raises `409 STOCK_UNAVAILABLE` unless `backorderEnabled = true` on the product and `inventory.allow_negative_stock` is on for the channel, in which case the line goes through with `is_backorder = true`.
+
+**Before the order.** `inventoryOrderabilityPort.shortagesFor` answers which lines of a basket the placement would refuse, without taking a lock: the same warehouses of the channel, the same counted rows less what is reserved, the same strategies, each line planned against what the lines before it left. For a refused line it says whether the product is sold out or only too few pieces are left; how many can be ordered is answered only where `inventory.display_mode` is `exact`. The cart asks it for every line it shows (see the Carts page).
 
 A cancellation owes the release as a **follow-up**. The `orders` module records it in the same transaction as the cancelled status, attempts it in the same request, and retries it from a background sweep until it completes — so a release that fails no longer leaves a cancelled order holding stock with nothing able to give it back. The credit-limit release is recorded beside it and the two are independent: one failing does not hold the other. The `orders` module's page describes follow-ups, the notice on the admin order page and the operator command that repairs orders stranded by an earlier version.
 

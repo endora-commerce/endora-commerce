@@ -453,7 +453,7 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
+a tracą dane kontaktowe, komentarz wysłany z odstąpieniem, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
 terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
 ze zwrotu oznaczonego jako odstąpienie konsumenta, i
@@ -531,7 +531,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
   wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
 - **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
-  kupującego, w jego języku, oraz podany numer seryjny i opis.
+  kupującego, w jego języku, oraz podany numer seryjny i opis. Pod pozycjami stoi suma, przed
+  rozliczeniem oczekiwana. Pozycja zwrotu, którą obniżyła wcześniejsza reklamacja, mówi o ile
+  i podaje numer reklamacji (`earlierComplaints`).
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
@@ -1043,6 +1045,10 @@ zmieniają się.
   opłacone nie pokazuje takiej kwoty, bo nikt nie zapisał, ile wpłynęło.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
   *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- **Zamówienie pozostaje otwarte.** Rozliczenie zwrotu niczego nie anuluje. Gdy zwrot objął wszystko z
+  zamówienia, nic nie wskazuje na wysłanie towaru, a zamówienie nie jest zakończone ani zamknięte,
+  strona sprawy mówi, że zamówienie trzeba jeszcze anulować, aby zwolnić towar, i prowadzi do niego
+  (`orderToCancel` w API). Dotyczy to także zamówienia opłaconego.
 - Gdy moduł `returns` jest wyłączony, zamówienie pokazuje jako kwotę do zapłaty swoją pełną sumę.
 
 W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
@@ -1381,17 +1387,33 @@ dodany dyrektywą (UE) 2023/2673).
 - **Wysłane dwa razy.** Powtórzony `submissionId` zwraca pierwsze oświadczenie z pierwszą datą i
   godziną: jedno oświadczenie, jedna sprawa, jeden e-mail. Ten sam identyfikator z inną treścią jest
   odrzucany z `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
-- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta, licząc powtórzone. Odmowa,
-  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie.
+- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta. Odmowa,
+  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie. Powtórzenie własnego
+  oświadczenia konta — ten sam `submissionId`, dla tego samego zamówienia, z tą samą treścią — także
+  po przekroczeniu limitu dostaje swoje oświadczenie i nie jest liczone: nie wysyła e-maila. Każde inne
+  żądanie jest liczone jak dotąd, więc limit nie mówi wywołującemu nic o identyfikatorach innych kont.
 - **Formularz zwrotu też się liczy.** Zwrot, który to samo konto zgłasza zwykłym formularzem, gdy
   mogłoby odstąpić od umowy, jest także oświadczeniem o odstąpieniu i również nie wymaga przyczyny.
   Zwrot współpracownika nadal rozlicza się jak odstąpienie konsumenta, ale nie jest oświadczeniem i
   dostaje zwykłe potwierdzenie.
 - **Potwierdzenie** powtarza oświadczenie z datą, godziną i strefą czasową. Trafia na adres z
   oświadczenia, a gdy konto ma inny adres, także na niego, więc literówka w adresie nie zostawia
-  konsumenta bez dowodu. Gdy nie da się go wysłać, próba jest ponawiana co godzinę, pięć razy; potem
-  administratorzy dostają powiadomienie w panelu i wysyłają je sami, a gdy nikt nie może go dostać,
-  ostrzeżenie trafia do dziennika serwera. **Zmieniając treść, zachowaj
+  konsumenta bez dowodu. Gdy nie da się go wysłać, cogodzinne zadanie `returns-housekeeping` ponawia
+  próbę przy każdym przebiegu w pierwszej dobie po oświadczeniu, potem raz dziennie, aż zostanie
+  wysłane albo adres zostanie usunięty. Po piątej nieudanej próbie administratorzy dostają
+  powiadomienie w panelu, jeden raz, a gdy nikt nie może go dostać, ostrzeżenie trafia do dziennika
+  serwera. Jeden przebieg bierze najwyżej 200 oświadczeń, od najstarszego. Wysłane z kilkudniowym
+  opóźnieniem nadal podaje, kiedy oświadczenie otrzymano, a nie kiedy jest wysyłane.
+- **W sprawie** karta *Potwierdzenie odstąpienia od umowy* mówi, kiedy wysłano potwierdzenie, a dopóki
+  nie zostało wysłane — ile razy próbowano, kiedy ostatnio, dlaczego się nie udało i czy adres został
+  usunięty; widok oświadczenia dla operatora podaje to jako `acknowledgementDelivery`. **Wyślij
+  potwierdzenie ponownie** (`returns:write`,
+  `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) próbuje raz, tą samą drogą co
+  zadanie i jedna próba naraz, więc dwa jednoczesne kliknięcia wysyłają jedną wiadomość; dziennik audytu zapisuje to jako `return_case.withdrawal_acknowledgement.send`, z
+  informacją, czy wysłano, i nigdy z adresem. Gdy nie da się go wysłać, **Pokaż treść do
+  samodzielnego wysłania** (`returns:read`, `GET …/withdrawal-acknowledgement/text`) podaje
+  potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
+  treść dostarczana z platformą, a nie zmieniona przez sklep. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
 - **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
@@ -1399,8 +1421,8 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, numer rachunku do zwrotu pieniędzy, a także ten adres w dzienniku wysłanych e-maili,
-  chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
+  oświadczeniu, komentarz wysłany razem z nim, numer rachunku do zwrotu pieniędzy, a także ten adres w
+  dzienniku wysłanych e-maili, chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
@@ -1437,7 +1459,9 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   zwrotu, licząc od późniejszego z tych zdarzeń. Zwrot, który wysyła człowiek, liczy się od chwili, gdy
   operator potwierdzi wypłatę (**Oznacz jako wypłacone**): do tego czasu numer zostaje, a po cofnięciu
   potwierdzenia znowu nie jest usuwany. Zostaje też, dopóki zwrot przez bramkę czeka albo się nie powiódł. Informacja, kiedy i jak udzielono zgody, zostaje w sprawie. Dowodem przelewu
-  jest wyciąg bankowy sklepu, a nie ten numer.
+  jest wyciąg bankowy sklepu, a nie ten numer. Gdy cogodzinne zadanie nie zdoła usunąć numeru, którego
+  czas minął, próbuje ponownie przy następnym przebiegu, a administratorzy, którzy mogą przeglądać
+  zwroty, dostają powiadomienie w panelu o tej sprawie, jeden raz.
 - **Po usunięciu danych klienta** rozliczona lub zamknięta sprawa przyjmuje numer tylko wtedy, gdy zwrot
   pieniędzy trzeba jeszcze wypłacić: `409 INVALID_TRANSITION`, kod `customer_erased`.
 
@@ -1556,6 +1580,10 @@ kwotę ani powód. W sprawie pozostawionej przez wcześniejszą wersję wpis ma 
 oraz `resolutionStatedByOperator: true`, gdy sposób rozliczenia podał wskazany w nim operator.
 
 ## Interfejsy między modułami
+
+Panel boczny ekranu zamówienia wymienia jego zwroty i reklamacje, każdą sprawę ze statusem i linkiem
+do jej strony, dla operatora z uprawnieniem `returns:read`. To wkład modułu do strefy panelu
+administracyjnego `order.detail.sidebar`.
 
 Moduł odczytuje i zmienia dane innych domen wyłącznie przez udokumentowane porty, nigdy przez
 importy wnętrza innych modułów:
