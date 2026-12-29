@@ -42,7 +42,7 @@ export async function registerOrganizationHistoryRoutes(
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/organizations/:id/history',
-    { preHandler: [deps.requireAdminAny(['customers:read', 'customers:manage']), inReach] },
+    { preHandler: [deps.requireAdminAny(['customers:read', 'customers:manage']), inReach], config: { request: { query: RecordHistoryQuerySchema } } },
     async (request): Promise<RecordHistoryPage> => {
       const query = RecordHistoryQuerySchema.parse(request.query ?? {});
       const actor = adminActorOf(request);

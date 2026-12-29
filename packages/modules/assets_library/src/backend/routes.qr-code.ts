@@ -6,6 +6,7 @@ import {
   ERROR_CODES,
   assetQrCodeImageQuerySchema,
   checkAssetQrCodeRequestSchema,
+  resolveAssetCodeQuerySchema,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -36,7 +37,10 @@ export function registerAssetQrCodeAdminRoutes(app: FastifyInstance, deps: QrCod
 
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/assets/:id/qr-code/image',
-    { preHandler: [requireAdmin('assets.read'), requireVisibleAsset] },
+    {
+      preHandler: [requireAdmin('assets.read'), requireVisibleAsset],
+      config: { request: { query: assetQrCodeImageQuerySchema } },
+    },
     async (req, reply) => {
       const image = await qrCodes.image(req.params.id, assetQrCodeImageQuerySchema.parse(req.query));
       return reply
@@ -50,7 +54,10 @@ export function registerAssetQrCodeAdminRoutes(app: FastifyInstance, deps: QrCod
 
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/assets/:id/qr-code/check',
-    { preHandler: [requireAdmin('assets.read'), requireVisibleAsset] },
+    {
+      preHandler: [requireAdmin('assets.read'), requireVisibleAsset],
+      config: { request: { body: checkAssetQrCodeRequestSchema } },
+    },
     async (req) => {
       const { channelId } = checkAssetQrCodeRequestSchema.parse(req.body);
       return { data: { result: await qrCodes.check(req.params.id, channelId) } };
@@ -75,14 +82,15 @@ export function registerAssetQrCodeStorefrontRoute(
   app: FastifyInstance,
   deps: { readonly qrCodes: AssetQrCodeService; readonly counter: AssetAccessCounter },
 ): void {
-  app.get<{ Params: { code: string }; Querystring: { count?: string } }>(
+  app.get<{ Params: { code: string } }>(
     '/api/v1/storefront/asset-codes/:code',
-    { config: { salesChannelAccess: 'open' } },
+    { config: { salesChannelAccess: 'open', request: { query: resolveAssetCodeQuerySchema } } },
     async (req, reply) => {
       reply.header('Cache-Control', 'no-store');
       const target = await deps.qrCodes.resolve(req.params.code);
       if (target === null) throw new HttpError(404, ERROR_CODES.ASSET_NOT_FOUND, 'Asset not found.');
-      if (req.method === 'GET' && req.query.count !== '0') deps.counter.record(target.assetId, 'qr');
+      const { count } = resolveAssetCodeQuerySchema.parse(req.query);
+      if (req.method === 'GET' && count !== '0') deps.counter.record(target.assetId, 'qr');
       return { data: { url: target.url } };
     },
   );
