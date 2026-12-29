@@ -418,9 +418,10 @@ endpoint, oraz sam token, zaszyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` 
 używają już sekrety ustawień i dane uwierzytelniające. Zaszyfrowana kopia jest odczytywana tylko
 wtedy, gdy administrator otwiera feed, nigdy przy publicznym żądaniu. Zapisuje identyfikator klucza,
 którym została zaszyfrowana, i daje się odczytać także kluczem wymienionym w
-`SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`; po zmianie klucza `product_feeds reencrypt-secrets`
-szyfruje ponownie bieżącym kluczem każdy zapisany token (sekcja *Rotacja kluczy szyfrowania* w
-uwagach do aktualizacji 0.115.0).
+`SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`; po zmianie klucza `settings reencrypt-secrets` szyfruje
+ponownie bieżącym kluczem każdy zapisany token (zob. stronę *Klucze szyfrowania i ponowne
+szyfrowanie*). `product_feeds reencrypt-secrets` uruchamia to samo polecenie i zostanie usunięte
+w następnym wydaniu.
 
 Każdy, kto ma link, może odczytać plik, a plik zawiera Twoje ceny. Traktuj link jak dane
 uwierzytelniające: udostępnij go dostawcy, który go potrzebuje, i wymień go, jeśli wycieknie.

@@ -189,26 +189,20 @@ export const manifest = defineModuleManifest({
 });
 
 /**
- * The operator command this module declares: after `SETTINGS_SECRET_ENCRYPTION_KEY`
- * changes, it moves every stored secret field of every configuration onto the
- * current key.
+ * The former name of `settings reencrypt-secrets`, kept for one release (issue #3721).
  */
 export const cliCommands: ReadonlyArray<ModuleCliCommand<ModuleContext>> = [
   {
     name: 'reencrypt-secrets',
-    summary: 'Re-encrypt every stored secret credential field under the current key.',
+    summary: 'The former name of `settings reencrypt-secrets`, which covers the secret credential fields too.',
     help: `usage: credentials reencrypt-secrets [--dry-run] [--batch-size=<n>]
 
-Re-encrypts every stored secret credential field under the current SETTINGS_SECRET_ENCRYPTION_KEY,
-reading values written under a key listed in SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS.
-Idempotent: a value already under the current key is left alone.
+Runs \`settings reencrypt-secrets\` with the same arguments. That command re-encrypts every value
+stored under SETTINGS_SECRET_ENCRYPTION_KEY, the secret credential fields among them. Use it instead:
+this one will be removed in the next release.
 
   --dry-run         count what would be re-encrypted and write nothing
-  --batch-size=<n>  rows per batch (default 500)
-
-Prints how many values were re-encrypted, already current and unreadable, and
-exits 1 when any is unreadable: add the key it names to SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS before
-removing anything.`,
+  --batch-size=<n>  rows per batch (default 500)`,
     run: async (context) =>
       (await import('./backend/cli/reencrypt-secrets.js')).reencryptSecrets(context),
   },

@@ -84,6 +84,8 @@ export const RESERVED_TOP_LEVEL_SEGMENTS: readonly string[] = [
   'payers',
   'preferences',
   'pwa',
+  // Spec 225 — `/q/<code>`, what a printed QR code of a file holds.
+  'q',
   'quick-order',
   'quote-request',
   'quote-requests',
