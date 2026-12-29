@@ -500,6 +500,7 @@ export const manifest = defineModuleManifest({
         variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
         variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
         variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('notIncludedItems', 'Products of the order that cannot be returned; empty when there are none', '1 × Gift card'),
         variable('refundAccountRejected', 'The bank account number sent was not valid and was not kept ("yes" or empty)', ''),
         variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
         variable('caseReference', 'Case reference', '#3F9A21C0'),

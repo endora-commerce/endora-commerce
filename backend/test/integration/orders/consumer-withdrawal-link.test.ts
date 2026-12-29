@@ -86,6 +86,16 @@ describe('order placement — what it knows of a consumer (#905)', () => {
     expect(`${mail.text} ${mail.html}`).not.toMatch(/withdraw/i);
   });
 
+  it('leaves it out when no product of the order can be returned, and keeps it when one can', async () => {
+    await personal();
+    const { id } = await place();
+    const form = h.container.resolve<WithdrawalFunctionReadPort>('withdrawalFunctionReadPort');
+    await sql(`update order_items set returnable_at_purchase = false where order_id = ?`, [id]);
+    expect(await form.addressForOrder(id, 'en-US')).toBeNull();
+    await sql(`update order_items set returnable_at_purchase = true where id = (select min(id::text)::uuid from order_items where order_id = ?)`, [id]);
+    expect(await form.addressForOrder(id, 'en-US')).toContain(`/orders/${id}/withdraw`);
+  });
+
   it('leaves it out with the returns module off, and still sends the e-mail', async () => {
     await personal();
     await withModuleOff('returns', 'deactivated', async () => {
