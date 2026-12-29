@@ -1601,14 +1601,17 @@ While the payments module is off, the form asks for both. `GET
   hourly pass cannot delete a number that is due, it tries again at the next pass, and the
   administrators who may read returns get a bell entry for the case, once.
 - **After the customer deleted their account.** The number stays until 30 days after the refund is
-  paid out, and only where a transfer can still follow: the withdrawal is not settled yet, or its
-  refund is one a person sends and is not marked as paid out yet, or it was paid out less than 30
+  paid out, and only where a transfer can still follow: the withdrawal is not settled yet and the
+  case is not marked as owing nothing, or its refund is one a person sends and is not marked as paid out yet, or it was paid out less than 30
   days ago. On every other case the number goes with the rest of the customer's data: the case ended
   without a refund, was settled another way, or nothing is owed. Their name, address and notes go at
   once in every case, and so does the digest of their confirmation. The 30 days count from the
   payout alone, whether the case is closed or not. A case that ends with nothing to pay out loses the
-  number at the next hourly pass, and so does a case whose payout is more than 30 days old. The pass
-  finds such numbers by the state of the case, also after the module was off.
+  number at the next hourly pass, and so does a case whose payout is more than 30 days old. A case
+  marked as owing nothing, because no payment was recorded for the order, loses the number at once,
+  or at the next hourly pass if it is marked later; if the money arrives afterwards, the number does
+  not come back and you ask the customer for it. The pass finds such numbers by the state of the
+  case, also after the module was off.
 - **On such a case nobody can add or change the number**, even while money is still owed:
   `409 INVALID_TRANSITION`, code `customer_erased`. The case shows that the customer deleted their
   account and until when the number is kept, or *until 30 days after the refund is paid out* while

@@ -223,7 +223,8 @@ and deletes the account only when you confirm once more.
 
 With the Returns module on, and only when a refund is still owed to the customer, the dialog also tells you to
 let the customer know that the bank account number given for that refund is kept until 30 days after it is paid
-out. The rest of their data in returns goes when the account is anonymised; see *The account of the refund* in the
+out. A case where nothing is owed, because no payment was recorded for the order, keeps no number. The rest of
+their data in returns goes when the account is anonymised; see *The account of the refund* in the
 Returns module's documentation. Only operators who may read returns see this note. If it cannot be checked, the
 dialog says so and still deletes the account; if you confirm before the check is back, the dialog waits for it and
 says what it found before you confirm again, as it does for the newsletter.

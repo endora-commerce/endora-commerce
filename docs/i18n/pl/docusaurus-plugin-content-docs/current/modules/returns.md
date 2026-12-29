@@ -1431,14 +1431,18 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   czas minął, próbuje ponownie przy następnym przebiegu, a administratorzy, którzy mogą przeglądać
   zwroty, dostają powiadomienie w panelu o tej sprawie, jeden raz.
 - **Po usunięciu konta przez klienta.** Numer zostaje do 30 dni po wypłacie zwrotu, i tylko tam, gdzie
-  może jeszcze nastąpić przelew: odstąpienie nie jest jeszcze rozliczone albo jego zwrot wysyła
+  może jeszcze nastąpić przelew: odstąpienie nie jest jeszcze rozliczone, a sprawa nie jest oznaczona
+  jako taka, w której nic nie jest należne, albo jego zwrot wysyła
   człowiek i nie oznaczono go jeszcze jako wypłaconego, albo wypłacono go mniej niż 30 dni temu. W
   każdej innej sprawie numer znika razem z resztą danych klienta: sprawa zakończyła się bez zwrotu
   pieniędzy, rozliczono ją inaczej albo nic nie jest należne. Imię, nazwisko, adres i notatki znikają
   od razu w każdej sprawie, podobnie jak skrót potwierdzenia. 30 dni liczy się od samej wypłaty, bez
   względu na to, czy sprawa jest zamknięta. Sprawa, która kończy się bez niczego do wypłaty, traci
   numer przy następnym przebiegu cogodzinnego zadania, tak samo jak sprawa, której wypłata ma więcej
-  niż 30 dni. Zadanie znajduje takie numery po stanie sprawy, także po okresie, gdy moduł był wyłączony.
+  niż 30 dni. Sprawa oznaczona jako taka, w której nic nie jest należne, bo do zamówienia nie
+  zarejestrowano płatności, traci numer od razu, a jeśli zostanie tak oznaczona później, przy
+  następnym przebiegu cogodzinnego zadania; jeśli pieniądze wpłyną potem, numer nie wraca i prosisz
+  klienta o niego. Zadanie znajduje takie numery po stanie sprawy, także po okresie, gdy moduł był wyłączony.
 - **W takiej sprawie nikt nie może dodać ani zmienić numeru**, nawet gdy pieniądze są jeszcze
   należne: `409 INVALID_TRANSITION`, kod `customer_erased`. Sprawa pokazuje, że klient usunął konto i
   do kiedy numer jest przechowywany, a dopóki wypłata jest przed nami: *do 30 dni po wypłacie zwrotu*.
