@@ -852,9 +852,10 @@ export interface InventoryStockReadPort {
  *
  * `warehouseCode` names the warehouse by its unique `code`; a row without one
  * applies to the seeded default warehouse, as every row of the stock file did
- * before it had a warehouse column (issue #3792). A code that names no warehouse,
- * or a switched-off one, refuses the row (`unknown_warehouse`,
- * `inactive_warehouse`). Two rows of one call for the same product, variant and
+ * before it had a warehouse column (issue #3792). A code that names no warehouse
+ * refuses the row (`unknown_warehouse`). A row for a switched-off warehouse is
+ * accepted, and writes nothing, when `onHand` is the quantity stored there (0 when
+ * none is), and is refused otherwise (`inactive_warehouse`). Two rows of one call for the same product, variant and
  * warehouse are both refused (`repeated_stock_row`, or
  * `repeated_stock_row_no_warehouse` when they name no warehouse), and so is a row
  * without a variant for a product that counts stock per variant

@@ -39,6 +39,10 @@ import { lockProductsForReading, perVariantProducts, productLockBucket, switchTo
  * for the same level are both refused, because nobody can tell which one the
  * file means, and a row without a variant for a product that counts per variant
  * is refused, because the product's own quantity counts in no total.
+ *
+ * A row for a switched-off warehouse is accepted when it repeats the quantity
+ * stored there, a missing one counting as 0, so an export read back passes;
+ * any other quantity is refused. Such a row writes nothing.
  */
 export class InventoryStockImportService implements InventoryStockImportPort {
   constructor(
@@ -167,6 +171,9 @@ interface ResolvedRow {
   onHand: number;
 }
 
+/** A row with the warehouse it names; `switchedOff` — that warehouse is switched off, so the row may only repeat its quantity. */
+type PlacedRow = ResolvedRow & { warehouseId: string; switchedOff: boolean };
+
 /** Stores `rows`, all of whose products are complete in them, in one transaction with one audit entry. */
 function makeStockLevelsImportCommand(
   rows: readonly ResolvedRow[],
@@ -182,15 +189,14 @@ function makeStockLevelsImportCommand(
       const byCode = new Map(warehouses.map((warehouse) => [warehouse.code, warehouse]));
 
       const errors: BulkImportRowError[] = [];
-      const placed: Array<ResolvedRow & { warehouseId: string }> = [];
+      const placed: PlacedRow[] = [];
       for (const row of rows) {
         const warehouse = row.warehouseCode === null ? null : byCode.get(row.warehouseCode);
         if (warehouse === undefined) {
           errors.push({ index: row.index, code: 'unknown_warehouse', reason: `unknown warehouse_code: ${row.warehouseCode}` });
-        } else if (warehouse !== null && !warehouse.active) {
-          errors.push({ index: row.index, code: 'inactive_warehouse', reason: `warehouse switched off: ${row.warehouseCode}` });
         } else {
-          placed.push({ ...row, warehouseId: warehouse?.id ?? DEFAULT_WAREHOUSE_ID });
+          // A switched-off warehouse is compared below, under the lock of the rows it would write.
+          placed.push({ ...row, warehouseId: warehouse?.id ?? DEFAULT_WAREHOUSE_ID, switchedOff: warehouse !== null && !warehouse.active });
         }
       }
 
@@ -211,7 +217,8 @@ function makeStockLevelsImportCommand(
       });
 
       // A product with a variant row counts per variant once this runs; the others are asked under their lock.
-      const withVariantRows = new Set(once.flatMap((row) => (row.variantId === null ? [] : [row.productId])));
+      // A row for a switched-off warehouse writes nothing, so it switches no product.
+      const withVariantRows = new Set(once.flatMap((row) => (row.variantId === null || row.switchedOff ? [] : [row.productId])));
       const plainProducts = [...new Set(once.flatMap((row) => (row.variantId === null && !withVariantRows.has(row.productId) ? [row.productId] : [])))];
       await lockProductsForReading(em, plainProducts);
       const perVariant = await perVariantProducts(em, plainProducts);
@@ -222,24 +229,34 @@ function makeStockLevelsImportCommand(
       });
       if (stored.length === 0) return { result: { imported: 0, errors, switched: [], changed: [] }, skipAudit: true };
 
-      const warehouseIds = [...new Set(stored.map((row) => row.warehouseId))];
       const switched = await switchToPerVariant(
         em,
-        stored.filter((row) => row.variantId !== null).map((row) => row.productId),
+        stored.filter((row) => row.variantId !== null && !row.switchedOff).map((row) => row.productId),
       );
       // Locked in the shared order before the flush below updates them in whatever order it does.
       const levels = await lockStockLevels(em, {
         productId: { $in: [...new Set(stored.map((row) => row.productId))] },
-        warehouseId: { $in: warehouseIds },
+        warehouseId: { $in: [...new Set(stored.map((row) => row.warehouseId))] },
       });
       const byKey = new Map(
         levels.map((level) => [levelKey(level.productId, level.variantId ?? null, level.warehouseId), level]),
       );
 
       const quantities: ImportedQuantity[] = [];
+      const written: PlacedRow[] = [];
+      let accepted = 0;
       let created = 0;
-      for (const { productId, variantId, warehouseId, onHand } of stored) {
+      for (const row of stored) {
+        const { productId, variantId, warehouseId, onHand } = row;
         const existing = byKey.get(levelKey(productId, variantId, warehouseId));
+        if (row.switchedOff) {
+          // Read under the row's lock: what the warehouse holds, a missing row holding 0.
+          const holds = existing?.onHand ?? 0;
+          if (holds === onHand) accepted += 1;
+          else errors.push({ index: row.index, code: 'inactive_warehouse', reason: switchedOffReason(row.warehouseCode!, holds) });
+          continue;
+        }
+        written.push(row);
         quantities.push({ productId, variantId, before: existing?.onHand ?? 0, after: onHand });
         if (existing) {
           existing.onHand = onHand;
@@ -256,7 +273,7 @@ function makeStockLevelsImportCommand(
       await em.flush();
 
       const result = {
-        imported: stored.length,
+        imported: accepted + written.length,
         errors,
         switched: switched.map((product) => product.productId),
         changed: await importedProducts(em, quantities, switched),
@@ -267,9 +284,9 @@ function makeStockLevelsImportCommand(
       return {
         result,
         after: {
-          rows: stored.length,
+          rows: written.length,
           ...(errors.length > 0 ? { rowsRefused: errors.length } : {}),
-          warehouseIds,
+          warehouseIds: [...new Set(written.map((row) => row.warehouseId))],
           ...(switched.length > 0 ? { nowCountedPerVariant: switched } : {}),
         },
       };
@@ -280,6 +297,11 @@ function makeStockLevelsImportCommand(
 /** The reason of a repeated row of a file that names no warehouse: what the file lacks. */
 export const REPEATED_WITHOUT_WAREHOUSE =
   'another row sets the same stock, and the file has no warehouse_code column: add one naming each row\'s warehouse, or keep one row';
+
+/** The reason of a row for a switched-off warehouse whose quantity is not the one stored there. */
+function switchedOffReason(code: string, holds: number): string {
+  return `warehouse ${code} is switched off and holds ${holds}: only that quantity is accepted`;
+}
 
 /** `(productId, variantId, warehouseId)` as one map key. */
 function levelKey(productId: string, variantId: string | null, warehouseId: string): string {
