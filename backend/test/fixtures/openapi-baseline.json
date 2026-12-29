@@ -5737,6 +5737,24 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/overpayment-returns": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{id}/overpayment-returns/{returnId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/payment-status": {
       "post": {
         "responses": {

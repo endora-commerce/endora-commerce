@@ -1008,7 +1008,7 @@ zmieniają się.
   nie liczą tego rozliczenia jako zwrotu pieniędzy. Dla zamówienia oznaczonego jako opłacone, bez
   zaksięgowanej płatności, liczą sumę zamówienia pomniejszoną o obniżenie.
 - **Inny zwrot mówi już, że pieniądze wpłynęły.** Gdy któryś zwrot tego zamówienia rozliczono jako
-  *Pieniądze jednak wpłynęły*, późniejszy można tylko wypłacić: formularz podaje, który to był zwrot, a API
+  *Pieniądze wpłynęły, więc są zwracane*, późniejszy można tylko wypłacić: formularz podaje, który to był zwrot, a API
   odrzuca `amount_due_lowered` z kodem `409 RETURN_PAYMENT_STATED_RECEIVED`. W odwrotnej kolejności wolno:
   wypłata po zwrocie, który obniżył kwotę.
 - **Pieniądze zgłoszone, ale niezaksięgowane.** Wpłaty, którą operator płatności zgłosił w kwocie innej niż
