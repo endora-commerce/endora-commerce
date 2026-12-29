@@ -76,6 +76,8 @@ function readPort(
     listAll: unreachable('listAll') as unknown as () => Promise<OrderRecord[]>,
     listItems: unreachable('listItems') as unknown as OrderReadPort['listItems'],
     listItemsForOrders: unreachable('listItemsForOrders') as unknown as OrderReadPort['listItemsForOrders'],
+    findIdsByBusinessId:
+      unreachable('findIdsByBusinessId') as unknown as OrderReadPort['findIdsByBusinessId'],
     findIdsByBusinessIdLike:
       unreachable('findIdsByBusinessIdLike') as unknown as OrderReadPort['findIdsByBusinessIdLike'],
     salesChannelIdsForCustomer,

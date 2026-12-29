@@ -23,6 +23,8 @@ describe('customer_accounts — the erasure grant', () => {
     expect(declared.map(({ action }) => action)).toEqual([
       'customer_account.anonymized',
       'customer_account.history_redaction_recorded',
+      // Issue #3020 — a consent's proof whose time has passed.
+      'communication_consent_proof.expired',
     ]);
     const grants = sealedErasureGrants(declared);
     const asked = vi.spyOn(grants.registry, 'grant');
@@ -35,6 +37,7 @@ describe('customer_accounts — the erasure grant', () => {
       expect(asked.mock.calls).toEqual([
         ['customer_accounts', 'customer_account.anonymized'],
         ['customer_accounts', 'customer_account.history_redaction_recorded'],
+        ['customer_accounts', 'communication_consent_proof.expired'],
       ]);
       expect(asked.mock.results[0]?.value).toBe(grants.grantOf('customer_account.anonymized'));
       expect(asked.mock.results[1]?.value).toBe(grants.grantOf('customer_account.history_redaction_recorded'));
