@@ -275,6 +275,7 @@
   "create.lookup.nothingFilled": "The form already holds the registry's data.",
   "create.lookup.countryConflict": "The tax ID starts with {prefix}, but the country is {country}. Make them agree, then fetch again.",
   "create.lookup.notEditable": "Not filled, because they cannot be edited on this form: {fields}.",
+  "create.lookup.cleared": "Emptied what the previous fetch filled: {fields}.",
   "create.lookup.noDetails": "The registry gave no name or address for this tax ID.",
   "create.lookup.ceased": "The registry lists this company as no longer active.",
   "create.lookup.notFound": "No company with this tax ID in the registry. Fill in the fields yourself.",

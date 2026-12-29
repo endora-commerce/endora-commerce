@@ -351,4 +351,20 @@ describe('an operator lookup draws on a capped share of the budgets (admin New o
     expect(await t.service.lookup({ taxId: NIP, country: 'PL' })).toMatchObject({ status: 'found', source: 'mf' });
     expect(t.mf.calls).toHaveLength(1);
   });
+
+  it.each([
+    ['GUS found, the White List share spent ⇒ found with VAT status unknown', 'mf_pl', 'found'],
+    ['the White List not found, the GUS share spent ⇒ not_found', 'gus_pl', 'not_found'],
+  ] as const)('gus_mf: %s, not cached, so a registration asks again', async (_case, spent, status) => {
+    const t = setup({ mode: 'gus_mf' });
+    if (status === 'not_found') t.mf.behaviour = 'not_found';
+    t.values.set(adminKey(spent), '100');
+
+    expect(await t.service.lookup({ taxId: NIP, country: 'PL' }, { origin: 'admin' })).toMatchObject({ status });
+    const spentClient = spent === 'mf_pl' ? t.mf : t.gus;
+    expect(spentClient.calls).toHaveLength(0);
+
+    await t.service.lookup({ taxId: NIP, country: 'PL' });
+    expect(spentClient.calls).toHaveLength(1);
+  });
 });

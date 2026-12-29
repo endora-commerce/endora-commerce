@@ -307,6 +307,85 @@ describe('Fetch company data', () => {
     expect(statusRegion()).toHaveTextContent(msg('create.lookup.kept', { fields: en['create.field.postalCode']! }));
   });
 
+  it('empties what an earlier fetch filled when a fetch for another tax ID finds nothing, and says so', async () => {
+    postSpy.mockResolvedValueOnce(FOUND).mockResolvedValueOnce(answer('not_found'));
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+    type('create.field.postalCode', '00-951');
+
+    type('create.field.taxId', '7740001454');
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(statusRegion()).toHaveTextContent(msg('create.lookup.notFound')));
+    expect(input('create.field.name').value).toBe('');
+    expect(input('create.field.street').value).toBe('');
+    expect(input('create.field.city').value).toBe('');
+    // Corrected by hand, and typed by the operator: theirs.
+    expect(input('create.field.postalCode').value).toBe('00-951');
+    expect(input('create.field.country').value).toBe('PL');
+    expect(statusRegion()).toHaveTextContent(
+      msg('create.lookup.cleared', { fields: [en['create.field.name'], en['create.field.street'], en['create.field.city']].join(', ') }),
+    );
+  });
+
+  it('keeps what an earlier fetch filled when the registry does not answer for the same tax ID', async () => {
+    postSpy.mockResolvedValueOnce(FOUND).mockResolvedValueOnce(answer('unavailable'));
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(statusRegion()).toHaveTextContent(msg('create.lookup.unavailable')));
+    expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.');
+    expect(statusRegion()).not.toHaveTextContent(msg('create.lookup.cleared', { fields: en['create.field.name']! }));
+  });
+
+  it('ties a tax ID the server finds invalid to the tax ID field, and focuses it', async () => {
+    postSpy.mockResolvedValue(answer('invalid_tax_id'));
+    renderCreate();
+    await ready();
+    type('create.field.taxId', 'DE1');
+    type('create.field.country', 'DE');
+
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(statusRegion()).toHaveTextContent(msg('create.lookup.invalidTaxId')));
+    expect(document.activeElement).toBe(input('create.field.taxId'));
+    expect(input('create.field.taxId')).toHaveAccessibleDescription(expect.stringContaining(msg('create.lookup.invalidTaxId')));
+  });
+
+  it('clears a refusal the server said at a field the fetch then fills', async () => {
+    const B: AdminRegistryLookupResponse = {
+      data: { ...FOUND.data, normalizedTaxId: '7740001454', company: { ...FOUND.data.company!, name: 'Druga Firma S.A.' } },
+    };
+    postSpy.mockImplementation(async (url: string, body: { taxId: string }) => {
+      if (url === LOOKUP_URL) return body.taxId === '7740001454' ? B : FOUND;
+      throw new ApiError(422, { error: { code: 'FIELD_RULE_VIOLATION', message: 'refused', details: [{ path: 'name', issue: 'Name refused by a rule' }] } });
+    });
+    renderCreate();
+    await ready();
+    type('create.field.taxId', '5260250995');
+    type('create.field.country', 'PL');
+    fireEvent.click(fetchButton());
+    await waitFor(() => expect(input('create.field.name').value).toBe('Firma Testowa Sp. z o.o.'));
+    fireEvent.click(screen.getByRole('button', { name: msg('create.submit') }));
+    await screen.findByText('Name refused by a rule');
+
+    type('create.field.taxId', '7740001454');
+    fireEvent.click(fetchButton());
+
+    await waitFor(() => expect(input('create.field.name').value).toBe('Druga Firma S.A.'));
+    expect(screen.queryByText('Name refused by a rule')).toBeNull();
+  });
+
   it('says the form already holds the data when a repeated fetch changes nothing', async () => {
     postSpy.mockResolvedValue(FOUND);
     renderCreate();

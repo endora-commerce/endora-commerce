@@ -253,7 +253,8 @@ export class RegistryLookupStore {
   /**
    * The same for an operator's lookup from the admin *New organization* form,
    * which may take {@link ADMIN_BUDGET_SHARE} of the budget and counts towards
-   * the whole.
+   * the whole. The share is counted first, as the retries' is, so a call the
+   * whole budget then refuses still spends one unit of the share.
    */
   async consumeAdminBudget(provider: RegistryProvider): Promise<boolean> {
     const window = budgetWindow(provider, this.now(), this.budgets);

@@ -81,6 +81,41 @@ export function fillFromRegistry(
   return { values, filled, kept, notEditable, filledValues };
 }
 
+/**
+ * A lookup that found nothing for another tax ID: what an earlier lookup filled
+ * and nobody has changed since is that other company's, so it is emptied. A
+ * value corrected or typed by hand stays, and so does a field the form does not
+ * let the operator write.
+ */
+export function clearRegistryFills(
+  current: RegistryFillValues,
+  previouslyFilled: RegistryFilledValues,
+  writable: RegistryFillWritable,
+): { values: RegistryFillValues; cleared: RegistryFillField[] } {
+  const cleared: RegistryFillField[] = [];
+  const clear = (field: RegistryFillField, inForm: string, canWrite: boolean): string => {
+    if (!canWrite || inForm === '' || inForm !== previouslyFilled[field]) return inForm;
+    cleared.push(field);
+    return '';
+  };
+  const address = current.registeredAddress;
+  const values: RegistryFillValues = {
+    name: clear('name', current.name, writable.name),
+    registeredAddress: {
+      street: clear('street', address.street, writable.registeredAddress),
+      postalCode: clear('postalCode', address.postalCode, writable.registeredAddress),
+      city: clear('city', address.city, writable.registeredAddress),
+      country: clear('country', address.country, writable.registeredAddress),
+    },
+  };
+  return { values, cleared };
+}
+
+/** A tax ID as the registries compare it: no spaces, dots or dashes, upper case. */
+export function comparableTaxId(taxId: string): string {
+  return taxId.replace(/[\s.-]+/g, '').toUpperCase();
+}
+
 const LOOKUP_COUNTRIES: ReadonlySet<string> = new Set([...REGISTRY_LOOKUP_COUNTRIES, 'GR']);
 
 /** ISO `GR` and VIES's `EL` are one country. */

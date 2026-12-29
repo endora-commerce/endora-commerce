@@ -38,6 +38,8 @@ import { organizationSalesChannelsClient } from '../api/sales-channels.js';
 import { SalesChannelChecklist } from '../components/SalesChannelChecklist.js';
 import { DeclaredFieldError, describedBy } from '../components/declared-field-notes.js';
 import {
+  clearRegistryFills,
+  comparableTaxId,
   fillFromRegistry,
   lookupCountryOf,
   type RegistryFilledValues,
@@ -139,6 +141,15 @@ const FILL_FIELD_LABEL_KEY: Readonly<Record<RegistryFillField, string>> = {
   country: 'create.field.country',
 };
 
+/** The declared field each filled value belongs to, whose refusal a fill retires. */
+const FILL_FIELD_KEY: Readonly<Record<RegistryFillField, 'name' | 'registeredAddress'>> = {
+  name: 'name',
+  street: 'registeredAddress',
+  postalCode: 'registeredAddress',
+  city: 'registeredAddress',
+  country: 'registeredAddress',
+};
+
 const FILL_FIELD_INPUT: Readonly<Record<RegistryFillField, CheckedInput>> = {
   name: 'org-new-name',
   street: 'org-new-street',
@@ -204,6 +215,8 @@ export function OrganizationCreate(): ReactNode {
   }, [values]);
   /** What the last lookup filled: a field still holding that value is not the operator's. */
   const lastFilledRef = useRef<RegistryFilledValues>({});
+  /** The tax ID whose company those values are, as the registries compare it. */
+  const lastFilledTaxIdRef = useRef<string | null>(null);
   const effectiveForm = useEffectiveForm(ORGANIZATION_FORMS.create.id).form;
   /**
    * Whether the operator may write a field, as the declared form decides it: not hidden, not made
@@ -309,26 +322,41 @@ export function OrganizationCreate(): ReactNode {
     try {
       const { data } = await organizationRegistryLookupClient.lookup({ taxId: typedTaxId, country });
       if (seq !== lookupSeq.current) return;
+      const names = (fields: RegistryFillField[]): string => fields.map((field) => t(FILL_FIELD_LABEL_KEY[field])).join(', ');
+      const writable = { name: fieldWritable('name'), registeredAddress: fieldWritable('registeredAddress') };
+      /** Applies new values: the input errors and the declared-form refusals of the fields it wrote go. */
+      const write = (next: Pick<CreateValues, 'name' | 'registeredAddress'>, fields: RegistryFillField[]): void => {
+        setValues((current) => ({ ...current, name: next.name, registeredAddress: next.registeredAddress }));
+        setInputErrors((current) => {
+          const rest = { ...current };
+          for (const field of fields) delete rest[FILL_FIELD_INPUT[field]];
+          return rest;
+        });
+        declared.clearErrorsOf([...new Set(fields.map((field) => FILL_FIELD_KEY[field]))]);
+      };
       if (data.status !== 'found' || data.company === null) {
         const key = data.status === 'found' ? 'create.lookup.noDetails' : LOOKUP_STATUS_KEY[data.status];
-        setLookupNote({ tone: 'warning', text: t(key) });
+        const parts = [t(key)];
+        // Nothing found for another tax ID: the previous company's data, untouched since, goes.
+        if (lastFilledTaxIdRef.current !== null && lastFilledTaxIdRef.current !== comparableTaxId(typedTaxId)) {
+          const emptied = clearRegistryFills(valuesRef.current, lastFilledRef.current, writable);
+          if (emptied.cleared.length > 0) {
+            write(emptied.values, emptied.cleared);
+            parts.push(t('create.lookup.cleared', { fields: names(emptied.cleared) }));
+          }
+          lastFilledRef.current = {};
+          lastFilledTaxIdRef.current = null;
+        }
+        const refusedTaxId = data.status === 'invalid_tax_id';
+        setLookupNote({ tone: 'warning', text: parts.join(' '), ...(refusedTaxId ? { target: 'taxId' as const } : {}) });
+        if (refusedTaxId) document.getElementById('org-new-tax-id')?.focus();
         return;
       }
       const company = data.company;
-      const outcome = fillFromRegistry(
-        valuesRef.current,
-        company,
-        { name: fieldWritable('name'), registeredAddress: fieldWritable('registeredAddress') },
-        lastFilledRef.current,
-      );
+      const outcome = fillFromRegistry(valuesRef.current, company, writable, lastFilledRef.current);
       lastFilledRef.current = outcome.filledValues;
-      setValues((current) => ({ ...current, name: outcome.values.name, registeredAddress: outcome.values.registeredAddress }));
-      setInputErrors((current) => {
-        const next = { ...current };
-        for (const field of outcome.filled) delete next[FILL_FIELD_INPUT[field]];
-        return next;
-      });
-      const names = (fields: RegistryFillField[]): string => fields.map((field) => t(FILL_FIELD_LABEL_KEY[field])).join(', ');
+      lastFilledTaxIdRef.current = comparableTaxId(typedTaxId);
+      write(outcome.values, outcome.filled);
       const hasDetails = [company.name, company.street, company.postalCode, company.city].some((v) => v !== null && v.trim() !== '');
       const parts = [t('create.lookup.found', { source: data.source ? t(SOURCE_LABEL_KEY[data.source]) : '' })];
       if (!hasDetails) parts.push(t('create.lookup.noDetails'));

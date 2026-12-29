@@ -108,9 +108,13 @@ export class RegistryLookupService {
         attempts: merged.attempts,
         fetchedAt: new Date(this.now()).toISOString(),
       };
-      // An operator's `unavailable` may be its own share running out: not cached,
-      // so a registration of the same number is not served that refusal.
-      if (!(origin === 'admin' && answer.status === 'unavailable')) await this.deps.store.writeAnswer(answer);
+      // An operator's answer is not cached when it may be its own share talking: an
+      // `unavailable`, or any leg its share refused — under `gus_mf` that leg's
+      // absence still merges to `found` (VAT status unknown) or `not_found`, which
+      // a registration of the same number must not be served.
+      const ownShareShaped =
+        answer.status === 'unavailable' || answer.attempts.some((attempt) => attempt.errorKind === 'budget_exhausted');
+      if (!(origin === 'admin' && ownShareShaped)) await this.deps.store.writeAnswer(answer);
       const ticket = await this.deps.store.mintTicket(answer, false);
       return toLookupResult(answer, ticket.lookupId);
     } catch (err) {

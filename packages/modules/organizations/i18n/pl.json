@@ -275,6 +275,7 @@
   "create.lookup.nothingFilled": "Formularz zawiera już dane z rejestru.",
   "create.lookup.countryConflict": "Numer podatkowy zaczyna się od {prefix}, a kraj to {country}. Popraw jedno z nich i pobierz dane ponownie.",
   "create.lookup.notEditable": "Nie uzupełniono, bo w tym formularzu nie można ich edytować: {fields}.",
+  "create.lookup.cleared": "Opróżniono pola uzupełnione przez poprzednie pobranie: {fields}.",
   "create.lookup.noDetails": "Rejestr nie podał nazwy ani adresu dla tego numeru.",
   "create.lookup.ceased": "Według rejestru firma zakończyła działalność.",
   "create.lookup.notFound": "W rejestrze nie ma firmy z tym numerem podatkowym. Uzupełnij pola samodzielnie.",

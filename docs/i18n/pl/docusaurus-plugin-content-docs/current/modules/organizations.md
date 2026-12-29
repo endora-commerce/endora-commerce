@@ -495,7 +495,10 @@ każdy kanał, w którym miała już zamówienia.
   innego unijnego numeru VAT, tak jak wyszukiwanie przy rejestracji — i uzupełnia nazwę oraz adres
   siedziby. Uzupełnia **tylko pola, które są jeszcze puste albo nadal zawierają to, co wpisało
   wcześniejsze pobranie** — ponowne pobranie po poprawieniu NIP zastępuje więc dane pierwszej
-  firmy, a pole, które pierwsza firma miała, a druga nie, zostaje opróżnione. Wartość wpisana
+  firmy, a pole, które pierwsza firma miała, a druga nie, zostaje opróżnione. Pobranie dla innego NIP,
+  które niczego nie znajduje — brak firmy, nieprawidłowy numer albo brak odpowiedzi — także
+  opróżnia to, co uzupełniło poprzednie pobranie, i wymienia opróżnione pola; pobranie dla tego
+  samego NIP bez odpowiedzi rejestru zostawia je. Wartość wpisana
   ręcznie zostaje, a komunikat pod polem wymienia pola uzupełnione, pozostawione bez zmian, bo
   różnią się od danych z rejestru, oraz te, których nie dało się uzupełnić, żeby można je było
   poprawić. Pola, które nadpisanie formularza ukrywa albo blokuje przed edycją, nigdy nie są
@@ -509,7 +512,9 @@ każdy kanał, w którym miała już zamówienia.
   sklepu *Rejestracja — wyszukiwanie w rejestrze firm* i korzysta z tej samej pamięci podręcznej.
   Pobrania wszystkich administratorów razem mogą zużyć **jedną trzecią** limitu każdego rejestru
   dla całej platformy — 20 z 60 dziennych zapytań do białej listy VAT — więc rejestracje w sklepie
-  zachowują resztę; po wyczerpaniu tej części komunikat mówi, że rejestr nie odpowiedział. Każdy
+  zachowują resztę; po wyczerpaniu tej części komunikat mówi, że rejestr nie odpowiedział, a odpowiedź, na którą
+  mogło wpłynąć wyczerpanie tej części — brak odpowiedzi albo brak jednego z rejestrów — nie trafia
+  do pamięci podręcznej, więc następna rejestracja z tym NIP sama pyta rejestry. Każdy
   administrator może ponadto pobrać dane 30 razy na 10 minut.
 
 ## Organizacja jako strona transakcji i jej moderacja
