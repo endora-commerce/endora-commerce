@@ -191,7 +191,8 @@ export default function ImportExportPage(): ReactNode {
  */
 interface OneStepImportReport {
   imported: number;
-  errors: Array<{ rowNumber: number; reason: string }>;
+  // `code` — a refused row's code, worded by `rowErrorReason` when it has a sentence (the stock file, issue #3792).
+  errors: Array<{ rowNumber: number; reason: string; code?: string }>;
   fieldErrors?: RefusedCell[];
   warnings?: BulkImportWarning[];
 }
@@ -344,6 +345,10 @@ function EntityCard({
         {/* Issue #3558 — else an operator who compares the file with the variants takes the rest for lost. */}
         {entity.name === 'stock' && entity.canExport ? (
           <p className="text-xs text-muted-foreground">{t('stock.exportNote')}</p>
+        ) : null}
+        {/* Issue #3792 — the optional column the required list below does not show. */}
+        {entity.name === 'stock' && entity.canImport ? (
+          <p className="text-xs text-muted-foreground">{t('stock.warehouseNote')}</p>
         ) : null}
 
         {/* Feature 174 — products import through a required profile and a dry run first. */}

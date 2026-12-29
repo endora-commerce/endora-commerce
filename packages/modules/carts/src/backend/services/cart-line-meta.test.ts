@@ -17,12 +17,12 @@ describe('productMetaOf', () => {
 
   it('keeps the slug of an available product', () => {
     const meta = productMetaOf(records, 'en', new Set(['p-on']));
-    expect(meta.get('p-on')).toEqual({ name: 'Name ON-1', slug: 'on-1', sku: 'ON-1' });
+    expect(meta.get('p-on')).toEqual({ name: 'Name ON-1', slug: 'on-1', sku: 'ON-1', thumbnailUrl: null });
   });
 
   it('drops the slug of an unavailable product and keeps its name and SKU', () => {
     const meta = productMetaOf(records, 'en', new Set(['p-on']), new Map([['p-off', 'Effective off']]));
-    expect(meta.get('p-off')).toEqual({ name: 'Effective off', slug: null, sku: 'OFF-1' });
+    expect(meta.get('p-off')).toEqual({ name: 'Effective off', slug: null, sku: 'OFF-1', thumbnailUrl: null });
   });
 
   it('T113a: links an available product by its effective key at the basket’s (channel, language)', () => {

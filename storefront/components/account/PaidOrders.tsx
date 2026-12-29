@@ -1,6 +1,7 @@
 import { downloadLabelKey } from '../../lib/api/invoices';
 import type { ReactNode } from 'react';
 import type { OrderPayer, PaidOrderDetail, PaidOrderSummary } from '@endora-commerce/contracts';
+import { OrderAddress } from '../orders/OrderAddress';
 import { OrderItemsTable } from '../orders/OrderItemsTable';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
@@ -87,7 +88,6 @@ export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
   side?: 'net' | 'gross';
 }): ReactNode {
   const t = tForLocale(locale);
-  const billing = order.billingAddress;
   return (
     <>
       <div className="mb-6 flex flex-wrap gap-2">
@@ -137,17 +137,7 @@ export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
       </TableScroll>
 
       <h2 className="mt-10">{t('account.paidOrders.billedTo')}</h2>
-      <address className="not-italic">
-        {[billing.companyName, billing.recipientName, billing.street, `${billing.postalCode} ${billing.city}`, billing.country]
-          .filter((line): line is string => typeof line === 'string' && line.trim() !== '')
-          .filter((line, i, all) => all.indexOf(line) === i)
-          .map((line) => (
-            <span key={line} className="block">
-              {line}
-            </span>
-          ))}
-        {billing.taxId ? <span className="block">{format(t('account.paidOrders.taxId'), { taxId: billing.taxId })}</span> : null}
-      </address>
+      <OrderAddress address={order.billingAddress} locale={locale} />
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={{ ...order, itemGroups: [] }} locale={locale} side={side} />

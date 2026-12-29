@@ -461,7 +461,10 @@ export type QuickOrderOneClickEligibility = z.infer<typeof quickOrderOneClickEli
 export const quickOrderOneClickRequestSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
+  /** Pieces, or units when `packagingUnitId` is set, as in `POST /cart/items`. Absent: the smallest order. */
   quantity: lineQuantitySchema.optional(),
+  /** Order by a packaging unit of the product, as in `POST /cart/items`. */
+  packagingUnitId: uuidSchema.optional(),
   idempotencyKey: z.string().max(200).optional(),
 });
 export type QuickOrderOneClickRequest = z.infer<typeof quickOrderOneClickRequestSchema>;

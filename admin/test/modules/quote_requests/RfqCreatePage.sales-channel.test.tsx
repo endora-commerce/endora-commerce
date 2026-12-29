@@ -157,7 +157,7 @@ async function addLineAndSubmit(): Promise<void> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue('10.00'),
   );
   const submit = screen.getByText('rfqCreate.submit');
   await waitFor(() => expect(submit).not.toBeDisabled());
@@ -169,7 +169,7 @@ async function addLine(): Promise<void> {
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
   await waitFor(() =>
-    expect(screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue(10),
+    expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' })).toHaveValue('10.00'),
   );
 }
 
@@ -185,12 +185,12 @@ async function addUnpricedLine(): Promise<void> {
   const quick = screen.getByRole('combobox', { name: 'rfqCreate.items.quickSearch' });
   await userEvent.type(quick, 'Wid');
   await userEvent.click(await screen.findByRole('option', { name: /Widget/ }));
-  const price = await screen.findByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
-  expect(price).toHaveValue(null);
+  const price = await screen.findByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
+  expect(price).toHaveValue('');
   expect(resolves()).toHaveLength(0);
 }
 
-const priceOfWidget = () => screen.getByRole('spinbutton', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
+const priceOfWidget = () => screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Widget' });
 
 const openForCustomer = (): void => renderPage({ customerAccountId: '00000000-0000-4000-8000-0000000c0001', organizationId: ORGANIZATION_ID });
 
@@ -235,7 +235,7 @@ describe('RfqCreatePage — the sales channel', () => {
     // The disabled action says why (the order create screen's gate hint).
     expect(screen.getByText('rfqCreate.gate.missingChannel')).toBeInTheDocument();
     await pick('rfqCreate.field.salesChannel', 'Wholesale');
-    await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
+    await waitFor(() => expect(priceOfWidget()).toHaveValue('10.00'));
     expect(resolves().every(([, body]) => (body as { salesChannelId?: string }).salesChannelId === B2B)).toBe(true);
     await waitFor(() => expect(submit).not.toBeDisabled());
     expect(screen.queryByText('rfqCreate.gate.missingChannel')).toBeNull();
@@ -346,7 +346,7 @@ describe('RfqCreatePage — the sales channel', () => {
     expect(creates()).toHaveLength(0);
     answer({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: [B2C], options: OPTIONS } });
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Retail'));
-    await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
+    await waitFor(() => expect(priceOfWidget()).toHaveValue('10.00'));
     // Asked once, on the channel — never first without one.
     expect(resolves()).toHaveLength(1);
     expect(resolves()[0]?.[1]).toMatchObject({ salesChannelId: B2C });
@@ -390,7 +390,7 @@ describe('RfqCreatePage — the sales channel', () => {
     answer({ data: { organizationId: ORGANIZATION_ID, assignedSalesChannelIds: [B2C], options: OPTIONS } });
     await waitFor(() => expect(screen.getByLabelText('rfqCreate.field.salesChannel')).toHaveValue('Retail'));
     expect(screen.queryByText(CHANNELS_FAILED)).toBeNull();
-    await waitFor(() => expect(priceOfWidget()).toHaveValue(10));
+    await waitFor(() => expect(priceOfWidget()).toHaveValue('10.00'));
     await waitFor(() => expect(submit).not.toBeDisabled());
     await userEvent.click(submit);
     await waitFor(() => expect(creates()).toHaveLength(1));
