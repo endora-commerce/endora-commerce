@@ -105,6 +105,7 @@
   "editor.dirty": "Niezapisane",
   "editor.perChannelOverrides": "{count} nadpisań per kanał",
   "editor.defaultPrefix": "Domyślnie:",
+  "editor.emptyValue": "puste",
   "editor.globalPrefix": "Globalnie:",
   "editor.booleanValue.on": "Włączone",
   "editor.booleanValue.off": "Wyłączone",
