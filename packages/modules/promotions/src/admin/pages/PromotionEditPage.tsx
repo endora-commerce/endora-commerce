@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Check, Copy } from 'lucide-react';
-import { ApiError, isDraftEqual, useDetailResource, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, DetailSkeleton, EditorSection, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
+import { ApiError, isDraftEqual, useDetailResource, useFocusFirstInvalid, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, DetailSkeleton, EditorSection, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import {
   ImmediateBadge,
   PaginationFooter,
@@ -117,6 +117,9 @@ export const PromotionEditPage = (): ReactNode => {
   // independent snapshot once `savedRules` has loaded.
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
+  /** Issue #3808 — a condition holds values that must not be saved. */
+  const ruleInvalid = useRef(false);
+  const { containerRef, refuse } = useFocusFirstInvalid<HTMLFormElement>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -174,6 +177,12 @@ export const PromotionEditPage = (): ReactNode => {
 
   /** Sends the draft; resolves whether it was stored. A refusal is said in the bar. */
   const persist = useCallback(async (): Promise<boolean> => {
+    if (focusInvalidDecimal(containerRef.current)) return false;
+    if (ruleInvalid.current) {
+      setError(t('ruleBuilder.values.invalid'));
+      refuse();
+      return false;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -200,7 +209,7 @@ export const PromotionEditPage = (): ReactNode => {
     } finally {
       setSaving(false);
     }
-  }, [draft, isNew, id, t]);
+  }, [draft, isNew, id, t, refuse]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -260,7 +269,7 @@ export const PromotionEditPage = (): ReactNode => {
       />
       {/* Issue #1546 (SALES-23) — one card of four sections, all committed by the one Save
           (Common Region); the Save ends the form and stays in view while it scrolls (Fitts). */}
-      <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
+      <form ref={containerRef} onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
         <Card>
           <CardContent className="space-y-(--section-gap)">
             <EditorSection title={t('promotions.edit.general')} contentClassName="grid gap-4 md:grid-cols-2">
@@ -345,6 +354,9 @@ export const PromotionEditPage = (): ReactNode => {
               <RuleBuilder
                 value={draft.rule}
                 onChange={(rule) => patch({ rule })}
+                onInvalidChange={(invalid) => {
+                  ruleInvalid.current = invalid;
+                }}
                 {...ruleFields}
                 // This screen has option sets too (payment and delivery methods),
                 // so it gets the same value picker — and its copy translated
@@ -673,6 +685,23 @@ function NumberField({
   );
 }
 
+/** An amount or a percentage of the action. */
+function AmountField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (n: number) => void;
+}): ReactNode {
+  return (
+    <ActionField label={label}>
+      {(id) => <DecimalInput id={id} min={0} value={value} onValueChange={(text, readable) => onChange(readable ? Number(text) : 0)} />}
+    </ActionField>
+  );
+}
+
 function ActionConfigEditor({
   action,
   onChange,
@@ -692,13 +721,13 @@ function ActionConfigEditor({
     case 'percentage_off_cart':
       return (
         <div className={grid}>
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'amount_off_cart':
       return (
         <div className={grid}>
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
@@ -732,16 +761,16 @@ function ActionConfigEditor({
     case 'spend_x_percent_off':
       return (
         <div className={grid}>
-          <NumberField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
     case 'spend_x_amount_off':
       return (
         <div className={grid}>
-          <NumberField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
@@ -749,7 +778,7 @@ function ActionConfigEditor({
       return (
         <div className={grid}>
           <NumberField label={t('promotions.actionField.nth')} value={action.nth} onChange={(nth) => onChange({ ...action, nth })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'buy_x_units_y_free':
@@ -769,7 +798,7 @@ function ActionConfigEditor({
         <div className={grid}>
           <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'buy_x_units_amount_off':
@@ -777,7 +806,7 @@ function ActionConfigEditor({
         <div className={grid}>
           <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );

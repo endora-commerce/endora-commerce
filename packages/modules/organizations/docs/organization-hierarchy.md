@@ -41,6 +41,12 @@ no per-node walk.
   chain that the sales representative does not reach is `{ name, outOfReach:
   true }`: the name, without an id, a status or a depth. An organization out of
   reach that is not above the one asked about is not listed at all.
+- **Read an organization** — the list, `GET /api/v1/admin/organizations/:id` and
+  the answers of writes give `parentId` and `path` by the same rule. A parent the
+  sales representative does not reach is `parentId: null` with
+  `parentOutOfReach: true`, and `path` leaves out every organization out of
+  reach, so it starts at the topmost one they reach. A platform administrator
+  gets the whole path.
 - **Deletion is blocked** — an organization with any child cannot be deleted
   (`DELETE /api/v1/admin/organizations/:id`, a soft delete answering `204`, is
   refused `409 ORGANIZATION_HAS_CHILDREN` with `details.code: 'has_children'`),

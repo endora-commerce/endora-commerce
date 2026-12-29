@@ -17,8 +17,9 @@ import { codeLabel, richText } from '../../../../lib/account/labels';
 import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
-import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseConversation, CaseFiles, CaseItems, CaseItemFacts, CasePurchaseContact } from '../../../../components/returns/CaseSections';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { NoAmount } from '../../../../components/returns/NoAmount';
 import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
@@ -89,7 +90,8 @@ export default async function ReturnDetailPage({
   const isTerminal = ['rejected', 'closed', 'cancelled'].includes(detail.statusCode);
   const isColleaguesCase = filedByColleague(detail.customerAccountId, me?.customerAccount.id);
   const t = tForLocale(locale);
-  const charges = detail.chargeRefunds;
+  // Of a case closed without a settlement, nothing is refunded.
+  const charges = detail.resolutionType || !isTerminal ? detail.chargeRefunds : undefined;
   const money = (amount: number): string => formatMoney(amount, detail.currency, locale);
   const offPlatform = detail.offPlatform === true;
   const attachments = detail.attachments ?? [];
@@ -170,6 +172,8 @@ export default async function ReturnDetailPage({
         <p className="b2b-auth__notice">{format(t('account.return.rejectionReason'), { reason: detail.rejectionReason })}</p>
       ) : null}
 
+      {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
+
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>
       {offPlatform ? (
@@ -182,15 +186,29 @@ export default async function ReturnDetailPage({
             <tr>
               <th>{t('account.common.product')}</th>
               <th>{t('account.common.quantity')}</th>
-              <th className="text-right">{t('account.returns.col.refund')}</th>
+              <th className="text-right">
+                {t(!detail.resolutionType && !isTerminal ? 'returns.case.col.expectedRefund' : 'account.returns.col.refund')}
+              </th>
             </tr>
           </thead>
           <tbody>
             {detail.items.map((it) => (
               <tr key={it.id}>
-                <td>{it.productName}</td>
+                <td>
+                  {it.productName}
+                  <div className="mt-2">
+                    <CaseItemFacts item={it} t={t} />
+                  </div>
+                </td>
                 <td>{it.quantity}</td>
-                <td className="text-right">{money(it.approvedRefundAmount)}</td>
+                <td className="text-right">
+                  {!detail.resolutionType && (isTerminal || it.approvedRefundAmount === 0) ? (
+                    // Issue #3800 — not decided yet, or closed without a settlement: no amount to give.
+                    <NoAmount words={t('returns.list.noAmount')} />
+                  ) : (
+                    money(it.approvedRefundAmount)
+                  )}
+                </td>
               </tr>
             ))}
             {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}

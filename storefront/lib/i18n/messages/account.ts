@@ -255,7 +255,7 @@ export const account = defineMessages({
     'account.profile.twoFactorDisabled': 'Disabled',
     'account.profile.emailLanguage': 'E-mail language',
     'account.profile.emailLanguageHint':
-      'E-mails about your orders, returns, invoices and approvals are written in this language.',
+      'We write to you in this language. E-mails about an order, and its returns and invoices, use the language the order was placed in.',
     'account.profile.emailLanguageSave': 'Save',
     'account.profile.emailLanguageSaved': 'E-mail language saved.',
     'account.profile.emailLanguageError': 'The e-mail language could not be saved. Try again.',
@@ -760,6 +760,9 @@ export const account = defineMessages({
     'returns.boughtElsewhere': 'Bought elsewhere',
     'returns.list.more': '+{count} more',
     'returns.list.notApplicable': 'Not applicable',
+    'returns.list.expected': '{amount} (expected)',
+    'returns.list.noAmount': 'No amount',
+    'returns.case.col.expectedRefund': 'Expected refund',
     'returns.list.product': 'Product',
     'returns.list.case': 'Case',
     'returns.list.purchased': 'Bought {date}',
@@ -778,6 +781,7 @@ export const account = defineMessages({
     'returns.case.received': 'We’ve received your {kind} {reference}.',
     'returns.case.alreadyReceived':
       'We already had your {kind} {reference}, so we didn’t file it a second time. Below is what you sent the first time. If you changed something since, add it in a comment.',
+    'returns.case.nothingToSendBack': 'You have nothing to send back, unless the goods have reached you or still do.',
     'returns.case.confirmationOnItsWay': 'A confirmation is on its way to {email}.',
     'returns.case.viewAll': 'View your returns and complaints',
     'returns.case.kind.complaint': 'complaint',
@@ -1344,7 +1348,7 @@ export const account = defineMessages({
     'account.profile.twoFactorDisabled': 'Wyłączone',
     'account.profile.emailLanguage': 'Język wiadomości e-mail',
     'account.profile.emailLanguageHint':
-      'W tym języku wysyłamy Ci e-maile o zamówieniach, zwrotach, fakturach i akceptacjach.',
+      'W tym języku wysyłamy Ci e-maile. Wiadomości o zamówieniu, jego zwrotach i fakturach wysyłamy w języku, w którym je złożono.',
     'account.profile.emailLanguageSave': 'Zapisz',
     'account.profile.emailLanguageSaved': 'Zapisano język wiadomości e-mail.',
     'account.profile.emailLanguageError': 'Nie udało się zapisać języka wiadomości e-mail. Spróbuj ponownie.',
@@ -1832,6 +1836,9 @@ export const account = defineMessages({
     'returns.boughtElsewhere': 'Kupione gdzie indziej',
     'returns.list.more': '+{count} więcej',
     'returns.list.notApplicable': 'Nie dotyczy',
+    'returns.list.expected': '{amount} (oczekiwana)',
+    'returns.list.noAmount': 'Brak kwoty',
+    'returns.case.col.expectedRefund': 'Oczekiwana kwota zwrotu',
     'returns.list.product': 'Produkt',
     'returns.list.case': 'Zgłoszenie',
     'returns.list.purchased': 'Kupione {date}',
@@ -1850,6 +1857,7 @@ export const account = defineMessages({
     'returns.case.received': 'Otrzymaliśmy Twoje zgłoszenie ({kind}) {reference}.',
     'returns.case.alreadyReceived':
       'Zgłoszenie ({kind}) {reference} już mamy, więc nie zapisaliśmy go drugi raz. Poniżej widać to, co przyszło za pierwszym razem. Jeśli od tamtej pory coś zmieniono w formularzu, dopisz to w komentarzu.',
+    'returns.case.nothingToSendBack': 'Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze.',
     'returns.case.confirmationOnItsWay': 'Potwierdzenie wysłaliśmy na adres {email}.',
     'returns.case.viewAll': 'Zobacz swoje zwroty i reklamacje',
     'returns.case.kind.complaint': 'reklamacja',

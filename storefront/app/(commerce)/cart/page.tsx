@@ -549,6 +549,7 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     variantSku: it.variantSku ?? null,
     variantLabel: it.variantLabel ?? null,
     productSlug: it.productSlug ?? null,
+    thumbnailUrl: it.productThumbnailUrl ?? null,
     quantity: it.quantity,
     unitPrice: it.unitPrice,
     lineTotal: it.lineTotal ?? {

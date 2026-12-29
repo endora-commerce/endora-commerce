@@ -29,6 +29,7 @@ const DEADLINE: ReturnReimbursementDetail = {
   receivedAt: '2026-12-01T10:00:00.000Z',
   receivedNote: null,
   goodsNotExpected: false,
+  goodsStatement: null,
   excluded: null,
 };
 
@@ -103,7 +104,7 @@ describe('ReturnDetail — the refund deadline of a consumer withdrawal (#905)',
     expect(screen.getByText(/The consumer had to be refunded by .*mark the refund as paid out/)).toBeTruthy();
   });
 
-  it('says that the goods may never have been sent, while the refund is to be made', async () => {
+  it('says that no goods are expected, while the refund is to be made', async () => {
     for (const state of ['on_track', 'due_soon', 'overdue'] as const) {
       await render({ state, goodsNotExpected: true });
       expect(screen.getByText(text('reimbursement.note.goodsNotExpected'))).toBeTruthy();
@@ -170,6 +171,47 @@ describe('ReturnDetail — the refund deadline of a consumer withdrawal (#905)',
     await userEvent.click(screen.getByRole('button', { name: text('reimbursement.putBack') }));
     expect(api.put).toHaveBeenLastCalledWith('/api/v1/admin/returns/r1/reimbursement-exclusion', { reason: null });
     expect(await screen.findByText(text('reimbursement.putBackInfo'))).toBeTruthy();
+  });
+
+  it('says that no goods come back with a reason, after a warning when the deadline has passed, and takes it back', async () => {
+    const open = async () => {
+      await userEvent.click(screen.getByRole('button', { name: text('reimbursement.noGoods') }));
+      return within(await screen.findByRole('dialog'));
+    };
+    await render({ state: 'awaiting_goods', dueAt: '2999-12-15T22:59:59.999Z' });
+    expect((await open()).queryByText(/becomes overdue/)).toBeNull();
+    cleanup();
+
+    await render({ state: 'awaiting_goods', dueAt: '2020-12-15T22:59:59.999Z', pastDue: true });
+    const dialog = await open();
+    expect(dialog.getByText(/The deadline passed on .* becomes overdue as soon as you save/)).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: text('reimbursement.dialog.noGoods.save') }));
+    expect(dialog.getByText(text('reimbursement.dialog.noGoods.noteError'))).toBeTruthy();
+    expect(api.put).not.toHaveBeenCalled();
+
+    const said = { at: '2026-12-20T10:00:00.000Z', notExpected: true, reason: 'Out of stock', by: 'Ada Nowak' };
+    answers({ state: 'overdue', pastDue: true, goodsNotExpected: true, goodsStatement: said });
+    await userEvent.type(dialog.getByLabelText(text('reimbursement.dialog.noGoods.note')), 'Out of stock');
+    await userEvent.click(dialog.getByRole('button', { name: text('reimbursement.dialog.noGoods.save') }));
+    expect(api.put).toHaveBeenLastCalledWith('/api/v1/admin/returns/r1/goods-not-expected', { reason: 'Out of stock' });
+    expect(await screen.findByText(/Ada Nowak stated on .* that no goods are coming back/)).toBeTruthy();
+    expect(screen.getByText('Out of stock')).toBeTruthy();
+    // The shop's own guess is not shown beside what was said.
+    expect(screen.queryByText(text('reimbursement.note.goodsNotExpected'))).toBeNull();
+
+    answers({ state: 'awaiting_goods', goodsStatement: { ...said, notExpected: false, reason: '' } });
+    await userEvent.click(screen.getByRole('button', { name: text('reimbursement.goodsCome') }));
+    expect(api.put).toHaveBeenLastCalledWith('/api/v1/admin/returns/r1/goods-not-expected', { reason: null });
+    expect(await screen.findByText(/Ada Nowak stated on .* that goods are coming back/)).toBeTruthy();
+  });
+
+  it('no longer shows that no goods come back once they did', async () => {
+    await render({
+      state: 'on_track',
+      goodsStatement: { at: '2026-12-20T10:00:00.000Z', notExpected: true, reason: 'Out of stock', by: null },
+    });
+    expect(screen.queryByText('Out of stock')).toBeNull();
+    expect(screen.queryByRole('button', { name: text('reimbursement.noGoods') })).toBeNull();
   });
 
   it('offers nothing to state to an administrator who may only read', async () => {

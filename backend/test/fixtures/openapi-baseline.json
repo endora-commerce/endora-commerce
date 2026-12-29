@@ -96,7 +96,7 @@
     "schemas": {}
   },
   "info": {
-    "description": "B2B Platform API. Generated at runtime from the Zod schemas in @endora-commerce/contracts. Source of truth: specs/001-b2b-platform-foundation/contracts/.",
+    "description": "B2B Platform API. Generated at runtime from the Zod schemas in @endora-commerce/contracts. Source of truth: specs/001-b2b-platform-foundation/contracts/. An operation marked `x-request-described: false` may accept more than it lists.",
     "title": "B2B Platform API (test)",
     "version": "test"
   },
@@ -9088,6 +9088,15 @@
       }
     },
     "/api/v1/admin/returns/{id}/delivery-refused": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/goods-not-expected": {
       "put": {
         "responses": {
           "200": {

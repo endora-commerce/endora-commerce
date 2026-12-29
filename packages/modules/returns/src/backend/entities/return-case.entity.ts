@@ -66,7 +66,10 @@ export class ReturnCase {
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
     | 'withdrawalReceivedNote'
-    | 'withdrawnBeforeCompletion'
+    | 'goodsNotExpected'
+    | 'goodsStatedAt'
+    | 'goodsNotExpectedReason'
+    | 'goodsStatedByAdminUserId'
     | 'withdrawalMarkedAt'
     | 'withdrawalMarkReason'
     | 'withdrawalMarkedByAdminUserId'
@@ -310,12 +313,22 @@ export class ReturnCase {
   returnProofAt?: Date | null;
 
   /**
-   * A consumer withdrawal filed before the order entered its completing status
-   * (issue #905). The goods may never have left the shop, so the deadline to
-   * reimburse does not wait for them. Fixed at filing.
+   * No goods come back for this consumer's withdrawal (issue #905), so the
+   * deadline to reimburse does not wait for them. Decided when it is received
+   * (`services/goods-expectation.ts`), and changed only by an operator, whose last
+   * word is the three columns below: when, who, and why no goods come back.
    */
   @Property({ type: 'boolean', default: false })
-  withdrawnBeforeCompletion: boolean = false;
+  goodsNotExpected: boolean = false;
+
+  @Property({ type: 'datetime', nullable: true })
+  goodsStatedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  goodsNotExpectedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  goodsStatedByAdminUserId?: string | null;
 
   /**
    * Issue #3722 — an operator marked the return as a consumer's withdrawal,

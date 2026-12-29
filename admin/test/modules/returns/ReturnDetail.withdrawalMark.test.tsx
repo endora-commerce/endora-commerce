@@ -74,7 +74,7 @@ const MARKED = {
     pastDue: false,
     receivedAt: '2026-12-02T23:00:00.000Z',
     receivedNote: null,
-    goodsNotExpected: false,
+    goodsNotExpected: false, goodsStatement: null,
     excluded: null,
   },
 };

@@ -272,6 +272,10 @@ members' carts need no approval. Without a limit nothing changes.
   placed. A cart that comes to more than the limit, because of a new line, a price
   or a lost coupon, needs approval from then on, and an order placed from it is
   refused with `409 ORDER_CART_APPROVAL_REQUIRED`.
+- **When it cannot be judged.** A cart whose value cannot be worked out, because
+  prices, VAT or promotions do not answer, can still be read, and its approval stays
+  as it is. Sending it for approval and ordering it fail, and no approver gets an
+  e-mail.
 - **Changing it.** A cart that already waits for approval keeps waiting when the
   limit is raised; the buyer takes it back by changing it, and can then order it.
   A lowered limit does not affect placed orders. When organizations are merged, the
@@ -655,7 +659,9 @@ line of the product in the cart (the Catalog module's page defines both).
   channel's audience); such a line keeps its `productName` and `productSku`, so
   the buyer can tell which line it is, and has `productSlug: null` — the
   storefront shows it without a link, because its product page answers
-  `404` there. Placing the order still refuses it. **If the
+  `404` there. Each line carries `productThumbnailUrl`, the picture a listing
+  of the basket's sales channel and language shows of the product, or `null`:
+  the product has none, or it is not available there. Placing the order still refuses it. **If the
   catalogue cannot be read the view fails with a `5xx`** instead of answering
   a cart without these flags. The mini view (`?view=mini`) is unchanged.
 - **Batch adds** — quote request → cart, shopping list → cart, quick order and

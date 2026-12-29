@@ -10,6 +10,7 @@ import {
   type CartLineEditError,
 } from '../lib/cartMinimum';
 import { formatCount } from '../lib/orderMinimum';
+import { toAbsoluteAssetUrl } from '../lib/asset-url';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import {
   CartLineQuantity,
@@ -65,6 +66,8 @@ export interface CartLineViewModel {
   variantSku?: string | null;
   /** Optional PDP slug — when set the name links back to the product card. */
   productSlug?: string | null;
+  /** Issue #3799 — the product's picture; without one the line shows a placeholder. */
+  thumbnailUrl?: string | null;
   /** Feature 043 — set when the line was added as a packaging unit. */
   packagingUnitName?: string | null;
   /** Feature 155 — the product's current pieces minimum (`null` = none). */
@@ -207,14 +210,19 @@ export function CartLine({
       }`}
     >
       <div
-        className="grid h-[56px] w-[56px] place-items-center rounded-sm bg-surface-alt text-line-strong [&_svg]:h-[60%] [&_svg]:w-[60%] max-[720px]:[grid-area:media]"
+        className="grid h-[56px] w-[56px] place-items-center overflow-hidden rounded-sm bg-surface-alt text-line-strong [&_svg]:h-[60%] [&_svg]:w-[60%] max-[720px]:[grid-area:media]"
         aria-hidden="true"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="6" width="18" height="13" rx="2" />
-          <path d="M3 10h18" />
-          <path d="M8 6V4h8v2" />
-        </svg>
+        {line.thumbnailUrl ? (
+          // Decorative: the product's name is beside it.
+          <img src={toAbsoluteAssetUrl(line.thumbnailUrl)} alt="" width={56} height={56} loading="lazy" className="h-full w-full object-contain" />
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="6" width="18" height="13" rx="2" />
+            <path d="M3 10h18" />
+            <path d="M8 6V4h8v2" />
+          </svg>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-[2px] max-[720px]:[grid-area:body]">

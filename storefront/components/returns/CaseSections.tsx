@@ -33,6 +33,39 @@ export function CaseFileLink({ file, t, locale }: { file: CaseViewFile; t: T; lo
   );
 }
 
+/** What the buyer said about a product: the reason, the serial number, the description; nothing for a line without them. */
+export function CaseItemFacts({
+  item,
+  t,
+}: {
+  item: { reasonLabel?: string | null; serialNumber?: string | null; description?: string | null };
+  t: T;
+}): ReactNode {
+  if (!item.reasonLabel && !item.serialNumber && !item.description) return null;
+  return (
+    <dl className="b2b-stacked__dl">
+      {item.reasonLabel ? (
+        <>
+          <dt>{t('returns.case.reason')}</dt>
+          <dd>{item.reasonLabel}</dd>
+        </>
+      ) : null}
+      {item.serialNumber ? (
+        <>
+          <dt>{t('returns.case.serial')}</dt>
+          <dd>{item.serialNumber}</dd>
+        </>
+      ) : null}
+      {item.description ? (
+        <>
+          <dt>{t('returns.case.description')}</dt>
+          <dd className="whitespace-pre-line">{item.description}</dd>
+        </>
+      ) : null}
+    </dl>
+  );
+}
+
 /** The products of a complaint without an order: each as given, with its own photos (180 R-3). */
 export function CaseItems({ view, t, locale }: { view: CaseView; t: T; locale: string }): ReactNode {
   return (
@@ -43,26 +76,7 @@ export function CaseItems({ view, t, locale }: { view: CaseView; t: T; locale: s
             <strong>{it.productName}</strong> <span className="text-muted">× {it.quantity}</span>
             {it.modelAsTyped ? <span className="b2b-stacked__item-note">{t('returns.case.modelAsTyped')}</span> : null}
           </p>
-          <dl className="b2b-stacked__dl">
-            {it.reasonLabel ? (
-              <>
-                <dt>{t('returns.case.reason')}</dt>
-                <dd>{it.reasonLabel}</dd>
-              </>
-            ) : null}
-            {it.serialNumber ? (
-              <>
-                <dt>{t('returns.case.serial')}</dt>
-                <dd>{it.serialNumber}</dd>
-              </>
-            ) : null}
-            {it.description ? (
-              <>
-                <dt>{t('returns.case.description')}</dt>
-                <dd className="whitespace-pre-line">{it.description}</dd>
-              </>
-            ) : null}
-          </dl>
+          <CaseItemFacts item={it} t={t} />
           {it.files.length > 0 ? (
             <ul className="b2b-stacked__files" aria-label={t('returns.elsewhere.photos')}>
               {it.files.map((file) => (
@@ -133,8 +147,9 @@ export function CasePurchaseContact({ view, t, locale }: { view: CaseView; t: T;
   );
 }
 
-/** The case's own files, or the line saying there are none. */
+/** The case's own files, or the line saying there are none — unless a product holds some. */
 export function CaseFiles({ view, t, locale }: { view: CaseView; t: T; locale: string }): ReactNode {
+  if (view.caseFiles.length === 0 && view.items.some((it) => it.files.length > 0)) return null;
   return view.caseFiles.length === 0 ? (
     <p className="text-[13px] text-muted">{t('returns.attachments.none')}</p>
   ) : (

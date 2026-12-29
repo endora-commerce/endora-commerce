@@ -69,7 +69,7 @@ export async function registerCatalogExternalRoutes(
     // GET /api/v1/external/catalog/products
     external.get(
       '/api/v1/external/catalog/products',
-      { preHandler: requireApiKey('catalog:read') },
+      { preHandler: requireApiKey('catalog:read'), config: { request: { query: externalListQuerySchema } } },
       async (request, reply) => {
         const query = externalListQuerySchema.parse(request.query ?? {});
         const ctx = readContext(request);
@@ -95,7 +95,7 @@ export async function registerCatalogExternalRoutes(
     // GET /api/v1/external/catalog/products/:idOrSlug
     external.get<{ Params: { idOrSlug: string } }>(
       '/api/v1/external/catalog/products/:idOrSlug',
-      { preHandler: requireApiKey('catalog:read') },
+      { preHandler: requireApiKey('catalog:read'), config: { request: {} } },
       async (request, reply) => {
         const ctx = readContext(request);
         const product = await queryService.getProductByIdOrSlug(request.params.idOrSlug, ctx);
@@ -111,7 +111,7 @@ export async function registerCatalogExternalRoutes(
     // GET /api/v1/external/catalog/categories
     external.get(
       '/api/v1/external/catalog/categories',
-      { preHandler: requireApiKey('catalog:read') },
+      { preHandler: requireApiKey('catalog:read'), config: { request: {} } },
       async (request) => {
         const ctx = readContext(request);
         const tree = await queryService.getCategoryTree(ctx);
@@ -122,7 +122,7 @@ export async function registerCatalogExternalRoutes(
     // POST /api/v1/external/catalog/prices — bound keys only (org pricing).
     external.post(
       '/api/v1/external/catalog/prices',
-      { preHandler: requireBoundApiKey('catalog:read') },
+      { preHandler: requireBoundApiKey('catalog:read'), config: { request: { body: catalogBulkPriceRequestSchema } } },
       async (request) => {
         // Parsed in-handler (not via the route schema) because the contract
         // pins whole-request shape errors — including >200 lines — to 422.

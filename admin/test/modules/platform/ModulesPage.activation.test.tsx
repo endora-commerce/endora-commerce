@@ -70,6 +70,7 @@ const bundle = passthroughBundle('core', [
   'platform.modules.activation.switchLabel',
   'platform.modules.action.disable',
   'platform.modules.action.confirmDisable',
+  'platform.modules.action.confirmDisableKeepsPersonalData',
   'platform.modules.activation.noPermission',
 ]);
 
@@ -174,6 +175,47 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
     expect(dialog).toHaveTextContent('platform.modules.action.confirmDisable');
 
     expect(setModuleActivation).not.toHaveBeenCalled();
+  });
+
+  it('says the erasure waits for a module that declares it keeps personal data while off', async () => {
+    // `specs/conventions/module-activation.md`: the module's manifest declares
+    // it, and the list carries the declaration. The id is one no module has, so
+    // the sentence cannot come from a list of ids in this app.
+    listed = [moduleItem({ id: 'keeps_people', name: 'Keeps people', keepsPersonalDataWhileOff: true })];
+    presence = [presenceItem({ id: 'keeps_people' })];
+    await renderPage();
+
+    await userEvent.click(
+      within(row('keeps_people')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    // Both sentences are the dialog's question, so a screen reader hears the
+    // warning with it, as text — no colour, icon or alert carries it.
+    const question = document.getElementById(dialog.getAttribute('aria-describedby')!.split(' ')[0]!)!;
+    expect(question).toHaveTextContent('platform.modules.action.confirmDisable');
+    expect(question).toHaveTextContent('platform.modules.action.confirmDisableKeepsPersonalData');
+    expect(within(dialog).queryByRole('alert')).toBeEmptyDOMElement();
+    // A statement, not a gate: the operator can still switch the module off.
+    await answerConfirm(true);
+    await waitFor(() => expect(setModuleActivation).toHaveBeenCalledWith('keeps_people', false));
+  });
+
+  it('does not say it for a module that does not declare it', async () => {
+    listed = [
+      moduleItem({ id: 'blog', name: 'Blog' }),
+      moduleItem({ id: 'faq', name: 'FAQ', keepsPersonalDataWhileOff: false }),
+    ];
+    presence = [presenceItem({ id: 'blog' }), presenceItem({ id: 'faq' })];
+    await renderPage();
+
+    for (const id of ['blog', 'faq']) {
+      await userEvent.click(
+        within(row(id)).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
+      );
+      const dialog = await answerConfirm(false);
+      expect(dialog).toHaveTextContent('platform.modules.action.confirmDisable');
+      expect(dialog).not.toHaveTextContent('platform.modules.action.confirmDisableKeepsPersonalData');
+    }
   });
 
   it('offers no control for a module the deployment does not install', async () => {

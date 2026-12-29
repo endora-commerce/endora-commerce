@@ -80,8 +80,7 @@ export default async function VerifyPage({
       <div className="b2b-auth">
         <h1>{t('auth.verify.missing.heading')}</h1>
         <p className="b2b-auth__error">
-          {t('auth.common.tokenMissingBefore')} <code>?token=</code>{' '}
-          {t('auth.verify.missing.after')}
+          {t('auth.verify.missing.body')}
         </p>
       </div>
     );

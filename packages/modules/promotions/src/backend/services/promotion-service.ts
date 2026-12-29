@@ -45,6 +45,7 @@ import { makeCreatePromotionCommand, type PromotionInputValidator } from '../com
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
+import { assertRuleValues } from './rule-values-refusal.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
 
@@ -280,6 +281,7 @@ export class PromotionService {
     if (input.criteria) {
       await this.validateCriteria(input.criteria);
     }
+    assertRuleValues(input.rule, existing?.ruleDefinition);
     if (input.action && !this.actionRegistry.has(input.action.type)) {
       throw new HttpError(
         400,

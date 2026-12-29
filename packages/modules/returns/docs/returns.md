@@ -411,9 +411,9 @@ tracking link stops working.
   guest returns and complaints** (`returns:erase_personal_data`, which requires
   `returns:read`); grant it under **Admin roles** to whoever handles data-subject
   requests.
-- **Module switched off** — the daily `returns-maintenance` pass does not run while
-  `returns` is off, so an erasure that falls due then is postponed; it runs at the first
-  pass after the module is back on.
+- **Module switched off** — an erasure that falls due while `returns` is off is postponed
+  to the first daily `returns-maintenance` pass after the module is back on; see *Personal
+  data in a switched-off module* in the *Module lifecycle* guide.
 - **Anonymising a customer account does not touch guest cases** that carry the same
   e-mail address: they are not that account's. Erase them separately, as above.
 - **Verification records** — the addresses entered on the storefront are deleted 7 days
@@ -503,7 +503,8 @@ once it is back on, and does the same for one stated after the erasure. The audi
 records it as `payment.erase_refund_statement_reason`. A debit note already
 issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
 case shows when this happened. If `returns` was switched off at that moment, the
-daily `returns-maintenance` pass catches up once it is back on. Guest cases carrying
+daily `returns-maintenance` pass catches up once it is back on (see *Personal data in a
+switched-off module* in the *Module lifecycle* guide). Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 
@@ -561,6 +562,15 @@ from it only the files that no row of `return_case_attachments` still names.
 - **Partial / repeat returns** — per-line quantity up to the remaining
   returnable amount, excluding quantities already covered by non-rejected /
   non-cancelled cases.
+- **The refund on the lists** (issue #3800) — until a case is settled, the buyer's
+  *Returns* and the admin's list show what it is expected to refund: its lines and, for a
+  withdrawal from the whole order, the delivery and the payment surcharge, marked
+  *(expected)*. A dash stands where there is no amount: a case that ended without a
+  settlement, or one that refunds nothing. The CSV export leaves `totalRefundAmount` empty
+  until the settlement. In the API, `resolutionType` is `null` and `expectedRefundAmount`
+  carries the amount; `totalRefundAmount` is 0 until then.
+- **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
+  their language, the serial number and the description they gave.
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what
@@ -1195,8 +1205,8 @@ that they were sent back, arrive (art. 13(3)).
 
   | State | Meaning |
   | --- | --- |
-  | `awaiting_goods` | neither the goods nor the proof of sending arrived, on an order completed before the withdrawal |
-  | `on_track`, `due_soon`, `overdue` | one of them arrived, or the consumer withdrew before the order was completed; `due_soon` starts three days before the date |
+  | `awaiting_goods` | goods are expected, and neither they nor the proof of sending arrived |
+  | `on_track`, `due_soon`, `overdue` | one of them arrived, or no goods are expected; `due_soon` starts three days before the date |
   | `payout_pending` | settled, and a person has not confirmed the payout yet (see *A refund that a person pays out*) |
   | `settlement_unfinished` | a settlement was started and not finished, for example because a gateway did not confirm the refund. The money may have moved: finish the settlement before sending any |
   | `reimbursed` | a gateway sent the refund, its payout is confirmed, or the case was settled another way. The list shows nothing |
@@ -1205,10 +1215,19 @@ that they were sent back, arrive (art. 13(3)).
 - **The goods arrived** when the case first enters `received`, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
   the first inbound shipment recorded with a tracking reference.
-- **Withdrawn before the order was completed**: the goods may never have left the shop, and then
-  nothing comes back. Such a case does not wait: it is on the list and rings the bell as if the
-  goods had arrived, and the case says why. If the goods were already sent, the shop may still
-  withhold the refund until they or the proof of sending arrive.
+- **No goods are expected** when nothing had left the shop. Such a case does not wait: it is on the
+  list and rings the bell as if the goods had arrived, and the case says why. The customer is told,
+  on the page of the case and in the e-mail about its approval, that they have nothing to send back.
+  - The shop takes it so when the withdrawal arrives and both hold: nobody has worked on the order
+    (it is in its initial status, or only its payment has moved it), and it has no shipment other
+    than a failed one. In every other case, also when the shop cannot know, the case waits for the
+    goods.
+  - *No goods are coming back* on a waiting case says otherwise, with a reason. The refund then no
+    longer waits; after the 14 days the case is overdue at once, and the dialog says so. *Goods are
+    coming back* takes it back, and also corrects the shop when a parcel had left without a change of
+    the order's status.
+  - When a part of the order was sent, goods are expected. If the customer withdraws only from lines
+    that never left, say that no goods are coming back.
 - **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
   asks for the date and how the withdrawal was received, and counts the deadline again. The date
   is never later than the filing (`422`, `details.code: 'received_after_submission'`).
@@ -1216,11 +1235,14 @@ that they were sent back, arrive (art. 13(3)).
   can tell. *Take out of the deadline* asks for a reason and keeps it on the case with who gave
   it; *Put back into the deadline* undoes it. The case stays a consumer withdrawal otherwise,
   with the consent it needs for another resolution.
-- Both need `returns:write`. On a case that is not a consumer withdrawal they answer `422`
-  (`details.code: 'not_consumer_withdrawal'`). The buyer is not shown any of it.
+- All of these need `returns:write`. On a case that is not a consumer withdrawal they answer `422`
+  (`details.code: 'not_consumer_withdrawal'`), and *No goods are coming back* also once goods or the
+  proof of sending are recorded (`goods_on_record`). The audit log records that a reason was given,
+  not its text; anonymising the customer clears it. The buyer sees neither the deadline nor a reason.
 - **The bell** tells every administrator who may view returns (`returns:read`) once when a refund
   is due soon and once when its date has passed, also while a payout is not confirmed or a
-  settlement is not finished. It says nothing while the refund may be withheld, and names no
+  settlement is not finished. While the refund may be withheld it only asks, once, two days before
+  the date, whether goods are coming back, unless somebody has said so on the case. It names no
   customer. A date set anew is told anew.
 - **Returns filed before the upgrade** that are still open get their deadline from the hourly
   `returns-housekeeping` job, which first works out whether the return was a consumer's
@@ -1360,11 +1382,20 @@ settles it accordingly.
   names the one refused). The prefill names them in `consentRequiredFor` and keeps
   every resolution in `resolutionOptions`. Company returns and complaints are
   unaffected.
-- **Another payment method warns, and does not refuse.** A cash-on-delivery
-  order cannot be refunded "by the same means", and a bank transfer is the
-  accepted practice there. The form shows a warning, the settlement goes
-  through, and its audit entry (`return.settled`) records
-  `consumerWithdrawal: true` and `refundMethodDiffers: true`.
+- **Another payment method needs the customer's consent.** The refund goes back the
+  way the order was paid. By another payment method it is refused with
+  `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED` until the customer's own consent is on
+  record: given with the withdrawal in the store, or recorded by an operator with its
+  date and source (*Account for the refund*, which the form shows below the method).
+  For an order paid by bank transfer every bank transfer method is the same way. The
+  order's own method is always accepted, also after it was deleted. For an order paid
+  in cash it means that the money is handed back in person, and the form says so: a
+  transfer needs the consent. The prefill lists the methods that need none in
+  `refundMethodsWithoutConsent`. A settlement that was begun is finished without a new
+  check. The audit entry (`return.settled`) records `consumerWithdrawal: true` and
+  `refundMethodDiffers`.
+- **The method has to exist.** On any case, an id that names no payment method is
+  refused with `422 RETURN_REFUND_METHOD_UNKNOWN`.
 - **Recording the consumer's consent.** The consent normally reaches the shop by
   e-mail or telephone. An operator with `returns:write` records it in the
   **Consumer withdrawal** panel of the case: what the consumer agreed to
@@ -1403,8 +1434,8 @@ the shop's to judge.
   default when the statement came within the withdrawal window.
 - **The day** is counted in `returns.time_zone` and may be after the return was filed. It is refused
   in the future and before the order was placed (`422`, `details.code` `received_in_future`,
-  `received_before_order`). The deadline counts from it. When it is before the day the order was
-  completed, the case does not wait for goods, as with the withdrawal function. *Set an earlier date
+  `received_before_order`). The deadline counts from it. Whether goods are
+  expected is judged as with the withdrawal function, at the moment of marking. *Set an earlier date
   received* is not offered: the day changes with the mark (`withdrawal_marked`).
 - **Change the day or reason** corrects the mark. **Undo the mark** makes the case an ordinary
   return again and deletes the reason, the day, the consents and the account number of the refund.
@@ -1439,7 +1470,8 @@ A consumer can withdraw from the contract on their own, without an operator
   signs in first and comes back to the form. The footer's link is shown to customers
   with a personal account, and to visitors while the shop lets people register
   without a company or has a customer with a personal account. The last can take five
-  minutes to show. A CMS page with the address `/withdraw` is no longer shown:
+  minutes to show. After a withdrawal the page of the order shows to who sent it when they did, the
+  status of the case and a link to it. A CMS page with the address `/withdraw` is no longer shown:
   give it another one.
 - **Three steps, without JavaScript.** The form (the whole order or some products,
   the name, the e-mail address, and the account of the refund where it is needed),

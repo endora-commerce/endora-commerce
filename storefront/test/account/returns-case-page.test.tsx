@@ -229,9 +229,55 @@ describe('how a settled return is shown to its buyer (issue #3284)', () => {
     expect(await text()).toContain('Reason: the parcel was not collected.');
   });
 
+  it('says that there is nothing to send back only when the goods never left the shop (#905)', async () => {
+    const { resolutionType: _settled, ...open } = SETTLED;
+    detail = { ...open, resolutionType: null };
+    expect(visibleText(await render())).not.toContain('nothing to send back');
+    detail = { ...open, resolutionType: null, nothingToSendBack: true };
+    expect(visibleText(await render())).toContain('You have nothing to send back, unless the goods have reached you or still do.');
+    locale = 'pl-PL';
+    expect(visibleText(await render())).toContain('Nie musisz nic odsyłać');
+  });
+
   it('shows nothing of a settlement before there is one', async () => {
     detail = { ...OFF };
     expect(await text()).not.toContain('How the case was settled');
     expect(listMyOrderInvoices).not.toHaveBeenCalled();
+  });
+});
+
+describe('the case page of an order’s return before it is settled (issue #3800)', () => {
+  const OPEN = {
+    ...OFF,
+    kind: 'return',
+    orderId: 'o1',
+    offPlatform: false,
+    purchase: null,
+    contact: null,
+    returnAddress: null,
+    attachments: [],
+    items: [
+      { id: 'i1', productId: 'p1', productName: 'Drill X200', quantity: 1, reasonLabel: 'Factory defect', description: 'Battery swells', serialNumber: 'SN-1', defaultRefundAmount: 20, approvedRefundAmount: 20 },
+      { id: 'i2', productId: 'p2', productName: 'Free gloves', quantity: 1, defaultRefundAmount: 0, approvedRefundAmount: 0 },
+    ],
+  };
+
+  it('shows the chosen reason, the description and the serial number, and names the amounts as expected', async () => {
+    detail = OPEN;
+    const text = visibleText(await render());
+    expect(text).toContain('Factory defect');
+    expect(text).toContain('Battery swells');
+    expect(text).toContain('SN-1');
+    expect(text).toContain('Expected refund');
+    expect(text).toMatch(/20\.00/);
+    expect(text).not.toMatch(/(^|\D)0\.00/);
+  });
+
+  it('gives no amount for a case that ended without a settlement', async () => {
+    detail = { ...OPEN, statusCode: 'rejected', statusLabel: 'Rejected' };
+    const text = visibleText(await render());
+    expect(text).not.toContain('Expected refund');
+    expect(text).toContain('No amount');
+    expect(text).not.toMatch(/20\.00/);
   });
 });

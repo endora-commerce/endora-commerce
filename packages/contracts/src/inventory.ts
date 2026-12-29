@@ -438,10 +438,14 @@ export type FulfilmentStrategy = z.infer<typeof fulfilmentStrategySchema>;
 // Stock import
 // ---------------------------------------------------------------------------
 
+/**
+ * `stock_kept_per_variant` — issue #3792: the product counts stock per variant, so its own quantity,
+ * which is all a warehouse file writes, would count in no total; the row is not stored.
+ */
 export const stockImportErrorSchema = z.object({
   row: z.number().int().positive(),
   sku: z.string(),
-  reason: z.enum(['product_not_found', 'invalid_quantity', 'malformed_row']),
+  reason: z.enum(['product_not_found', 'invalid_quantity', 'malformed_row', 'stock_kept_per_variant']),
 });
 export type StockImportError = z.infer<typeof stockImportErrorSchema>;
 
@@ -876,10 +880,16 @@ export interface InventoryStockReadPort {
  * is this module that decides a row addressing nothing is a rejected row.
  * `variantId` absent or `null` addresses the simple-product baseline level.
  *
- * The row names no warehouse by default. The import applies to the seeded
- * default one — the behaviour the CSV path has always had. Integrations that
- * address a specific warehouse (for example ERP stock sync) may set
- * `warehouseCode` to the warehouse's unique `code`.
+ * `warehouseCode` names the warehouse by its unique `code`; a row without one
+ * applies to the seeded default warehouse, as every row of the stock file did
+ * before it had a warehouse column (issue #3792). A code that names no warehouse
+ * refuses the row (`unknown_warehouse`). A row for a switched-off warehouse is
+ * accepted, and writes nothing, when `onHand` is the quantity stored there (0 when
+ * none is), and is refused otherwise (`inactive_warehouse`). Two rows of one call for the same product, variant and
+ * warehouse are both refused (`repeated_stock_row`, or
+ * `repeated_stock_row_no_warehouse` when they name no warehouse), and so is a row
+ * without a variant for a product that counts stock per variant
+ * (`stock_kept_per_variant`).
  */
 export interface StockLevelImportRow {
   productSku: string;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { Link, useSearchParams } from 'react-router-dom';
 import { Columns3, Download, ListChecks, Plus, Printer, ShoppingBag } from 'lucide-react';
 import { ApiError, apiBaseUrl, apiClient, formatDateTime, formatMoney, statusBadgeStyle, useAdminName, useAuth } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, DateInput, EmptyState, InlineStatus, Input, Label, Select, MultiSelect, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, DateInput, EmptyState, InlineStatus, Input, Label, Select, MultiSelect, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import type { MultiSelectOption } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldListFilters,
@@ -936,24 +936,22 @@ export function OrdersList(): ReactNode {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${filterId}-tmin`}>{t('orders.field.totalMin')}</Label>
-                  <Input
+                  <DecimalInput
                     id={`${filterId}-tmin`}
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    min={0}
+                    places={2}
                     value={textFilters.totalMin}
-                    onChange={(e): void => setText('totalMin', e.target.value)}
+                    onValueChange={(text, readable): void => setText('totalMin', readable ? text : '')}
                   />
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor={`${filterId}-tmax`}>{t('orders.field.totalMax')}</Label>
-                  <Input
+                  <DecimalInput
                     id={`${filterId}-tmax`}
-                    type="number"
-                    min="0"
-                    step="0.01"
+                    min={0}
+                    places={2}
                     value={textFilters.totalMax}
-                    onChange={(e): void => setText('totalMax', e.target.value)}
+                    onValueChange={(text, readable): void => setText('totalMax', readable ? text : '')}
                   />
                 </div>
                 <CustomFieldListFilters

@@ -188,6 +188,13 @@ export interface PerVariantSwitch {
  * is the true state, and it is neither refused nor cut. A reservation that names no variant stays
  * on the product's row until it is released.
  *
+ * A reservation of a variant the product no longer has moves to a row of that variant too. The
+ * caller retires such rows once its write has committed (`retireSwitchedProducts`, issue #3793),
+ * reading the variants after the rows and outside this transaction, so a variant created meanwhile
+ * is never taken for a deleted one. Until then the row holds what the write gave it, 0 unless the
+ * write named that variant; the reservation keeps its row, so a cancellation still gives the
+ * pieces back there.
+ *
  * Every product is locked until the transaction ends: exclusively when it has to switch, shared when
  * it counts per variant already, so an operator who returns it to shared stock comes before the write
  * or after it, never in between. Throws {@link StockModeChangedError} for the first of the two: run
