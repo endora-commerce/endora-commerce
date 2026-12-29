@@ -55,7 +55,7 @@ Admin routes are gated by `inventory:read` (read) / `inventory:write` (write) �
 this module's own codes since 2026-08-29. All 21 used to enforce `orders:read`
 and `catalog:write`; see **Permissions** below.
 
-The table lists all 22 admin sites (21 before the last-synchronisation read of `specs/219-erp-stock-sync/`). It listed ten until 2026-08-29 and omitted
+The table lists every admin site. It listed ten until 2026-08-29 and omitted
 the per-(product, warehouse) threshold write and both foundation
 backward-compatibility routes, which is the kind of gap the four preceding
 permission repairs each found in a module page.
@@ -65,6 +65,8 @@ permission repairs each found in a module page.
 | `GET /api/v1/admin/inventory` | `inventory:read` | Landing KPIs: products tracked, total on-hand, out-of-stock count, low-stock count, per-warehouse totals |
 | `GET /api/v1/admin/inventory/levels` | `inventory:read` | Per-product roster with cumulative on-hand, per-warehouse breakdown, display band |
 | `PUT /api/v1/admin/inventory/levels` | `inventory:write` | Set absolute on-hand for `(productId, warehouseId, variantId?)`; emits `inventory.adjusted.v1` |
+| `GET /api/v1/admin/inventory/products/:productId/variant-levels` | `inventory:read` | The variants of a product with the stock of each in every warehouse, and how the product counts its stock |
+| `POST /api/v1/admin/inventory/products/:productId/split-stock` | `inventory:write` | Give each variant of a product its own stock, with the quantities of all of them in `levels` |
 | `POST /api/v1/admin/inventory/products/:productId/share-stock` | `inventory:write` | Return a product to stock shared by its variants, with the quantities given in `levels` |
 | `PUT /api/v1/admin/inventory/warehouse-low-stock-thresholds` | `inventory:write` | Per-(product, warehouse) low-stock thresholds |
 | `GET /api/v1/admin/inventory/low-stock` | `inventory:read` | Products whose cumulative on-hand is at-or-below `lowStockThreshold` |
@@ -148,9 +150,11 @@ A product's variants either **share** the product's stock or **each have their o
 - **Shared**, the default. The quantity set for the product serves every variant. Two variants in one order draw on the same pieces: 3 red and 3 blue are refused when 5 are left.
 - **Per variant.** Each variant uses only its own quantity. A variant without one is out of stock, and the quantity set for the product itself counts nowhere. An order line without a variant, or with a deleted one, finds nothing in stock.
 
-**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is `PUT /api/v1/admin/inventory/levels` with a `variantId`, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. A file stores such products a few at a time, each with all its rows, so orders go on beside a large one. If the database fails part-way, what is stored stays, the report names every row that may not be, and the same file can be sent again: a quantity that is stored already changes nothing. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
+**What changes it.** The first quantity somebody writes for one variant of the product, 0 included, makes the product count per variant, in every warehouse. That is *Give each variant its own stock* in the product editor (`POST …/products/:productId/split-stock`, which takes the quantities of all variants at once), `PUT /api/v1/admin/inventory/levels` with a `variantId`, a [stock synchronisation](#stock-synchronisation-from-an-erp) that names every variant of a product without stock in another warehouse, or a stock file (*Import / Export*) with a `variant_id`; the file's report names each product it did this to. A file stores such products a few at a time, each with all its rows, so orders go on beside a large one. If the database fails part-way, what is stored stays, the report names every row that may not be, and the same file can be sent again: a quantity that is stored already changes nothing. Give every variant its quantity in the same go. A reservation or a backorder never changes it, and neither does deleting a variant: a deleted variant's quantity stops counting, and the product goes on counting per variant. A `variantId` that is not one of the product's variants is refused.
 
 **Open orders.** When a product begins to count per variant, the open reservations move to the variants they were made for. A variant can then have more reserved than it has in stock. That is the true state: it is shown as it is, and the variant is not for sale until its stock covers the reservations. An order line without a variant stays reserved on the product. A cancellation gives the pieces back where they are reserved at that time.
+
+**Two operators.** `PUT /api/v1/admin/inventory/levels` takes an optional `expectedStockMode` (`shared` or `per_variant`): how the caller saw the product count its stock. When somebody changed that meanwhile, nothing is written and the answer is `409 STOCK_MODE_CHANGED`. The product editor always sends it. `split-stock` answers the same when each variant has its own stock already. When a variant was created or deleted meanwhile, it answers `409 STOCK_VARIANTS_CHANGED` and changes nothing.
 
 **Back to shared stock.** `POST /api/v1/admin/inventory/products/:productId/share-stock` takes the pieces the product has **now**, for all variants together:
 
@@ -162,7 +166,7 @@ The quantity stored on the product counted nowhere in the meantime and may be lo
 
 **Alerts.** Both changes compare the total of the product before and after with its low-stock threshold.
 
-The *Inventory* tab of the product editor shows the totals of the variants for such a product and does not take a quantity there. The [stock synchronisation](#stock-synchronisation-from-an-erp) writes the product's own quantity only, so use it for products with shared stock.
+**In the product editor.** The *Inventory* tab of a product with variants has a section **Stock by variant**: one row per variant with its stock, its reservations and a field for a new quantity, for the warehouse chosen above it. While the stock is shared, the section offers **Give each variant its own stock** instead. Its dialog takes the quantities of all variants in every warehouse, beside what the product has there now, and writes them in one go, so no variant is sold out in between. It says that the product's own quantity stops counting, how many reserved pieces move to their variants, and what an ERP has to send from then on. An empty field is 0, and every variant needs one quantity at least. A quantity typed and not applied is asked about before the product is left. Once each variant has its own stock, *Stock by warehouse* shows the totals of the variants and takes no quantity, and **Return to shared stock** asks how many pieces the product has in each warehouse, starting from what its variants have together.
 
 ## Per-product flags
 
@@ -230,7 +234,8 @@ its stock is set to 0.
    `{ "items": [ { "sku": "…", "quantity": 12 } ] }`, at most 1000 items per
    batch and 1000 batches. Batches may arrive in any order and in parallel.
    Sending a batch number again replaces that batch, so a retry after a timeout
-   is safe. Each answer lists the SKUs no product holds.
+   is safe. Each answer lists the SKUs no product and no variant
+   holds.
 3. `POST …/stock-syncs/{syncId}/complete` with `{ "batchCount": n }`. In one
    transaction every named product gets its quantity and every other
    product-level stock row of the warehouse gets 0. A repeated completion
@@ -249,9 +254,36 @@ nothing and answers `409 STOCK_SYNC_NOT_OPEN` from then on. Expiry is noticed
 when the run is next touched — there is no timer — and an expired run changes
 nothing whether or not anyone noticed.
 
-**Items.** A SKU matches a product's SKU exactly. An unknown SKU — a variant
-SKU among them — does not fail its batch: it is reported and skipped. A
-negative quantity is stored as 0; a fraction is refused.
+**Items.** A SKU matches the SKU of a product or of a variant exactly. An unknown
+SKU does not fail its batch: it is reported and skipped. A negative quantity is
+stored as 0; a fraction is refused.
+
+**Products with variants.** Send the SKUs of the variants
+to give each its own stock, or the SKU of the product for stock they share.
+
+- **The stock is shared and the run names every variant**: each variant has its
+  own stock from this run on, in every warehouse, and the open reservations move
+  to their variants. This happens only when no other warehouse has stock of the
+  product, because that quantity would count nowhere from then on.
+- **The stock is shared, and a variant is missing from the run or another
+  warehouse has stock of the product**: nothing is switched and the quantities of
+  the variants are not used. The product keeps its stock, or takes the quantity
+  sent under its own SKU. For a product with stock in several warehouses, give
+  each variant its own stock in the product editor first.
+- **The product counts per variant already**: the variants named get their
+  quantity. When the run names some variants and not others, the others **keep
+  theirs**, so send a variant that is sold out with the quantity 0.
+- **The product counts per variant and the run names none of its variants**: when
+  the run leaves the product out, or sends its own SKU with the quantity 0, every
+  variant gets 0 in this warehouse. A quantity above 0 is not used, because
+  nothing says which variants have it; the variants keep theirs.
+
+The summary names these products and variants in `variantStock`, and the
+Inventory screen shows them with the last synchronisation. The operator also gets
+the **Stock of variants after a stock synchronisation** transactional e-mail
+(`stock_sync_variants`), sent to the recipient of the low-stock alerts, when the
+run switched a product or left something unused. A run that reports only what the
+warehouse's run before reported sends nothing.
 
 **Orders.** The synchronisation writes `on_hand` only; `reserved` goes on
 deducting orders placed on the platform, so an order awaiting payment stays
@@ -267,10 +299,11 @@ integration handing orders to the ERP records through
 `orderCommandPort.setExternalReference`; until one does, allocations stay until
 cancellation.
 
-**Out of scope.** Variant stock levels are neither written nor zeroed, and the
-quantity it writes for a product that [counts stock per variant](#variant-stock)
-counts nowhere. A
-partial (delta) synchronisation does not exist: every run is the whole stock.
+A reservation is released only where the run set the quantity: one of a variant
+that was left out goes on counting.
+
+**Out of scope.** A partial (delta) synchronisation does not exist: every run is
+the whole stock.
 
 **What is recorded.** A completion that changed a stock level or released an
 allocation writes one audit entry, `stock_sync.complete`, carrying counts and
@@ -303,23 +336,28 @@ The check reads the product's global state only. Status, window or audience over
 
 A subscription records the sales channel and the language it was made in: the channel the request resolved to, and the language resolved from the request's `Accept-Language` against that channel's languages (the channel's default language when it serves none of them). The e-mail names the product as the subscriber saw it — its channel × language name, else its channel name, else its global name. A subscription made before the channel and language were recorded, or whose channel has since been deleted, gets the global name. The message itself is the **Back in stock notification** transactional e-mail (`availability_back_in_stock`), which an operator edits in the e-mail builder like any other, and it is rendered in the subscription's channel and language too: the channel's override for that language, else the global override, else the shipped default (English and Polish). A subscription made before the channel and language were recorded, or whose channel has since been deleted, is rendered on the system-default channel in its default language. An operator who switches the e-mail off stops it for every subscriber: the subscriptions are consumed and nothing is sent — not a fallback text.
 
+**After a stock file.** A stock file, the one of *Import / Export* or the one of a single warehouse, tells the customers who wait by the same rules, once each. The import does not wait for the messages: it puts up to two jobs in the queue `inventory.stock-import-notices`, one for the low-stock e-mail of the file and one for the customers' e-mails. When that job runs, a product that is sold out again is passed over and its customers keep waiting. A job that fails is tried again, up to five times in all. Each customer is marked as told right after their message, so another try writes only to the others, and it does not send the low-stock e-mail again. Only a process that stops between a message and its mark can send that one message twice. Without a queue the process that ran the import sends the messages after it has answered. An import that broke off tells what it stored.
+
+`inventory.adjusted.v1` of a warehouse file names the file in `importId`. The file of *Import / Export* emits no such event.
+
 **Known limitation.** The fan-out runs only when stock rises from zero. If a product is restored or switched back on while it already has stock, its queued subscribers are not notified until the next time its stock rises from zero.
 
 ## Low-stock alerts
 
 `LowStockAlertService.attach(eventBus)` listens for the same event. When cumulative on-hand crosses from above the product's `lowStockThreshold` to at-or-below it, one email goes to the recipient configured by `inventory.low_stock_alert_recipient_email`. The detector is platform-wide, not per-channel.
 
-A stock synchronisation sends one e-mail for the whole run instead: the **Low stock after a stock
-synchronisation** transactional e-mail (`low_stock_digest`), to the same recipient. It lists the
-products the run took to their threshold or below it, lowest stock first, with their on-hand and
+A stock synchronisation and a stock file (*Import / Export* and the file of one warehouse) send one
+e-mail for the whole run instead: the **Low stock after a stock update** transactional e-mail
+(`low_stock_digest`), to the same recipient. It lists the products the run took to their threshold or below it, lowest stock first, with their on-hand and
 threshold: at most 50, then how many more there are. A run that took no product there sends
-nothing. It is a separate transactional e-mail, so an operator edits it and switches it on and off
+nothing. A connector that calls the import port in batches gets one e-mail per batch, because each call
+is a run of its own. It is a separate transactional e-mail, so an operator edits it and switches it on and off
 apart from the single alert (`low_stock_alert`), which every other stock change still sends.
 
-Both are written in the system-default channel's default language. The same language is
+The alert, the digest and the message about variants are written in the system-default channel's default language. The same language is
 used for its transactional e-mail template and for the plain-text message sent when that
 template is not available. The plain text comes from this module's bundle
-(`lowStockAlert.email.*`, `lowStockDigest.email.*`); it is English when the channel's language is not enabled on the
+(`lowStockAlert.email.*`, `lowStockDigest.email.*`, `stockSyncVariants.email.*`); it is English when the channel's language is not enabled on the
 Languages screen.
 
 ## Boot-time reconciler

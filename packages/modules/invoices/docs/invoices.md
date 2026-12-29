@@ -118,7 +118,8 @@ in Polish only, as before.
 
 A line's `name` and `unit` are the primary language's, and `secondaryName` and `secondaryUnit` the
 second one's. The product, the packaging unit and the payment method have the names the order kept
-for its channel's languages when it was placed, never the ones they have today. An order that kept no
+for its channel's languages when it was placed, never the ones they have today. The line of a product
+sold in variants ends with the variant's label, `Shirt — Colour: Red · Size: M`, in the same language. An order that kept no
 name in the primary language (one placed before the names were kept, or on a channel that does not
 offer that language) has its one name on the invoice, as `name`, and no second one. Delivery, the
 payment surcharge, the discount, the default units and the wording of a correction come from this

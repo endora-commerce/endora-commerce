@@ -116,7 +116,8 @@ tylko po polsku, jak dotąd.
 
 `name` i `unit` pozycji są w języku głównym, a `secondaryName` i `secondaryUnit` w drugim. Produkt,
 jednostka opakowania i metoda płatności mają nazwy, które zamówienie zachowało przy złożeniu dla języków
-swojego kanału, nigdy dzisiejsze. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
+swojego kanału, nigdy dzisiejsze. Pozycja produktu sprzedawanego w wariantach kończy się etykietą
+wariantu, `Koszulka — Kolor: Czerwony · Rozmiar: M`, w tym samym języku. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
 zachowywane, albo w kanale, który tego języka nie oferuje) ma na fakturze swoją jedyną nazwę, w `name`,
 i nie ma drugiej. Dostawa, dopłata za płatność, rabat, domyślne jednostki i sformułowania korekty
 pochodzą z tłumaczeń tego modułu.

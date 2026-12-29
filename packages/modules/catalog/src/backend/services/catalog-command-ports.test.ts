@@ -115,8 +115,8 @@ describe('catalogProductCommandPort — the routes’ service methods, with the 
     expect(calls['archiveProduct']).toEqual([[P1, caller]]);
     expect(calls['restoreProduct']).toEqual([[P1, caller]]);
     expect(calls['deleteProduct']).toEqual([[P1, undefined, caller]]);
-    expect(calls['createVariant']).toEqual([[P1, { sku: 'V' }, caller]]);
-    expect(calls['updateVariant']).toEqual([[P1, V1, { stockLevel: 1 }, caller]]);
+    expect(calls['createVariant']).toEqual([[P1, { sku: 'V' }, caller, 'accept']]);
+    expect(calls['updateVariant']).toEqual([[P1, V1, { stockLevel: 1 }, caller, 'accept']]);
     expect(calls['deleteVariant']).toEqual([[P1, V1, caller]]);
   });
 
