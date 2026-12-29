@@ -3,6 +3,8 @@ import {
   ERROR_CODES,
   organizationCompanyTaxId,
   type OrganizationTreeListNode,
+  type OrganizationOutOfReach,
+  type OrganizationReachedNode,
   type OrganizationTreeNode,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -158,6 +160,15 @@ export function taxIdSharedAcrossTreesRefusal(taxIds: readonly string[]): HttpEr
   );
 }
 
+/** The node, with `parentOutOfReach` in place of the id of a parent the reader does not reach. */
+function hideUnreachedParent(
+  node: OrganizationTreeNode,
+  reaches: (organizationId: string) => boolean,
+): OrganizationReachedNode {
+  if (node.parentId === null || reaches(node.parentId)) return node;
+  return { ...node, parentId: null, parentOutOfReach: true };
+}
+
 /**
  * A pre-order tree listing narrowed to the organizations `reaches` answers yes
  * for. `own`, the organization asked about, always stays.
@@ -166,13 +177,16 @@ export function taxIdSharedAcrossTreesRefusal(taxIds: readonly string[]): HttpEr
  * nearest listed ancestor, its `parentId` names that one and its `depth` is one
  * more than it. So the listing is a whole tree by itself, and a reader who
  * reaches every organization gets it unchanged.
+ *
+ * `own` can hang from a parent out of reach. That parent's id opens nothing for
+ * the reader, so `own` then says `parentOutOfReach` in its place.
  */
 export function reachableTree(
   nodes: readonly OrganizationTreeNode[],
   own: string,
   reaches: (organizationId: string) => boolean,
-): OrganizationTreeNode[] {
-  const listed: OrganizationTreeNode[] = [];
+): OrganizationReachedNode[] {
+  const listed: OrganizationReachedNode[] = [];
   /** Per organization seen: itself when it is listed, else its nearest listed ancestor. */
   const standsFor = new Map<string, OrganizationTreeNode | undefined>();
   for (const node of nodes) {
@@ -182,7 +196,7 @@ export function reachableTree(
       standsFor.set(node.id, above);
       continue;
     }
-    const placed = above ? { ...node, parentId: above.id, depth: above.depth + 1 } : node;
+    const placed = above ? { ...node, parentId: above.id, depth: above.depth + 1 } : hideUnreachedParent(node, reaches);
     standsFor.set(node.id, placed);
     listed.push(placed);
   }
@@ -288,7 +302,7 @@ export class OrganizationTreeService {
   async subtreeNodes(
     orgId: string,
     reaches: (organizationId: string) => boolean,
-  ): Promise<OrganizationTreeNode[]> {
+  ): Promise<OrganizationReachedNode[]> {
     const rows = await this.#subtreeRows(orgId);
     // Depth is relative to nothing here — it is the node's depth in the whole
     // tree, as before — so it is read off each row's own path.
@@ -309,8 +323,14 @@ export class OrganizationTreeService {
     }));
   }
 
-  /** Ancestor chain as tree nodes, nearest-first. */
-  async ancestorNodes(orgId: string): Promise<OrganizationTreeNode[]> {
+  /**
+   * Ancestor chain, nearest-first: a tree node for one `reaches` answers yes
+   * for, the name alone for any other.
+   */
+  async ancestorNodes(
+    orgId: string,
+    reaches: (organizationId: string) => boolean,
+  ): Promise<Array<OrganizationReachedNode | OrganizationOutOfReach>> {
     const ids = await this.ancestorIds(orgId);
     if (ids.length === 0) return [];
     const em = this.emFactory();
@@ -321,7 +341,10 @@ export class OrganizationTreeService {
     )) as Array<{ id: string; name: string; parent_id: string | null; status: string; path: string }>;
     const byId = new Map(rows.map((r) => [r.id, this.#toNode(r)]));
     // Preserve nearest-first order from `ids`.
-    return ids.map((id) => byId.get(id)).filter((n): n is OrganizationTreeNode => n !== undefined);
+    return ids
+      .map((id) => byId.get(id))
+      .filter((n): n is OrganizationTreeNode => n !== undefined)
+      .map((n) => (reaches(n.id) ? hideUnreachedParent(n, reaches) : { name: n.name, outOfReach: true as const }));
   }
 
   /**

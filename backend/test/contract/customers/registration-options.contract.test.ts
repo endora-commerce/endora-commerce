@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { customerRegistrationOptionsResponseSchema } from '@endora-commerce/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { customerRegistrationOptionsResponseSchema, type PersonalOrganizationReadPort } from '@endora-commerce/contracts';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -44,6 +44,21 @@ describe('GET /api/v1/storefront/settings/customer-registration (issue #756)', (
 
   afterAll(async () => {
     await teardownBackendServer(h);
+  });
+
+  it('says whether a private customer has an account, whatever the setting (#905)', async () => {
+    const answer = async () =>
+      customerRegistrationOptionsResponseSchema.parse((await h.app.inject({ method: 'GET', url: URL })).json()).data;
+    const port = h.container.resolve<PersonalOrganizationReadPort>('personalOrganizationReadPort');
+    const exists = vi.spyOn(port, 'anyExists');
+    try {
+      exists.mockResolvedValue(true);
+      expect((await answer()).personalAccountExists).toBe(true);
+      exists.mockResolvedValue(false);
+      expect((await answer()).personalAccountExists).toBe(false);
+    } finally {
+      exists.mockRestore();
+    }
   });
 
   it('answers false while the setting is off, and the register route refuses alike', async () => {

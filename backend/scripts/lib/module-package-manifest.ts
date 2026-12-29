@@ -362,8 +362,9 @@ const LAYER_SUBPATHS: ReadonlyArray<readonly [directory: string, subpath: string
   // it free of the backend's runtime.
   //
   // **Deliberately NOT a member of {@link FOREIGN_CONSUMPTION_SUBPATHS}**: nothing
-  // outside the module reaches it, and a general convention with an import
-  // check of its own is issue #2745's.
+  // outside the module reaches it. The general convention is
+  // `specs/conventions/module-composition.md` § *Backend, admin and the neutral
+  // layers* (issue #2745), and `check:module-layers` holds its import set.
   ['document', './document'],
   // `specs/109-backend-test-kit/contracts/test-kit-package.md` R4.1, scheduled
   // as T014 and T015 of `specs/134-paid-module-extraction/`. A module's own test

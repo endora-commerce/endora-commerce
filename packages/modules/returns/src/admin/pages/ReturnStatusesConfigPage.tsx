@@ -6,6 +6,7 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, 
 import { LocalizedTextFields, ModalDialog, StatusTransitionGraph, useConfirmDialog, useRemovalFocus, useTranslationLanguageOffer } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient } from '../api/returns-client.js';
+import { NoReturnableProductsAlert } from '../components/NoReturnableProductsAlert.js';
 import { MissingNames } from '../components/MissingNames.js';
 import { mergeNames, nameDraft, primaryName, returnStatusName, type NameDraft } from '../labels.js';
 
@@ -215,6 +216,7 @@ export function ReturnStatusesConfigPage(): ReactNode {
           </AlertDescription>
         </Alert>
       )}
+      <NoReturnableProductsAlert />
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

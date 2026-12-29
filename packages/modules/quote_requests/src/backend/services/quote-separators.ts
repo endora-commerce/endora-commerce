@@ -35,7 +35,7 @@ export function orderSeparators<S extends Pick<QuoteRequestSeparator, 'groupId' 
 ): S[] {
   const rank = new Map([...groups].sort((a, b) => a.position - b.position).map((group, index) => [group.id, index]));
   const rankOf = (separator: S) =>
-    separator.groupId !== null ? (rank.get(separator.groupId) ?? rank.size) : rank.size;
+    separator.groupId != null ? (rank.get(separator.groupId) ?? rank.size) : rank.size;
   return [...separators].sort(
     (a, b) =>
       rankOf(a) - rankOf(b) ||
@@ -55,7 +55,7 @@ export function toSeparatorSnapshot(
   row: QuoteRequestSeparator,
   groupById: ReadonlyMap<string, Pick<OrderedGroup, 'name'>>,
 ): QuoteRequestRevisionSeparator {
-  const group = row.groupId !== null ? groupById.get(row.groupId) : undefined;
+  const group = row.groupId != null ? groupById.get(row.groupId) : undefined;
   return {
     id: row.id,
     title: row.title,
