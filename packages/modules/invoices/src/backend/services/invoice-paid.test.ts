@@ -54,6 +54,12 @@ describe('invoicePaidPosition — refunds through payments (#417)', () => {
 });
 
 describe('invoicePaidPosition — refunds made outside payments (#428 point 1)', () => {
+  it('states paid what was left to pay, when a return lowered it before the transfer came (#3757)', () => {
+    expect(
+      invoicePaidPosition(input({ returnRefunds: [refund({ amount: '30.00', amountDueLowered: '30.00' })] })),
+    ).toEqual({ paid: '70.00', refunded: '30.00', refundedInFull: false });
+  });
+
   it('deducts a manual bank-transfer refund of a settled return', () => {
     expect(
       invoicePaidPosition(input({ returnRefunds: [refund({ amount: '40.00' })] })),
