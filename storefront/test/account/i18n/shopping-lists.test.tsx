@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import type { ShoppingList } from '../../../lib/api/shopping-lists';
 import { POLISH_DIACRITIC, visibleText } from './text';
 import { encodeConversionSkips } from '../../../lib/batchReport';
+import { membershipKey } from '../../../lib/shoppingListMembership';
 
 /**
  * Issue #85 — the shopping-list pages and their controls render the shop's
@@ -254,8 +255,8 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
   ]);
 
   it.each([
-    ['en-US', 'Not added to the quote request', ['Bolt — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
-    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
+    ['en-US', 'Not added to the quote request', ['Bolt (variant BOLT-1-M8) — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
+    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt (wariant BOLT-1-M8) — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
   ])('names each skipped row with its reason (%s)', async (l, heading, rows, archived) => {
     locale = l;
     for (const sp of [
@@ -276,7 +277,21 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
       rfqSkipped: '1',
       rfqSkips: encodeConversionSkips([{ itemId: 'i1', productId: 'p1', reason: 'product_archived' }]),
     });
-    expect(text).toContain('Bolt — Product archived');
+    expect(text).toContain('Bolt (variant BOLT-1-M8) — Product archived');
+  });
+
+  it.each([
+    ['en-US', 'Bolt (variant BOLT-1-M8) — Out of stock'],
+    ['pl-PL', 'Bolt (wariant BOLT-1-M8) — Brak na stanie'],
+  ])('names the variant of a sold-out row (#3842) (%s)', async (l, row) => {
+    locale = l;
+    const itemId = detailList.items[0]!.id;
+    const text = await renderDetail({
+      cartAdded: '1',
+      cartSkipped: '1',
+      cartSkips: encodeConversionSkips([{ itemId, productId: detailList.items[0]!.productId, reason: 'out_of_stock' }]),
+    });
+    expect(text).toContain(row);
   });
 
   it('drops a hand-made skip list rather than rendering it', async () => {
@@ -334,8 +349,8 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
 
   it('words the labelled button, its picker and its confirmation in both languages', async () => {
     const { AddToShoppingListButton } = await import('../../../components/AddToShoppingListButton');
-    // state, inList, lists, menuOpen, addedTo
-    seedState('idle', true, twoLists, true, 'Site B');
+    // state, savedLines, lists, menuOpen, addedTo
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const en = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Add" locale="en-US" showLabel />,
     );
@@ -345,7 +360,7 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
     expect(visibleText(en)).toContain('default');
     expect(visibleText(en)).not.toMatch(POLISH_DIACRITIC);
 
-    seedState('idle', true, twoLists, true, 'Site B');
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const pl = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Dodaj" locale="pl-PL" showLabel />,
     );

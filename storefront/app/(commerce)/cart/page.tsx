@@ -299,7 +299,13 @@ export default async function CartPage({
       <header className="mb-4 flex items-end justify-between gap-4">
         <div>
           <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em] text-fg">{strings.heading}</h1>
-          <p className="mt-1 text-[13px] text-muted">{strings.subheading(cart.items.length, primaryCta)}</p>
+          <p className="mt-1 text-[13px] text-muted">
+            {/* A line that cannot be ordered: nothing is ready for checkout yet. */}
+            {strings.subheading(
+              cart.items.length,
+              primaryCta === 'checkout' && cartBlocksCheckout(cart) ? 'blocked_by_organization' : primaryCta,
+            )}
+          </p>
         </div>
       </header>
 
