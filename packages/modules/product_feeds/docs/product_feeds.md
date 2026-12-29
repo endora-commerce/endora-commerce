@@ -393,8 +393,9 @@ against, and the token itself encrypted at rest under `SETTINGS_SECRET_ENCRYPTIO
 key the settings and credential secrets already use. The encrypted copy is read only when an
 administrator opens the feed, never on a public request. It records the id of the key it was
 written under, and also reads under a key listed in `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`;
-after a key change, `product_feeds reencrypt-secrets` re-encrypts every stored token under the
-current key (*Rotating the encryption keys* in the 0.115.0 upgrade notes).
+after a key change, `settings reencrypt-secrets` re-encrypts every stored token under the current key
+(see the page *Encryption keys and re-encryption*). `product_feeds reencrypt-secrets` runs the same
+command and will be removed in the next release.
 
 Anyone holding the link can read the file, which contains your prices. Treat it as a credential:
 share it with the provider that needs it, and rotate if it leaks.

@@ -320,7 +320,7 @@ export class ReturnCase {
   /**
    * Issue #3722 — an operator marked the return as a consumer's withdrawal,
    * whose statement reached the shop outside the storefront. Set exactly on
-   * such a case; the reason goes with the customer's personal data.
+   * such a case; the reason goes with the customer's personal data, the day it was received stays.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalMarkedAt?: Date | null;

@@ -717,6 +717,7 @@
   "mark.marked": "Oznaczono {at}.",
   "mark.markedBy": "Oznaczono {at}, oznaczający: {by}.",
   "mark.receivedOn": "Oświadczenie otrzymano {day}.",
+  "mark.receivedOnLost": "Dzień otrzymania oświadczenia usunięto razem z danymi klienta, więc liczy się dzień zgłoszenia zwrotu: {day}.",
   "mark.markedInfo": "Zwrot oznaczono jako odstąpienie konsumenta od umowy.",
   "mark.changedInfo": "Zmieniono oznaczenie.",
   "mark.undoneInfo": "Cofnięto oznaczenie.",

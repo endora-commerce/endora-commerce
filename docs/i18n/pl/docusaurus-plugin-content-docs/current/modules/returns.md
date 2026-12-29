@@ -450,7 +450,7 @@ Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane z
 a tracą dane kontaktowe, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
 terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
-i dzień ze zwrotu oznaczonego jako odstąpienie konsumenta, i
+ze zwrotu oznaczonego jako odstąpienie konsumenta, i
 powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
 `returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
@@ -1261,9 +1261,9 @@ oświadczenia i o powód (do 2000 znaków). To, czy klient ma prawo odstąpić o
   już zwrócono, oznaczenia nie można zmienić (`409`, `mark_frozen`, a przy niedokończonym rozliczeniu
   `RETURN_SETTLEMENT_UNFINISHED`), podobnie w sprawie zamkniętej (`409`, `case_closed`).
 - **Z powodu oznaczenia nie wychodzi żaden e-mail**, a kupujący nie widzi, kto je dodał ani dlaczego.
-- **Sprawa** podaje je jako `withdrawalMark`. Anonimizacja konta klienta usuwa powód i dzień; data, do
-  której trzeba zwrócić pieniądze, zostaje, a takiej sprawy nie można już oznaczyć (`409`,
-  `personal_data_erased`).
+- **Sprawa** podaje je jako `withdrawalMark`. Anonimizacja konta klienta usuwa powód. Dzień zostaje,
+  jako sama data, bo liczą się od niego rozliczenie i zgody. Zostaje też data, do której trzeba zwrócić
+  pieniądze. Takiej sprawy nie można już oznaczyć (`409`, `personal_data_erased`).
 
 ### Funkcja odstąpienia od umowy {#the-withdrawal-function}
 

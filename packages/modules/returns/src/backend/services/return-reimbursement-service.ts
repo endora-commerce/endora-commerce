@@ -136,7 +136,7 @@ export async function reimbursementDetailOf(
     state: open?.state ?? reimbursementState({ ...caseFacts(rc), ...at }, at.now),
     dueAt: rc.reimbursementDueAt.toISOString(),
     pastDue: open?.pastDue ?? false,
-    // Erased with the customer's data on a marked case (issue #3722).
+    // Lost on a marked case whose customer's data was erased before issue #3778.
     receivedAt: rc.withdrawalReceivedAt?.toISOString() ?? (rc.withdrawalMarkedAt ? null : rc.submittedAt.toISOString()),
     receivedNote: rc.withdrawalReceivedNote ?? null,
     goodsNotExpected: goodsNotExpected(rc),
