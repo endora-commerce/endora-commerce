@@ -317,7 +317,7 @@ describe('deleting a customer who has a newsletter subscription (#3099)', () => 
       fireEvent.click(within(dialog).getByRole('button', { name: cu['detail.confirm.delete.action']! }));
       await act(() => vi.advanceTimersByTimeAsync(10_000));
       expect(within(dialog).getByRole('alert')).toHaveTextContent(cu['detail.confirm.delete.questionsLate']!);
-      expect(within(dialog).getByRole('button', { name: core['common.action.cancel']! })).toBeEnabled();
+      expect(within(dialog).getByRole('button', { name: core['common.action.cancel']! })).not.toHaveAttribute('aria-disabled');
       expect(writes).toEqual([]);
     } finally {
       vi.useRealTimers();

@@ -176,6 +176,22 @@ describe('§4 workflow configuration', () => {
     rejects(crm.UpdateOpportunityStatusRequestSchema, { code: 'renamed' });
   });
 
+  // Issue #2583 (owner ruling of 2026-12-15) — a status is named in any translation language, not
+  // only English and Polish; a name is never empty, and a key is a language code, not a sentence.
+  it('status name: accepts any language code, German and a regional one included', () => {
+    const name = { en: 'In delivery', pl: 'W dostawie', de: 'In Lieferung', 'pt-BR': 'Em entrega' };
+    accepts(crm.CreateOpportunityStatusRequestSchema, {
+      code: 'in_delivery',
+      name,
+      defaultName: 'In delivery',
+      kind: 'open',
+    });
+    accepts(crm.UpdateOpportunityStatusRequestSchema, { name });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { de: '' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { d: 'In Lieferung' } });
+    rejects(crm.UpdateOpportunityStatusRequestSchema, { name: { ['x'.repeat(17)]: 'In Lieferung' } });
+  });
+
   it('transitions: accepts add/remove edge lists; rejects a self-edge', () => {
     accepts(crm.SetOpportunityTransitionsRequestSchema, {
       add: [{ fromStatusCode: 'new', toStatusCode: 'qualified' }],
@@ -1307,5 +1323,209 @@ describe('209 — admin shapes of quote-led mode (admin-api.md §2–§3, data-m
     rejects(crm.SetQuoteTriggerMappingsRequestSchema, {
       mappings: [{ triggerCode: 'accepted', opportunityStatusCode: 'won', extra: 1 }],
     });
+  });
+});
+
+describe('224 — stalled opportunities (PR 1)', () => {
+  const status = { code: 'offer_sent', defaultName: 'Offer sent', kind: 'open' as const };
+
+  it('status create/update: accepts an idle threshold of 1 … 365 days or null; refuses 0, 366, 1.5 and a string', () => {
+    for (const days of [1, 365, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+    for (const days of [0, 366, 1.5, '7']) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, stallThresholdDays: days });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { stallThresholdDays: days });
+    }
+  });
+
+  it('status create/update: accepts a win probability of 0 … 100 or null; refuses -1, 101 and 50.5', () => {
+    for (const probability of [0, 100, null]) {
+      accepts(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      accepts(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+    for (const probability of [-1, 101, 50.5]) {
+      rejects(crm.CreateOpportunityStatusRequestSchema, { ...status, winProbability: probability });
+      rejects(crm.UpdateOpportunityStatusRequestSchema, { winProbability: probability });
+    }
+  });
+
+  it('workflow status: parses with and without the threshold, its moment and the probability', () => {
+    const base = { ...status, name: {}, isInitial: false, weight: 100, color: '#64748b', inUseCount: 0 };
+    accepts(crm.OpportunityWorkflowStatusSchema, base);
+    const parsed = crm.OpportunityWorkflowStatusSchema.parse({
+      ...base,
+      stallThresholdDays: 7,
+      stallThresholdSetAt: '2026-12-27T10:00:00.000Z',
+      winProbability: 40,
+    });
+    expect(parsed.stallThresholdDays).toBe(7);
+    expect(parsed.winProbability).toBe(40);
+    accepts(crm.OpportunityWorkflowStatusSchema, {
+      ...base,
+      stallThresholdDays: null,
+      stallThresholdSetAt: null,
+      winProbability: null,
+    });
+  });
+
+  const summary = {
+    id: UUID_A,
+    number: 'OPP-1',
+    title: 'Acme',
+    organization: { id: UUID_B, name: 'Acme' },
+    status: { code: 'offer_sent', name: 'Offer sent', color: '#64748b', kind: 'open' },
+    assignee: null,
+    value: null,
+    valueMode: 'manual',
+    currency: 'PLN',
+    salesChannelId: null,
+    expectedCloseDate: null,
+    tags: [],
+    closedAt: null,
+    closedKind: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+  };
+
+  it('summary: parses with and without the stall and overdue marks', () => {
+    accepts(crm.OpportunitySummarySchema, summary);
+    const parsed = crm.OpportunitySummarySchema.parse({
+      ...summary,
+      stall: {
+        enteredAt: '2026-12-01T10:00:00.000Z',
+        thresholdDays: 7,
+        stalledSince: '2026-12-08T10:00:00.000Z',
+      },
+      overdue: true,
+    });
+    expect(parsed.stall?.thresholdDays).toBe(7);
+    expect(parsed.overdue).toBe(true);
+    rejects(crm.OpportunitySummarySchema, { ...summary, overdue: false });
+    rejects(crm.OpportunitySummarySchema, {
+      ...summary,
+      stall: { enteredAt: summary.createdAt, thresholdDays: 0, stalledSince: summary.createdAt },
+    });
+  });
+
+  it('list and board queries: stalled / overdue parse to booleans; anything else is refused', () => {
+    for (const schema of [crm.OpportunityListQuerySchema, crm.OpportunityBoardQuerySchema]) {
+      const on = schema.parse({ stalled: 'true', overdue: 'true' });
+      expect(on.stalled).toBe(true);
+      expect(on.overdue).toBe(true);
+      const off = schema.parse({ stalled: 'false', overdue: 'false' });
+      expect(off.stalled).toBe(false);
+      expect(off.overdue).toBe(false);
+      const absent = schema.parse({});
+      expect(absent.stalled).toBeUndefined();
+      expect(absent.overdue).toBeUndefined();
+      rejects(schema, { stalled: 'yes' });
+      rejects(schema, { overdue: '1' });
+    }
+  });
+
+  it('board column: parses with and without stalledCount; refuses a negative one', () => {
+    const column = {
+      status: summary.status,
+      count: 1,
+      valueTotals: [],
+      items: [summary],
+      hasMore: false,
+    };
+    accepts(crm.OpportunityBoardColumnSchema, column);
+    expect(crm.OpportunityBoardColumnSchema.parse({ ...column, stalledCount: 3 }).stalledCount).toBe(3);
+    rejects(crm.OpportunityBoardColumnSchema, { ...column, stalledCount: -1 });
+  });
+});
+
+describe('224 — stall analytics (PR 2, admin-api.md §4)', () => {
+  const value = { currency: 'PLN', total: '1200.00', weighted: '480.00', unweightedCount: 0 };
+  const bucket = { count: 2, values: [value] };
+  const empty = { count: 0, values: [] };
+
+  it('time in status: a row parses with and without the threshold and the count over it', () => {
+    const row = { statusCode: 'proposal', averageSeconds: 3600, sampleCount: 4 };
+    accepts(crm.OpportunityTimeInStatusRowSchema, row);
+    const parsed = crm.OpportunityTimeInStatusRowSchema.parse({ ...row, thresholdDays: 7, overThresholdCount: 3 });
+    expect(parsed.thresholdDays).toBe(7);
+    expect(parsed.overThresholdCount).toBe(3);
+    accepts(crm.OpportunityTimeInStatusRowSchema, { ...row, thresholdDays: null, overThresholdCount: null });
+    rejects(crm.OpportunityTimeInStatusRowSchema, { ...row, thresholdDays: 7, overThresholdCount: -1 });
+  });
+
+  it('a value is per currency; weighted is nullable and says how many rows carry no probability', () => {
+    accepts(crm.OpportunityStallValueSchema, value);
+    accepts(crm.OpportunityStallValueSchema, { ...value, weighted: null, unweightedCount: 2 });
+    rejects(crm.OpportunityStallValueSchema, { ...value, weighted: undefined });
+    rejects(crm.OpportunityStallValueSchema, { currency: 'PLN', total: '1.00', weighted: null, unweightedCount: -1 });
+  });
+
+  it('groupBy is one of the four dimensions and defaults to status', () => {
+    for (const groupBy of ['status', 'assignee', 'source', 'organization']) {
+      expect(crm.OpportunityStalledNowQuerySchema.parse({ groupBy }).groupBy).toBe(groupBy);
+    }
+    expect(crm.OpportunityStalledNowQuerySchema.parse({}).groupBy).toBe('status');
+    rejects(crm.OpportunityStalledNowQuerySchema, { groupBy: 'channel' });
+    const outcomes = crm.OpportunityStallOutcomesQuerySchema.parse({ from: '2026-12-01', to: '2026-12-31' });
+    expect(outcomes.groupBy).toBe('status');
+    rejects(crm.OpportunityStallOutcomesQuerySchema, { from: '2026-12-01', to: '2026-12-31', groupBy: 'month' });
+    // Stalled now is now: it takes no range, and the trend takes one.
+    accepts(crm.OpportunityStalledNowQuerySchema, { salesChannelId: UUID_A, assignedAdminUserId: UUID_B });
+    rejects(crm.OpportunityStallTrendQuerySchema, { from: '2026-12-01' });
+  });
+
+  it('stalled now: an envelope of rows by group key, totals and the truncation flag', () => {
+    const answer = {
+      data: {
+        groupBy: 'assignee',
+        rows: [
+          { key: { kind: 'assignee', id: UUID_A, name: 'Anna' }, stalled: bucket, overdue: empty, both: { count: 0 } },
+          { key: { kind: 'assignee', id: null, name: '' }, stalled: empty, overdue: bucket, both: { count: 1 } },
+        ],
+        totals: { stalled: bucket, overdue: bucket, both: { count: 1 } },
+        truncated: false,
+      },
+      timeZone: 'Europe/Warsaw',
+    };
+    accepts(crm.OpportunityStalledNowResponseSchema, answer);
+    rejects(crm.OpportunityStalledNowResponseSchema, {
+      ...answer,
+      data: { ...answer.data, rows: [{ ...answer.data.rows[0], key: { kind: 'channel', id: null, name: '' } }] },
+    });
+    rejects(crm.OpportunityStalledNowResponseSchema, { ...answer, data: { ...answer.data, truncated: undefined } });
+  });
+
+  it('stall trend: a day or month bucket, the first recorded fact, crossed and silent per period', () => {
+    const answer = {
+      data: {
+        bucket: 'day',
+        firstRecordedAt: '2026-12-28T10:00:00.000Z',
+        rows: [{ period: '2026-12-28', crossed: bucket, silent: empty }],
+      },
+      timeZone: 'UTC',
+    };
+    accepts(crm.OpportunityStallTrendResponseSchema, answer);
+    accepts(crm.OpportunityStallTrendResponseSchema, {
+      data: { bucket: 'month', firstRecordedAt: null, rows: [] },
+      timeZone: 'UTC',
+    });
+    rejects(crm.OpportunityStallTrendResponseSchema, { ...answer, data: { ...answer.data, bucket: 'week' } });
+  });
+
+  it('stall outcomes: the five outcomes per group and in the totals', () => {
+    const outcomes = { won: bucket, lost: empty, closed: empty, movedOn: bucket, stillStalled: empty };
+    const answer = {
+      data: {
+        groupBy: 'status',
+        rows: [{ key: { kind: 'status', id: 'proposal', name: 'Proposal' }, ...outcomes }],
+        totals: outcomes,
+        truncated: true,
+      },
+      timeZone: 'UTC',
+    };
+    accepts(crm.OpportunityStallOutcomesResponseSchema, answer);
+    const { stillStalled: _dropped, ...incomplete } = outcomes;
+    rejects(crm.OpportunityStallOutcomesResponseSchema, { ...answer, data: { ...answer.data, totals: incomplete } });
   });
 });

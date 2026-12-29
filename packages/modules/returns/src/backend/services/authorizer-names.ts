@@ -25,7 +25,7 @@ export async function resolveAuthorizers(
   const names = new Map<string, string>();
   if (ids.length > 0) {
     for (const admin of await adminUsers.findByIds(ids)) {
-      names.set(admin.id, `${admin.firstName} ${admin.lastName}`.trim() || admin.email);
+      names.set(admin.id, nameOf(admin));
     }
   }
   const out = new Map<string, ReturnCaseAuthorizer | null>();
@@ -39,3 +39,16 @@ export async function resolveAuthorizers(
   }
   return out;
 }
+
+/** The name of one administrator, or `null` when it cannot be told. */
+export async function adminNameOf(
+  adminUsers: Pick<AdminUserReadPort, 'findByIds'> | undefined,
+  id: string | null | undefined,
+): Promise<string | null> {
+  if (!id || !adminUsers) return null;
+  const [admin] = await adminUsers.findByIds([id]);
+  return admin ? nameOf(admin) : null;
+}
+
+const nameOf = (admin: { firstName: string; lastName: string; email: string }): string =>
+  `${admin.firstName} ${admin.lastName}`.trim() || admin.email;

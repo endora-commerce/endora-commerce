@@ -15,6 +15,8 @@ export const CUSTOMER_ITEM_KEYS = [
   'productSlug',
   'variantId',
   'variantLabel',
+  // Issue #3558 — the line waits for the seller to set its variant.
+  'needsVariant',
   'quantity',
   'desiredUnitPrice',
   'agreedUnitPrice',
@@ -63,6 +65,8 @@ export const CUSTOMER_PAYLOAD_KEYS = new Set([
   'revisionNumber',
   'orderId',
   'expiryDaysAtTime',
+  // Issue #3558 — the line whose variant the seller set.
+  'productName',
   // Feature 146 (research R7) — a revision's validity change. The customer
   // already reads `expiresAt`; the before/after pair widens nothing.
   'validity',

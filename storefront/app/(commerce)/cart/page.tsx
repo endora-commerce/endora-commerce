@@ -12,6 +12,7 @@ import {
   submitCartForApproval,
   setCartBuyingFor,
   saveCartItemToShoppingList,
+  type CartApprovalReturn,
   type CartCookieJar,
   type CartItem,
   type CartSummary,
@@ -24,10 +25,12 @@ import {
   getSessionCookie,
   setAnonCartCookie,
 } from '../../../lib/session';
+import { couponRemovedText } from '../../../lib/checkout/coupon-removed';
 import { StorefrontApiError } from '../../../lib/api/client';
 import { OrganizationModerationBanner } from '../../../components/OrganizationModerationBanner';
 import { CartLine, type CartLineViewModel } from '../../../components/CartLine';
 import { CartTotals } from '../../../components/CartTotals';
+import { cartTotalsStrings } from '../../../lib/cart-totals-strings';
 import { UpsellStrip } from '../../../components/UpsellStrip';
 import { linkedPriceLabels } from '../../../lib/linked-price';
 import { CartCouponInput } from '../../../components/CartCouponInput';
@@ -99,6 +102,7 @@ export default async function CartPage({
     typed?: string;
     /** Issue #745 — the minimum a refused edit of that line was below (a whole number). */
     min?: string;
+    sku?: string;
     couponError?: string;
     /** Issue #791 — a decimal amount and an ISO 4217 code, read through `lib/url-typed-values.ts`. */
     couponShortfall?: string;
@@ -313,8 +317,20 @@ export default async function CartPage({
           rejectedReason={null}
           submitForApprovalAction={submitForApprovalAction}
           linesBlockedNote={cartBlocksCheckout(cart) ? tForLocale(locale)('cart.approvalBlocked') : null}
-          strings={strings.approvalBanner}
+          strings={{
+            ...strings.approvalBanner,
+            // Changing an approved cart withdraws the approval; a role that may not change it is not warned.
+            ...(abilities.editCart ? { approved: strings.approvedAndEditable } : {}),
+            // Why a cart that was approved waits again, or must be sent again.
+            ...(cart.approvalReturn
+              ? { [cart.approvalReturn.cause === 'cart_changed' ? 'submissionRequired' : 'pending']: strings.approvalReturned(cart.approvalReturn) }
+              : {}),
+          }}
         />
+      ) : null}
+      {/* `specs/225-cart-approval-limit/` — up to what amount this buyer orders without asking. */}
+      {cart.approvalLimit ? (
+        <p className="mt-0 mb-3 text-[13px] text-muted">{strings.approvalLimit(cart.approvalLimit)}</p>
       ) : null}
 
       {/* Conversion-redirect banners */}
@@ -335,6 +351,7 @@ export default async function CartPage({
             productName: d.productName,
             reason: d.reason,
             minimum: d.minimum,
+            message: d.message,
           }))}
           strings={strings.dropped}
         />
@@ -446,7 +463,8 @@ export default async function CartPage({
                           | 'wrong_channel'
                           | 'wrong_customer_group'
                           | 'wrong_organization'
-                          | 'coupon_format_invalid',
+                          | 'coupon_format_invalid'
+                          | 'usage_limit_reached',
                         // Issue #791 — read only when both are in shape; otherwise the bare refusal.
                         ...(couponShortfall ? { shortfall: couponShortfall } : {}),
                       }
@@ -744,6 +762,12 @@ async function submitForApprovalAction(): Promise<void> {
 
 type CartPrimaryCtaState = NonNullable<CartSummary['primaryCta']>;
 
+/** Why a cart that was approved is approved no longer; the coupon's sentence names its code beside these. */
+const APPROVAL_RETURN_KEYS = {
+  prices_updated: 'commerce.cart.approval.pricesUpdated',
+  cart_changed: 'commerce.cart.approval.changed',
+} as const;
+
 /** Issue #751 — the cart subheading's plural base, per what the buyer can do next. */
 const SUBHEADING_BY_CTA = {
   checkout: 'commerce.cart.subheading',
@@ -773,6 +797,9 @@ function STRINGS(locale: string): {
   convertButtons: Parameters<typeof CartConvertButtons>[0]['strings'];
   dropped: Parameters<typeof CartDroppedLinesBanner>[0]['strings'];
   approvalBanner: Parameters<typeof CartApprovalBanner>[0]['strings'];
+  approvedAndEditable: string;
+  approvalReturned: (why: CartApprovalReturn) => string;
+  approvalLimit: (limit: { amount: number; currency: string }) => string;
   previousRejection: (reason: string | null, restored: boolean) => string;
   previousOrganization: (moved: NonNullable<CartSummary['previousOrganization']>) => string;
   readOnlyNote: string;
@@ -818,6 +845,10 @@ function STRINGS(locale: string): {
         out_of_stock: t('commerce.cart.line.unavailable.outOfStock'),
         not_purchasable: t('commerce.cart.line.unavailable.notPurchasable'),
         no_price_in_customer_list: t('commerce.cart.line.unavailable.noPriceInCustomerList'),
+        variant_required: t('commerce.cart.line.unavailable.variantRequired'),
+        variant_unavailable: t('commerce.cart.line.unavailable.variantUnavailable'),
+        no_variants: t('commerce.cart.line.unavailable.noVariants'),
+        awaiting_seller: t('commerce.cart.line.unavailable.awaitingSeller'),
       },
     },
     autosave: {
@@ -825,27 +856,14 @@ function STRINGS(locale: string): {
       saved: t('commerce.cart.line.saved'),
       failed: t('cart.line.updateFailed'),
     },
-    totals: {
-      subtotalLabel: (n: number) => t.plural('commerce.cart.totals.subtotal', n),
-      discountLabel: (code: string | null, gross?: string) => {
-        if (!code) return t('commerce.common.discount');
-        return gross
-          ? format(t('commerce.common.discountWithCodeGross'), { code, amount: gross })
-          : format(t('commerce.common.discountWithCode'), { code });
-      },
-      grandTotalLabel: t('commerce.common.total'),
-      deliveryLabel: t('commerce.cart.totals.delivery'),
-      deliveryValue: t('commerce.cart.totals.deliveryValue'),
-      netSuffix: t('commerce.common.net'),
-      grossSuffix: t('commerce.common.gross'),
-    },
+    totals: cartTotalsStrings(t),
     coupon: {
       label: t('commerce.cart.coupon.label'),
       placeholder: t('commerce.cart.coupon.placeholder'),
       applyButton: t('checkout.coupon.apply'),
       clearButton: t('commerce.common.remove'),
       activeCode: () => t('commerce.cart.coupon.active'),
-      autoDropped: (code: string) => format(t('commerce.cart.coupon.autoDropped'), { code }),
+      autoDropped: (code: string, reason: string) => couponRemovedText({ code, reason }, t),
       rejectedReason: (reason: string, shortfall?: { amount: number; currency: string }) => {
         const labels: Record<string, string> = {
           invalid_code: t('commerce.cart.coupon.rejected.invalidCode'),
@@ -859,6 +877,7 @@ function STRINGS(locale: string): {
           wrong_customer_group: t('commerce.cart.coupon.rejected.wrongCustomerGroup'),
           wrong_organization: t('commerce.cart.coupon.rejected.wrongOrganization'),
           coupon_format_invalid: t('commerce.cart.coupon.rejected.formatInvalid'),
+          usage_limit_reached: t('commerce.cart.coupon.rejected.usageLimitReached'),
         };
         // `?couponError=` is the buyer's to edit: only a reason this page names is read (issue #745).
         return Object.hasOwn(labels, reason) ? labels[reason]! : t('commerce.cart.coupon.rejected.generic');
@@ -875,6 +894,8 @@ function STRINGS(locale: string): {
       reasonOutOfStock: t('commerce.cart.dropped.reason.outOfStock'),
       reasonNoPriceInCustomerList: t('commerce.cart.dropped.reason.noPriceInCustomerList'),
       reasonCompositeProduct: t('commerce.cart.dropped.reason.compositeProduct'),
+      reasonVariantRequired: t('commerce.cart.dropped.reason.variantRequired'),
+      reasonVariantUnavailable: t('commerce.cart.dropped.reason.variantUnavailable'),
       reasonRemovedByConversion: t('commerce.cart.dropped.reason.removedByConversion'),
       reasonBelowMinimum: (minimum: number | undefined) => droppedBelowMinimumReason(minimum, locale),
     },
@@ -888,6 +909,13 @@ function STRINGS(locale: string): {
       submissionRequired: t('commerce.cart.approval.submissionRequired'),
       submitButton: t('commerce.common.submitForApproval'),
     },
+    approvedAndEditable: `${t('commerce.cart.approval.approved')} ${t('commerce.cart.approval.approvedChange')}`,
+    approvalReturned: (why: CartApprovalReturn) =>
+      why.cause === 'coupon_dropped'
+        ? format(t('commerce.cart.approval.couponDropped'), { code: why.code })
+        : t(APPROVAL_RETURN_KEYS[why.cause]),
+    approvalLimit: (limit) =>
+      format(t('commerce.cart.approval.limit'), { amount: formatMoney(limit.amount, limit.currency, locale) }),
     previousRejection: (reason: string | null, restored: boolean) =>
       [
         reason

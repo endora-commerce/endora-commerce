@@ -436,6 +436,25 @@ const productLinkSummarySchemaInline = z.object({
   }),
 });
 
+/**
+ * Issue #3558 — what a set (a grouped product or a bundle) says about a member that is sold in
+ * variants: the buyer chooses one of `variants` on the page of the set.
+ */
+const setMemberVariantFields = {
+  /** Present on a `configurable` member only; empty: it has no variant and cannot be ordered. */
+  variants: z
+    .array(
+      z.object({
+        id: uuidSchema,
+        sku: z.string(),
+        variantAttributeValues: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .optional(),
+  /** `price` is the lowest: the variants resolve to different prices. */
+  priceVariesByVariant: z.boolean().optional(),
+} as const;
+
 export const productDetailSchema = productSummarySchema.extend({
   description: z.string(),
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
@@ -525,6 +544,7 @@ export const productDetailSchema = productSummarySchema.extend({
           price: moneySchema.nullable(),
           /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
           vatRate: z.number().finite().nonnegative().nullable().optional(),
+          ...setMemberVariantFields,
         }),
       }),
     )
@@ -551,6 +571,7 @@ export const productDetailSchema = productSummarySchema.extend({
               price: moneySchema.nullable(),
               /** Issue #3164 — as {@link ProductSummary}'s `vatRate`; absent or `null`: show the net, labelled net. */
               vatRate: z.number().finite().nonnegative().nullable().optional(),
+              ...setMemberVariantFields,
             }),
           }),
         ),
@@ -811,8 +832,6 @@ const baseProductRequestObject = z.object({
   // `archivedAt` (FR-010); `draft` / `archived` are refused (FR-112).
   status: productStatusSchema.optional(),
   allowedOrganizationIds: z.array(uuidSchema).optional(),
-  assetIds: z.array(uuidSchema).optional(),
-  initialStock: z.number().int().nonnegative().optional(),
   /**
    * Feature 002 — Attribute Set the Product is wired to. Optional in the
    * request: when omitted, the system Default Set is used.
@@ -822,7 +841,8 @@ const baseProductRequestObject = z.object({
    * Feature 002 — virtual product download fields (data-model.md §1.1).
    * Exactly one MUST be set when type='virtual'; both MUST be null on
    * any other type. Refine below enforces the cross-field rule on the
-   * create-side; updates land it via service-layer guard (T047).
+   * create-side. An update that sends either one is held to it on the row it
+   * leaves (issue #3600): `422 VALIDATION_FAILED`, `details.field`.
    */
   downloadAssetId: uuidSchema.nullable().optional(),
   downloadUrl: z.string().url().max(2048).nullable().optional(),
@@ -871,22 +891,41 @@ const baseProductRequestObject = z.object({
   extensions: EntityExtensionsInputSchema.optional(),
 });
 
-export const createProductRequestSchema = baseProductRequestObject.refine(
-  (v) => {
-    const hasAsset = v.downloadAssetId != null;
-    const hasUrl = v.downloadUrl != null;
-    if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
-    return !hasAsset && !hasUrl; // non-virtual must have neither
-  },
-  {
-    message:
-      'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
-    path: ['downloadUrl'],
-  },
-);
+const downloadMatchesType = (v: {
+  type: ProductType;
+  downloadAssetId?: string | null | undefined;
+  downloadUrl?: string | null | undefined;
+}): boolean => {
+  const hasAsset = v.downloadAssetId != null;
+  const hasUrl = v.downloadUrl != null;
+  if (v.type === 'virtual') return hasAsset !== hasUrl; // exactly one of
+  return !hasAsset && !hasUrl; // non-virtual must have neither
+};
+const DOWNLOAD_MATCHES_TYPE = {
+  message:
+    'virtual products require exactly one of `downloadAssetId` or `downloadUrl`; non-virtual products MUST have neither.',
+  path: ['downloadUrl'],
+};
+
+export const createProductRequestSchema = baseProductRequestObject.refine(downloadMatchesType, DOWNLOAD_MATCHES_TYPE);
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 
-// `type` is immutable after creation (409 FIELD_IMMUTABLE if sent).
+/**
+ * Issues #3600, #3601 — the body of `PUT /api/v1/catalog/products/by-sku/:sku`: a create request
+ * that may leave out what a known product then keeps — its `description`, and both download fields
+ * of a virtual product. A new product without a description has none; a new virtual product still
+ * needs exactly one download field, which the route checks with {@link createProductRequestSchema}.
+ */
+export const upsertProductRequestSchema = baseProductRequestObject
+  .partial({ description: true })
+  .refine(
+    (v) => (v.downloadAssetId === undefined && v.downloadUrl === undefined) || downloadMatchesType(v),
+    DOWNLOAD_MATCHES_TYPE,
+  );
+export type UpsertProductRequest = z.infer<typeof upsertProductRequestSchema>;
+
+// `type` is immutable after creation: the stored type may be sent again, another
+// one is refused with 409 FIELD_IMMUTABLE.
 // Feature 012 / FR-016 — `sku` is now editable. Collision with another
 // product's or variant's SKU is refused with 409 SKU_ALREADY_EXISTS (tokens
 // `held_by_product` / `held_by_variant`, issue #624); snapshot tables on
@@ -894,7 +933,6 @@ export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;
 // frozen at snapshot time.
 export const updateProductRequestSchema = baseProductRequestObject
   .partial()
-  .omit({ type: true })
   .extend({
     /**
      * Feature 163 (FR-023) — the global publication window, inclusive at both
@@ -911,6 +949,16 @@ export const updateProductRequestSchema = baseProductRequestObject
     version: scopeVersionTokenSchema.optional(),
   });
 export type UpdateProductRequest = z.infer<typeof updateProductRequestSchema>;
+
+/**
+ * Issue #3600 — names a product create or update does not write because they have an endpoint of
+ * their own, which is the value. A request that sends one is refused with `422 VALIDATION_FAILED`,
+ * `details.field` and `details.endpoint`; `null` and an empty list ask for nothing and are accepted.
+ */
+export const PRODUCT_FIELDS_WRITTEN_ELSEWHERE = {
+  assetIds: 'POST /api/v1/admin/catalog/products/:productId/gallery',
+  initialStock: 'PUT /api/v1/admin/inventory/levels',
+} as const;
 
 // Admin batch-by-id lookup. The body carries the id set (deduped server-
 // side) plus optional pagination so callers can stream large lookups
@@ -1831,6 +1879,10 @@ export type AdminAttributeUsage = z.infer<typeof adminAttributeUsageSchema>;
  * **viewer's own** resolved unit price at quantity 1 — the figure the card
  * renders — never a stored base price, a channel price or anything a search
  * index carries.
+ *
+ * `-rating` (issue #2678) is best rated first, products without a rating last and newest first. It is
+ * offered where a listing's `capabilities.ratingOrdering` is `true`; anywhere else the listing is
+ * answered in its default order. There is no ascending member.
  */
 export const productListSortSchema = z.enum([
   'relevance',
@@ -1839,8 +1891,39 @@ export const productListSortSchema = z.enum([
   '-name',
   'price',
   '-price',
+  '-rating',
 ]);
 export type ProductListSort = z.infer<typeof productListSortSchema>;
+
+/**
+ * Issue #2678 — the rated products of one channel, as a statement for a `from (…)`: one row per
+ * product with at least one counted rating, columns `product_id` (uuid) and `score` (bigint, not
+ * negative, higher is better). `?` in `sql` binds `params` in order.
+ */
+export interface ListingRatedProducts {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * Issue #2678 — where a listing's `-rating` order comes from. The contributor decides which ratings
+ * count and how a product with few of them is scored. It says nothing of who may see a product: the
+ * listing's own statement narrows the rows.
+ */
+export interface ListingRatingSource {
+  /** Asked at every read: a contributor that is off offers no rating order. */
+  readonly contributorModuleId: string;
+  /** Whether listings of this channel may be ordered by rating. */
+  offered(channelId: string): Promise<boolean>;
+  /** The rated products as this channel shows them in this language; `null` where the order is not offered. */
+  ratedProducts(input: { readonly channelId: string; readonly languageCode: string }): Promise<ListingRatedProducts | null>;
+}
+
+/** Container name: `catalogListingRatingSourceRegistry`. Owner: `catalog`. Contribution-only: push at boot. */
+export interface CatalogListingRatingSourceRegistryPort {
+  /** One source: a second one is refused with a logged error and without throwing. */
+  register(source: ListingRatingSource): void;
+}
 
 /** The two orderings feature 086 added, as a narrowing a consumer can reuse. */
 export function isPriceSort(sort: ProductListSort | undefined): sort is 'price' | '-price' {
@@ -2043,6 +2126,11 @@ export const productListCapabilitiesSchema = z.object({
    * can label its fields. Absent from an older backend, which compares net ones.
    */
   priceRangeBasis: z.enum(['net', 'gross']).optional(),
+  /**
+   * Issue #2678 — may this page be ordered by rating (`sort=-rating`)? Absent from an older backend,
+   * which cannot.
+   */
+  ratingOrdering: z.boolean().optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -3787,6 +3875,8 @@ export interface CatalogQuickSearchHit {
    */
   name: string;
   status: ProductStatus;
+  /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
+  type: ProductType;
   matchedOn: CatalogQuickSearchField[];
 }
 

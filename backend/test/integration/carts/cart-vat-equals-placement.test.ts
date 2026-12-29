@@ -12,6 +12,7 @@ import {
 } from '../../helpers/test-server.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
+import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 
 /**
  * Issue #436 — the cart shows the VAT the order charges, to the cent.
@@ -83,6 +84,7 @@ describe('#436 — cart VAT per rate equals the placed order', () => {
     const simpleId = await createProduct('simple', '16.50', stamp);
     const virtualId = await createProduct('virtual', '8.25', stamp);
     const configurableId = await createProduct('configurable', '7.77', stamp);
+    const variantId = await createMinimumVariant(em, configurableId, `vat-variant-${stamp}`);
     await (h.container as unknown as { resolve<T>(name: string): T })
       .resolve<{ handle: { pricingGeneration: { bump(): Promise<void> } } }>('priceLists')
       .handle.pricingGeneration.bump();
@@ -97,7 +99,7 @@ describe('#436 — cart VAT per rate equals the placed order', () => {
     const cartService = h.cartService()!;
     await cartService.addItem({ customer }, { productId: simpleId, quantity: 1 });
     await cartService.addItem({ customer }, { productId: virtualId, quantity: 2 });
-    await cartService.addItem({ customer }, { productId: configurableId, quantity: 3 });
+    await cartService.addItem({ customer }, { productId: configurableId, variantId, quantity: 3 });
   }, 60_000);
 
   afterAll(async () => {

@@ -12,6 +12,7 @@ import {
   ListToolbar,
   ListToolbarSearch,
   PaginationFooter,
+  ProductPicker,
   ResponsiveTable,
   useDebouncedValue,
   useListPagination,
@@ -55,6 +56,7 @@ import {
   type ReviewListScope,
   type ReviewStatusTab,
 } from '../lib/review-list.js';
+import { useRecordLinks } from '../lib/use-record-links.js';
 import { useSalesChannelNames } from '../lib/use-sales-channels.js';
 import { RatingStars } from './RatingStars.js';
 import { RejectDialog, type RejectDecision } from './RejectDialog.js';
@@ -113,6 +115,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   const idBase = useId();
   const isVisible = useSurfaceVisibility();
   const canModerate = isVisible({ module: 'product_reviews', requiredPermission: 'product_reviews:moderate' });
+  const links = useRecordLinks();
   const channels = useSalesChannelNames();
   const pager = useListPagination({ scope: 'product-reviews', maxPageSize: MAX_PAGE_SIZE });
   const { resetPage, syncTotal } = pager;
@@ -386,7 +389,11 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     },
   ];
 
+  // The picker reads the catalogue, and a product's own tab lists that product already.
+  const offerProduct = !scope.productId && links.product;
+
   const filtersActive =
+    filters.productId !== null ||
     filters.salesChannelId !== null ||
     filters.language.trim() !== '' ||
     (offerRating && filters.rating !== null) ||
@@ -396,6 +403,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     filters.q.trim() !== '';
   const clearFilters = (): void =>
     update({
+      productId: null,
       salesChannelId: null,
       language: '',
       rating: null,
@@ -482,6 +490,16 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       }
       moreFilters={
         <>
+          {offerProduct ? (
+            <ProductPicker
+              mode="select"
+              includeArchived
+              ariaLabel={t('list.filter.product')}
+              placeholder={t('list.filter.productAny')}
+              value={filters.productId}
+              onChange={(productId): void => update({ productId })}
+            />
+          ) : null}
           <Select
             aria-label={t('list.filter.channel')}
             value={filters.salesChannelId ?? ''}
@@ -532,8 +550,13 @@ export function ReviewList(props: ReviewListProps): ReactNode {
         </>
       }
       moreFiltersActiveCount={
-        [filters.salesChannelId !== null, filters.language.trim() !== '', filters.verification !== null, filters.source !== null].filter(Boolean)
-          .length
+        [
+          filters.productId !== null,
+          filters.salesChannelId !== null,
+          filters.language.trim() !== '',
+          filters.verification !== null,
+          filters.source !== null,
+        ].filter(Boolean).length
       }
       filtersActive={filtersActive}
       onClearFilters={clearFilters}

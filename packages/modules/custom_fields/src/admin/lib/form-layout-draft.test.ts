@@ -87,10 +87,10 @@ const DETAIL: FormLayoutDetail = {
 };
 
 describe('the draft', () => {
-  it('starts from the stored rows, every language an input, and nothing changed', () => {
+  it('starts from the stored rows, and nothing changed', () => {
     const baseline = baselineOf(DETAIL);
     expect(baseline['taxId']!.labels).toEqual({ en: 'VAT number', pl: 'NIP' });
-    expect(baseline['name']!.labels).toEqual({ en: '', pl: '' });
+    expect(baseline['name']!.labels).toEqual({});
     expect(changedKeys(DETAIL, baseline, baseline)).toEqual([]);
   });
 
@@ -98,13 +98,13 @@ describe('the draft', () => {
     const baseline = baselineOf(DETAIL);
     const draft: LayoutDraft = {
       ...baseline,
-      name: { ...baseline['name']!, labels: { en: ' Company ', pl: 'Firma' } },
+      name: { ...baseline['name']!, labels: { en: ' Company ', pl: ' ', de: 'Firma' } },
       taxId: { ...baseline['taxId']!, hidden: true },
     };
     const keys = changedKeys(DETAIL, baseline, draft);
     expect(keys).toEqual(['name', 'taxId']);
     expect(keys.map((key) => toInput(DETAIL, key, draft[key]!))).toEqual([
-      { key: 'name', version: 0, labels: { en: 'Company', pl: 'Firma' } },
+      { key: 'name', version: 0, labels: { en: 'Company', de: 'Firma' } },
       { key: 'taxId', version: 7, labels: { en: 'VAT number', pl: 'NIP' }, hidden: true },
     ]);
   });
@@ -115,17 +115,18 @@ describe('the draft', () => {
     expect(toInput(DETAIL, 'taxId', draft['taxId']!)).toEqual({ key: 'taxId', version: 7 });
   });
 
-  it('refuses a text with a language left empty, and one over its budget, before any request (FR-092)', () => {
+  it('refuses a text without English, and one over its budget in any language, before any request (FR-092, issue #2599)', () => {
     const baseline = baselineOf(DETAIL);
     const draft: LayoutDraft = {
       ...baseline,
-      name: { ...baseline['name']!, labels: { en: 'Company', pl: '' } },
-      phone: { ...baseline['phone']!, helps: { en: 'x'.repeat(281), pl: 'krótko' } },
+      name: { ...baseline['name']!, labels: { en: ' ', pl: 'Firma' } },
+      phone: { ...baseline['phone']!, helps: { en: 'short', de: 'x'.repeat(281) } },
     };
     expect(draftIssues(draft, ['name', 'phone'])).toEqual([
       { key: 'name', kind: 'label', code: 'language-missing' },
       { key: 'phone', kind: 'help', code: 'too-long' },
     ]);
+    expect(draftIssues({ ...baseline, name: { ...baseline['name']!, labels: { en: 'Company' } } }, ['name'])).toEqual([]);
   });
 
   it('maps the server’s fields.<i>.<kind> details back onto the keys it sent', () => {

@@ -261,8 +261,8 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'CRM stops notifying people about assignments and messages; everything else in CRM ' +
-        'keeps working',
+        'CRM stops notifying people about assignments and messages, and about stalled opportunities ' +
+        '(recorded as not told, never replayed); everything else in CRM keeps working',
       reason:
         'The one call into this owner is `crm-notifier.ts`, which decides its presence in front ' +
         'of the gate and answers `not-present` in its return type; nothing in this module fails ' +
@@ -350,7 +350,9 @@ export const manifest = defineModuleManifest({
       moduleId: 'analytics',
       name: 'reportingTimeZonePort',
       kind: 'degrades-without',
-      whenAbsent: 'CRM analytics count days in UTC instead of the reporting time zone.',
+      whenAbsent:
+        'CRM analytics, the overdue mark and the date filters of the opportunity list and board count days ' +
+        'in UTC instead of the reporting time zone.',
       reason:
         'The one call into this owner is `reporting-time-zone.ts`, which asks `analytics`’ presence in front ' +
         'of the gate and answers `UTC` without it; the figures are counted either way, and no table of that ' +
@@ -470,6 +472,9 @@ export const manifest = defineModuleManifest({
         'trigger_mapping_unknown_trigger',
         'trigger_mapping_duplicate',
         'closed_kind_not_offered',
+        // `specs/224-crm-stalled-opportunities/` — an idle threshold or a win probability on a
+        // status that is not open.
+        'stall_threshold_not_open',
       ],
     },
   ],
@@ -547,7 +552,7 @@ export const manifest = defineModuleManifest({
       icon: 'LineChart',
       targetRoute: '/crm/analytics',
       requiredPermission: 'crm:analytics',
-      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep'],
+      keywords: ['crm', 'analytics', 'report', 'statistics', 'sales rep', 'stalled', 'stuck', 'stale', 'idle'],
       keywordsKey: 'actions.openCrmAnalytics.keywords',
       weight: 323,
     },
@@ -583,6 +588,20 @@ export const manifest = defineModuleManifest({
       keywords: ['crm', 'workflow', 'status', 'statuses', 'transitions', 'pipeline'],
       keywordsKey: 'actions.openCrmWorkflow.keywords',
       weight: 326,
+    },
+    {
+      // `specs/224-crm-stalled-opportunities/` FR-034 — the stalled list. In quote-led mode the
+      // list is withdrawn: the board's *Stalled only* toggle stands in (OQ-9, ruled).
+      id: 'open-stalled-opportunities',
+      labelKey: 'actions.openStalledOpportunities.label',
+      descriptionKey: 'actions.openStalledOpportunities.description',
+      icon: 'Hourglass',
+      targetRoute: '/crm/opportunities/stalled',
+      requiredPermission: 'crm:read',
+      keywords: ['crm', 'opportunity', 'stalled', 'idle'],
+      keywordsKey: 'actions.openStalledOpportunities.keywords',
+      weight: 327,
+      whenSetting: { code: 'crm.quote_led_mode', equals: false },
     },
   ],
   /**

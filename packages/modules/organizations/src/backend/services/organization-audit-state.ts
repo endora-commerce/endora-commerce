@@ -13,9 +13,10 @@ import type { Organization } from '../entities/organization.entity.js';
  * VAT codes, the fulfilment-strategy code, and the sorted names of what
  * changed.
  *
- * Organizations has no value store of its own yet (#1031): no history reads an
- * Organization's values back out of the audit log, and the Organization row
- * holds the current ones.
+ * The values themselves are kept in the module's own store,
+ * `organization_value_changes` (issue #1031, `organization-value-store.ts`), and
+ * an entry points at its row by `valueChangeId`. Entries written before the
+ * store existed carry names only and stay as they are.
  */
 
 /**
@@ -45,6 +46,8 @@ export const ORGANIZATION_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'changedFields',
   'changedCustomFields',
   'customFieldKeys',
+  // Issue #1031 — the `organization_value_changes` row that holds the changed values: an id.
+  'valueChangeId',
   // Booleans: whether a reason, a legal name, a confirmed address was there.
   'hasBlockedReason',
   'hasRejectedReason',

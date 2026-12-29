@@ -92,8 +92,9 @@ A source may not be a technical storefront address or anything below one: `/api`
 `/service-unavailable`, `/gone` and `/seo-sitemaps`, and a sitemap file at the root, such as
 `/sitemap-products-3.xml` or `/sitemap-pages.xml`. Neither may it be in a storefront area
 a buyer cannot do without, by its first segment: `account`, `api`, `auth`, `cart`, `checkout`,
-`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`,
-`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired` and `verify`.
+`consent`, `invitations`, `login`, `newsletter`, `organization`, `paid-orders`, `password-reset`, `q`,
+`quote-request`, `quote-requests`, `register`, `register-customer`, `session-expired`, `verify` and
+`withdraw`.
 
 The setting *Reserved page-slug segments* (`cms.reserved_slug_segments`), empty on a fresh
 installation, adds the deployment's own areas to that list, except the product and category segments
@@ -139,6 +140,14 @@ target leads back to itself — `/shop/*` → `/shop/$1` — is a loop; any othe
 may reach is the warning `PATTERN_TARGET_MAY_CHAIN`, because the real addresses are only known
 when visited.
 
+Deleting a rule, switching it off or moving it to another address can leave a redirect behind that
+takes two steps: a prefix rule that keeps the rest of the address, whose own old address the removed
+rule answered. Nothing refuses that. The form, the confirmation in the rule list and an import's
+report warn with `KEEP_REMAINDER_CHAIN_LEFT` and name the old address left. Add an exact rule from it
+to the final page, or make the next redirect keep the rest of the address too. The rule list asks
+before switching rules off only when there is such a warning. When the check cannot be made, a delete
+says so, and can be confirmed all the same.
+
 A loop can also form without a save, for example when a product moves to another address. The next
 compile then leaves out one rule of the loop and keeps the others in force. It is chosen in this
 order: a rule at the address of a live page, so the page is shown to everyone who may see it; a rule
@@ -175,7 +184,8 @@ and a file such as `/robots.txt` are not checked.
 ### Limits
 
 A sales channel holds at most 100 000 rules, of which at most 1 000 are prefix or pattern rules.
-A rule for all channels counts against every channel.
+A rule for all channels counts against every channel. For sizing the server: each storefront process
+needs about 25 MB of memory per sales channel for 50 000 redirects, and about 50 MB for 100 000.
 
 ## Automatic redirects
 
@@ -620,6 +630,7 @@ values before and after.
 | `PATCH /rules/:id` | `url_redirects:write` | Update a rule; `expectedVersion` is required |
 | `DELETE /rules/:id` | `url_redirects:write` | Delete a rule |
 | `POST /rules/bulk` | `url_redirects:write` | Enable, disable or delete up to 1 000 rules by id: `{ affected, operationId }`, where `operationId` is the bulk deletion a delete recorded for its undo and `null` otherwise |
+| `POST /rules/bulk/validate` | `url_redirects:read` | What disabling or deleting up to 1 000 rules by id would leave behind: `{ warnings }`; writes nothing |
 | `POST /rules/validate` | `url_redirects:read` | Every refusal and warning a save would meet, and the normalised source; writes nothing |
 | `POST /rules/check-url` | `url_redirects:read` | Which rule answers an address on a channel, what it does, and whether the address is a live page |
 | `GET /target-entity-types` | `url_redirects:read` | The entity types a rule's target may name: those registered by modules that are switched on |
@@ -652,7 +663,8 @@ out) and `POST /api/v1/admin/import/url-redirects` (with `dryRun`, `flattenChain
 Each rule carries its `tier` and `health` as the channel's last compile left them: `tier` is
 `public` (served to everyone), `lazy` (answered only on a would-be not-found page to a signed-in
 visitor who may see the target) or `none`; a rule saved or changed since the last compile is
-`not_compiled` until the next one. A rule that applies to all channels is read on the channel the
+`not_compiled` until the next one. A rule whose source a release protected after it was saved (see
+*Addresses a rule may not use*) is `source_protected` at once, without a compile. A rule that applies to all channels is read on the channel the
 list is filtered by, otherwise on the default channel.
 
 `origin=product` and `origin=blog` list the former keys products and blog keep themselves, read-only:
@@ -715,7 +727,8 @@ offers *URL redirects*, *New URL redirect*, *Addresses not found* and *Redirect 
   recently hit. The filters, search and sort stay in the page address, so a link or a return from
   a rule keeps them. Each row shows its health; a rule the last compile serves only to signed-in
   buyers who may see the target, where the page would be not found, is marked *Signed-in buyers
-  only*. An entity target shows its name, when the operator may see the entity, and its address in
+  only*. A rule saved before a release protected its old address is marked *Never redirects*: it stays
+  as it is until you give it another old address or delete it. An entity target shows its name, when the operator may see the entity, and its address in
   each language, also when the operator may not see the entity. Selected rules can be turned on, turned off or deleted together, and a bulk delete can be undone right after it — see *Undoing a bulk delete*. The rows *Kept by
   products and blog* are read-only and cannot be opened or selected: those modules keep their
   former addresses themselves.

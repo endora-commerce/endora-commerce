@@ -24,6 +24,8 @@ export interface RecordHistoryEntryShape {
   actedAt: string;
   action: string;
   actor: { kind: string; id: string | null; name: string | null };
+  /** The code of the caller that asked for the write, when it named itself (issue #2720). */
+  callerSource?: string | null | undefined;
   before: unknown;
   after: unknown;
 }
@@ -227,7 +229,7 @@ export function RecordHistoryChangeList(props: RecordHistoryChangeListProps): Re
   const t = useTranslation('core');
   if (props.changes.length === 0) return null;
   return (
-    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_1fr]', props.className)}>
+    <dl className={cn('grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[minmax(8rem,auto)_minmax(0,1fr)]', props.className)}>
       {props.changes.map((change) => {
         const whole = props.renderChange?.(change);
         return (
@@ -284,6 +286,7 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
     );
 
   const actor = (entry: E): string => {
+    if (entry.actor.kind === 'customer') return t('history.actor.customer');
     if (entry.actor.kind !== 'admin') return t('history.actor.system');
     return entry.actor.name ?? t('history.actor.deleted');
   };
@@ -332,6 +335,12 @@ export function RecordHistory<E extends RecordHistoryEntryShape>(props: RecordHi
                   <h3 className="text-sm font-medium">{props.heading(entry)}</h3>
                   <p className="text-xs text-muted-foreground">
                     <span>{actor(entry)}</span>
+                    {entry.callerSource ? (
+                      <>
+                        {' · '}
+                        <span>{t('history.actor.source', { code: entry.callerSource })}</span>
+                      </>
+                    ) : null}
                     {' · '}
                     <time dateTime={entry.actedAt}>{props.formatTime ? props.formatTime(entry.actedAt) : formatDateTime(entry.actedAt, language)}</time>
                   </p>

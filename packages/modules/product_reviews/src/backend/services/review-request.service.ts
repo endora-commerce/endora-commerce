@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  COMMUNICATION_CONSENT_ONE_CLICK_PATH,
   PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE,
   productPath,
   scopeLanguageOf,
@@ -180,6 +181,9 @@ export class ReviewRequestService {
     if (link === null) return skipped('no_consent');
     const base = address.replace(/\/+$/, '');
     const withdrawalPath = storefrontPagePathFor({ path: '/consent/withdraw/link', channel, requestedLanguage: language });
+    // Issue #3029 — the mail program's own button: the same token, at the address whose POST withdraws.
+    const oneClickPath = storefrontPagePathFor({ path: COMMUNICATION_CONSENT_ONE_CLICK_PATH, channel, requestedLanguage: language });
+    const token = encodeURIComponent(link.token);
     const sender = this.deps.emailSender();
     if (sender === undefined) return this.#mailIsOff(run);
     const { status } = await sender.send({
@@ -192,8 +196,9 @@ export class ReviewRequestService {
         customer: { firstName: account.firstName },
         order: { businessId: order.businessId },
         products: products.map(({ name, path }) => ({ name, url: `${base}${path}#reviews` })),
-        withdrawalUrl: `${base}${withdrawalPath}?token=${encodeURIComponent(link.token)}`,
+        withdrawalUrl: `${base}${withdrawalPath}?token=${token}`,
       },
+      listUnsubscribe: { url: `${base}${oneClickPath}?token=${token}` },
     });
     switch (status) {
       case 'sent':

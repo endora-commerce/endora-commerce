@@ -146,7 +146,8 @@ export const feedRunStatusSchema = z.enum([
 ]);
 export type FeedRunStatus = z.infer<typeof feedRunStatusSchema>;
 
-export const feedRunTriggerSchema = z.enum(['manual', 'scheduled']);
+/** `early`: started before the schedule because a product started or stopped being sellable (issue #439). */
+export const feedRunTriggerSchema = z.enum(['manual', 'scheduled', 'early']);
 export type FeedRunTrigger = z.infer<typeof feedRunTriggerSchema>;
 
 /** Enumerated run-issue reasons (FR-054). Operator-facing labels come from i18n. */
@@ -1158,6 +1159,17 @@ export const productFeedRunSummarySchema = z.object({
 });
 export type ProductFeedRunSummary = z.infer<typeof productFeedRunSummarySchema>;
 
+/** A change that waits for the feed's next run (issue #439). */
+export const productFeedWaitingChangeSchema = z.object({
+  /** When the first change no run has picked up yet was recorded. */
+  since: isoDateTimeSchema,
+  /** The earliest time of the run that brings it. */
+  runsAt: isoDateTimeSchema,
+  /** `scheduled` when the feed's own schedule comes before an early run could. */
+  by: z.enum(['early', 'scheduled']),
+});
+export type ProductFeedWaitingChange = z.infer<typeof productFeedWaitingChangeSchema>;
+
 export const productFeedSchema = z.object({
   id: uuidSchema,
   name: z.string().min(1).max(200),
@@ -1174,6 +1186,14 @@ export const productFeedSchema = z.object({
   selectionRule: productSelectionRuleSchema,
   schedule: feedScheduleSchema,
   enabled: z.boolean(),
+  /**
+   * Issue #439 — generate the feed before its schedule when a product in its
+   * channel starts or stops being sellable. A change of category, attribute,
+   * price or stock waits for the schedule.
+   */
+  earlyRunOnChange: z.boolean(),
+  /** `null` when nothing waits, and always while `earlyRunOnChange` is off or the feed is disabled. */
+  waitingChange: productFeedWaitingChangeSchema.nullable(),
   token: productFeedTokenSchema,
   lastRun: productFeedRunSummarySchema.nullable(),
   nextRunAt: isoDateTimeSchema.nullable(),
@@ -1219,6 +1239,7 @@ const productFeedWriteObject = z.object({
   selectionRule: productSelectionRuleSchema.default({ kind: 'all' }),
   schedule: feedScheduleWriteSchema.default(null),
   enabled: z.boolean().default(true),
+  earlyRunOnChange: z.boolean().default(false),
 });
 
 export const createProductFeedRequestSchema = productFeedWriteObject.refine(
@@ -1233,8 +1254,8 @@ export type CreateProductFeedRequest = z.infer<typeof createProductFeedRequestSc
  * The defaulted keys are re-declared without their defaults on purpose:
  * `z.object().partial()` makes a key optional but does **not** remove its
  * `.default()`, so a plain `.partial()` would inject `pricePresentation:
- * 'gross'`, `selectionRule: {kind:'all'}`, `schedule: null` and `enabled: true`
- * into every PATCH body. Renaming a feed would then silently flip it to gross
+ * 'gross'`, `selectionRule: {kind:'all'}`, `schedule: null`, `enabled: true`
+ * and `earlyRunOnChange: false` into every PATCH body. Renaming a feed would then silently flip it to gross
  * prices (and fail cross-field validation for want of a `taxCountry`), reset
  * its criteria and drop its schedule.
  */
@@ -1244,6 +1265,7 @@ export const updateProductFeedRequestSchema = productFeedWriteObject
     selectionRule: true,
     schedule: true,
     enabled: true,
+    earlyRunOnChange: true,
   })
   .partial()
   .extend({
@@ -1251,6 +1273,7 @@ export const updateProductFeedRequestSchema = productFeedWriteObject
     selectionRule: productSelectionRuleSchema.optional(),
     schedule: feedScheduleWriteSchema.optional(),
     enabled: z.boolean().optional(),
+    earlyRunOnChange: z.boolean().optional(),
   });
 export type UpdateProductFeedRequest = z.infer<typeof updateProductFeedRequestSchema>;
 

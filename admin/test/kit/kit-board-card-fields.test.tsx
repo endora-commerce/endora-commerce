@@ -184,6 +184,26 @@ describe('BoardCardFieldsEditor — the catalogue and the limit from the caller'
     expect(button('boardCardFields.moveUp', 'Region')).toHaveFocus();
   });
 
+  it.each([
+    ['Move down', () => button('boardCardFields.moveDown', 'Owner'), () => button('boardCardFields.moveUp', 'Owner')],
+    ['Add', () => add('Region'), () => button('boardCardFields.moveUp', 'Region')],
+  ])('keeps focus when %s is pressed as soon as the list is there', async (_name, pressed, focused) => {
+    // The press comes right after the list's commit, before React has run the effects of that render.
+    const observer = new MutationObserver(() => {
+      if (!screen.queryByRole('region', { name: core('boardCardFields.shown.title') })) return;
+      observer.disconnect();
+      pressed().focus();
+      pressed().click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      await renderEditor();
+      await waitFor(() => expect(focused()).toHaveFocus());
+    } finally {
+      observer.disconnect();
+    }
+  });
+
   it('shows the server’s own sentence when the save is refused, and keeps the edit', async () => {
     save.mockRejectedValueOnce(
       new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'A board card cannot show that field.' } }),

@@ -100,8 +100,9 @@ export function JoinRequestsTab({
                 <tr key={request.id}>
                   <td>
                     {personOf(request)}
-                    <br />
-                    <span className="text-muted">{request.registrant.email}</span>
+                    {/* Issue #3386 — an address breaks anywhere rather than widen the column, so
+                        on a phone the actions are a shorter scroll away. */}
+                    <span className="block text-muted [overflow-wrap:anywhere]">{request.registrant.email}</span>
                   </td>
                   <td>{request.note ?? t('account.joinRequests.noNote')}</td>
                   <td>{date(request.submittedAt ?? request.createdAt)}</td>

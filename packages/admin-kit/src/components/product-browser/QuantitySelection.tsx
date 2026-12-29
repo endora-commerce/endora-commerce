@@ -112,15 +112,13 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
   const [fields, fieldRef] = useElementMap<HTMLInputElement>();
   const [removes, removeRef] = useElementMap<HTMLButtonElement>();
 
-  // Focus asked for by an action whose target renders only after it: resolved once, after the
-  // next commit (WCAG 2.4.3 — the control that had focus is gone or disabled).
-  const pendingFocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  // Focus asked for by an action whose target renders only after it (WCAG 2.4.3 — the control that
+  // had focus is gone or disabled). It is state, set with the change itself, so that only the
+  // render that shows the change resolves it.
+  const [pendingFocus, setPendingFocus] = useState<{ target: () => HTMLElement | null | undefined } | null>(null);
   useEffect(() => {
-    const resolveTarget = pendingFocus.current;
-    if (resolveTarget === null) return;
-    pendingFocus.current = null;
-    resolveTarget()?.focus();
-  });
+    pendingFocus?.target()?.focus();
+  }, [pendingFocus]);
 
   // A product taken out of the selection forgets its quantity: ticked again, it starts at 1.
   useEffect(() => {
@@ -146,14 +144,12 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
 
   const focusPick = (id: string): void => {
     if (selectionViewOpen) {
-      // Already on the selection view, nothing re-renders: focus now, and drop any earlier request,
-      // which a later commit would otherwise resolve while the operator types elsewhere.
-      pendingFocus.current = null;
+      // Already on the selection view: the field is there.
       fields.get(id)?.focus();
       return;
     }
     showSelectionView();
-    pendingFocus.current = () => fields.get(id);
+    setPendingFocus({ target: () => fields.get(id) });
   };
 
   const takePicks = (): ProductBrowserPick[] | null => {
@@ -171,8 +167,9 @@ export function useQuantitySelection(options: QuantitySelectionOptions): Quantit
     const order = [...selection.keys()];
     const index = order.indexOf(row.id);
     const neighbour = order[index + 1] ?? order[index - 1];
-    pendingFocus.current = () =>
-      neighbour !== undefined ? removes.get(neighbour) : withFocusRing(headingRef.current);
+    setPendingFocus({
+      target: () => (neighbour !== undefined ? removes.get(neighbour) : withFocusRing(headingRef.current)),
+    });
     setSelection((prev) => {
       const next = new Map(prev);
       next.delete(row.id);

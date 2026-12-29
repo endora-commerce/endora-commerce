@@ -50,7 +50,7 @@ named `<host>.<screen>.tabs`.
 | --- | --- | --- | --- | --- | --- | --- |
 | Product editor (`catalog`) | `product.editor.tabs` | `productId`, `productType`, `scope`, `saveSession` | after *SEO*, last | `details` | yes | scopes, fields |
 | Order (`orders`) | `order.detail.tabs` | `orderId` | after *Comments*, last | `overview` | — | — |
-| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *Sales*, last | `overview` | yes | fields |
+| Organization (`organizations`) | `organization.detail.tabs` | `organizationId`, `saveSession` | after *History*, last | `overview` | yes | fields |
 | Customer (`customers`) | `customer.detail.tabs` | `customerId`, `saveSession` | between *Profile* and *Activity* | `profile` | yes | fields |
 | Opportunity (`crm`) | `opportunity.detail.tabs` | `opportunityId` | after *Events*, before *Notes* | `overview` | — | — |
 | Quote request (`quote_requests`) | `quote_request.detail.tabs` | `quoteRequestId` | between *Modify* and *History* (after *Overview* on a closed request) | `overview` | — | — |
@@ -183,7 +183,7 @@ tab's button and on its panel, and the check lists every contributed tab with it
 
 Contributed tabs appear together, in one run, at the slot the host chose (the table under *Which
 screens take tabs*): by default after the host's content tabs and before its audit-trail tab
-(*History*, *Activity*), which stays last. Within the run they are ordered by `weight`, then by
+(*History*, *Activity*), which stays last (on the customer page both do, *Activity* and then *History*). Within the run they are ordered by `weight`, then by
 module id. A strip with many tabs scrolls; no host caps the number.
 
 ### Presence {#presence}

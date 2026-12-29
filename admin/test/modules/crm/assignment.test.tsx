@@ -355,7 +355,7 @@ describe('the assignee on the opportunity', () => {
     await userEvent.click(lookup);
     await userEvent.click(await screen.findByRole('option', { name: /Piotr Zielony/ }));
     await userEvent.click(within(sidebar).getByRole('button', { name: core('common.action.save') }));
-    expect(await within(sidebar).findByRole('alert')).toHaveTextContent('This person cannot be assigned.');
+    await waitFor(() => expect(within(sidebar).getByRole('alert')).toHaveTextContent('This person cannot be assigned.'));
     const after = within(sidebar).getByLabelText(en('assignment.label'));
     expect(after).toHaveAccessibleDescription('This person cannot be assigned.');
     expect(after).toHaveAttribute('aria-invalid', 'true');

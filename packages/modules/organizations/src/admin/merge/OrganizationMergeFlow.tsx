@@ -11,7 +11,7 @@ import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { customerGroupNames, organizationMergesApi } from './merge-api.js';
-import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, undeclaredReferencesText, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -311,6 +311,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   const { preview, translate } = props;
   const lookups = { translate, customerGroupNames: props.customerGroupNames };
   const incomplete = incompleteModules(preview);
+  const undeclared = undeclaredReferencesText(preview);
   const otherRefusals = preview.refusals.filter((r) => r.code !== 'RECORD_MERGE_PARTICIPATION_INCOMPLETE');
   const participants = useMemo(
     () =>
@@ -368,6 +369,12 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
             <p>
               {own('merge.flow.incomplete.body', { modules: incomplete.map((id) => moduleName(translate, id)).join(', ') })}
             </p>
+            {undeclared !== '' ? (
+              <>
+                <p>{own('merge.flow.incomplete.passOn')}</p>
+                <p className="break-words font-mono text-xs">{own('merge.flow.incomplete.instruction', { references: undeclared })}</p>
+              </>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

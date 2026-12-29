@@ -53,18 +53,30 @@ export class EmbedResolver {
     rootTree: PuckDataTree,
     opts: { salesChannelId: string | null; language: string; fallbackLanguage?: string },
   ): Promise<ResolvedEmbeds> {
-    const blockCodes = walkBlockEmbeds(rootTree);
-    const templateCodes = walkTemplateEmbeds(rootTree);
     const blocks: Record<string, PuckDataTree> = {};
     const templates: Record<string, PuckDataTree> = {};
 
-    for (const code of blockCodes) {
-      const tree = treeForLanguage(await this.blocksFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
-      if (tree) blocks[code] = tree;
-    }
-    for (const code of templateCodes) {
-      const tree = treeForLanguage(await this.templatesFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
-      if (tree) templates[code] = tree;
+    // A template usually holds the header and the footer block, so an embed's own embeds are
+    // resolved too (#3198). Each code is read once, which also ends a circle.
+    const asked = { blocks: new Set<string>(), templates: new Set<string>() };
+    const pending: PuckDataTree[] = [rootTree];
+    for (let tree = pending.shift(); tree; tree = pending.shift()) {
+      for (const code of walkBlockEmbeds(tree)) {
+        if (asked.blocks.has(code)) continue;
+        asked.blocks.add(code);
+        const found = treeForLanguage(await this.blocksFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+        if (!found) continue;
+        blocks[code] = found;
+        pending.push(found);
+      }
+      for (const code of walkTemplateEmbeds(tree)) {
+        if (asked.templates.has(code)) continue;
+        asked.templates.add(code);
+        const found = treeForLanguage(await this.templatesFor(em, code, opts.salesChannelId), opts.language, opts.fallbackLanguage);
+        if (!found) continue;
+        templates[code] = found;
+        pending.push(found);
+      }
     }
     return { blocks, templates };
   }

@@ -25,6 +25,7 @@ function setup(stored: { name: string; others?: readonly OrganizationRoleRow[] }
     kind: 'custom',
     name: stored.name,
     nameNormalized: stored.name.toLowerCase(),
+    nameCollisionKept: false,
     description: null,
     permissions: [],
     memberDefaultsOffered: [],
@@ -75,13 +76,16 @@ describe('organization_role.update — a stored name that is now reserved', () =
 
 /** #2732 review nits — what the unchanged-name rule leaves as it was. */
 describe('organization_role.update — the other name rules stay', () => {
-  it("still refuses an unchanged name another custom role of the organization holds", async () => {
+  // Issue #2733 — roles that already collide in the canonical form are kept, so a save that keeps
+  // the name is not checked against the other custom roles either; a rename still is.
+  it('saves an unchanged name another custom role of the organization holds, and refuses a rename onto it', async () => {
     const other: OrganizationRoleRow = {
       id: '00000000-0000-4000-8000-00000000b002',
       organizationId: ORG,
       kind: 'custom',
       name: 'Buyers',
       nameNormalized: 'buyers',
+      nameCollisionKept: true,
       description: null,
       permissions: [],
       memberDefaultsOffered: [],
@@ -89,8 +93,10 @@ describe('organization_role.update — the other name rules stay', () => {
       createdAt: new Date('2026-11-01T00:00:00Z'),
       updatedAt: new Date('2026-11-01T00:00:00Z'),
     };
+    const kept = setup({ name: 'Buyers', others: [other] });
+    await expect(kept.update('Buyers', 'Still here')).resolves.toMatchObject({ result: { name: 'Buyers', description: 'Still here' } });
     const { update } = setup({ name: 'Buyers', others: [other] });
-    await expect(update('Buyers')).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
+    await expect(update('BUYERS')).rejects.toMatchObject({ statusCode: 409, code: ERROR_CODES.ORGANIZATION_ROLE_NAME_TAKEN });
   });
 
   it('saves a rename that changes only the case of a name that is not reserved', async () => {

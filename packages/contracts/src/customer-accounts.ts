@@ -179,6 +179,42 @@ export interface CustomerGroupReadPort {
   listAll(): Promise<CustomerGroupRecord[]>;
 }
 
+// --- change history ----------------------------------------------------------
+
+/** The values of a customer account a history shows: only what one write changed. */
+export interface CustomerAccountValueState {
+  readonly firstName?: unknown;
+  readonly lastName?: unknown;
+  readonly customFieldValues?: Readonly<Record<string, unknown>>;
+}
+
+/** Both sides of one stored change; the same keys on each. */
+export interface CustomerAccountValueChangeRecord {
+  readonly id: string;
+  readonly before: CustomerAccountValueState;
+  readonly after: CustomerAccountValueState;
+}
+
+/**
+ * Container name: `customerAccountValueChangeReadPort`. Owner: `customer_accounts` (issue #3627).
+ *
+ * The values an account's audit entries only name, for the change history on the customer page.
+ * **For a caller that has proved the account is in the reader's reach**: the port reads without a
+ * tenant scope. A row that belongs to another account is not returned.
+ */
+export interface CustomerAccountValueChangeReadPort {
+  /**
+   * `ids` are the `valueChangeId`s of the account's own audit entries. `sinceLastMoveOnly` leaves
+   * out the values from before the account last changed its Organization: pass `true` for a reader
+   * whose reach is limited, who may not have seen the account where it was then.
+   */
+  findForAccount(
+    customerAccountId: string,
+    ids: readonly string[],
+    options: { readonly sinceLastMoveOnly: boolean },
+  ): Promise<readonly CustomerAccountValueChangeRecord[]>;
+}
+
 // --- records -----------------------------------------------------------------
 
 export type CustomerAccountBlockSource = 'staff' | 'org_owner';
@@ -191,11 +227,21 @@ export type CustomerAccountBlockSource = 'staff' | 'org_owner';
  * and a few global code keys, and erases every other value. These are the keys
  * this module's audit snapshots record a *code* under that the rule would not
  * otherwise keep — `blockSource` (`staff` / `org_owner`) and `via` (how a
- * password was changed: `reset_token` / `self_service`). A value under one of
- * them is still erased unless it has a code's shape. Adding a key here keeps it
- * in every erased history, so add a key only when its values are codes.
+ * password was changed: `reset_token` / `self_service`), and two numbers
+ * (issue #3585): `communicationConsentCount`, how many consents the scrub
+ * deleted, and `historyRedactionVersion`, the redaction rules version. Both are
+ * recorded after the history is redacted, so only a later re-redaction of an
+ * account reads them. A value under one of them is still erased unless it has
+ * a code's shape. Adding a key here keeps it in every erased history, so add a
+ * key only when its values are codes.
  */
-export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = ['blockSource', 'via'];
+export const CUSTOMER_ACCOUNT_AUDIT_KEEP_KEYS: readonly string[] = [
+  'blockSource',
+  'via',
+  'communicationConsentCount',
+  'consentProofAddress',
+  'historyRedactionVersion',
+];
 
 /**
  * A customer account as it crosses a module boundary — a plain shape, never
@@ -424,6 +470,23 @@ export interface CustomerAccountReadPort {
    * account leaves it.
    */
   hasDueForAnonymization(cutoff: Date): Promise<boolean>;
+
+  /**
+   * Issue #3585 — the anonymized accounts whose audit history was last
+   * redacted by rules older than `version`, or never under a version (every
+   * account anonymized before versioning): the retention sweep's re-redaction
+   * work list. At most `limit`, in id order. The version is the cursor: once
+   * {@link CustomerAccountCommandPort.recordHistoryRedaction} has written it,
+   * the account is no longer listed, so the next batch starts after it.
+   */
+  listDueForHistoryRedaction(version: number, limit: number): Promise<CustomerAccountRecord[]>;
+
+  /**
+   * Whether {@link listDueForHistoryRedaction} at `version` would list
+   * anything — **yes or no, and nothing else**, asked by the sweep's tick with
+   * no tenant context, beside {@link hasDueForAnonymization}.
+   */
+  hasDueForHistoryRedaction(version: number): Promise<boolean>;
 }
 
 /**
@@ -1673,6 +1736,16 @@ export interface CustomerAccountCommandPort {
    * `404 CUSTOMER_NOT_FOUND`.
    */
   anonymize(id: string, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
+  /**
+   * `customer_account.history_redaction_recorded` (issue #3585) — records
+   * `version`, the redaction rules that erased the account's audit history;
+   * the retention sweep calls it once a redaction has succeeded. It only
+   * raises: an account at `version` or above is answered unchanged and nothing
+   * is recorded. The entry holds the old and the new version only, and nothing
+   * is announced. Refusals: `404 CUSTOMER_NOT_FOUND`, `422 VALIDATION_FAILED`
+   * (a version that is not an integer from 1 to 32767).
+   */
+  recordHistoryRedaction(id: string, version: number, options?: AggregateCommandOptions): Promise<CustomerAccountRecord>;
 }
 
 // --- effective customer group ------------------------------------------------

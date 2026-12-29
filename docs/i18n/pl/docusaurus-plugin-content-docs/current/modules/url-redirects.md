@@ -98,8 +98,8 @@ przenoszony jest każdy parametr, a parametr nazwany w samym celu ma pierwszeńs
 przykład `/sitemap-products-3.xml` albo `/sitemap-pages.xml`. Nie może też leżeć w obszarze
 sklepu, bez którego kupujący się nie obejdzie, rozpoznawanym po pierwszym segmencie: `account`,
 `api`, `auth`, `cart`, `checkout`, `consent`, `invitations`, `login`, `newsletter`, `organization`,
-`paid-orders`, `password-reset`, `quote-request`, `quote-requests`, `register`, `register-customer`,
-`session-expired` i `verify`.
+`paid-orders`, `password-reset`, `q`, `quote-request`, `quote-requests`, `register`, `register-customer`,
+`session-expired`, `verify` i `withdraw`.
 
 Ustawienie *Zarezerwowane segmenty adresów stron* (`cms.reserved_slug_segments`), puste w świeżej
 instalacji, dodaje do tej listy własne obszary wdrożenia, z wyjątkiem segmentów produktów i
@@ -146,6 +146,14 @@ Reguła ze wzorcem, której cel prowadzi z powrotem do niej samej — `/shop/*` 
 każda inna reguła, do której może prowadzić jej cel, daje ostrzeżenie `PATTERN_TARGET_MAY_CHAIN`,
 bo rzeczywiste adresy są znane dopiero przy odwiedzinach.
 
+Usunięcie reguły, jej wyłączenie albo przeniesienie na inny adres może pozostawić przekierowanie w
+dwóch krokach: regułę prefiksową zachowującą resztę adresu, za której własny stary adres odpowiadała
+usunięta reguła. Nic tego nie blokuje. Formularz, pytanie o potwierdzenie na liście reguł i raport
+importu ostrzegają kodem `KEEP_REMAINDER_CHAIN_LEFT` i podają ten stary adres. Dodaj dokładną regułę z
+tego adresu na stronę docelową albo ustaw w następnym przekierowaniu zachowanie reszty adresu. Lista
+reguł pyta przed wyłączeniem tylko wtedy, gdy jest takie ostrzeżenie. Gdy sprawdzenie się nie uda,
+pytanie o usunięcie mówi o tym, a usunięcie nadal można potwierdzić.
+
 Pętla może też powstać bez zapisu, na przykład gdy produkt przejdzie pod inny adres. Następna
 kompilacja pomija wtedy jedną regułę pętli, a pozostałe działają dalej. Wybiera ją w tej kolejności:
 reguła pod adresem działającej strony, żeby strona pokazała się każdemu, kto może ją zobaczyć; reguła
@@ -181,7 +189,9 @@ cel zachowujący resztę adresu oraz plik, na przykład `/robots.txt`, nie są s
 ### Limity {#limits}
 
 Kanał sprzedaży mieści najwyżej 100 000 reguł, z czego najwyżej 1 000 to reguły typu prefix lub
-pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału.
+pattern. Reguła dla wszystkich kanałów liczy się do limitu każdego kanału. Do
+doboru serwera: każdy proces sklepu potrzebuje na jeden kanał sprzedaży około 25 MB pamięci przy
+50 000 przekierowań i około 50 MB przy 100 000.
 
 ## Przekierowania automatyczne {#automatic-redirects}
 
@@ -644,6 +654,7 @@ wartościami reguły przed i po.
 | `PATCH /rules/:id` | `url_redirects:write` | Zmiana reguły; `expectedVersion` jest wymagane |
 | `DELETE /rules/:id` | `url_redirects:write` | Usunięcie reguły |
 | `POST /rules/bulk` | `url_redirects:write` | Włączenie, wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów: `{ affected, operationId }`, gdzie `operationId` to zbiorcze usunięcie zapisane przez usuwanie na potrzeby cofnięcia, a w pozostałych przypadkach `null` |
+| `POST /rules/bulk/validate` | `url_redirects:read` | Co pozostawiłoby po sobie wyłączenie albo usunięcie do 1 000 reguł według identyfikatorów: `{ warnings }`; niczego nie zapisuje |
 | `POST /rules/validate` | `url_redirects:read` | Każda odmowa i każde ostrzeżenie, które napotkałby zapis, oraz znormalizowane źródło; niczego nie zapisuje |
 | `POST /rules/check-url` | `url_redirects:read` | Która reguła odpowiada na adres w kanale, co robi i czy adres jest działającą stroną |
 | `GET /target-entity-types` | `url_redirects:read` | Typy encji, które może wskazywać cel reguły: zarejestrowane przez włączone moduły |
@@ -675,8 +686,10 @@ Sam plik jest importowany i eksportowany przez centrum importu i eksportu:
 Każda reguła ma `tier` i `health` takie, jakie zostawiła ostatnia kompilacja kanału: `tier` to
 `public` (obsługiwana dla wszystkich), `lazy` (odpowiada tylko na stronie, która byłaby „nie
 znaleziono”, zalogowanemu odwiedzającemu, który może widzieć cel) albo `none`; reguła zapisana lub
-zmieniona po ostatniej kompilacji ma `not_compiled` do następnej. Reguła dla wszystkich kanałów jest
-odczytywana w kanale, którym filtrowana jest lista, a w przeciwnym razie w kanale domyślnym.
+zmieniona po ostatniej kompilacji ma `not_compiled` do następnej. Reguła, której źródło wydanie
+objęło ochroną po jej zapisaniu (zob. *Adresy, których reguła nie może użyć*), ma od razu
+`source_protected`, bez kompilacji. Reguła dla wszystkich kanałów jest odczytywana w kanale, którym
+filtrowana jest lista, a w przeciwnym razie w kanale domyślnym.
 
 `origin=product` i `origin=blog` wyświetlają dawne klucze, które produkty i blog przechowują same, tylko
 do odczytu: odpowiadają stałym przekierowaniem, gdy klucz nie jest już aktualny, nie można ich tu
@@ -740,7 +753,9 @@ przekierowań*.
   sortowaniem według trafień lub ostatnich trafień. Filtry, wyszukiwanie i sortowanie zostają w
   adresie strony, więc odnośnik lub powrót z reguły je zachowuje. Każdy wiersz pokazuje stan
   reguły; reguła, którą ostatnia kompilacja podaje tylko zalogowanym kupującym, którzy widzą cel,
-  tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Zaznaczone
+  tam gdzie strony by nie znaleziono, jest oznaczona *Tylko zalogowani kupujący*. Reguła zapisana, zanim wydanie objęło ochroną jej stary
+  adres, jest oznaczona *Nigdy nie przekierowuje*: pozostaje bez zmian, dopóki nie podasz innego
+  starego adresu albo jej nie usuniesz. Zaznaczone
   reguły można razem włączyć, wyłączyć lub usunąć, a zbiorcze usunięcie można cofnąć zaraz po
   nim — zob. *Cofanie zbiorczego usunięcia*. Cel będący encją pokazuje swoją nazwę, gdy
   użytkownik może widzieć encję, oraz swój adres w każdym języku, także gdy użytkownik nie może

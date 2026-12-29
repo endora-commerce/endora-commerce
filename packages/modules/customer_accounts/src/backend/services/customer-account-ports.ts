@@ -27,6 +27,7 @@ import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import { lazyEntityExtensionReads, verifyPassword } from '@endora-commerce/platform/kernel';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
 import type { CustomerAuthService } from './customer-auth-service.js';
+import { dueForHistoryRedaction, HistoryRedactionWorkProbe } from './history-redaction-work.js';
 import { makeChangeCustomerAccountRoleCommand } from '../commands/customer-account-change-role.command.js';
 import { makeRemoveMemberCommand } from '../commands/customer-account-remove-member.command.js';
 import { prepareCustomerAccountCreate, type CustomerAccountCreateDeps } from '../commands/customer-account-create.command.js';
@@ -350,6 +351,29 @@ export class CustomerAccountReadService implements CustomerAccountReadPort {
   async hasDueForAnonymization(cutoff: Date): Promise<boolean> {
     return anyRowExists(this.emFactory(), [dueForAnonymization(cutoff)]);
   }
+
+  /**
+   * Issue #3585 — the anonymized accounts whose history redaction rules older
+   * than `version` erased, at most `limit`, in id order: the ids through the
+   * shared row source (`history-redaction-work.ts`), then the entities through
+   * the ORM, so the tenant filter still applies.
+   */
+  async listDueForHistoryRedaction(version: number, limit: number): Promise<CustomerAccountRecord[]> {
+    const em = this.emFactory();
+    const due = dueForHistoryRedaction(version);
+    const rows = await em.execute<Array<{ id: string }>>(`select "id" ${due.from} order by "id" limit ?`, [
+      ...due.params,
+      limit,
+    ]);
+    if (rows.length === 0) return [];
+    const accounts = await em.find(CustomerAccount, { id: { $in: rows.map((row) => row.id) } }, { orderBy: { id: 'asc' } });
+    return toCustomerAccountRecords(this.twoFactorEnrolments, accounts);
+  }
+
+  /** Whether {@link listDueForHistoryRedaction} would list anything; the probe is `history-redaction-work.ts`'s. */
+  hasDueForHistoryRedaction(version: number): Promise<boolean> {
+    return new HistoryRedactionWorkProbe(this.emFactory).hasDueForHistoryRedaction(version);
+  }
 }
 
 /**
@@ -370,7 +394,8 @@ function dueForAnonymization(cutoff: Date): WorkRows {
     from:
       'from "customer_accounts" where ("deleted_at" is not null and "deleted_at" < ? and "anonymized_at" is null)' +
       ` or ("anonymized_at" is not null and ("block_reason" is not null or "custom_field_values" <> '{}'::jsonb` +
-      ` or "preferred_language" is not null))`,
+      ` or "preferred_language" is not null` +
+      ` or exists (select 1 from "customer_account_value_changes" v where v."customer_account_id" = "customer_accounts"."id")))`,
     params: [cutoff],
   };
 }

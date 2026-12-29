@@ -158,6 +158,37 @@ export function taxIdSharedAcrossTreesRefusal(taxIds: readonly string[]): HttpEr
   );
 }
 
+/**
+ * A pre-order tree listing narrowed to the organizations `reaches` answers yes
+ * for. `own`, the organization asked about, always stays.
+ *
+ * A branch in reach below one that is not still appears: it hangs from its
+ * nearest listed ancestor, its `parentId` names that one and its `depth` is one
+ * more than it. So the listing is a whole tree by itself, and a reader who
+ * reaches every organization gets it unchanged.
+ */
+export function reachableTree(
+  nodes: readonly OrganizationTreeNode[],
+  own: string,
+  reaches: (organizationId: string) => boolean,
+): OrganizationTreeNode[] {
+  const listed: OrganizationTreeNode[] = [];
+  /** Per organization seen: itself when it is listed, else its nearest listed ancestor. */
+  const standsFor = new Map<string, OrganizationTreeNode | undefined>();
+  for (const node of nodes) {
+    // `own` keeps its place in the whole tree; its parent is not in this listing.
+    const above = node.id === own || node.parentId === null ? undefined : standsFor.get(node.parentId);
+    if (node.id !== own && !reaches(node.id)) {
+      standsFor.set(node.id, above);
+      continue;
+    }
+    const placed = above ? { ...node, parentId: above.id, depth: above.depth + 1 } : node;
+    standsFor.set(node.id, placed);
+    listed.push(placed);
+  }
+  return listed;
+}
+
 interface OwnTreeRow {
   id: string;
   name: string;
@@ -250,12 +281,18 @@ export class OrganizationTreeService {
     return segs.reverse(); // nearest-first
   }
 
-  /** Subtree as tree nodes (id, name, parentId, depth, status), pre-order. */
-  async subtreeNodes(orgId: string): Promise<OrganizationTreeNode[]> {
+  /**
+   * Subtree as tree nodes (id, name, parentId, depth, status), pre-order,
+   * holding the organizations `reaches` answers yes for ({@link reachableTree}).
+   */
+  async subtreeNodes(
+    orgId: string,
+    reaches: (organizationId: string) => boolean,
+  ): Promise<OrganizationTreeNode[]> {
     const rows = await this.#subtreeRows(orgId);
     // Depth is relative to nothing here — it is the node's depth in the whole
     // tree, as before — so it is read off each row's own path.
-    return rows.map((r) => this.#toNode(r));
+    return reachableTree(rows.map((r) => this.#toNode(r)), orgId, reaches);
   }
 
   /**

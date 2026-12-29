@@ -3,7 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { useLocalizedPath } from '../../lib/i18n/localized-link';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { LINE_QUANTITY_MAX, lineAmountHalfUp, moneySum, unitPriceDisplayText } from '@endora-commerce/contracts';
+import {
+  LINE_QUANTITY_MAX,
+  QUOTE_REQUEST_NOTE_MAX,
+  lineAmountHalfUp,
+  moneySum,
+  unitPriceDisplayText,
+} from '@endora-commerce/contracts';
 import { formatMoney } from '../../lib/i18n/money';
 import {
   clampDraftQuantity,
@@ -24,6 +30,7 @@ import {
 } from '../../lib/rfqDraft';
 import { readDraftMinimums, submitQuoteRequest } from '../../app/(commerce)/quote-request/actions';
 import type { CreateRfqLine } from '../../lib/api/rfq';
+import { fitsServerActionBody } from '../../lib/server-action-body';
 import { belowMinimumText } from '../../lib/cartMinimum';
 import { formatCount, minimumStatement } from '../../lib/orderMinimum';
 import { amountLabel } from '../../lib/i18n/amount-label';
@@ -137,30 +144,44 @@ export function RfqDraftView(props: {
   const canSubmit = props.canSubmit ?? true;
   const submit = async (): Promise<void> => {
     if (items.length === 0 || submitting || !canSubmit) return;
+    const payload = {
+      ...(note.trim() ? { headerNote: note.trim() } : {}),
+      items: buildSubmitItems(items, proposalsAllowed),
+    };
+    // PR #3716 review (issue #943) — Next refuses an action body past its limit before the
+    // action runs, with no sentence of ours; a draft that large is told what the API would
+    // say, sends nothing and keeps everything typed (`lib/server-action-body`).
+    if (!fitsServerActionBody([payload])) {
+      setError(t.tooLarge);
+      return;
+    }
     setSubmitting(true);
     setError(null);
+    let result: Awaited<ReturnType<typeof submitQuoteRequest>>;
     try {
       // Submit through a server action so the httpOnly `b2b_session` cookie is
       // read server-side and forwarded to the backend with the buyer's
       // identity. A browser fetch to the backend origin cannot carry that
       // cookie, which previously 401'd logged-in buyers and dropped the draft.
-      const result = await submitQuoteRequest({
-        ...(note.trim() ? { headerNote: note.trim() } : {}),
-        items: buildSubmitItems(items, proposalsAllowed),
-      });
-      if (!result.ok && result.reason === 'auth') {
-        window.location.href = localize(`/login?next=${encodeURIComponent(localize('/quote-request'))}`);
-        return;
-      }
-      if (!result.ok) {
-        throw new Error(result.message || t.errorGeneric);
-      }
-      clearRfqDraft();
-      router.push(localize(`/quote-requests/success?id=${result.id}`));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.errorGeneric);
+      result = await submitQuoteRequest(payload);
+    } catch {
+      // An action that failed before it answered — a network error, or Next's own refusal,
+      // whose text in a production build is a placeholder meant for no buyer. The draft stays.
+      setError(t.errorGeneric);
       setSubmitting(false);
+      return;
     }
+    if (!result.ok && result.reason === 'auth') {
+      window.location.href = localize(`/login?next=${encodeURIComponent(localize('/quote-request'))}`);
+      return;
+    }
+    if (!result.ok) {
+      setError(result.message || t.errorGeneric);
+      setSubmitting(false);
+      return;
+    }
+    clearRfqDraft();
+    router.push(localize(`/quote-requests/success?id=${result.id}`));
   };
 
   if (!hydrated) {
@@ -220,19 +241,19 @@ export function RfqDraftView(props: {
 
           {items.map((line) => (
             <DraftLine
-              key={line.productId}
+              key={`${line.productId}:${line.variantId ?? ''}`}
               line={line}
               t={t}
               locale={props.locale}
               minimum={minimums[line.slug] ?? null}
               proposalsAllowed={proposalsAllowed}
               onQty={(q): void =>
-                setItems(setRfqDraftQuantity(line.productId, q, minimums[line.slug] ?? null))
+                setItems(setRfqDraftQuantity(line.productId, q, minimums[line.slug] ?? null, line.variantId))
               }
               onProposedPrice={(p): void =>
-                setItems(setRfqDraftProposedPrice(line.productId, p))
+                setItems(setRfqDraftProposedPrice(line.productId, p, line.variantId))
               }
-              onRemove={(): void => setItems(removeRfqDraftItem(line.productId))}
+              onRemove={(): void => setItems(removeRfqDraftItem(line.productId, line.variantId))}
             />
           ))}
 
@@ -279,9 +300,15 @@ export function RfqDraftView(props: {
               writeRfqDraftNote(e.target.value);
             }}
             rows={3}
+            // Issue #3700 — the most the API takes; the hint below says it.
+            maxLength={QUOTE_REQUEST_NOTE_MAX}
+            aria-describedby="rfq-note-limit"
             placeholder={t.notePlaceholder}
             className="mt-1 w-full resize-y rounded-sm border border-line px-[10px] py-[8px] text-[13px]"
           />
+          <p id="rfq-note-limit" className="mt-1 text-[12px] text-muted">
+            {t.noteLimit}
+          </p>
 
           <DraftSubmitButton
             t={t}
@@ -309,6 +336,7 @@ export function buildSubmitItems(
 ): CreateRfqLine[] {
   return items.map((i) => ({
     productId: i.productId,
+    ...(i.variantId ? { variantId: i.variantId } : {}),
     quantity: i.quantity,
     ...(proposalsAllowed && i.proposedUnitPrice != null
       ? { desiredUnitPrice: i.proposedUnitPrice }
@@ -428,7 +456,7 @@ export function DraftLine({
   const below = floor > 1 && line.quantity < floor;
   const belowText = below ? belowMinimumText({ belowMinimum: { kind: 'pieces', minimum: floor } }, locale, translate) : null;
   const statement = !below ? minimumStatement({ minOrderQuantity: minimum }, null, locale, translate) : null;
-  const belowId = `rfq-line-${line.productId}-minimum`;
+  const belowId = `rfq-line-${line.variantId ?? line.productId}-minimum`;
   const [qtyText, setQtyText] = useState<string | null>(null);
   return (
     <div className="grid grid-cols-[56px_1fr_130px_140px_120px_28px] items-center gap-[14px] border-b border-line px-[22px] py-[14px] last:border-b-0 max-[720px]:grid-cols-[56px_1fr_auto]">
@@ -446,7 +474,7 @@ export function DraftLine({
       <div className="flex min-w-0 flex-col gap-[2px]">
         {line.slug ? (
           <LocalizedAnchor
-            href={`/p/${encodeURIComponent(line.slug)}`}
+            href={`/p/${encodeURIComponent(line.slug)}${line.variantSku ? `?variant=${encodeURIComponent(line.variantSku)}` : ''}`}
             className="line-clamp-2 text-[14px] font-semibold leading-[1.3] text-fg no-underline hover:underline"
           >
             {line.name}
@@ -456,6 +484,9 @@ export function DraftLine({
             {line.name}
           </span>
         )}
+        {line.variantSku ? (
+          <span className="truncate font-mono text-[11px] text-muted">{line.variantSku}</span>
+        ) : null}
         <span className="text-[11px] text-muted">
           {line.unitPrice
             ? `${formatMoney(line.unitPrice.amount, line.unitPrice.currency, locale, { unitPrice: true })} ${t.net}`
@@ -651,11 +682,14 @@ export interface Strings {
   removeLabel: string;
   noteLabel: string;
   notePlaceholder: string;
+  /** Issue #3700 — the note's length limit, said under the field. */
+  noteLimit: string;
   submit: string;
   submitting: string;
   submitNotAllowed: string;
   note: string;
   errorGeneric: string;
+  tooLarge: string;
 }
 
 /**
@@ -689,10 +723,13 @@ export function strings(locale: string, t: Translator = tForLocale(locale)): Str
     removeLabel: t('commerce.common.remove'),
     noteLabel: t('commerce.rfqDraft.noteLabel'),
     notePlaceholder: t('commerce.rfqDraft.notePlaceholder'),
+    noteLimit: t.plural('commerce.rfqDraft.noteLimit', QUOTE_REQUEST_NOTE_MAX),
     submit: t('commerce.rfqDraft.submit'),
     submitting: t('commerce.rfqDraft.submitting'),
     submitNotAllowed: t('commerce.rfqDraft.submitNotAllowed'),
     note: t('commerce.rfqDraft.afterSubmitNote'),
     errorGeneric: t('commerce.rfqDraft.errorGeneric'),
+    // Issue #943 — the API's own sentence for a quote request past its size limit.
+    tooLarge: t('commerce.error.QUOTE_REQUEST_TOO_LARGE'),
   };
 }

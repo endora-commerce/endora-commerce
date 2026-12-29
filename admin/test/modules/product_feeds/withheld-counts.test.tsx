@@ -91,6 +91,8 @@ const FEED: ProductFeedDto = {
   selectionRule: { kind: 'all' },
   schedule: null,
   enabled: true,
+  earlyRunOnChange: false,
+  waitingChange: null,
   token: { prefix: '0fgh4wx9', rotatedAt: '2026-08-01T10:00:00.000Z', revokedAt: null, url: null, urlIsLive: false },
   lastRun: SUMMARY as unknown as ProductFeedDto['lastRun'],
   nextRunAt: null,

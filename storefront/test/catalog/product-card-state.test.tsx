@@ -17,6 +17,8 @@ let closed = true;
 let failures = 0;
 let sessionReadFails = false;
 let calls: Array<{ path: string; cookie: string | null }> = [];
+/** The buyer's default list: item ids by product. */
+let onList = new Map<string, string>();
 
 vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => {
@@ -34,7 +36,7 @@ vi.mock('../../lib/server-context', () => ({
 vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
 vi.mock('../../lib/shoppingListMembership', () => ({
   invalidateShoppingListMembership: () => undefined,
-  loadShoppingListMembership: async () => ({ listId: null, byProduct: new Map() }),
+  loadShoppingListMembership: async () => ({ listId: null, byProduct: onList }),
 }));
 vi.mock('../../lib/actions/shoppingList', () => ({}));
 
@@ -47,6 +49,7 @@ beforeEach(() => {
   failures = 0;
   sessionReadFails = false;
   calls = [];
+  onList = new Map();
   vi.resetModules();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
@@ -113,7 +116,7 @@ describe('the card', () => {
     vi.useRealTimers();
   });
 
-  async function card(): Promise<void> {
+  async function card(needsVariant = false): Promise<void> {
     const { ProductCardActions } = await import('../../components/ProductCardActions');
     host = document.body.appendChild(document.createElement('div'));
     root = createRoot(host);
@@ -124,6 +127,7 @@ describe('the card', () => {
           productSlug="drill"
           productName="Drill"
           buyable
+          needsVariant={needsVariant}
           locale="en-US"
           presence={{ shoppingLists: true, quoteRequests: true, comparisons: true }}
         />,
@@ -144,6 +148,20 @@ describe('the card', () => {
   it('leaves out the button the shop switched off, on a closed store', async () => {
     await card();
     expect(buttons()).toBe(2);
+  });
+
+  it('leads to the product page to choose a variant instead of adding (#3558)', async () => {
+    await card(true);
+    expect(buttons()).toBe(0);
+    const link = host.querySelector('a');
+    expect(link?.getAttribute('href')).toContain('/p/drill#variants');
+    expect(link?.getAttribute('aria-label')).toBe('Choose a variant: Drill');
+  });
+
+  it('still takes a product sold in variants off the list (#3558)', async () => {
+    onList = new Map([['p-1', 'item-1']]);
+    await card(true);
+    expect([...host.querySelectorAll('button')].map((button) => button.getAttribute('aria-pressed'))).toEqual(['true']);
   });
 
   it('asks again after a failed read, and then shows the right buttons on the same page', async () => {

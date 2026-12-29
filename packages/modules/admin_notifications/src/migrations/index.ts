@@ -25,15 +25,18 @@
 import { Migration20260611T140350AdminNotificationsInit } from './20260611T140350_admin_notifications_init.js';
 import { Migration20261007T194748AdminNotificationsMessageKeys } from './20261007T194748_admin_notifications_message_keys.js';
 import { Migration20261214T142419AdminNotificationsSourceModule } from './20261214T142419_admin_notifications_source_module.js';
+import { Migration20261228T190300AdminNotificationsRequiredPermission } from './20261228T190300_admin_notifications_required_permission.js';
 
 export const migrations = [
   Migration20260611T140350AdminNotificationsInit,
   Migration20261007T194748AdminNotificationsMessageKeys,
   Migration20261214T142419AdminNotificationsSourceModule,
+  Migration20261228T190300AdminNotificationsRequiredPermission,
 ];
 
 export {
   Migration20260611T140350AdminNotificationsInit,
   Migration20261007T194748AdminNotificationsMessageKeys,
   Migration20261214T142419AdminNotificationsSourceModule,
+  Migration20261228T190300AdminNotificationsRequiredPermission,
 };

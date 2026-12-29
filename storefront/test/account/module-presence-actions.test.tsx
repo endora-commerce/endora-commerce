@@ -104,6 +104,14 @@ vi.mock('../../lib/api/orders', async () => {
   return { ...actual, getMyOrder: async () => order, listOrderComments: async () => [] };
 });
 vi.mock('../../lib/api/returns', () => ({
+  getWithdrawalAvailability: async () => {
+    returnableCalls += 1;
+    return {
+      available: true,
+      periodEndsAt: '2999-01-15T22:59:59.999Z',
+      timeZone: 'Europe/Warsaw',
+    };
+  },
   getReturnable: async () => {
     returnableCalls += 1;
     return { eligible: true, freeReturnEligible: false, lines: [] };
@@ -189,12 +197,16 @@ describe('order detail — module presence of its actions (issue #672)', () => {
     expect(out).toContain(RETURN);
     expect(out).toContain(CLONE_TO_QUOTE);
     expect(out).toContain(REORDER);
+    // Issue #905 — the consumer's withdrawal, with its deadline in the shop's zone.
+    expect(out).toContain(`href="/orders/${order.id}/withdraw"`);
+    expect(out).toContain('until January 15, 2999');
   });
 
   it('drops the return, and does not ask returns about the order, while returns is off', async () => {
     modules = presenceWithout('returns');
     const out = await page();
     expect(out).not.toContain(RETURN);
+    expect(out).not.toContain('/withdraw');
     expect(returnableCalls).toBe(0);
     expect(out).toContain(CLONE_TO_QUOTE);
     expect(out).toContain(REORDER);

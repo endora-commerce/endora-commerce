@@ -76,7 +76,9 @@ the audit row. The store:
 
 - is classified like the record (a child of an `@OrgScoped` record is
   `@TransitivelyScoped` under it), never `@GlobalEntity` — the stores that were classified global
-  are classified under their record by #2501;
+  are classified under their record by #2501. `customer_account_value_changes` is `@CustomerScoped`,
+  as every child of an account is: its rows are one person's, so its filter, unlike
+  `@TransitivelyScoped`, also keeps them from another member of the same Organization;
 - has one row per Command that changed a value;
 - is written **in the same Command** — the same transaction, so the bus's "one unit" covers it and a
   rolled-back Command leaves neither the row nor the audit entry;
@@ -84,8 +86,16 @@ the audit row. The store:
   by that record's id. `@TransitivelyScoped` attaches no query filter, so this bullet, not the
   classification, is what keeps another tenant's history out of the reply.
 
-The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedent:
-`project_value_changes` (`specs/163-projects-and-tasks/`, T145).
+The audit entry names the fields and carries the store row's id as `valueChangeId`. Precedents:
+`project_value_changes` (`specs/163-projects-and-tasks/`, T145), `organization_value_changes`
+(#1031) and `customer_account_value_changes` (#3627). The last two take what to keep from the
+platform's `changedRecordValues` and read through its `readRecordHistory`
+(`packages/platform/src/kernel/audit/`).
+
+A value read as "before" is read under the record's row lock, so two edits at once make one chain.
+Where a value may be a long text, the store keeps a bounded part of it and says that it is
+shortened. **An erasure of the record deletes its store rows in the same Command**: the store holds
+what the audit entry may not, so whatever erases or anonymises the record must reach it.
 
 ### 4. Undo is not affected
 
@@ -163,7 +173,11 @@ refuses a value that does not match the schema with `422 VALIDATION_FAILED` befo
 runs, and the audit port's `record` / `recordWithin` refuse it the same way for a writer that
 records directly; a child Command does not inherit it. `withCallerOptions` from
 `@endora-commerce/platform/commands` sets it from a port's options. Entries recorded before
-0.116.0 carry the code as `stateAfter.source` and stay as they are.
+0.116.0 carry the code as `stateAfter.source` and stay as they are. A record history serves the
+code as an entry's `callerSource`, read by the platform's `readCallerSource`: the field, else
+`stateAfter.source` of such an entry, except on the actions whose state has a `source` of its own
+(an Opportunity's creation, the steps of a merge). A new action that keeps a field named `source`
+in its states, on a record with a history, is added there.
 
 ### 8. A removal's state (issue #1989)
 
@@ -191,13 +205,19 @@ so a removal draws the fields the record had whichever form it recorded.
   number or id.
 - **O-2 — the Organization record is covered.** `Organization` is `@GlobalEntity` because it *is*
   the tenant, but its `name`, `taxId`, `blockedReason` and `rejectedReason` are that tenant's values
-  and follow this rule: `changedFields: ['taxId']`, never the tax id.
+  and follow this rule: `changedFields: ['taxId']`, never the tax id. The organization page shows them
+  from the module's value store (§3, #1031).
 - **O-3 — price books follow the rule.** Price-book rows are `@RuleScoped`, so their amounts,
   multipliers and per-currency rows leave the audit state; `price_lists` keeps a price-change
   history of its own, read under the book's rule scope. Delivered in this release, staged.
 - **O-4 — historical rows stay as they are (option a).** The rule applies from the release that
   ships it. Values already in `audit_log_entries` are not scrubbed or rewritten; a history serves a
-  pre-change entry as it is stored.
+  pre-change entry as it is stored — except an Organization's (#1031), which serves the names of what
+  differs: a private person's Organization can become a company's, and the old entry stays. A customer
+  account's (#3627) serves names only too: an account can move to another company. When a private
+  person's Organization becomes a company's, the Organization's store deletes its rows and the
+  account's store keeps them, on purpose: the account is still the same person's record, in the same
+  Organization.
 
 ## Owner ruling (2026-12-26, #3412)
 

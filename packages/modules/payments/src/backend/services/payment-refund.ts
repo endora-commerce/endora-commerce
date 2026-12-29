@@ -8,7 +8,10 @@ import type {
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { gatewayRefundRegistry } from './registry-singleton.js';
-import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
+import type { NotMadeStatement, RefundLedger, RefundMade } from './payment-refund-ledger.js';
+
+/** A gateway was asked and answered `issued`, or the operator stated it: nobody sends that money any more (issue #905). */
+const sent = (result: PaymentRefundResult): PaymentRefundResult => (result.state === 'issued' ? { ...result, moneySent: true } : result);
 
 /**
  * Payments-side implementation of the returns module's `PaymentRefundPort`
@@ -21,7 +24,8 @@ import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
  * bank-transfer method never hit Autopay).
  *
  * Offline methods (bank transfer, credit limit, pickup) are recorded as
- * `issued` — the operator performs the actual transfer.
+ * `issued` — the operator performs the actual transfer, which `moneySent` left
+ * out of the answer says (issue #905).
  *
  * **A gateway the operator switched off is refused, not recorded (D-71).**
  * `gatewayRefundRegistry` skips an absent owner's handler, and this provider
@@ -59,7 +63,7 @@ import type { RefundLedger, RefundMade } from './payment-refund-ledger.js';
  *    of the gateway again with the same key, uncapped, unless the provider has
  *    reported it on the payment since: it then counts as issued;
  *  - a **new or failed** key is capped at `amount − max(refundedAmount, the
- *    payment's other issued and pending refunds)` and refused above it,
+ *    payment's other issued and unconfirmed refunds)` and refused above it,
  *    `422 PAYMENT_REFUND_EXCEEDS_REMAINING`, or recorded `pending`.
  *
  * The handler is called after that transaction has committed, never under the
@@ -90,7 +94,10 @@ export class PaymentRefundProvider implements PaymentRefundPort {
       const handler = gatewayRefundRegistry.resolve(adapterKey);
       if (handler) {
         const claim = await this.ledger.claim(input);
-        if (claim.kind === 'replay') return claim.result;
+        if (claim.kind === 'replay') return sent(claim.result);
+        if (claim.kind === 'reported_after_statement') {
+          return { state: 'failed', failureReason: 'The payment provider reported a refund after it was stated that this one was not made.' };
+        }
         const result = await handler.refund(input);
         // A throw above leaves the record `pending`: the next attempt asks the
         // gateway again with the same key rather than capping it. So does a
@@ -101,12 +108,12 @@ export class PaymentRefundProvider implements PaymentRefundPort {
           return unconfirmed;
         }
         await this.ledger.record(claim.recordId, input, result);
-        return result;
+        return sent(result);
       }
       // Nobody can be asked, so what the ledger holds decides first: a refund
       // already made needs no gateway (issue #3342).
       const known = await this.ledger.known(input);
-      if (known !== null && known !== 'unconfirmed') return known;
+      if (known !== null && known !== 'unconfirmed') return sent(known);
       // Two different situations behind one empty `resolve`, and only one of
       // them is an outcome. A gateway whose module is switched off is a
       // capability that is supposed to be here: refuse, so nothing downstream
@@ -131,12 +138,20 @@ export class PaymentRefundProvider implements PaymentRefundPort {
     return { state: 'issued', externalReference: input.idempotencyKey };
   }
 
-  stateNotMade(idempotencyKey: string): Promise<boolean> {
-    return this.ledger.stateNotMade(idempotencyKey);
+  stateNotMade(idempotencyKey: string, statement?: NotMadeStatement): Promise<boolean> {
+    return this.ledger.stateNotMade(idempotencyKey, statement);
+  }
+
+  stateNotMadeCommand(idempotencyKey: string, statement?: NotMadeStatement): ReturnType<RefundLedger['stateNotMadeCommand']> {
+    return this.ledger.stateNotMadeCommand(idempotencyKey, statement);
   }
 
   stateMade(idempotencyKey: string, made: RefundMade): Promise<boolean> {
     return this.ledger.stateMade(idempotencyKey, made);
+  }
+
+  eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number> {
+    return this.ledger.eraseStatementReasons(idempotencyKeys);
   }
 
   /** Only a gateway refund is recorded ({@link refund}), so only of one is there anything to state. */
@@ -146,27 +161,26 @@ export class PaymentRefundProvider implements PaymentRefundPort {
   }
 
   /**
-   * Prefer the adapter the order was placed with (snapshot), then the order's
-   * payment method row. Do not use the settlement refund-method id for PSP
-   * resolution when the order snapshot already names an adapter.
+   * Do not use the settlement refund-method id for PSP resolution when the order already names an
+   * adapter: it is the last resort (legacy callers / missing snapshot).
    */
   private async resolveOrderAdapterKey(
     order: OrderRecord | null,
     settlementPaymentMethodId: string | undefined,
   ): Promise<string | null> {
-    const fromSnapshot = order?.paymentMethodSnapshot?.adapter?.trim();
-    if (fromSnapshot) return fromSnapshot;
-
-    if (order?.paymentMethodId) {
-      const method = await this.paymentMethodRead.findById(order.paymentMethodId);
-      if (method?.adapter) return method.adapter;
-    }
-
-    // Last resort: settlement form method (legacy callers / missing snapshot).
-    if (settlementPaymentMethodId) {
-      const method = await this.paymentMethodRead.findById(settlementPaymentMethodId);
-      return method?.adapter ?? null;
-    }
-    return null;
+    const ofOrder = await orderAdapterKey(order, this.paymentMethodRead);
+    if (ofOrder || !settlementPaymentMethodId) return ofOrder;
+    return (await this.paymentMethodRead.findById(settlementPaymentMethodId))?.adapter ?? null;
   }
+}
+
+/** The adapter the order was placed with (its snapshot), else its payment method's. */
+export async function orderAdapterKey(
+  order: OrderRecord | null,
+  paymentMethodRead: PaymentMethodReadPort,
+): Promise<string | null> {
+  const fromSnapshot = order?.paymentMethodSnapshot?.adapter?.trim();
+  if (fromSnapshot) return fromSnapshot;
+  if (!order?.paymentMethodId) return null;
+  return (await paymentMethodRead.findById(order.paymentMethodId))?.adapter || null;
 }

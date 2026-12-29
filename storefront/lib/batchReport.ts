@@ -13,7 +13,7 @@ type BelowMinimumReportLine = Extract<QuickOrderBuildReportLine, { reason: 'belo
  */
 export type QuickOrderBuildRejection = { sku: string; quantity: number } & (
   | ({ reason?: 'below_minimum' } & Pick<BelowMinimumReportLine, 'productName' | 'kind' | 'minimum' | 'packagingUnitName'>)
-  | { reason: 'refused'; code: string }
+  | { reason: 'refused'; code: string; message?: string | undefined }
   | { reason: 'product_not_found' }
 );
 import type { ConversionSkip } from './api/shopping-lists';
@@ -48,8 +48,9 @@ export function quickOrderRejectionLabel(
  * One line a quick-order build left out of the cart, by its reason (feature 155; feature 194):
  *
  *  - `below_minimum` — "Anchor bolt (BOLT-1) × 5 — Below the minimum (10 pcs)";
- *  - `refused` — "QUOTE-1 × 1 — <the commerce error sentence for its code>", or the generic
- *    `quickOrder.build.refused` for a code the storefront's table does not name, never the code;
+ *  - `refused` — "QUOTE-1 × 1 — <the commerce error sentence for its code>"; for a code the
+ *    storefront's table does not name, the build's own `message` (issue #2143), else the generic
+ *    `quickOrder.build.refused`, never the code;
  *  - `product_not_found` — "GONE-9 × 3 — Product not found", the import's own words for an unknown
  *    SKU (`quickOrder.reason.product_not_found`), so an unavailable product reads as one.
  *
@@ -73,7 +74,7 @@ export function quickOrderBuildRejectionText(line: QuickOrderBuildRejection, loc
     return fill(t('quickOrder.build.rejectedLine'), {
       product: line.sku,
       quantity,
-      reason: t(key ?? 'quickOrder.build.refused'),
+      reason: key ? t(key) : (line.message ?? t('quickOrder.build.refused')),
     });
   }
   const reason =
@@ -188,7 +189,7 @@ function emptyReport<T>(): CarriedReport<T> {
 const toBase64Url = (payload: CarriedReport<unknown>): string =>
   Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
 
-function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
+export function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) => T | null): string {
   const kept: T[] = [];
   for (const line of lines.slice(0, REPORT_CAP)) {
     const projected = project(line);
@@ -205,7 +206,7 @@ function encodeCarried<T>(lines: readonly unknown[], project: (line: unknown) =>
   return encoded;
 }
 
-function decodeCarried<T>(
+export function decodeCarried<T>(
   value: string | undefined | null,
   guard: (line: unknown) => line is T,
   normalise: (line: T) => T = (line) => line,
@@ -271,6 +272,7 @@ export function isConversionSkip(value: unknown): value is CarriedConversionSkip
       skip.reason === 'variant_unavailable' ||
       skip.reason === 'product_not_found' ||
       skip.reason === 'composite_product' ||
+      skip.reason === 'variant_required' ||
       skip.reason === 'below_minimum') &&
     (skip.minimum === undefined || Number.isInteger(skip.minimum))
   );

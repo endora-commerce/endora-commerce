@@ -50,7 +50,7 @@ core stays deployment-agnostic and the bare-core build keeps working unchanged.
   against the report **both ways**: a divergence with no sentence fails the
   build, and so does a sentence describing a divergence that is gone.
 
-## In an instance
+## In an instance {#in-an-instance}
 
 Everything on this page is written from inside the platform repository, where the reference
 deployment's overlay tree is `backend/src/apps/`. In an **instance** — the tree
@@ -77,6 +77,12 @@ own:
   gone stops them, naming both files. `pnpm run typecheck` checks the overlay code with
   `erasableSyntaxOnly` set, so keep to plain TypeScript: no `enum`, no `namespace`, no
   constructor parameter property.
+- **Tests** — an instance is written without a test runner; add vitest and it needs no
+  configuration for this. `pnpm run generate` writes `backend/test/entities.generated.ts`, which
+  holds the entity classes of every installed module and of the active deployment's overlay
+  modules, so a test takes the same class the platform registered. The overlay classes come from
+  source, and `"experimentalDecorators": true` in the instance's root `tsconfig.json` is what makes
+  vitest read their decorators: keep it there.
 - **The divergence report** — `pnpm run generate` renders
   `apps/<deployment>/divergence.generated.md`, and exits 1 — after writing the report — while a
   derived divergence has no sentence in `divergence.ts`, or a sentence describes one that is gone.
@@ -85,6 +91,13 @@ own:
   `module:uninstall` and `module:status` treat an overlay module like any other. `pnpm run
   migrate` applies its migrations, `module:status <id>` lists them, switching it off or a soft
   uninstall keeps its tables and rows, and `module:uninstall --hard` reverts them.
+- **One database, one deployment** — a `migrate` that runs without `DEPLOYMENT`, or under another
+  one, does not see the overlay modules of the deployment the database belongs to. It marks the
+  [extension columns](./schema-extensions.md) those modules declared as orphaned and first prints a
+  notice that names the deployment and the modules. No column and no value is dropped: set
+  `DEPLOYMENT` back and run `pnpm run migrate` again, and the columns are attached as before. Do
+  that before you run `module:schema-extensions drop`, which does drop orphaned columns. To work on
+  two deployments side by side, give each its own database.
 
 [Create your first Module](../create-your-first-module.md) walks through all of it.
 
@@ -133,7 +146,8 @@ contributes them the way an installed package does, and the same rules hold it:
 - **Merge participation** — a table that names an Organization (or another
   mergeable host) says what a merge does with the loser's rows, in the manifest's
   `merge.participates` and through `ctx.merge.participate`, as a package's does.
-  Undeclared, the coverage check refuses the tree.
+  Undeclared, `endora generate` warns, and such a merge is refused while the module
+  is on. In the platform repository the coverage check refuses the tree.
 - **Promotion keeps the id** — a module later moved from the overlay into a
   package keeps its module id, so the migrations a database has already recorded
   still match.

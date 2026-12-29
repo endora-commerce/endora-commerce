@@ -65,6 +65,13 @@ vi.mock('../../lib/api/orders', () => ({
   previewOrderTotal: async () => null,
 }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
+// Issue #3642 — the checkout draft has its own suite (`test/checkout/checkout-draft.test.tsx`);
+// here it is held still so the requests these cases count are the ones they are about.
+vi.mock('../../lib/api/checkout-draft', () => ({
+  readCheckoutDraft: async () => null,
+  writeCheckoutDraft: async () => undefined,
+  clearCheckoutDraft: async () => undefined,
+}));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
 vi.mock('../../lib/api/account', () => ({
   getMe: async () => {

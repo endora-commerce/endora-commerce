@@ -123,10 +123,10 @@ describe('InlineEdit — one fact edited where it is shown', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit City' }));
     const field = screen.getByRole('textbox', { name: 'City' });
     await userEvent.type(field, 'x{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent('That city is not served.');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('That city is not served.'));
     expect(field).toHaveValue('Warsawx');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(EN.core!['common.inlineEdit.error']!);
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(EN.core!['common.inlineEdit.error']!));
   });
 
   it('holds the control and marks Save busy while the request is in flight', async () => {
@@ -224,6 +224,28 @@ describe('InlineEditTitle — the page title edited where it is read', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Order the rackingOpen');
     expect(screen.getByRole('button', { name: 'Edit Title' }).closest('h1')).toBeNull();
     expect(screen.getByText('TSK-7')).toBeInTheDocument();
+  });
+
+  it('draws marks about the record beside the heading, outside it, before the pencil', () => {
+    renderWithI18n(
+      <MemoryRouter>
+        <InlineEditTitle
+          label="Title"
+          value="Order the racking"
+          canEdit
+          beside={<span>Open</span>}
+          marks={<span>Stalled</span>}
+          save={vi.fn()}
+        />
+      </MemoryRouter>,
+      EN,
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading).toHaveTextContent('Order the rackingOpen');
+    const mark = screen.getByText('Stalled');
+    expect(heading).not.toContainElement(mark);
+    const pencil = screen.getByRole('button', { name: 'Edit Title' });
+    expect(mark.compareDocumentPosition(pencil) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('editing keeps an h1 for assistive technology and saves the trimmed title on Enter', async () => {

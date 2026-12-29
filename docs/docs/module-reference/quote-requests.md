@@ -53,7 +53,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `document_templates` | no | contributes-to `documentTypeRegistry` |
 | `product_visibility_rules` | no | degrades-without `adminProductVisibilityPort` — quote lines are not checked against a visibility category, and the line catalogue and accessory suggestions are not narrowed |
 | `pwa` | no | degrades-without `customerPushPort` — Buyers get no push notification about their quote requests on their devices; each delivery record closes as skipped (module off). |
-| `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its payer candidates are the root of the branch tree and the branch itself. |
+| `related_payers` | no | degrades-without `relatedPayerLinkReadPort` — A quote request has no linked payer: its only payer candidate is the branch itself. An order placed from a quote naming another payer is stopped. |
 | `webhooks` | no | contributes-to `webhookEventRegistry` |
 
 ## Permissions
@@ -68,7 +68,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Action | Opens | Permission |
 | --- | --- | --- |
-| `open-rfq-inbox` | `/quote-requests` | `rfqs:handle` |
+| `open-rfq-inbox` | `/quote-requests` | one of `rfqs:read`, `rfqs:handle` |
 
 ## Settings
 

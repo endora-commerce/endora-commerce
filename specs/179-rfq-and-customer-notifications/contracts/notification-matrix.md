@@ -24,6 +24,7 @@ and the recording step reads it. A unit test compares that file with this table.
 | `revised` | operator saves a revision (offer awaiting the buyer) | `modified` (admin) | C | C | C | — | — |
 | `approved` | operator approves → *Approved* | `approved` (`approvedBy: 'admin'`) | C | C | C | — | — |
 | `canceled` | operator cancels → *Canceled* | `canceled` (`canceledBy: 'admin'`) | C | C | C | — | — |
+| `variant_completed` | operator sets the last missing variant of a quote the customer waits for (issue #3558) | `variant-completed` | C | C | C | — | — |
 | *(completed)* | order placed from the quote | `completed` | — | — | — | — | — |
 
 Amended by `specs/192-quote-request-draft-share/contracts/notification-matrix-amendment.md` (R-A1, R-A2).
@@ -74,6 +75,7 @@ no link), `customer.name` (the recipient), `organization.name`, `channel.name`.
 | `quote_request_customer_revised` | `revised` | `quote.validUntil`, `quote.revisionNumber` |
 | `quote_request_customer_approved` | `approved` | `quote.validUntil` |
 | `quote_request_customer_canceled` | `canceled` | `reason` |
+| `quote_request_customer_variant_completed` | `variant_completed` | `quote.validUntil` |
 | `quote_request_operator_submitted` | `submitted` | `actor.name`, `quote.lineCount`, `quote.adminUrl` |
 | `quote_request_operator_resubmitted` | `resubmitted` | `actor.name`, `quote.lineCount`, `quote.previousNumber`, `quote.adminUrl` |
 

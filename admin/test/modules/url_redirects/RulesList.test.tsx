@@ -112,6 +112,8 @@ const ROWS: UrlRedirectRule[] = [
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown }>,
   rows: [] as unknown[],
+  /** What `POST /rules/bulk/validate` answers; `null` makes it fail. */
+  removalWarnings: [] as null | unknown[],
   refuseBulk: null as null | { status: number; code: string; details?: Record<string, unknown> },
   holdBulk: null as null | Promise<void>,
   channelsFail: false,
@@ -147,6 +149,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       },
       post: async (url: string, body?: unknown) => {
         state.calls.push({ method: 'POST', url, body });
+        if (url.endsWith('/rules/bulk/validate')) {
+          if (state.removalWarnings === null) throw new actual.ApiError(500, { error: { code: 'INTERNAL', message: 'Down.' } } as never);
+          return { data: { warnings: state.removalWarnings } };
+        }
         if (url.endsWith('/rules/bulk') && state.holdBulk) await state.holdBulk;
         if (url.endsWith('/rules/bulk') && state.refuseBulk) {
           const r = state.refuseBulk;
@@ -197,6 +203,7 @@ async function openMoreFilters(): Promise<void> {
 describe('RulesList (T064)', () => {
   beforeEach(() => {
     setMobileViewport(false);
+    state.removalWarnings = [];
     state.calls.length = 0;
     state.rows = ROWS;
     state.refuseBulk = null;
@@ -254,6 +261,15 @@ describe('RulesList (T064)', () => {
     await screen.findByText('/self');
     expect(rowOf('/old-drill.html').textContent).toContain(`${k('loop.with')} /drills, /tools (German)`);
     expect(within(rowOf('/self')).getByText(k('loop.self'))).toBeInTheDocument();
+  });
+
+  it('says what to do with a rule that can never redirect (#3689)', async () => {
+    state.rows = [rule({ health: 'source_protected', tier: 'none' }), rule({ id: RULE_2, sourceDisplay: '/fine' })];
+    render();
+    await screen.findByText('/fine');
+    expect(within(rowOf('/old-drill.html')).getByText(k('health.source_protected'))).toBeInTheDocument();
+    expect(within(rowOf('/old-drill.html')).getByText(k('health.source_protected.hint'))).toBeInTheDocument();
+    expect(within(rowOf('/fine')).queryByText(k('health.source_protected.hint'))).toBeNull();
   });
 
   it('shows an entity target by its address, the one the operator may not see included, never by its id', async () => {
@@ -436,6 +452,63 @@ describe('RulesList (T064)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(3));
     expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))[2]?.body).toEqual({ ids: [RULE_1], action: 'delete' });
+  });
+
+  describe('what a removal would leave behind (T140)', () => {
+    const left = (source: string) => ({ code: 'KEEP_REMAINDER_CHAIN_LEFT', details: { ruleId: RULE_2, chain: [RULE_2, RULE_3], source } });
+    const bulkCalls = () => state.calls.filter((c) => c.url.endsWith('/rules/bulk'));
+    const press = async (action: 'disable' | 'delete') => {
+      render();
+      await screen.findByText('/old-drill.html');
+      fireEvent.click(within(rowOf('/old-drill.html')).getByRole('checkbox'));
+      fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k(`bulk.${action}`) }));
+    };
+
+    it('says it in the question of a delete, which can still be confirmed', async () => {
+      state.removalWarnings = [left('/a')];
+      await press('delete');
+      const dialog = await screen.findByRole('dialog');
+      expect(state.calls.find((c) => c.url.endsWith('/rules/bulk/validate'))?.body).toEqual({ ids: [RULE_1], action: 'delete' });
+      expect(within(dialog).getByText(k('bulkDelete.confirm'))).toBeInTheDocument();
+      expect(within(dialog).getByText(k('warnings.KEEP_REMAINDER_CHAIN_LEFT'))).toBeInTheDocument();
+      expect(within(dialog).queryByText(k('removal.more'))).toBeNull();
+      fireEvent.click(within(dialog).getByRole('button', { name: k('bulk.delete') }));
+      await waitFor(() => expect(bulkCalls()).toHaveLength(1));
+    });
+
+    it('spells out three and counts the rest', async () => {
+      state.removalWarnings = ['/a', '/b', '/c', '/d', '/e'].map(left);
+      await press('delete');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getAllByText(k('warnings.KEEP_REMAINDER_CHAIN_LEFT'))).toHaveLength(3);
+      expect(within(dialog).getByText(k('removal.more'))).toBeInTheDocument();
+    });
+
+    it('asks before switching off only when something is left, and does nothing on Cancel', async () => {
+      state.removalWarnings = [left('/a')];
+      await press('disable');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(k('bulk.disableConfirm'))).toBeInTheDocument();
+      expect(within(dialog).getByText(k('warnings.KEEP_REMAINDER_CHAIN_LEFT'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: /common\.action\.cancel/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(bulkCalls()).toHaveLength(0);
+      const button = within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') });
+      fireEvent.click(button);
+      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: k('bulk.disable') }));
+      await waitFor(() => expect(bulkCalls().map((c) => c.body)).toEqual([{ ids: [RULE_1], action: 'disable' }]));
+    });
+
+    it('a check that fails blocks neither: the delete says it was not checked, the switch-off runs', async () => {
+      state.removalWarnings = null;
+      await press('delete');
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText(k('removal.notChecked'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: /common\.action\.cancel/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.disable') }));
+      await waitFor(() => expect(bulkCalls().map((c) => c.body)).toEqual([{ ids: [RULE_1], action: 'disable' }]));
+    });
   });
 
   it('says why a bulk action was refused', async () => {

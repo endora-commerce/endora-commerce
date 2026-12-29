@@ -100,12 +100,18 @@ product's status:
   reported in `skipped[]` with one of:
   - `product_archived`
   - `product_not_found`
-  - `variant_unavailable`
+  - `variant_unavailable` — the variant was deleted.
+  - `variant_required` — the row was saved without a variant of a product sold in
+    variants: the buyer chooses one on the product page. A new row without one is
+    refused with `422 PRODUCT_VARIANT_REQUIRED`.
   - `below_minimum` (cart only) — the product's total in the cart after the
     conversion would stay below a minimum order quantity; the skip carries the
     `minimum` the line missed.
   - `composite_product` (cart only) — a bundle or a grouped product, which is
     added from its product page.
+
+Each entry also has an optional `message`: the reason as a sentence in the
+language of the response.
 
 A product the buyer may no longer see, or that the channel does not publish,
 is skipped as `product_not_found` — exactly like a deleted product, with no

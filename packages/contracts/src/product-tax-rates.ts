@@ -46,6 +46,8 @@ export async function taxRatesByProductType<T extends string>(
  */
 export type ProductTaxRateResolver = (input: {
   organizationId: string | null;
+  /** The country of the address the purchase is billed to, where it is known; absent, the Organization's registered one (issue #3309). */
+  country?: string;
   productTypes: readonly ProductType[];
 }) => Promise<Map<ProductType, number>>;
 
@@ -72,7 +74,7 @@ export type ProductTaxRateResolver = (input: {
  */
 export function createProductTaxRateResolver(ports: ProductTaxRatePorts): ProductTaxRateResolver {
   const buyerRates = createBuyerTaxRateReader(ports);
-  return ({ organizationId, productTypes }) => buyerRates(organizationId)(productTypes);
+  return ({ organizationId, country, productTypes }) => buyerRates(organizationId, country)(productTypes);
 }
 
 export interface ProductTaxRatePorts {
@@ -83,6 +85,7 @@ export interface ProductTaxRatePorts {
 /** Names the buyer once and answers the rates of any number of product lists for them. */
 export type BuyerTaxRateReader = (
   organizationId: string | null,
+  country?: string,
 ) => (productTypes: readonly ProductType[]) => Promise<Map<ProductType, number>>;
 
 /**
@@ -94,7 +97,7 @@ export type BuyerTaxRateReader = (
  */
 export function createBuyerTaxRateReader(ports: ProductTaxRatePorts): BuyerTaxRateReader {
   const readRate = createProductTypeRateReader(ports.taxes);
-  return (organizationId) => {
+  return (organizationId, country) => {
     let profile: ReturnType<OrganizationTaxProfilePort['taxProfileOf']> | undefined;
     const rates = new Map<string, Promise<number>>();
     const rateOf: typeof readRate = (input) => {
@@ -107,7 +110,7 @@ export function createBuyerTaxRateReader(ports: ProductTaxRatePorts): BuyerTaxRa
       if (organizationId) profile ??= ports.taxProfiles.taxProfileOf(organizationId);
       const buyer = await profile;
       return taxRatesByProductType(
-        { vatStatus: buyer?.vatStatus ?? 'vat_payer', country: buyer?.country ?? null },
+        { vatStatus: buyer?.vatStatus ?? 'vat_payer', country: country ?? buyer?.country ?? null },
         productTypes,
         rateOf,
       );

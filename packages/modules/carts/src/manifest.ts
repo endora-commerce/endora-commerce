@@ -180,9 +180,9 @@ export const manifest = defineModuleManifest({
    * `routes.ts` puts `result.reason` in `details.code`, which the envelope reads
    * as the tail of `errors.CART_COUPON_REJECTED.<token>`. That value's type is
    * `CouponApplyDropped.reason` = `CouponDropReason` = `couponDropReasonSchema` in
-   * `packages/contracts/src/carts.ts`, and the seven members below are that
-   * enum's, in its order. The bundle happens to hold a sentence for each of the
-   * seven today, so reading the bundle instead would give the same answer — but
+   * `packages/contracts/src/carts.ts`, and the members below are that
+   * enum's, in its order. The bundle happens to hold a sentence for each of
+   * them today, so reading the bundle instead would give the same answer — but
    * only by coincidence: the bundle is a lower bound, and a reason added to the
    * enum before its sentence is written would be missing from it. The enum is the
    * authority because it is what the raise site can actually produce.
@@ -198,6 +198,7 @@ export const manifest = defineModuleManifest({
         'wrong_customer_group',
         'wrong_organization',
         'coupon_format_invalid',
+        'usage_limit_reached',
       ],
     },
     { code: 'CART_EMPTY' },
@@ -260,6 +261,11 @@ export const manifest = defineModuleManifest({
   permissions: [
     { code: 'carts:read', label: 'View customer carts' },
     { code: 'carts:reject', label: 'Reject a cart pending organization approval' },
+    {
+      code: 'carts:approval_limit:write',
+      label: "Set the amount up to which an organization's carts need no approval",
+      requires: ['customers:read'],
+    },
   ],
   /**
    * What a member's organization role may do with carts
@@ -365,6 +371,19 @@ export const manifest = defineModuleManifest({
       keywordsKey: 'actions.openCarts.keywords',
       weight: 200,
     },
+    // `specs/225-cart-approval-limit/` — set on an organization's Commerce tab, reached from the list.
+    {
+      id: 'set-cart-approval-limit',
+      labelKey: 'actions.setApprovalLimit.label',
+      descriptionKey: 'actions.setApprovalLimit.description',
+      icon: 'ShieldCheck',
+      targetRoute: '/organizations',
+      requiredPermission: 'carts:approval_limit:write',
+      entryApiRoute: '/api/v1/admin/organizations/:id/cart-approval-limit',
+      keywords: ['cart', 'approval', 'limit', 'organization'],
+      keywordsKey: 'actions.setApprovalLimit.keywords',
+      weight: 210,
+    },
   ],
   /**
    * `specs/192-organization-merge/` T043 — an Organization merge re-points the
@@ -385,6 +404,12 @@ export const manifest = defineModuleManifest({
           { entity: 'Cart', property: 'organizationId', disposition: 're_point' },
           { entity: 'Cart', property: 'buyingForOrganizationId', disposition: 're_point' },
         ],
+      },
+      {
+        // `specs/225-cart-approval-limit/` — the survivor's limit counts; without one it has none.
+        host: 'organization',
+        key: 'kept-on-loser',
+        references: [{ entity: 'CartApprovalLimit', property: 'organizationId', disposition: 'survivor_wins' }],
       },
     ],
   },

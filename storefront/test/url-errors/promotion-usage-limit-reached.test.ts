@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { StorefrontApiError } from '../../lib/api/client';
 import { CHECKOUT_ERRORS } from '../../lib/commerce-errors';
 import { tForLocale } from '../../lib/i18n/messages';
+import { errorFiguresQuery, urlErrorText } from '../../lib/url-error-figures';
 
 /**
  * Issue #628 (#86) — a promotion whose usage limit is reached between the cart
@@ -44,5 +45,12 @@ describe('PROMOTION_USAGE_LIMIT_REACHED on the checkout failure page', () => {
     const key = CHECKOUT_ERRORS.errorKey('PROMOTION_USAGE_LIMIT_REACHED');
     expect(key).toBe('commerce.error.PROMOTION_USAGE_LIMIT_REACHED');
     expect(tForLocale(locale)(key as never)).toBe(sentence);
+  });
+
+  it('names what the order costs now', () => {
+    const query = errorFiguresQuery(refusal({ promotionId: 'x', total: '39.98', currency: 'PLN' }));
+    expect(query).toBe('&total=39.98&currency=PLN');
+    const text = urlErrorText(CHECKOUT_ERRORS, 'PROMOTION_USAGE_LIMIT_REACHED', { total: '39.98', currency: 'PLN' }, 'en-US');
+    expect(text).toMatch(/^A promotion in your cart has reached its usage limit, .* The order now costs PLN\s39\.98\. You can place it again at this price\.$/u);
   });
 });

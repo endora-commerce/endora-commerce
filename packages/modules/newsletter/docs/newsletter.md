@@ -25,9 +25,9 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   (unsubscribe / bounce / complaint), keyed by email, survives deletion and
   overrides all targeting.
 - **Opt-in** — per Sales Channel via Settings `newsletter.opt_in_mode`
-  (`single` | `double`). Double opt-in issues a signed, TTL-bounded confirmation
-  link; unconfirmed `pending` subscribers expire after
-  `newsletter.confirm_ttl_hours`.
+  (`single` | `double`). Double opt-in issues a signed confirmation link that
+  expires after `newsletter.confirm_ttl_hours`; the subscriber remains pending
+  when the link expires.
 - **Tags & custom fields** — operator-defined; tags drive campaign targeting and
   automation triggers, custom fields enrich subscribers (set via API, Admin UI,
   or signup) and feed automation criteria. A custom-field value is stored only
@@ -189,7 +189,8 @@ it never collides with an external ESP (MailerLite, GetResponse, …).
   `400 VALIDATION_FAILED`.
 - **Email blocks** — reusable email-safe fragments edited with the same Puck
   editor. The block **Insert block** puts one into a campaign or an automation
-  step by its code; an inactive one is left out. The module comes with
+  step: it lists the active ones, which are those an email embeds when it is sent,
+  and is not offered when there are none. The module comes with
   `newsletter_default_header` and `newsletter_default_footer`.
 - **Unsubscribe link** — an email whose content holds no unsubscribe link gets a
   line with one at its end, in Polish when the campaign or automation is in
@@ -363,6 +364,13 @@ limit. An e-mail the server refuses for good (an SMTP status of 5xx) is not trie
 again. It sends nothing for a signup that was confirmed, ended or replaced in the
 meantime. A buyer who still does not get the e-mail signs up again. Without Redis
 the e-mail is tried once, by the API.
+
+The daily maintenance pass removes confirmation-send timestamps aged 24 hours
+or more. The exact link expiry is recorded when the confirmation is queued, even
+if its e-mail is never delivered. Maintenance clears a signup proposal only
+after that expiry. A pending subscriber stays pending and keeps the same signup
+ID, marked expired so an old link cannot activate it; a new signup gets a new
+ID. Proposals without a stored expiry are left untouched.
 
 An address an operator adds through `POST /api/v1/admin/newsletter/subscribers`
 needs no second confirmation when it was confirmed once.

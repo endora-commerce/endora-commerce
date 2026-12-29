@@ -4,6 +4,7 @@ import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { formatCount } from '../lib/orderMinimum';
 import { LocalizedLink } from '../lib/i18n/localized-link';
+import { ListingFilterForm } from './ListingFilterForm';
 
 export interface FilterPanelProps {
   /** `null`: the backend could not count them in time. The panel says so and keeps the selection. */
@@ -91,7 +92,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
         ) : null}
       </div>
 
-      <form action={props.formAction ?? ''} method="GET">
+      <ListingFilterForm action={props.formAction ?? ''}>
         {Object.entries(props.baseQuery)
           // A filter change leads to page 1 (`specs/221-numbered-pagination/`
           // FR-032), so `page` is not replayed.
@@ -220,7 +221,7 @@ export function FilterPanel(props: FilterPanelProps): ReactNode {
             {t('common.searchAction')}
           </button>
         )}
-      </form>
+      </ListingFilterForm>
     </aside>
   );
 }

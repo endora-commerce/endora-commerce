@@ -42,7 +42,8 @@ function listCmsPages(query: {
 
 export interface CmsPagePickerProps {
   value: string | null;
-  onChange: (pageId: string | null) => void;
+  /** `page` is the row chosen, for a host that shows it at once; absent when cleared. */
+  onChange: (pageId: string | null, page?: CmsPageSummary) => void;
   salesChannelId?: string;
   placeholder?: string;
   emptyMessage?: string;
@@ -153,7 +154,7 @@ export function CmsPagePicker(props: CmsPagePickerProps): ReactNode {
     <Combobox<string>
       options={options}
       value={props.value}
-      onChange={props.onChange}
+      onChange={(pageId) => props.onChange(pageId, pageId === null ? undefined : cache.get(pageId))}
       onSearchChange={handleSearchChange}
       manualFilter
       loading={searching}

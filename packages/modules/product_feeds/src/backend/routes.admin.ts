@@ -6,6 +6,7 @@ import {
   ERROR_CODES,
   createProductFeedRequestSchema,
   csvCell,
+  csvDownload,
   duplicateProductFeedRequestSchema,
   feedRunIssueReasonSchema,
   feedScheduleSchema,
@@ -707,7 +708,7 @@ export async function* streamIssueCsv(
   runId: string,
   narrow: ((page: FeedRunIssue[]) => Promise<FeedRunIssue[]>) | null,
 ): AsyncGenerator<string> {
-  yield 'severity,reason,sku,productId,variantId,outputName,detail\n';
+  yield csvDownload('severity,reason,sku,productId,variantId,outputName,detail\n');
   let cursor: string | null = null;
   for (;;) {
     const page: FeedRunIssue[] = await em.find(

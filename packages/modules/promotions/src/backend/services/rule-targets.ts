@@ -6,9 +6,10 @@ import type {
   PaymentMethodReadPort,
 } from '@endora-commerce/contracts';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { orgConstraintFor, orgScopeTest, reachesNoOrganization, type OrgConstraint } from '@endora-commerce/platform/tenancy';
 import type { PromotionRuleTargetPorts } from '../routes.js';
 
-/** How many Organizations the picker lists, in name order; deleted and merged ones take no place. */
+/** How many Organizations the picker lists, in name order; deleted, merged and unreachable ones take no place. */
 const ORGANIZATION_LIMIT = 200;
 
 export interface RuleTargetSources {
@@ -20,6 +21,27 @@ export interface RuleTargetSources {
   readonly paymentMethods: () => Pick<PaymentMethodReadPort, 'listActive'> | null;
   /** `null` while `delivery_methods` is off or not installed: its picker is empty then. */
   readonly deliveryMethods: () => Pick<DeliveryMethodReadPort, 'listActive'> | null;
+}
+
+/**
+ * The first `limit` Organizations of `search` that the caller reaches, in name
+ * order. `Organization` is the tenant itself, so its port answers whoever asks
+ * and the reach is applied here. A caller with a narrower reach has the page
+ * widened until it holds `limit` of theirs or the matches run out.
+ */
+export async function organizationsInReach<T extends { readonly id: string }>(
+  search: (limit: number) => Promise<readonly T[]>,
+  limit: number,
+  constraint: OrgConstraint = orgConstraintFor(),
+): Promise<readonly T[]> {
+  if (constraint.kind === 'all') return search(limit);
+  if (reachesNoOrganization(constraint)) return [];
+  const reaches = await orgScopeTest(constraint);
+  for (let page = limit * 2; ; page *= 2) {
+    const rows = await search(page);
+    const reached = rows.filter((row) => reaches(row.id));
+    if (reached.length >= limit || rows.length < page) return reached.slice(0, limit);
+  }
 }
 
 /** One label of a name written per language: the first one it has. */
@@ -40,11 +62,12 @@ export function createRuleTargets(sources: RuleTargetSources): Required<Promotio
     customerGroups: async () =>
       (await sources.customerGroups.listAll()).map(({ id, code, name }) => ({ id, code, name })),
     organizations: async () =>
-      (await sources.organizations.searchByName('', ORGANIZATION_LIMIT, { liveOnly: true })).map(({ id, name, taxId }) => ({
-        id,
-        name,
-        taxId: taxId ?? null,
-      })),
+      (
+        await organizationsInReach(
+          (limit) => sources.organizations.searchByName('', limit, { liveOnly: true }),
+          ORGANIZATION_LIMIT,
+        )
+      ).map(({ id, name, taxId }) => ({ id, name, taxId: taxId ?? null })),
     categories: async () =>
       (await sources.categories.listAll({ liveOnly: true })).map((category) => ({
         id: category.id,

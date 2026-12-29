@@ -3,6 +3,7 @@ import type { EntityManager, FilterQuery } from '@mikro-orm/postgresql';
 import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import {
   makeCartApprovalDecisionCommand,
   makeCartApprovalSubmitCommand,
@@ -14,12 +15,16 @@ import {
   cartIsInApproval,
   lockedOpenCart,
   makeCartContentsReArmCommand,
+  type CartApprovalLimitCheck,
   type CartContentsWrite,
+  type CartSystemChange,
 } from '../commands/cart-line.commands.js';
+import { makeCartCouponDropCommand } from '../commands/cart-coupon-drop.command.js';
 import { lockCart } from '../commands/cart-row-lock.js';
 import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
 import type {
+  CartApprovalLimit,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CustomerAccountOrganizationChangedEvent,
@@ -29,10 +34,13 @@ import type {
 } from '@endora-commerce/contracts';
 import type { CartAuditService } from './cart-audit-service.js';
 import { assertCartMeetsMinimums, toCartMinimumItem } from './cart-minimums.js';
+import { assertCartNamesVariants } from './cart-line-variants.js';
 import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords, withBasketOrderRules } from './cart-availability.js';
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
-import { approvalSubmissionRequired } from './cart-approval-policy.js';
+import { basketAwaitsApproval } from './cart-approval-policy.js';
+import type { AutomaticCartApproval, CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -47,7 +55,13 @@ import { approvalSubmissionRequired } from './cart-approval-policy.js';
  *   pending       → rejected_by_org_admin (a holder of `carts.approve`
  *                                          rejects; main status also flips
  *                                          to `rejected`)
- *   approved      → pending (buyer mutates cart post-approval; re-arm)
+ *   approved      → not_required (buyer changes the cart post-approval;
+ *                                 must submit again, issue #3633)
+ *   approved      → pending (the system takes off a coupon that no longer
+ *                            counts or brings a price up to date; the approvers
+ *                            are asked again at once) — or `not_required`, with
+ *                            nobody asked, when the Organization's approval limit
+ *                            covers the cart as it is now
  *   pending       → not_required (buyer mutates cart while it awaits
  *                                 approval; must submit again, issue #649)
  *   pending       → not_required (the owner's role gains
@@ -129,7 +143,7 @@ export class CartApprovalService {
      * Feature 155 (owner ruling 2026-10-18) — the basket's products and units, so a
      * basket below a minimum is refused before it is sent for approval.
      */
-    private readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listPackagingUnitsByProductIds'>,
+    private readonly catalogProducts: Pick<CatalogProductReadPort, 'findByIds' | 'listPackagingUnitsByProductIds' | 'listVariantsByProductIds'>,
     /**
      * Feature 155 (FR-039) — `orders`' checkout-preview confirmation of the
      * basket's quote source, so a quote-seeded line is exempt at submit only
@@ -147,9 +161,13 @@ export class CartApprovalService {
     >,
     /** Runs the submission and the two decisions as Commands (issue #2474). */
     private readonly commandBus: Pick<CommandBus, 'run'>,
-    /** Told of a cart the cascade could not withdraw ({@link releasePendingApprovals}). */
+    /** Told of a cart the cascade could not withdraw, and of one the approval limit could not value. */
     private readonly log: (message: string, context: Record<string, unknown>) => void,
     private readonly emailDispatch?: CartEmailDispatch,
+    /** Whether a cart's coupon still counts when it is decided on ({@link approve}). */
+    private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
+    /** The Organization's approval limit (`specs/225-cart-approval-limit/`); absent, there is none. */
+    private readonly approvalLimit?: Pick<CartApprovalLimitService, 'approvalWithin' | 'view'>,
   ) {}
 
   /**
@@ -168,13 +186,61 @@ export class CartApprovalService {
   }
 
   /**
-   * Whether `buyer`'s basket must be sent for approval before it is ordered
-   * (issue #619): their role lacks `carts.order_without_approval` — the
-   * condition {@link submitForApproval} refuses on, read as a yes/no for the
-   * cart's primary call to action.
+   * Whether `buyer`'s basket `cartId`, which is in no approval, must be sent for
+   * approval before it is ordered (issue #619): their role lacks
+   * `carts.order_without_approval` and the Organization's limit does not cover the
+   * basket — the condition {@link submitForApproval} refuses on, read for the
+   * cart's primary call to action. `limit` is the limit of a buyer whose role needs
+   * approval, for the cart page to name; `null` for anybody else.
    */
-  async submissionRequired(buyer: ApproveActor): Promise<boolean> {
-    return approvalSubmissionRequired({ permissions: this.permissions }, buyer);
+  async submissionRequired(
+    cartId: string,
+    buyer: ApproveActor,
+  ): Promise<{ required: boolean; limit: CartApprovalLimit | null }> {
+    let limit: CartApprovalLimit | null = null;
+    const required = await basketAwaitsApproval(
+      { permissions: this.permissions },
+      {
+        cart: { customerAccountId: buyer.customerAccountId, approvalStatus: 'not_required' },
+        organizationId: buyer.organizationId,
+        organizationRoleId: buyer.organizationRoleId ?? null,
+        approvedContentsCurrent: false,
+        withinLimit: async () => {
+          const limits = this.approvalLimit;
+          if (!limits) return false;
+          ({ limit } = await limits.view(buyer.organizationId));
+          if (!limit) return false;
+          const em = this.emFactory();
+          const cart = await em.findOne(Cart, { id: cartId });
+          return cart !== null && (await this.#withinLimit(limits, em, cart)) !== null;
+        },
+      },
+    );
+    return { required, limit };
+  }
+
+  /** The limit check a system change hands its Command, where there is a limit service. */
+  get #approvalWithin(): { approvalWithin?: CartApprovalLimitCheck } {
+    const limits = this.approvalLimit;
+    return limits ? { approvalWithin: (em, cart) => this.#withinLimit(limits, em, cart) } : {};
+  }
+
+  /**
+   * A cart that cannot be valued (its VAT or promotions do not answer) is not within
+   * the limit: it is read, and asks for approval. Placement does not come here; it fails.
+   */
+  async #withinLimit(
+    limits: Pick<CartApprovalLimitService, 'approvalWithin'>,
+    em: EntityManager,
+    cart: Cart,
+  ): Promise<AutomaticCartApproval | null> {
+    try {
+      return await limits.approvalWithin(em, cart);
+    } catch (err) {
+      rethrowIfModuleDisabled(err);
+      this.log('cart not valued for the approval limit; it needs approval', { err, cartId: cart.id });
+      return null;
+    }
   }
 
   /**
@@ -184,7 +250,8 @@ export class CartApprovalService {
    *   - the buyer's role holds `carts.order_without_approval`, so approval is
    *     not required (`CART_APPROVAL_NOT_REQUIRED` — an administrator
    *     included, who was refused `CART_APPROVAL_SELF_SUBMIT` before
-   *     `specs/170-organization-roles/`)
+   *     `specs/170-organization-roles/`) — or the Organization's approval limit
+   *     covers the cart
    *   - a line is below a minimum or its product is gone (feature 155, owner
    *     ruling 2026-10-18, FR-039) — the refusal placement would give, with the
    *     quote-line exemption honoured only once `orders` confirms the quote
@@ -256,14 +323,20 @@ export class CartApprovalService {
       );
     }
 
-    if (!(await this.submissionRequired(actor))) {
+    if (!(await this.submissionRequired(cart.id, actor)).required) {
       throw new HttpError(
         422,
         ERROR_CODES.CART_APPROVAL_NOT_REQUIRED,
-        'Your role lets you place orders without approval; this cart is not sent for approval.',
+        'This cart can be ordered without approval; it is not sent for approval.',
       );
     }
 
+    // Issue #3558 — a line without its variant cannot be ordered, so it cannot be sent for approval.
+    await assertCartNamesVariants(
+      this.catalogProducts,
+      items,
+      await this.catalogProducts.findByIds([...new Set(items.map((item) => item.productId))]),
+    );
     await assertCartMeetsMinimums(this.catalogProducts, {
       cart: { sourceQuoteRequestId: cart.sourceQuoteRequestId ?? null },
       items: items.map(toCartMinimumItem),
@@ -321,14 +394,17 @@ export class CartApprovalService {
    *
    * The approval covers the basket as the approver finds it: its lines and its
    * payer are fingerprinted beside the `approved` state, and placement orders
-   * the basket as approved only while it still answers that fingerprint.
+   * the basket as approved only while it still answers that fingerprint. A
+   * coupon that no longer counts comes off with the decision, so that dropping
+   * it later does not bring the same cart back to the approver.
    */
   async approve(cartId: string, actor: ApproveActor): Promise<Cart> {
+    const droppedCoupon = await this.#droppedCouponOf(cartId, actor);
     const cart = await this.commandBus.run(
       makeCartApprovalDecisionCommand({
         cartId,
         approver: actor,
-        decision: { kind: 'approve' },
+        decision: { kind: 'approve', ...(droppedCoupon ? { droppedCoupon } : {}) },
         load: (em) => this.#organizationCart(em, cartId, actor),
       }),
     );
@@ -336,6 +412,66 @@ export class CartApprovalService {
       this.emailDispatch!.onApproved({ cart, approver: actor }),
     );
     return cart;
+  }
+
+  /**
+   * Takes a coupon that no longer counts off an account's cart and sends a cart
+   * in approval back one step ({@link makeCartCouponDropCommand}). The approvers
+   * are asked again as on a submission: a cart that is `pending` now was
+   * `approved` before. Answers the cart as written, `null` when there was
+   * nothing to take off.
+   */
+  async dropCoupon(
+    input: Omit<Parameters<typeof makeCartCouponDropCommand>[0], 'approvalWithin'>,
+  ): Promise<Cart | null> {
+    const cart = await this.commandBus.run(makeCartCouponDropCommand({ ...input, ...this.#approvalWithin }));
+    if (cart) await this.#askAgain(cart, input.customerAccountId);
+    return cart;
+  }
+
+  /**
+   * {@link writeContents} for a change the system makes: an `approved` cart goes
+   * back to its approvers (`pending`), who are asked again as on a submission. A
+   * `write` that answers `false` changed nothing, so nobody is asked.
+   */
+  async writeSystemChange(
+    em: EntityManager,
+    cart: Cart,
+    customerAccountId: string | null | undefined,
+    system: CartSystemChange,
+    write: CartContentsWrite,
+  ): Promise<Cart> {
+    let changed = false;
+    const written = await this.#write(
+      em,
+      cart,
+      customerAccountId,
+      async (target, row) => {
+        const answer = await write(target, row);
+        changed = answer !== false;
+        return answer;
+      },
+      system,
+    );
+    if (changed && customerAccountId) await this.#askAgain(written, customerAccountId);
+    return written;
+  }
+
+  /** The approval request for a cart the system changed: one that is `pending` now was `approved` before. */
+  async #askAgain(cart: Cart, customerAccountId: string): Promise<void> {
+    if (cart.approvalStatus !== 'pending' || !cart.organizationId) return;
+    const submitter = { customerAccountId, organizationId: cart.organizationId };
+    await this.dispatch(() => this.emailDispatch!.onSubmittedForApproval({ cart, submitter }));
+  }
+
+  async #droppedCouponOf(cartId: string, actor: ApproveActor): Promise<DroppedCoupon | null> {
+    if (!this.couponCheck || !isUuidShape(cartId)) return null;
+    const em = this.emFactory();
+    const cart = await readOrganizationCarts(actor.organizationId, () =>
+      em.findOne(Cart, { id: cartId, organizationId: actor.organizationId, approvalStatus: 'pending' }),
+    );
+    if (!cart?.appliedPromotionCode) return null;
+    return this.couponCheck.dropped(cart, await em.find(CartItem, { cartId: cart.id }));
   }
 
   /** A holder of `carts.approve` rejects a pending cart with a reason; checked as {@link approve}. */
@@ -494,12 +630,13 @@ export class CartApprovalService {
   }
 
   /**
-   * Writes a change of what a cart holds that has no Command of its own — a
-   * coupon applied or removed, the payer chosen or reset, the lines replaced by
-   * a reorder or an accepted quote, a stored price brought up to date — and
-   * moves a cart in approval back one step with it:
+   * Writes a buyer's change of what a cart holds that has no Command of its own
+   * — a coupon applied or removed, the payer chosen or reset, the lines replaced by a
+   * reorder or an accepted quote — and takes a cart in approval out of it. What
+   * the system changes goes through {@link writeSystemChange}.
    *
-   *   approved → pending       the change needs approving again (feature 027)
+   *   approved → not_required  issue #3633: the approval no longer covers the
+   *                            cart, and the buyer sends it when it is ready
    *   pending  → not_required  issue #649 (owner ruling 2026-11-03, option b):
    *                            the administrator would otherwise approve
    *                            contents other than those submitted, so the
@@ -532,13 +669,33 @@ export class CartApprovalService {
     customerAccountId: string | null | undefined,
     write: CartContentsWrite,
   ): Promise<Cart> {
+    return this.#write(em, cart, customerAccountId, write);
+  }
+
+  async #write(
+    em: EntityManager,
+    cart: Cart,
+    customerAccountId: string | null | undefined,
+    write: CartContentsWrite,
+    system?: CartSystemChange,
+  ): Promise<Cart> {
     if (!customerAccountId) {
       await write(em, cart);
       await em.flush();
       return cart;
     }
     const written = cartIsInApproval(cart) ? null : await this.#writeOutsideApproval(cart.id, write);
-    return written ?? this.commandBus.run(makeCartContentsReArmCommand({ cartId: cart.id, customerAccountId, write }));
+    return (
+      written ??
+      this.commandBus.run(
+        makeCartContentsReArmCommand({
+          cartId: cart.id,
+          customerAccountId,
+          write,
+          ...(system ? { system, ...this.#approvalWithin } : {}),
+        }),
+      )
+    );
   }
 
   /** {@link writeContents} for a cart in no approval; `null`, with nothing written, when the locked cart is in one. */

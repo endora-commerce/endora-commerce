@@ -315,6 +315,8 @@ describe('returns — a settlement finished without its corrective invoice (#341
     const refund = vi.spyOn(h.container.resolve<{ refund: () => Promise<unknown> }>('paymentRefundPort'), 'refund');
     expect((await settle(rc, without({ refundPaidByHand: true }))).statusCode).toBe(200);
     expect(refund).not.toHaveBeenCalled();
+    // Issue #905 — stated as paid out already, so the case does not ask for it again.
+    expect((await detailOf(rc.id)).refundPayout).toMatchObject({ amount: 100, paidOutAt: expect.any(String) as string });
     expect(await audited(rc.id, 'return.settled')).toMatchObject([{ refundStatedPaidByHand: true }]);
   });
 

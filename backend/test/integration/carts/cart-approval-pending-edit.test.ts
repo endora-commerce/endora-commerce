@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
 import { CUSTOMER_COOKIES } from '../../helpers/test-actors.js';
 import { addOrganizationChannels } from '../../helpers/sales-channel-access.js';
@@ -106,6 +107,12 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
       payload: { name: `Issue 649 coupon ${RUN}`, code: COUPON, kind: 'percentage_off', value: 5 },
     });
     expect(promotion.statusCode, promotion.body).toBe(201);
+    const channel = await em.findOneOrFail(SalesChannel, { code: 'pl_retail' });
+    await h.salesChannels.membershipService.addToChannel(
+      channel.id,
+      'promotion',
+      (promotion.json() as { data: { id: string } }).data.id,
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -278,17 +285,17 @@ describe('an edit to a pending cart returns it to its pre-submission state (issu
     await expectWithdrawn(4);
   });
 
-  it('an approved cart re-armed by an edit is withdrawn by the next edit', async () => {
+  it('an approved cart leaves approval with the first edit, not with the second (issue #3633)', async () => {
     await submit();
     const approve = await call(ADMIN, 'POST', `/api/v1/organization/carts/${cartId}/approve`, {});
     expect(approve.statusCode, approve.body).toBe(200);
 
     await addLine(SEED_PRODUCT_102_ID);
-    expect((await stored()).approval_status).toBe('pending');
-    expect(await pendingIds()).toContain(cartId);
+    expect((await stored()).approval_status).toBe('not_required');
+    expect(await pendingIds()).not.toContain(cartId);
 
     await addLine(SEED_PRODUCT_102_ID);
-    await expectWithdrawn(5);
+    expect((await stored()).approval_status).toBe('not_required');
   });
 
   it('submitted again, the cart is approved', async () => {

@@ -63,7 +63,7 @@ otherwise; every price names its currency either way. A malformed code is refuse
 | `GET /api/v1/admin/catalog/products/:id/content` | admin | The product's content attributes with a per-language summary ([Product content](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | One content attribute's envelope — one Page Builder document per language |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | admin | Replace one content attribute's envelope; `null` clears it |
-| `PUT /api/v1/catalog/products/by-sku/:sku` | API key | Idempotent upsert (PIM sync); an update is audited as `product.update` naming the key (`apiKeyId`) and is never checked for completeness |
+| `PUT /api/v1/catalog/products/by-sku/:sku` | API key | Idempotent upsert (PIM sync); an update is audited as `product.update` naming the key (`apiKeyId`) and is never checked for completeness. See [What a product request may carry](#product-request-fields) |
 
 ### Facet counts {#facet-counts}
 
@@ -161,7 +161,7 @@ answer is the listing's own, plus `pageInfo`:
 {
   "data": [ /* the page's products */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net", "ratingOrdering": true },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -219,7 +219,7 @@ the request asked for before the cap of 200. It reads the cached count with
 
 `GET /api/v1/catalog/products` with a `q` is answered by the search index. PostgreSQL answers it when
 the index cannot be reached, when the Search module is off, with `CATALOG_SEARCH_BACKEND=postgres`,
-and for a request the index cannot answer (`changedSince`, a price range or a price ordering).
+and for a request the index cannot answer (`changedSince`, a price range, a price ordering or the rating order).
 `GET /api/v1/external/catalog/products` always reads PostgreSQL.
 
 In the default ordering and by name, a listing with a `q` runs under the same 5-second statement time
@@ -438,6 +438,15 @@ buyer pays is chosen.
   price can have different places. After an upgrade from a release before this one, the order stays by
   net prices until the price worker has rebuilt the stored prices, which it does by itself. The
   storefront sends `displayed`.
+- **Sorting by rating** — `?sort=-rating` lists the best rated products first; there is no
+  ascending order. The scores come from the module that owns ratings, *Product reviews*
+  in the platform. Rated products come first, those with the same score in the order of their id, and
+  the products without a rating follow them, newest first. `capabilities.ratingOrdering` says whether
+  the listing offers the order. Where it does not (the module is off, or the channel shows no ratings
+  on product lists) the request is answered in the default order, not refused, so a kept address goes
+  on working. The order is always answered from PostgreSQL, also beside a text query, and is worked
+  out at each request: its cost grows with the number of rated products. A review published while a
+  shopper pages through can move its product to another page.
 - **The basis of a price range** — `priceBasis` says which prices
   `minPrice` and `maxPrice` compare, on the listing, the product count and the facet counts. Without
   it, and with `net`, they compare net prices. With `displayed` they compare the prices the caller is
@@ -909,6 +918,25 @@ this module's tables itself. Resolve each per use with
 | `addOption(idOrKey, input, options?)` | `catalog.attribute_option.create` | `POST …/attributes/:idOrKey/options` |
 | `updateOption(optionId, input, options?)` | `catalog.attribute_option.update` | `PATCH …/options/:optionId` |
 | `deleteOption(optionId, options?)` | `catalog.attribute_option.delete` | `DELETE …/options/:optionId` |
+
+### What a product request may carry {#product-request-fields}
+
+`POST` and `PATCH /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` and the
+`create` and `update` methods above write every field they accept, or refuse it by name:
+
+| Field | What happens |
+| --- | --- |
+| `downloadAssetId`, `downloadUrl` | Written. The product is checked as the write leaves it: a `virtual` product has exactly one of the two, any other type neither. Otherwise `422 VALIDATION_FAILED` with `details.field` (`400` on create). A file that does not exist or that the caller may not see answers `404 ASSET_NOT_FOUND`. In the `PATCH`, send `null` for the one you replace; in the `PUT`, naming one clears the other, and a `PUT` for a SKU that exists may leave out both, which keeps what is stored. An update that sends neither does not check them. |
+| `assetIds` | `422 VALIDATION_FAILED`: use `POST /api/v1/admin/catalog/products/:productId/gallery`. An empty list or `null` is accepted and does nothing. |
+| `initialStock` | `422 VALIDATION_FAILED`: use `PUT /api/v1/admin/inventory/levels`, with a `variantId` for a variant. `null` is accepted and does nothing; `0` is refused, as it asks for a quantity. |
+| `description` | `null` or an empty text in an update removes the description. In the `PATCH` and the port, as in the `PUT` for a SKU that exists, a request without the field keeps it. A `PUT` that creates a product may leave it out too; the product then has none. |
+| `type` | Set on create. An update may send the stored type again; another one is `409 FIELD_IMMUTABLE`. |
+
+The two refusals that name another endpoint carry it in `details.endpoint`.
+
+**Limit:** a name the request does not know at all, a misspelt one for example, is ignored without an
+error, so a client can send back what it read. Compare the answer with what you sent when you build an
+integration.
 
 **One write path.** Each method calls the service method the admin endpoint
 calls, so the two cannot write differently: the same audit entry, the same

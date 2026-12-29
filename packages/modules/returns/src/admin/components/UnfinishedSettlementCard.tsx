@@ -18,8 +18,9 @@ import {
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { SettlementDecisionView, SettlementPrefill, SettlementResult, SettlementRequest } from '@endora-commerce/contracts';
 import { returnsClient } from '../api/returns-client.js';
+import { StatementForm } from './ClosedCaseRefundCard.js';
 import { FinishWithoutCorrection } from './CorrectionReplacement.js';
-import { NO_REFUND_MADE, NotMadeRefused, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
+import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
 /**
  * A settlement that was started and not finished (issue #2903). What it
@@ -35,6 +36,8 @@ export function UnfinishedSettlementCard({
   onFinished,
   onFailed,
   onRefundNotMade,
+  onTakenBack,
+  onReread,
 }: {
   caseId: string;
   prefill: SettlementPrefill;
@@ -43,9 +46,13 @@ export function UnfinishedSettlementCard({
   methodLabel: (id: string) => string;
   onFinished: (settled: SettlementResult) => Promise<void>;
   /** The attempt was refused, which can have taken the started settlement back. */
-  onFailed: (message: string) => Promise<void>;
+  onFailed: (message: string, err: unknown) => Promise<void>;
   /** The operator states that the unconfirmed refund was not made: the case is settled anew. */
   onRefundNotMade: () => void;
+  /** The settlement was taken back with that statement, and the case stays open (issue #3342). */
+  onTakenBack: () => Promise<void>;
+  /** Taking it back was refused, so what is known has moved. */
+  onReread: (message: string) => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
   const tr = useTranslation('returns');
@@ -54,6 +61,7 @@ export function UnfinishedSettlementCard({
   const [error, setError] = useState<string | null>(null);
   /** What the operator states of a refund that was made; `null` until they open the form. */
   const [made, setMade] = useState<RefundMade | null>(null);
+  const [takingBack, setTakingBack] = useState(false);
   const money = (amount: number): string => formatMoney(amount, prefill.currency);
   const productOf = new Map(prefill.items.map((it) => [it.returnCaseItemId, it.productName]));
 
@@ -79,7 +87,7 @@ export function UnfinishedSettlementCard({
     } catch (err) {
       const message = err instanceof ApiError ? err.envelope.error.message : t('returns.detail.actionFailed');
       setError(message);
-      await onFailed(message);
+      await onFailed(message, err);
     } finally {
       setBusy(false);
     }
@@ -184,6 +192,7 @@ export function UnfinishedSettlementCard({
         />
         {prefill.refundUnconfirmed && (
           <div className="space-y-4 border-t pt-3">
+            <OtherPaymentsReported payments={prefill.refundUnconfirmed.reportedOnOtherPayments} />
             <div className="space-y-2">
               <p id="refundMadeHint" className="text-sm">{tr('detail.refundMade.check')}</p>
               {made ? (
@@ -220,6 +229,33 @@ export function UnfinishedSettlementCard({
                   <Button size="sm" variant="outline" disabled={busy} aria-describedby="refundUnconfirmedHint" onClick={onRefundNotMade}>
                     {tr('detail.refundUnconfirmed.settleAnew')}
                   </Button>
+                  {takingBack ? (
+                    <StatementForm
+                      caseId={caseId}
+                      outcome="not_made"
+                      refund={{ amount: prefill.refundUnconfirmed.amount, reported: prefill.refundUnconfirmed.reported, currency: prefill.currency }}
+                      effect={
+                        <div className="space-y-2 text-sm">
+                          <p>{tr('detail.takeBack.effect')}</p>
+                          {decision.creditDebt && decision.creditDebt.lowered > 0 && (
+                            <p>{tr('detail.takeBack.debt', { lowered: money(decision.creditDebt.lowered) })}</p>
+                          )}
+                          <p className="font-medium">{tr('detail.takeBack.risk')}</p>
+                        </div>
+                      }
+                      submitLabel={tr('detail.takeBack.submit')}
+                      onCancel={() => setTakingBack(false)}
+                      onReread={(_, message) => void onReread(message)}
+                      onStated={() => void onTakenBack()}
+                    />
+                  ) : (
+                    <div className="space-y-2 pt-2">
+                      <p id="takeBackHint" className="text-sm">{tr('detail.takeBack.check')}</p>
+                      <Button size="sm" variant="outline" disabled={busy} aria-describedby="takeBackHint" onClick={() => setTakingBack(true)}>
+                        {tr('detail.takeBack.open')}
+                      </Button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <NotMadeRefused prefill={prefill} />

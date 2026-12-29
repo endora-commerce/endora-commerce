@@ -203,7 +203,8 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
   const focused = useRef<string | null>(null);
   const pendingCaret = useRef<{ field: string; caret: number } | null>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
-  const focusSummary = useRef(false);
+  /** Set by a refused save, together with the refusal, so that only the render that shows it moves focus. */
+  const [refusedSave, setRefusedSave] = useState<object | null>(null);
   const focusedFirstField = useRef(false);
 
   // An orphan is held at its own scope, which may not be the one the list was asked at.
@@ -245,10 +246,8 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
 
   // A refused save sends focus to the findings above the fields (WCAG 3.3.1).
   useEffect(() => {
-    if (!focusSummary.current) return;
-    focusSummary.current = false;
-    summaryRef.current?.focus();
-  });
+    if (refusedSave !== null) summaryRef.current?.focus();
+  }, [refusedSave]);
 
   // A chip moved the caret: put it back in the field once the new value is rendered.
   useLayoutEffect(() => {
@@ -330,7 +329,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
     setConflict(false);
     setConflictEntry(null);
     if (findings.errors.length > 0) {
-      focusSummary.current = true;
+      setRefusedSave({});
       return false;
     }
     setBusy(true);
@@ -356,7 +355,7 @@ export function TranslationEditor(props: TranslationEditorProps): ReactNode {
         const refused = serverFindings(err);
         if (refused !== null) {
           setFromServer(refused);
-          focusSummary.current = true;
+          setRefusedSave({});
         } else setFailure(errorMessage(err, t('translations.editor.saveError')));
       }
       return false;

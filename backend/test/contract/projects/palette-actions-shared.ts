@@ -45,10 +45,13 @@ function bundle(moduleId: string, language: 'en' | 'pl'): Record<string, string>
 }
 
 /** Holding `code` alone satisfies `requirement` — the kit's rule, restated for the reason `batch-sixteen` gives. */
-function opensWith(requirement: PermissionRequirement | undefined, code: string): boolean {
-  if (requirement === undefined) return true;
-  if (typeof requirement === 'string') return requirement === code;
-  return requirement.length === 0 || requirement.includes(code);
+/** Every code an action is offered to (one, or an any-of list — issue #3451) must open the route alone. */
+function opensWith(requirement: PermissionRequirement | undefined, declared: string | readonly string[]): boolean {
+  return [declared].flat().every((code) => {
+    if (requirement === undefined) return true;
+    if (typeof requirement === 'string') return requirement === code;
+    return requirement.length === 0 || requirement.includes(code);
+  });
 }
 
 function sourcesUnder(dir: string, out: string[] = []): string[] {

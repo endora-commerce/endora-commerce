@@ -453,7 +453,7 @@ export function ChannelIdentityForm({
                   value={themeCode}
                   onChange={(e) => setThemeCode(e.target.value)}
                   placeholder={t('identity.theme.placeholder')}
-                  pattern="[a-z][a-z0-9_-]*"
+                  pattern="[a-z][a-z0-9_\-]*"
                   title={t('identity.theme.pattern')}
                 />
               </FormField>

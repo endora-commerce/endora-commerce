@@ -131,6 +131,13 @@ describe('related payers off on the channel — the account (FR-002)', () => {
     const html = renderToString(<>{(await PayersPage({ searchParams: Promise.resolve({}) })) as ReactNode}</>);
     expect(html).toContain('Ask a company to pay for our orders');
   });
+
+  it('the Payers page is not a card inside the account panel, which halved a phone\'s width (issue #3386)', async () => {
+    const html = renderToString(<>{(await PayersPage({ searchParams: Promise.resolve({}) })) as ReactNode}</>);
+    const root = html.match(/^<div class="([^"]*)"/);
+    expect(root).not.toBeNull();
+    expect(root![1]!.split(' ')).not.toContain('b2b-auth');
+  });
 });
 
 describe('getRelatedPayersAvailability', () => {

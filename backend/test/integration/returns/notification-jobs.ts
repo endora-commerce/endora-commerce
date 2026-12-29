@@ -12,6 +12,8 @@ export type CapturedReturnsJob =
   | { kind: 'case_submitted'; returnCaseId: string }
   | { kind: 'comment_notify'; returnCaseCommentId: string }
   | { kind: 'status_entered'; returnCaseId: string; statusCode: string; eventId: string }
+  // Issue #905.
+  | { kind: 'withdrawal_cancelled'; returnCaseId: string; by: 'customer' | 'shop' }
   | { kind: 'case_settled'; returnCaseId: string }
   | { kind: 'debit_note_issued'; returnCaseId: string }
   // `specs/181-guest-complaints/` (contracts/settings-emails-events.md §7).

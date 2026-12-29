@@ -201,6 +201,25 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   /** Row 37 — the return shape of every {@link AuditPort} method. */
   'audit/audit-log-entry.entity.js': ['AuditLogEntry'],
   /**
+   * Issue #1031 — one record's history read out of the audit log with the values
+   * its module's own store kept (`specs/conventions/audit-state.md` §3). A
+   * module that shows a history reads it here instead of writing the paging,
+   * the actors and the pointers again; the shapes are the function's own.
+   */
+  'audit/record-history.js': [
+    'readRecordHistory',
+    'withoutCustomFields',
+    'RecordHistoryDeps',
+    'RecordHistoryInput',
+    'RecordHistoryStates',
+    'RecordValueChange',
+    'ServedRecordHistoryEntry',
+  ],
+  /** Issue #3627 — what a module's own value store keeps of a change, shared by the modules that have one. */
+  'audit/record-values.js': ['changedRecordValues'],
+  /** Issue #3627 — the history serves names only of what an entry itself holds. */
+  'audit/recorded-names.js': ['recordedNamesOnly'],
+  /**
    * Issue #844 — the one non-append write on the audit table, a port of its own
    * beside {@link AuditPort} so that port's contract stays append-only. The
    * shapes are its own method's; the two constants are the action of the row it

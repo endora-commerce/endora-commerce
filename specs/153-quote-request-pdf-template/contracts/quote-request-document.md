@@ -56,8 +56,8 @@ not exist prints empty (152 §5).
 ## 5. Built-in layout (per language)
 
 `QuoteHeader` → `QuoteParties` → `QuoteNotes` → `document_templates.ItemsTable` (`collection: 'lines'`;
-columns `row.number` (24 pt), `productName` (fill), `sku` (auto, `any_has_value`), `quantity`,
-`packagingUnit` (`any_has_value`), `listUnitPrice` (`any_has_value`), `discountPercent`
+columns `row.number` (24 pt), `productName` (fill; under it `variant`, `sku`, `packagingUnit`, each `has_value` — issue #3418), `quantity`,
+`listUnitPrice` (`any_has_value`), `discountPercent`
 (`any_has_value`), `unitPrice`, `vatRate`, `lineNet`, `lineGross`; detail row `lineNote`; totals
 `discountTotal`, `netTotal`, `vatTotal`, `grossTotal` (emphasised), all `has_value`) → `QuoteDetails` →
 core `Text` with "Prices are net unless stated otherwise." / "Ceny netto, o ile nie zaznaczono inaczej.".

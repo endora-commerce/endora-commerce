@@ -128,6 +128,15 @@ function hasValue(value: unknown): boolean {
   return value !== undefined && value !== null && value !== '' && !(Array.isArray(value) && value.length === 0);
 }
 
+/** The refusals still true once the values went from `before` to `after`: a changed field's goes. */
+function refusalsLeft(
+  refusals: Record<string, string>,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): Record<string, string> {
+  return Object.fromEntries(Object.entries(refusals).filter(([key]) => Object.is(before[key], after[key])));
+}
+
 /**
  * The notes, or the messages, of one record (CRM's `contracts/admin-api.md`
  * §6, promoted by `specs/163-projects-and-tasks/` research R-17): the entries
@@ -169,6 +178,8 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
   const fieldsType = kind === 'note' ? props.customFieldEntityType : undefined;
   const [definitions, setDefinitions] = useState<CustomFieldDefinitionDto[] | null>(null);
   const [definitionsFailed, setDefinitionsFailed] = useState(false);
+  const [definitionsLoading, setDefinitionsLoading] = useState(fieldsType !== undefined);
+  const [definitionsRead, setDefinitionsRead] = useState(0);
   const [composerValues, setComposerValues] = useState<Record<string, unknown>>({});
   const [composerErrors, setComposerErrors] = useState<Record<string, string>>({});
   // A new composer panel after each note, so the next one starts with no values.
@@ -179,6 +190,7 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
   useEffect(() => {
     if (fieldsType === undefined) return undefined;
     let live = true;
+    setDefinitionsLoading(true);
     apiClient
       .get<{ data: CustomFieldDefinitionDto[] }>(`/api/v1/admin/custom-fields/definitions?entityType=${fieldsType}`)
       .then(
@@ -190,11 +202,17 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
         () => {
           if (live) setDefinitionsFailed(true);
         },
-      );
+      )
+      .finally(() => {
+        if (live) setDefinitionsLoading(false);
+      });
     return (): void => {
       live = false;
     };
-  }, [fieldsType]);
+  }, [fieldsType, definitionsRead]);
+  // While the fields load a note waits: a required one would be refused before its writer saw it.
+  // Once the read has failed the note can be sent — the server still enforces a required field.
+  const fieldsPending = fieldsType !== undefined && definitions === null && definitionsLoading;
 
   const load = useCallback(async (): Promise<void> => {
     const current = ++sequence.current;
@@ -264,6 +282,16 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
     }
   };
 
+  const changeComposerValues = (next: Record<string, unknown>): void => {
+    setComposerErrors((refusals) => refusalsLeft(refusals, composerValues, next));
+    setComposerValues(next);
+  };
+
+  const changeEditValues = (next: Record<string, unknown>): void => {
+    setEditErrors((refusals) => refusalsLeft(refusals, editValues, next));
+    setEditValues(next);
+  };
+
   /** The custom fields of a note, as `CustomFieldValuesPanel` draws them — embedded, no button of its own. */
   const fieldsPanel = (
     idPrefix: string,
@@ -271,11 +299,28 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
     onChange: (values: Record<string, unknown>) => void,
     fieldErrors: Record<string, string>,
   ): ReactNode =>
-    fieldsType === undefined ? null : definitionsFailed ? (
-      <p role="alert" className="text-xs text-destructive">
-        {t('customFields.loadFailed')}
+    fieldsType === undefined ? null : definitions === null && definitionsFailed ? (
+      <Alert variant="destructive">
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+          <span>{t('customFields.loadFailed')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 sm:min-h-8"
+            disabled={definitionsLoading}
+            aria-busy={definitionsLoading}
+            onClick={(): void => setDefinitionsRead((read) => read + 1)}
+          >
+            {t('common.action.retry')}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    ) : definitions === null ? (
+      <p role="status" className="text-xs text-muted-foreground">
+        {t('customFields.loading')}
       </p>
-    ) : definitions === null ? null : (
+    ) : (
       <CustomFieldValuesPanel
         entityType={fieldsType}
         definitions={definitions}
@@ -427,7 +472,7 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
                       aria-invalid={editError !== null}
                       onValueChange={setDraft}
                     />
-                    {fieldsPanel(`${fieldsPrefix}-edit-${item.id}`, item.customFieldValues ?? {}, setEditValues, editErrors)}
+                    {fieldsPanel(`${fieldsPrefix}-edit-${item.id}`, item.customFieldValues ?? {}, changeEditValues, editErrors)}
                     {editError ? (
                       <p role="alert" className="text-xs text-destructive">
                         {editError}
@@ -446,7 +491,7 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
                       <Button
                         size="sm"
                         className="min-h-11 sm:min-h-9"
-                        disabled={saving}
+                        disabled={saving || fieldsPending}
                         aria-busy={saving}
                         onClick={(): void => void saveEdit()}
                       >
@@ -486,9 +531,10 @@ export function CommentThread<C extends RecordComment = RecordComment>(props: Co
           referenceKinds={props.referenceKinds}
           lookups={props.lookups}
           onSubmit={add}
+          notReady={fieldsPending}
         >
           <Fragment key={composerRound}>
-            {fieldsPanel(`${fieldsPrefix}-new`, {}, setComposerValues, composerErrors)}
+            {fieldsPanel(`${fieldsPrefix}-new`, {}, changeComposerValues, composerErrors)}
           </Fragment>
         </CommentComposer>
       ) : null}

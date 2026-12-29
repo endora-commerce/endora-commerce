@@ -7,8 +7,9 @@ sidebar_label: Klucze szyfrowania
 # Klucze szyfrowania i ponowne szyfrowanie
 
 Platforma przechowuje część wartości zaszyfrowanych algorytmem AES-256-GCM: ustawienia sekretne,
-sekretne pola konfiguracji poświadczeń, zapisaną kopię tokenu linku każdego feedu produktowego oraz
-każdy zarejestrowany sekret drugiego składnika (TOTP). Są one zaszyfrowane jednym z dwóch kluczy,
+sekretne pola konfiguracji poświadczeń, zapisaną kopię tokenu linku każdego feedu produktowego, adres
+e-mail przechowywany z dowodem zgody zanonimizowanego klienta oraz każdy zarejestrowany sekret drugiego
+składnika (TOTP). Są one zaszyfrowane jednym z dwóch kluczy,
 ustawianych w środowisku backendu. Ta strona wyjaśnia, jak zapisana wartość wskazuje swój klucz, jak
 konfiguruje się klucze, jak zmienić klucz i ponownie zaszyfrować zapisane wartości oraz co trzeba
 mieć w kopii zapasowej.
@@ -25,6 +26,7 @@ aktualizacji.
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Ustawienia sekretne, dla całej platformy i dla kanałów sprzedaży | `settings.global_value`, `setting_values.value` | `settings reencrypt-secrets` |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Sekretne pola konfiguracji poświadczeń | `credential_configurations` | `credentials reencrypt-secrets` |
 | `SETTINGS_SECRET_ENCRYPTION_KEY` | Zapisana kopia tokenu linku każdego feedu produktowego | `product_feeds` | `product_feeds reencrypt-secrets` |
+| `SETTINGS_SECRET_ENCRYPTION_KEY` | Adres e-mail przechowywany z dowodem [zgody zanonimizowanego klienta](../modules/customer_accounts.md#consent-proofs) | `customer_communication_consent_proofs.address_envelope` | `settings reencrypt-secrets` |
 | `MFA_SECRET_ENCRYPTION_KEY` | Każdy zarejestrowany sekret TOTP, zarówno administratorów, jak i klientów | `mfa_enrolments.secret_ciphertext`, `secret_iv`, `secret_auth_tag` | `mfa reencrypt-secrets` |
 
 Ustawienia sekretne są magazynem jądra (`packages/platform/src/kernel/settings/`); ich polecenie
@@ -33,8 +35,9 @@ składnika należą do modułu `mfa`. Ekrany administratorów modułu
 `admin_users` pokazują tylko, czy `MFA_SECRET_ENCRYPTION_KEY` jest skonfigurowany; same nie
 przechowują żadnych zaszyfrowanych danych.
 
-Z klucza `SETTINGS_SECRET_ENCRYPTION_KEY` korzystają trzy moduły. Jego zmiana wymaga uruchomienia
-poleceń wszystkich trzech, a nie tylko `settings reencrypt-secrets`.
+Kluczem `SETTINGS_SECRET_ENCRYPTION_KEY` szyfrują wartości cztery moduły, a ponownie szyfrują je trzy
+polecenia: `settings reencrypt-secrets` obejmuje też wartości, które zgłoszą w nim inne moduły, dziś
+`customer_accounts`. Zmiana klucza wymaga uruchomienia wszystkich trzech.
 
 ## Jak zapisana wartość wskazuje swój klucz {#key-id}
 
@@ -199,7 +202,7 @@ Każdy inny argument jest odrzucany: `Unknown argument: <arg>. Accepted: --dry-r
 
 | Polecenie | Deklaruje je |
 | --- | --- |
-| `settings reencrypt-secrets` | Moduł `settings`; logika jest w `packages/platform/src/kernel/settings/secret-reencryption.ts` |
+| `settings reencrypt-secrets` | Moduł `settings`; logika jest w `packages/platform/src/kernel/settings/secret-reencryption.ts`, a po niej wykonywane są wszystkie magazyny zgłoszone w `secretReencryptionRegistry` |
 | `credentials reencrypt-secrets` | Moduł `credentials` |
 | `product_feeds reencrypt-secrets` | Moduł `product_feeds` |
 | `mfa reencrypt-secrets` | Moduł `mfa` |
@@ -236,7 +239,11 @@ backend.
   `packages/platform/src/kernel/settings/plaintext-secret-backfill.ts`. Pusta wartość jest pomijana
   i nie jest liczona. W przypadku ustawień sekretnych wartości dla całej platformy są obsługiwane w
   jednej partii; `--batch-size` dotyczy wierszy dla kanałów.
-- Feed bez zapisanego tokenu jest pomijany i nie jest liczony.
+- Po ustawieniach sekretnych `settings reencrypt-secrets` wypisuje takie samo podsumowanie dla każdego innego
+  magazynu, który obejmuje. Magazyn wyłączonego modułu jest wymieniany i zostaje bez zmian, a polecenie
+  kończy się kodem `1`: zachowaj poprzedni klucz, dopóki nie włączysz modułu i nie uruchomisz polecenia
+  ponownie.
+- Feed bez zapisanego tokenu i dowód przechowywany bez adresu są pomijane i nie są liczone.
 - Każda partia jest zatwierdzana, zanim zostanie wczytana następna. Całe uruchomienie nie jest
   objęte jedną transakcją.
 

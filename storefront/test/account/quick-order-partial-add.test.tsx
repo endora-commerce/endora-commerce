@@ -65,6 +65,20 @@ describe('previewAfterBuild — the kept lines after a basket build (feature 194
     ]);
   });
 
+  it('keeps the build’s sentence beside a refusal code, and leaves out one past its bound (#2143)', () => {
+    const refused = { reason: 'refused', code: 'OVERLAY_LIMIT' };
+    const after = previewAfterBuild(preview(), [
+      { ...base(0), ...refused, message: 'At most one pallet a week.' },
+      { ...base(1), ...refused, message: 'x'.repeat(301) },
+      { ...base(4), ...refused, message: 7 },
+    ]);
+    expect(after.recognized.map((row) => row.notAdded)).toEqual([
+      { ...refused, message: 'At most one pallet a week.' },
+      refused,
+      refused,
+    ]);
+  });
+
   it('(d) keeps a below_minimum line recognised with its verdict and names cut to their bound (FR-015)', () => {
     const after = previewAfterBuild(preview(), [
       {
@@ -143,6 +157,14 @@ describe('quickOrderBuildRejectionText — one sentence per reason, EN and PL (F
     expect(quickOrderBuildRejectionText({ ...line, code: 'build_failed' }, 'en-US')).toBe(
       'ODD-1 × 2 — Could not be added to the cart',
     );
+  });
+
+  it('words a code it does not know with the build’s own sentence; its own sentence comes first (#2143)', () => {
+    const line = { sku: 'ODD-1', quantity: 2, reason: 'refused' as const, message: 'At most one pallet a week.' };
+    expect(quickOrderBuildRejectionText({ ...line, code: 'OVERLAY_LIMIT' }, 'en-US')).toBe(
+      'ODD-1 × 2 — At most one pallet a week.',
+    );
+    expect(quickOrderBuildRejectionText({ ...line, code: 'CART_PRODUCT_UNPRICED' }, 'en-US')).not.toContain('pallet');
   });
 
   it('still words a below_minimum line as before, with or without its reason', () => {

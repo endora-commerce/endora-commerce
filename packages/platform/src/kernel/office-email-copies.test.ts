@@ -73,6 +73,24 @@ describe('sendOfficeEmailCopies', () => {
     expect(missed).toEqual(['deactivated']);
   });
 
+  // Issue #3029 — the unsubscribe address withdraws the customer's consent: an office copy never names it.
+  it("sends no copy with the customer's unsubscribe address, and leaves the customer's own message as it was", async () => {
+    const listUnsubscribe = { url: 'https://shop.example/consent/withdraw/one-click?token=t' };
+    const message = { ...MESSAGE, listUnsubscribe };
+    const sent: TransactionalEmailSendInput[] = [];
+    await sendOfficeEmailCopies({
+      sender: { send: async (input) => (sent.push(input), { status: 'sent' }) },
+      settings: { get: (async () => ['office@shop.example', 'store@shop.example']) as never },
+      settingCode: 'shipments.created_email_recipients',
+      message,
+      customerEmail: 'buyer@example.com',
+      notSent: () => undefined,
+    });
+    expect(sent.map((copy) => copy.to)).toEqual(['office@shop.example', 'store@shop.example']);
+    for (const copy of sent) expect(copy).not.toHaveProperty('listUnsubscribe');
+    expect(message.listUnsubscribe).toBe(listUnsubscribe);
+  });
+
   it('reports a list that cannot be read', async () => {
     expect(await run(new Error('no setting'))).toMatchObject({ to: [], missed: ['recipients_not_read'] });
   });

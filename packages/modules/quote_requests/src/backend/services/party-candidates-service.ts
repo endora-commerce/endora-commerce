@@ -14,6 +14,7 @@ import {
 import { contactParty, organizationParty } from './party-projection.js';
 import { payerChangeable } from './party-rules.js';
 import { payerCandidates, type PayerCandidate } from './payer-candidates.js';
+import type { QuotePaidByAnother } from './quote-vat.js';
 import { recipientEligibility, type RecipientEligibility } from './recipient-eligibility.js';
 
 /**
@@ -194,6 +195,35 @@ export class PartyCandidatesService {
     });
   }
 
+  /**
+   * The country of the address each quote prints for its payer (issue #3309), by the quote's id:
+   * `null` when it prints none, no entry for a payer that no longer exists. The address is
+   * {@link partiesOf}'s, read once per branch, channel and payer.
+   */
+  payerCountries(quotes: readonly QuotePaidByAnother[]): Promise<Map<string, string | null>> {
+    return this.deps.systemScope(SCOPE_REASON, async () => {
+      const records = new Map(
+        (await this.deps.organizations.findByIds([...new Set(quotes.map((quote) => quote.payerOrganizationId))])).map(
+          (record): [string, OrganizationRecord] => [record.id, record],
+        ),
+      );
+      const known = new Map<string, string | null>();
+      const countries = new Map<string, string | null>();
+      for (const { id, organizationId, payerOrganizationId, salesChannelId } of quotes) {
+        if (!records.has(payerOrganizationId)) continue;
+        const key = `${organizationId} ${salesChannelId ?? ''} ${payerOrganizationId}`;
+        let country = known.get(key);
+        if (country === undefined) {
+          const resolved = await this.#resolve(organizationId, salesChannelId);
+          country = (await this.#payerParty(payerOrganizationId, records, resolved?.candidates ?? []))?.address?.country ?? null;
+          known.set(key, country);
+        }
+        countries.set(id, country);
+      }
+      return countries;
+    });
+  }
+
   async #payerParty(
     payerId: string | null,
     records: ReadonlyMap<string, OrganizationRecord>,
@@ -262,7 +292,7 @@ export class PartyCandidatesService {
     if (branch === null || branch.deletedAt !== null) return null;
     const rootId = rootIdOf(branch);
     const linked = await this.deps.linkedPayers(branch.id, { salesChannelId, at: this.deps.now() });
-    const { candidates, preset } = payerCandidates({ branchId: branch.id, rootId, linked });
+    const { candidates, preset } = payerCandidates({ branchId: branch.id, linked });
     return { branch, rootId, candidates, preset };
   }
 

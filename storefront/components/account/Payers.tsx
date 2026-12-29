@@ -216,7 +216,8 @@ function CounterpartyForm({
   const t = tForLocale(locale);
   return (
     <form action={action} className="b2b-auth__form">
-      <p>{t(hint)}</p>
+      {/* Issue #3386 — muted as it was under the `.b2b-auth` card the page no longer has. */}
+      <p className="m-0 text-muted">{t(hint)}</p>
       <div className="b2b-auth__row">
         <div className="b2b-auth__field">
           <label htmlFor={`${idPrefix}-tax-id`}>{t('account.payers.request.taxId')}</label>

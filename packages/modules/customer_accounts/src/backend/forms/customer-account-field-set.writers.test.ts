@@ -89,6 +89,8 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'customer_account.group_assigned': 'writes customerGroupId',
   'customer_account.email_verified': 'writes emailVerifiedAt',
   'customer_account.set_preferred_language': 'writes preferredLanguage',
+  'customer_account.history_redaction_recorded':
+    'writes historyRedactionVersion, the redaction rules version; an erasure of the manifest’s `erasureActions` (issue #3585)',
   'customer_account.set_subtree_rollup': 'writes subtreeRollupEnabled',
   'customer_account.change_role': 'writes organizationRoleId',
   'customer_account.promote_organization_admin': 'writes organizationRoleId',
@@ -97,6 +99,8 @@ const NOT_A_FIELD_SET_WRITE: Readonly<Record<string, string>> = {
   'communication_consent.grant': 'writes a communication consent, not the account (specs/215-product-reviews)',
   'communication_consent.withdraw': 'ends a communication consent, not the account (specs/215-product-reviews)',
   'communication_consent.email_sent': 'dates the last e-mail sent under a consent, not the account (specs/215-product-reviews)',
+  'communication_consent_proof.lookup': 'records a search of the proof archive and writes nothing (issue #3020)',
+  'communication_consent_proof.expired': 'deletes a proof of an anonymised account, not an account (issue #3020)',
   'customer_account.password_reset_requested': 'writes a password-reset token, not the account (issue #2474)',
   'customer_account.change_password': 'writes passwordHash and passwordSetAt, and retires reset tokens (issue #2474)',
   'customer_account.password_reset': 'writes passwordHash and passwordSetAt, and consumes reset tokens (issue #2474)',

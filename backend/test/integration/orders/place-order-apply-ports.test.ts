@@ -184,7 +184,12 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
         discardWorkingBasket: async () => {
           throw new Error('unreachable: no working basket is named');
         },
+        unusableCoupon: async () => null,
+        dropUnusableCoupon: async () => null,
         awaitsApproval: async () => {
+          throw new Error('unreachable: the read refuses first');
+        },
+        judgeApproval: async () => {
           throw new Error('unreachable: the read refuses first');
         },
         closeForOrder: async () => {

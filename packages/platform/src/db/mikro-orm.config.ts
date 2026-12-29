@@ -186,6 +186,7 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
     declarations,
     hosts: inputs.extensibleHosts ?? rolledOutExtensibleHosts(),
     ownership: inputs.migrations.ownership,
+    migrated: inputs.migrations.migrated,
   });
 
   // `specs/187-side-table-extensions/` FR-010 – FR-013 — the side tables'

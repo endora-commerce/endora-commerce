@@ -32,6 +32,8 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 vi.mock('@endora-commerce/page-builder-admin/email', () => ({
+  emailEmbedsIn: () => ({ blocks: {}, templates: {} }),
+  previewNode: () => null,
   EmailEditorPane: (props: Record<string, unknown>): ReactNode => {
     paneProps(props);
     return <div data-testid="email-canvas" />;

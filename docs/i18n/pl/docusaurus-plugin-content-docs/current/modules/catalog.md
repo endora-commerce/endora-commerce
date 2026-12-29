@@ -62,7 +62,7 @@ w obu przypadkach każda cena podaje swoją walutę. Niepoprawny kod jest odrzuc
 | `GET /api/v1/admin/catalog/products/:id/content` | administrator | Atrybuty treści produktu z podsumowaniem dla każdego języka ([Treść produktu](./catalog/product-content.md)) |
 | `GET /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Koperta jednego atrybutu treści — jeden dokument Page Buildera na język |
 | `PUT /api/v1/admin/catalog/products/:id/content/:attributeKey` | administrator | Zastąpienie koperty jednego atrybutu treści; `null` ją czyści |
-| `PUT /api/v1/catalog/products/by-sku/:sku` | klucz API | Idempotentne utworzenie lub aktualizacja (synchronizacja PIM); aktualizacja jest audytowana jako `product.update` ze wskazaniem klucza (`apiKeyId`) i nigdy nie podlega kontroli kompletności |
+| `PUT /api/v1/catalog/products/by-sku/:sku` | klucz API | Idempotentne utworzenie lub aktualizacja (synchronizacja PIM); aktualizacja jest audytowana jako `product.update` ze wskazaniem klucza (`apiKeyId`) i nigdy nie podlega kontroli kompletności. Zobacz [Co może zawierać żądanie produktu](#product-request-fields) |
 
 ### Liczniki filtrów {#facet-counts}
 
@@ -163,7 +163,7 @@ Odpowiedź jest odpowiedzią listy z dodanym `pageInfo`:
 {
   "data": [ /* produkty strony */ ],
   "pagination": { "cursor": "…", "hasMore": true, "limit": 24 },
-  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net" },
+  "capabilities": { "priceOrdering": true, "priceDisplayMode": "net_only", "priceRangeBasis": "net", "ratingOrdering": true },
   "pageInfo": { "page": 3, "pageSize": 24 }
 }
 ```
@@ -226,7 +226,7 @@ Trasa sprawdza kombinacje przez `productListPageRefusals` z `@endora-commerce/co
 
 Na `GET /api/v1/catalog/products` z `q` odpowiada indeks wyszukiwania. PostgreSQL odpowiada, gdy indeks
 jest niedostępny, gdy moduł Search jest wyłączony, przy `CATALOG_SEARCH_BACKEND=postgres` oraz na
-żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen albo sortowanie po cenie).
+żądanie, którego indeks nie obsługuje (`changedSince`, zakres cen, sortowanie po cenie albo po ocenie).
 `GET /api/v1/external/catalog/products` zawsze czyta z PostgreSQL.
 
 W kolejności domyślnej i po nazwie lista z `q` ma ten sam limit czasu zapytania 5 sekund co numerowana
@@ -454,6 +454,15 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   karty z tą samą pokazaną ceną mogą mieć różne miejsca. Po aktualizacji z wersji sprzed tej zmiany
   porządek pozostaje według cen netto, dopóki worker cen nie przebuduje zapisanych cen, co robi sam.
   Sklep wysyła `displayed`.
+- **Sortowanie po ocenie** — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
+  porządku rosnącego nie ma. Wyniki podaje moduł, do którego należą oceny, w platformie
+  *Opinie o produktach*. Najpierw są produkty z oceną,
+  a te z tym samym wynikiem w kolejności identyfikatora; po nich produkty bez oceny, od najnowszych.
+  `capabilities.ratingOrdering` mówi, czy lista daje ten porządek. Gdy go nie daje (moduł jest wyłączony
+  albo kanał nie pokazuje ocen na listach produktów), odpowiedź przychodzi w porządku domyślnym, a nie
+  z odmową, więc zapisany adres dalej działa. Porządek zawsze pochodzi z PostgreSQL, także przy
+  zapytaniu tekstowym, i jest liczony przy każdym żądaniu: koszt rośnie z liczbą ocenionych produktów.
+  Opinia opublikowana w trakcie przeglądania kolejnych stron może przenieść swój produkt na inną stronę.
 - **Podstawa zakresu cen** — `priceBasis` mówi, które ceny
   porównują `minPrice` i `maxPrice` na liście, w liczbie produktów i w licznikach filtrów. Bez niego,
   a także z `net`, porównują ceny netto. Z `displayed` porównują ceny, które widzi wywołujący: brutto
@@ -912,6 +921,25 @@ modułu. Pobieraj każdy z nich przy każdym użyciu przez
 | `addOption(idOrKey, input, options?)` | `catalog.attribute_option.create` | `POST …/attributes/:idOrKey/options` |
 | `updateOption(optionId, input, options?)` | `catalog.attribute_option.update` | `PATCH …/options/:optionId` |
 | `deleteOption(optionId, options?)` | `catalog.attribute_option.delete` | `DELETE …/options/:optionId` |
+
+### Co może zawierać żądanie produktu {#product-request-fields}
+
+`POST` i `PATCH /api/v1/admin/catalog/products`, `PUT /api/v1/catalog/products/by-sku/:sku` oraz
+metody `create` i `update` powyżej zapisują każde pole, które przyjmują, albo odrzucają je z nazwy:
+
+| Pole | Co się dzieje |
+| --- | --- |
+| `downloadAssetId`, `downloadUrl` | Zapisywane. Sprawdzany jest produkt w stanie po zapisie: produkt `virtual` ma dokładnie jedno z tych dwóch pól, każdy inny typ żadnego. W przeciwnym razie `422 VALIDATION_FAILED` z `details.field` (przy tworzeniu `400`). Plik, który nie istnieje albo którego wywołujący nie może zobaczyć, daje `404 ASSET_NOT_FOUND`. W `PATCH` wyślij `null` dla pola, które zastępujesz; w `PUT` podanie jednego czyści drugie, a `PUT` dla istniejącego SKU może pominąć oba i wtedy zostaje to, co jest zapisane. Aktualizacja, która nie wysyła żadnego z nich, niczego tu nie sprawdza. |
+| `assetIds` | `422 VALIDATION_FAILED`: użyj `POST /api/v1/admin/catalog/products/:productId/gallery`. Pusta lista albo `null` są przyjmowane i nic nie robią. |
+| `initialStock` | `422 VALIDATION_FAILED`: użyj `PUT /api/v1/admin/inventory/levels`, dla wariantu z `variantId`. `null` jest przyjmowane i nic nie robi; `0` jest odrzucane, bo prosi o konkretną ilość. |
+| `description` | `null` albo pusty tekst w aktualizacji usuwa opis. W `PATCH`, w porcie oraz w `PUT` dla istniejącego SKU żądanie bez tego pola zostawia opis. `PUT`, które tworzy produkt, też może je pominąć; produkt nie ma wtedy opisu. |
+| `type` | Ustawiany przy tworzeniu. Aktualizacja może ponownie wysłać zapisany typ; inny daje `409 FIELD_IMMUTABLE`. |
+
+Dwie odmowy, które wskazują inny endpoint, podają go w `details.endpoint`.
+
+**Ograniczenie:** nazwa, której żądanie w ogóle nie zna, na przykład z literówką, jest pomijana bez
+błędu, żeby klient mógł odesłać to, co odczytał. Budując integrację, porównaj odpowiedź z tym, co
+zostało wysłane.
 
 **Jedna ścieżka zapisu.** Każda metoda wywołuje tę samą metodę usługi, którą wywołuje endpoint
 panelu, więc oba zapisy nie mogą się różnić: ten sam wpis audytu, te same zdarzenia `product.*` po

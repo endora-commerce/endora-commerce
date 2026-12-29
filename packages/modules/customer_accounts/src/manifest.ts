@@ -111,6 +111,17 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'orders',
+      name: 'orderReadPort',
+      kind: 'degrades-without',
+      whenAbsent: 'Proofs of e-mail consents cannot be looked up by an order number, only by an e-mail address.',
+      reason:
+        'The proof of a consent given at checkout holds the order\'s id, and an administrator types its number ' +
+        '(issue #3020). `orders` declares this module in its own `dependencies`, so an ordinary declaration ' +
+        'closes a cycle. The search asks `effectiveState.isPresent("orders")` before it resolves the port and ' +
+        'says that it is not available otherwise.',
+    },
+    {
       moduleId: 'mfa',
       name: 'mfaLoginPort',
       kind: 'degrades-without',
@@ -260,6 +271,11 @@ export const manifest = defineModuleManifest({
     // The communication-consent register (`specs/215-product-reviews/contracts/communication-consents.md`
     // §3). `…_LINK_INVALID` is one answer for every link that cannot be used and says no more.
     { code: 'COMMUNICATION_CONSENT_LINK_INVALID' },
+    // The proof archive (`specs/215-product-reviews/contracts/consent-proofs.md` §4).
+    { code: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE' },
+    { code: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE' },
+    { code: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED' },
+    { code: 'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY' },
     { code: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED' },
     { code: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE' },
     { code: 'COMMUNICATION_CONSENT_TEXT_CHANGED' },
@@ -281,6 +297,12 @@ export const manifest = defineModuleManifest({
     'customer_account.register_standalone',
     'customer_account.register_social',
   ],
+  // `specs/189-command-middleware/` D-296.13 (issue #3585) — the erasure no
+  // field set carries: the rules version the retention sweep records once an
+  // anonymized account's history is redacted. It is part of that account's
+  // erasure, so it passes a catch-all `admit` as the scrub does.
+  // `communication_consent_proof.expired` (issue #3020) deletes a proof whose time has passed.
+  erasureActions: ['customer_account.history_redaction_recorded', 'communication_consent_proof.expired'],
   // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
   // write the account through their child `customer_account.create`, a
   // hookable writer of the field set, and are no writers themselves.
@@ -300,6 +322,8 @@ export const manifest = defineModuleManifest({
   permissions: [
     { code: 'customer_groups:read', label: 'View customer groups' },
     { code: 'customer_groups:write', label: 'Manage customer groups' },
+    // Issue #3020 — in no seeded role: each search is recorded, and a role is given it deliberately.
+    { code: 'communication_consent_proofs:read', label: 'Look up proofs of e-mail consents' },
   ],
   actions: [
     {
@@ -312,6 +336,18 @@ export const manifest = defineModuleManifest({
       keywords: ['customer', 'group', 'segment'],
       keywordsKey: 'actions.openCustomerGroups.keywords',
       weight: 140,
+    },
+    {
+      id: 'open-communication-consent-proofs',
+      labelKey: 'actions.openConsentProofs.label',
+      descriptionKey: 'actions.openConsentProofs.description',
+      icon: 'ShieldCheck',
+      targetRoute: '/communication-consent-proofs',
+      entryApiRoute: '/api/v1/admin/communication-consent-proofs/search-options',
+      requiredPermission: 'communication_consent_proofs:read',
+      keywords: ['consent', 'proof', 'e-mail'],
+      keywordsKey: 'actions.openConsentProofs.keywords',
+      weight: 145,
     },
   ],
   /**

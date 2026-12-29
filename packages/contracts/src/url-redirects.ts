@@ -173,6 +173,8 @@ export const urlRedirectHealthSchema = z.enum([
   'channel_inactive',
   'dropped_loop',
   'unsafe_target',
+  /** The source lies in an area no rule may answer in, protected after the rule was saved. */
+  'source_protected',
   'disabled',
   'not_compiled',
   /** A former key its owner keeps, listed read-only (`origin` `product` or `blog`); no compile of this module holds it. */
@@ -310,6 +312,19 @@ export const urlRedirectIssueSchema = z.object({
   details: z.record(z.string(), z.unknown()).optional(),
 });
 export type UrlRedirectIssue = z.infer<typeof urlRedirectIssueSchema>;
+
+/** `POST /rules/bulk/validate` (213 T140): the rules a disable or a delete would take out. */
+export const urlRedirectBulkValidateBodySchema = z
+  .object({
+    ids: z.array(uuidSchema).min(1).max(1000),
+    action: z.enum(['disable', 'delete']),
+  })
+  .strict();
+export type UrlRedirectBulkValidateBody = z.infer<typeof urlRedirectBulkValidateBodySchema>;
+
+/** What that change would leave behind. Warnings only: the change itself refuses what it must. */
+export const urlRedirectBulkValidateResponseSchema = z.object({ warnings: z.array(urlRedirectIssueSchema) });
+export type UrlRedirectBulkValidateResponse = z.infer<typeof urlRedirectBulkValidateResponseSchema>;
 
 /** The target a rule resolves to, per language, from the last compile (or the validator). */
 export const urlRedirectResolvedTargetSchema = z.object({

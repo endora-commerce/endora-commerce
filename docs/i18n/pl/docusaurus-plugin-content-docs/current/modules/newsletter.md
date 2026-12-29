@@ -26,7 +26,8 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   wyborem odbiorców.
 - **Zgoda (opt-in)** — ustawiana dla każdego kanału sprzedaży w `newsletter.opt_in_mode`
   (`single` | `double`). Podwójna zgoda wysyła podpisany link potwierdzający o ograniczonej
-  ważności; niepotwierdzeni subskrybenci `pending` wygasają po `newsletter.confirm_ttl_hours`.
+  ważności, który wygasa po `newsletter.confirm_ttl_hours`; po wygaśnięciu linku subskrybent
+  pozostaje oczekujący (`pending`).
 - **Tagi i pola niestandardowe** — definiuje je operator; tagi decydują o odbiorcach kampanii i
   uruchamiają automatyzacje, a pola niestandardowe uzupełniają dane subskrybentów (ustawiane przez
   API, panel administracyjny lub formularz zapisu) i służą jako kryteria automatyzacji. Wartość
@@ -170,8 +171,9 @@ wyłączać**, aby nie kolidował z zewnętrzną usługą e-mail marketingu (Mai
   kroków zachowują je także kroki zmienione. Dwa kroki o tym samym `id` są odrzucane z
   `400 VALIDATION_FAILED`.
 - **Bloki e-mail** — wielokrotnego użytku fragmenty bezpieczne dla programów pocztowych, edytowane
-  tym samym edytorem Puck. Blok **Insert block** wstawia taki fragment do kampanii lub kroku
-  automatyzacji po jego kodzie; nieaktywny jest pomijany. Moduł ma od razu
+  tym samym edytorem Puck. Blok **Wstaw blok** wstawia taki fragment do kampanii lub kroku
+  automatyzacji: ma na liście aktywne, czyli te, które wysyłany e-mail osadza, a gdy żadnego nie ma,
+  nie jest proponowany. Moduł ma od razu
   `newsletter_default_header` i `newsletter_default_footer`.
 - **Link do wypisania** — e-mail, którego treść nie zawiera linku do wypisania, dostaje na końcu wiersz
   z takim linkiem: po polsku, gdy kampania lub automatyzacja jest po polsku, w przeciwnym razie po
@@ -325,6 +327,13 @@ z tym samym linkiem; wszystkie próby liczą się do limitu jako jeden e-mail. N
 serwer odrzucił na stałe (status SMTP 5xx). Nie wysyła nic, jeśli zapis
 w tym czasie potwierdzono, zakończono albo zastąpiono nowym. Kupujący, do którego e-mail mimo to nie
 dotarł, zapisuje się ponownie. Bez Redisa e-mail próbuje wysłać API, jeden raz.
+
+Codzienne zadanie porządkowe usuwa znaczniki czasu wysłania potwierdzenia, które mają co najmniej
+24 godziny. Dokładny termin ważności linku zapisuje się już przy dodaniu potwierdzenia do kolejki,
+nawet jeśli e-mail nigdy nie dotrze. Zadanie czyści propozycję dopiero po tym terminie.
+Oczekujący subskrybent pozostaje w stanie `pending` i zachowuje identyfikator zapisu oznaczony
+jako wygasły, więc stary link go nie aktywuje; nowy zapis otrzymuje nowy identyfikator.
+Propozycje bez zapisanego terminu ważności pozostają bez zmian.
 
 Adres dodany przez operatora przez `POST /api/v1/admin/newsletter/subscribers` nie wymaga
 drugiego potwierdzenia, jeśli raz go potwierdzono.

@@ -1,11 +1,14 @@
 import {
   ADMIN_PERMISSION_WILDCARD,
   ERROR_CODES,
+  pickLocalized,
   isAssetIdShaped,
+  type AdminI18nTranslatePort,
   type AssetReference,
   type AssetReferenceDescriptor,
   type AssetReferenceHit,
   type PermissionReadPort,
+  type TranslationLanguage,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { AssetReferenceRegistry } from './reference-registry.js';
@@ -58,6 +61,8 @@ export interface AssetVisibilityDeps {
   permissions: () => Pick<PermissionReadPort, 'listPermissions'>;
   /** The ambient tenant context. */
   tenantContext: () => AssetVisibilityContext | undefined;
+  /** Issue #2730 — words a reference in the reader's language; absent, in English. */
+  translate?: Pick<AdminI18nTranslatePort, 'translate'>;
 }
 
 /**
@@ -66,11 +71,6 @@ export interface AssetVisibilityDeps {
  */
 export function assetNotFound(assetId: string): HttpError {
   return new HttpError(404, ERROR_CODES.ASSET_NOT_FOUND, `Asset ${assetId} not found.`);
-}
-
-/** The wire shape of a reference: the descriptor's `assetId` never leaves the library. */
-function toReference(hit: AssetReferenceHit): AssetReference {
-  return { kind: hit.kind, entityId: hit.entityId, label: hit.label };
 }
 
 export class AssetVisibility {
@@ -201,25 +201,52 @@ export class AssetVisibility {
    * The references of one asset the caller may be told about (FR-007, R-8):
    * every unrestricted reference, plus the restricted references whose record
    * a present owner says the caller may see — all of them for an unrestricted
-   * caller. `assetId` is stripped: the wire shape is `AssetReference`. The
+   * caller. `label` is written in `language`, the reader's. The
    * registry's order is kept, so a caller who may see every reference gets
    * today's list unchanged.
    *
    * Invariant I-1 follows from FR-001: a visible asset with references has at
    * least one visible reference.
    */
-  async visibleReferences(assetId: string): Promise<AssetReference[]> {
+  async visibleReferences(assetId: string, language?: TranslationLanguage): Promise<AssetReference[]> {
     const caller = await this.caller();
     const perDescriptor = await Promise.all(
       this.deps.registry.inRegistrationOrder().map(async (descriptor) => {
         const hits = await descriptor.findReferences([assetId]);
-        if (!descriptor.readerRestriction || caller.kind === 'unrestricted' || hits.length === 0) return hits;
-        if (!this.#asksOwner(caller, descriptor)) return [];
-        const seen = await descriptor.readerRestriction.visibleEntityIds([...new Set(hits.map((hit) => hit.entityId))]);
-        return hits.filter((hit) => seen.has(hit.entityId));
+        const told = await this.#toldHits(caller, descriptor, hits);
+        return Promise.all(told.map((hit) => this.#toReference(descriptor.ownerModuleId, hit, language)));
       }),
     );
-    return perDescriptor.flat().map(toReference);
+    return perDescriptor.flat();
+  }
+
+  async #toldHits(
+    caller: AssetCaller,
+    descriptor: AssetReferenceDescriptor,
+    hits: AssetReferenceHit[],
+  ): Promise<AssetReferenceHit[]> {
+    if (!descriptor.readerRestriction || caller.kind === 'unrestricted' || hits.length === 0) return hits;
+    if (!this.#asksOwner(caller, descriptor)) return [];
+    const seen = await descriptor.readerRestriction.visibleEntityIds([...new Set(hits.map((hit) => hit.entityId))]);
+    return hits.filter((hit) => seen.has(hit.entityId));
+  }
+
+  /**
+   * The wire shape of a reference: the descriptor's `assetId` and `message` never leave the library.
+   * Its `label` is the owner's sentence in `language` (issue #2730), and the descriptor's English one
+   * for a caller with no language, a descriptor with no message, or a bundle without the key.
+   */
+  async #toReference(ownerModuleId: string, hit: AssetReferenceHit, language: TranslationLanguage | undefined): Promise<AssetReference> {
+    const { kind, entityId, label, message } = hit;
+    if (language === undefined || message === undefined || !this.deps.translate) return { kind, entityId, label };
+    const params = Object.fromEntries(
+      Object.entries(message.params ?? {}).map(([name, value]) => [
+        name,
+        typeof value === 'object' ? pickLocalized(value, language) : value,
+      ]),
+    );
+    const sentence = await this.deps.translate.translate(ownerModuleId, message.key, language, params);
+    return { kind, entityId, label: sentence === `${ownerModuleId}.${message.key}` ? label : sentence };
   }
 
   /**
