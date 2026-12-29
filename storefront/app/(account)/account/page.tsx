@@ -33,13 +33,16 @@ import { richText } from '../../../lib/account/labels';
 import { isCompanyOrganization, isPersonalOrganization } from '../../../lib/account/organization-area';
 import { TableScroll } from '../../../components/TableScroll';
 import { showsPaidOrders } from '../../../components/account/PaidOrders';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.profile.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Account profile (T154). Read-only summary of the current customer +

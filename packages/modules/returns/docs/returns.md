@@ -561,6 +561,15 @@ from it only the files that no row of `return_case_attachments` still names.
 - **Partial / repeat returns** — per-line quantity up to the remaining
   returnable amount, excluding quantities already covered by non-rejected /
   non-cancelled cases.
+- **The refund on the lists** (issue #3800) — until a case is settled, the buyer's
+  *Returns* and the admin's list show what it is expected to refund: its lines and, for a
+  withdrawal from the whole order, the delivery and the payment surcharge, marked
+  *(expected)*. A dash stands where there is no amount: a case that ended without a
+  settlement, or one that refunds nothing. The CSV export leaves `totalRefundAmount` empty
+  until the settlement. In the API, `resolutionType` is `null` and `expectedRefundAmount`
+  carries the amount; `totalRefundAmount` is 0 until then.
+- **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
+  their language, the serial number and the description they gave.
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what

@@ -58,6 +58,25 @@ Beyond the routes, orders dispatch to the adapters via
 The buyer's own retry (`POST /api/v1/orders/:orderId/payments/retry`) is a
 customer route and authorises through `requireCustomer`, not a permission.
 
+### Coming back to a started payment
+
+While an attempt is open, the buyer's retry starts nothing at the gateway. It
+answers `opened: false` and the page the attempt was started on
+(`nextAction.kind = 'redirect'`), so a buyer who closed the gateway's page can
+finish the payment. The platform keeps the address its adapter answered, at
+placement and at a retry, and forgets it when the attempt is paid or fails, or
+the order is over. How long the gateway's page works is up to the gateway.
+
+- The address is given only to the buyer who may open a new attempt, after the
+  same checks. It is in no admin answer, event, audit entry or log.
+- When a return lowered what is left to pay, the retry is refused with
+  `PAYMENT_AMOUNT_LOWERED`, so the buyer is not sent to a page that asks for the
+  first amount.
+- `nextAction.kind = 'none'` with `opened: false` means that the address is not
+  known: the attempt was started before this release, by an operator, or by an
+  adapter that answers no address. The shop then asks the buyer to finish on the
+  page that is still open, or to contact it.
+
 ## Refusals
 
 A retry or a settlement the payment's own state refuses has its own code and a

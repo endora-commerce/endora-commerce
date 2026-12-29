@@ -213,6 +213,8 @@ export const returnCaseItemSchema = z.object({
   productName: z.string(),
   quantity: z.number().int().positive(),
   reasonId: uuidSchema.nullable(),
+  /** Issue #3800 — the reason in the buyer's language, one switched off since included. The buyer's view only. */
+  reasonLabel: z.string().optional(),
   description: z.string().nullable(),
   inspectionOutcome: inspectionOutcomeSchema.nullable(),
   defaultRefundAmount: z.number().finite(),
@@ -264,7 +266,15 @@ export const returnCaseSummarySchema = z.object({
   orderId: uuidSchema.nullable(),
   statusCode: returnStatusCodeSchema,
   statusLabel: z.string(),
+  /** What the settlement refunded or credited. 0 until `resolutionType` is set, and then not an amount to show. */
   totalRefundAmount: z.number().finite(),
+  /** Issue #3800 — how the case was settled; `null` until it is. Optional on the wire, so an older producer still parses. */
+  resolutionType: resolutionTypeSchema.nullable().optional(),
+  /**
+   * Issue #3800 — on an open case that is not settled: what its lines, and the order's delivery and surcharge,
+   * are expected to refund. Absent when that is nothing. The settlement decides the amount.
+   */
+  expectedRefundAmount: z.number().finite().positive().optional(),
   currency: z.string().length(3),
   submittedAt: isoDateTimeSchema,
   /**

@@ -235,3 +235,39 @@ describe('how a settled return is shown to its buyer (issue #3284)', () => {
     expect(listMyOrderInvoices).not.toHaveBeenCalled();
   });
 });
+
+describe('the case page of an order’s return before it is settled (issue #3800)', () => {
+  const OPEN = {
+    ...OFF,
+    kind: 'return',
+    orderId: 'o1',
+    offPlatform: false,
+    purchase: null,
+    contact: null,
+    returnAddress: null,
+    attachments: [],
+    items: [
+      { id: 'i1', productId: 'p1', productName: 'Drill X200', quantity: 1, reasonLabel: 'Factory defect', description: 'Battery swells', serialNumber: 'SN-1', defaultRefundAmount: 20, approvedRefundAmount: 20 },
+      { id: 'i2', productId: 'p2', productName: 'Free gloves', quantity: 1, defaultRefundAmount: 0, approvedRefundAmount: 0 },
+    ],
+  };
+
+  it('shows the chosen reason, the description and the serial number, and names the amounts as expected', async () => {
+    detail = OPEN;
+    const text = visibleText(await render());
+    expect(text).toContain('Factory defect');
+    expect(text).toContain('Battery swells');
+    expect(text).toContain('SN-1');
+    expect(text).toContain('Expected refund');
+    expect(text).toMatch(/20\.00/);
+    expect(text).not.toMatch(/(^|\D)0\.00/);
+  });
+
+  it('gives no amount for a case that ended without a settlement', async () => {
+    detail = { ...OPEN, statusCode: 'rejected', statusLabel: 'Rejected' };
+    const text = visibleText(await render());
+    expect(text).not.toContain('Expected refund');
+    expect(text).toContain('No amount');
+    expect(text).not.toMatch(/20\.00/);
+  });
+});

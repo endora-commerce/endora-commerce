@@ -75,12 +75,12 @@ describe('/kontakt speaks the page language', () => {
   it('titles and describes the page in the page language', async () => {
     state.locale = 'en-US';
     expect(await generateMetadata()).toMatchObject({
-      title: 'Contact',
+      title: 'Contact · Acme',
       description: 'Get in touch with us — contact form.',
     });
     state.locale = 'pl-PL';
     expect(await generateMetadata()).toMatchObject({
-      title: 'Kontakt',
+      title: 'Kontakt · Acme',
       description: 'Skontaktuj się z nami — formularz kontaktowy.',
     });
   });

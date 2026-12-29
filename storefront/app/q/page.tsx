@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { pageTitle } from '../../lib/seo/page-title';
 
 /**
  * The address of a printed QR code (`specs/225-asset-qr-codes/`) as a page. The middleware answers
@@ -9,7 +10,9 @@ import { notFound } from 'next/navigation';
 export const dynamic = 'force-dynamic';
 
 /** Not indexed: the address belongs to a print, not to a search result. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('content.assetCode.documentTitle'), robots: { index: false, follow: false } };
+}
 
 export default function AssetCodePage(): never {
   notFound();

@@ -55,6 +55,23 @@ zmiany statusu płatności w panelu administracyjnym przechodzą przez
 Ponowienie płatności przez kupującego (`POST /api/v1/orders/:orderId/payments/retry`) to trasa
 klienta i jest autoryzowane przez `requireCustomer`, a nie przez uprawnienie.
 
+### Powrót do rozpoczętej płatności
+
+Dopóki próba jest otwarta, ponowienie przez kupującego niczego nie rozpoczyna w bramce. Zwraca
+`opened: false` i stronę, na której próba się rozpoczęła (`nextAction.kind = 'redirect'`), więc
+kupujący, który zamknął stronę bramki, może dokończyć płatność. Platforma zachowuje adres zwrócony
+przez adapter, przy składaniu zamówienia i przy ponowieniu, a usuwa go, gdy próba zostanie opłacona
+albo się nie powiedzie lub gdy zamówienie się zakończy. O tym, jak długo działa strona bramki,
+decyduje bramka.
+
+- Adres dostaje tylko kupujący, który może rozpocząć nową próbę, po tych samych sprawdzeniach. Nie
+  ma go w odpowiedziach panelu, zdarzeniach, dzienniku audytu ani logach.
+- Gdy zwrot obniżył kwotę do zapłaty, ponowienie jest odrzucane z kodem `PAYMENT_AMOUNT_LOWERED`,
+  więc kupujący nie trafia na stronę, która żąda pierwotnej kwoty.
+- `nextAction.kind = 'none'` przy `opened: false` oznacza, że adres nie jest znany: próbę rozpoczęto
+  przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
+  kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
+
 ## Odmowy
 
 Ponowienie albo rozliczenie, którego nie pozwala stan samej płatności, ma własny kod i zdanie po

@@ -44,6 +44,10 @@ export interface ReturnCaseSummary {
   statusCode: string;
   statusLabel: string;
   totalRefundAmount: number;
+  /** Issue #3800 — `null` until the case is settled; `totalRefundAmount` is no amount to show before. */
+  resolutionType?: ContractReturnCaseDetail['resolutionType'];
+  /** Issue #3800 — on an open case, what it is expected to refund; absent when that is nothing. */
+  expectedRefundAmount?: number;
   currency: string;
   submittedAt: string;
 }
@@ -52,6 +56,8 @@ export interface ReturnCaseItem {
   id: string;
   productId?: string | null;
   productName: string;
+  /** Issue #3800 — the chosen reason, in the language of the page. */
+  reasonLabel?: string;
   description?: string | null;
   serialNumber?: string | null;
   quantity: number;

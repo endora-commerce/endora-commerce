@@ -410,6 +410,8 @@
   "detail.erased": "Dane osobowe usunięto {date}.",
   "detail.settledOutsideNote": "Rozliczono poza platformą",
   "list.offPlatform": "Kupione gdzie indziej",
+  "list.expectedRefund": "{amount} (oczekiwany)",
+  "list.noAmount": "Brak kwoty",
   "list.notApplicable": "Nie dotyczy",
   "list.filter.origin": "Pochodzenie",
   "list.origin.platform": "Zamówienie na platformie",

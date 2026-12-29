@@ -70,8 +70,10 @@ export type PaymentRetryNextAction = z.infer<typeof paymentRetryNextActionSchema
  *              session.
  *  - `false` — an attempt was already open (a double-click, a reload, a buyer
  *              coming back to a payment they abandoned). Nothing was opened and
- *              no provider was contacted, so `nextAction` is `none` and the
- *              buyer belongs on the existing payment step for that attempt.
+ *              no provider was contacted. `nextAction` is `redirect` to the
+ *              page that attempt was started on, or `none` when the platform
+ *              does not know it: the gateway answered no address, or the
+ *              attempt is older than the release that keeps it.
  *
  * That split is what makes the endpoint idempotent at the provider: one click
  * is one provider object, whatever the buyer does to the button. It matters

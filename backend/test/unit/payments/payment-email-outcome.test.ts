@@ -109,7 +109,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const logged: Logged[] = [];
     const sender = new CapturingSender();
 
-    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: true,
     });
     expect(sender.sent).toHaveLength(1);
@@ -118,7 +118,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
 
   it("words the status in the e-mail's language, with the order's channel's wording (#3109)", async () => {
     const sender = new CapturingSender();
-    await notifier(sender, [], { language: 'pl-PL' }).notify(ORDER_ID, 'paid', null);
+    await notifier(sender, [], { language: 'pl-PL' }).notify(ORDER_ID, 'paid');
     expect(sender.sent[0]!.language).toBe('pl-PL');
     expect((sender.sent[0]!.variables['payment'] as { statusLabel: string }).statusLabel).toBe(
       JSON.stringify(['payments', 'email.paymentStatus.paid', 'pl', null, { channel: CHANNEL_ID }]),
@@ -129,7 +129,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const logged: Logged[] = [];
     const sender = new CapturingSender({ status: 'deactivated' });
 
-    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'deactivated',
     });
@@ -140,7 +140,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
   it('tells nobody of a payment for an order with nothing to pay (#3575)', async () => {
     const logged: Logged[] = [];
     const sender = new CapturingSender();
-    await expect(notifier(sender, logged, { total: '0.00' }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, logged, { total: '0.00' }).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'nothing_to_pay',
     });
@@ -155,7 +155,6 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       notifier(new CapturingSender({ status: 'no_transport' }), logged, { paymentStatus: 'failed' }).notify(
         ORDER_ID,
         'failed',
-        'card declined',
       ),
     ).resolves.toEqual({ sent: false, reason: 'no_transport' });
     expect(logged[0]!.context).toMatchObject({ reason: 'no_transport' });
@@ -164,7 +163,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
   it('reports the absence of a sender rather than a silent return', async () => {
     const logged: Logged[] = [];
 
-    await expect(notifier(undefined, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(undefined, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'no_sender',
     });
@@ -180,7 +179,6 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       }).notify(
         ORDER_ID,
         'paid',
-        null,
       ),
     ).resolves.toEqual({ sent: false, reason: 'no_recipient' });
     expect(logged[0]!.context).toMatchObject({ reason: 'no_recipient' });
@@ -194,7 +192,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
       },
     };
 
-    await expect(notifier(throwing, logged).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(throwing, logged).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'failed',
     });
@@ -216,7 +214,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const sender = new CapturingSender();
 
     await expect(
-      notifier(sender, logged, { paymentStatus: current }).notify(ORDER_ID, announced, null),
+      notifier(sender, logged, { paymentStatus: current }).notify(ORDER_ID, announced),
     ).resolves.toEqual({ sent: false, reason: 'payment_status_differs' });
     expect(sender.sent).toHaveLength(0);
     expect(logged[0]!.context).toMatchObject({ orderId: ORDER_ID, reason: 'payment_status_differs' });
@@ -226,9 +224,19 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     const sender = new CapturingSender();
 
     await expect(
-      notifier(sender, [], { paymentStatus: 'failed' }).notify(ORDER_ID, 'failed', 'card declined'),
+      notifier(sender, [], { paymentStatus: 'failed' }).notify(ORDER_ID, 'failed'),
     ).resolves.toEqual({ sent: true });
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it("tells the customer of a decline in the shop's own words, in the e-mail's language", async () => {
+    const sender = new CapturingSender();
+    await notifier(sender, [], { paymentStatus: 'failed', language: 'pl-PL' }).notify(ORDER_ID, 'failed');
+    expect((sender.sent[0]!.variables['payment'] as { failureReason: string }).failureReason).toBe(
+      JSON.stringify(['payments', 'email.paymentFailureReason', 'pl', null, { channel: CHANNEL_ID }]),
+    );
+    await notifier(sender, []).notify(ORDER_ID, 'paid');
+    expect((sender.sent[1]!.variables['payment'] as { failureReason: string }).failureReason).toBe('');
   });
 
   it('lets a switched-off module through the tolerance', async () => {
@@ -242,7 +250,7 @@ describe('payments — the payment-status notifier reports what happened (#78)',
     // A presence answer is about the whole operation, not this one message:
     // absorbing it would report "nothing was sent" where the truthful answer is
     // "this capability is off".
-    await expect(notifier(disabled, logged).notify(ORDER_ID, 'paid', null)).rejects.toBeInstanceOf(
+    await expect(notifier(disabled, logged).notify(ORDER_ID, 'paid')).rejects.toBeInstanceOf(
       ModuleDisabledError,
     );
   });
@@ -254,7 +262,7 @@ describe('payments — the copies of the payment e-mail (#3121)', () => {
 
   it('go to the listed addresses after the customer, with the same content', async () => {
     const sender = new CapturingSender();
-    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({ sent: true });
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid')).resolves.toEqual({ sent: true });
     expect(to(sender)).toEqual(['buyer@example.com', 'office@shop.example']);
     expect(sender.sent[1]!.variables).toEqual(sender.sent[0]!.variables);
     expect(sender.sent[1]!.language).toBe(sender.sent[0]!.language);
@@ -262,7 +270,7 @@ describe('payments — the copies of the payment e-mail (#3121)', () => {
 
   it('go out also when the customer has no address, or their own message fails', async () => {
     const none = new CapturingSender();
-    await expect(notifier(none, [], { recipients: OFFICE, customer: null }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(none, [], { recipients: OFFICE, customer: null }).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'no_recipient',
     });
@@ -276,7 +284,7 @@ describe('payments — the copies of the payment e-mail (#3121)', () => {
         return { status: 'sent' };
       },
     };
-    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null)).resolves.toEqual({
+    await expect(notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid')).resolves.toEqual({
       sent: false,
       reason: 'failed',
     });
@@ -285,13 +293,13 @@ describe('payments — the copies of the payment e-mail (#3121)', () => {
 
   it('go to nobody when the e-mail is switched off', async () => {
     const sender = new CapturingSender({ status: 'deactivated' });
-    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid', null);
+    await notifier(sender, [], { recipients: OFFICE }).notify(ORDER_ID, 'paid');
     expect(to(sender)).toEqual(['buyer@example.com']);
   });
 
   it("sends no copy when the order's payment status differs", async () => {
     const sender = new CapturingSender();
-    await notifier(sender, [], { recipients: OFFICE, paymentStatus: 'failed' }).notify(ORDER_ID, 'paid', null);
+    await notifier(sender, [], { recipients: OFFICE, paymentStatus: 'failed' }).notify(ORDER_ID, 'paid');
     expect(sender.sent).toEqual([]);
   });
 });

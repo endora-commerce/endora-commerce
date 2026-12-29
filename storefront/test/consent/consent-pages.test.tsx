@@ -162,7 +162,7 @@ describe('This link no longer works', () => {
     const page = await html(InvalidPage());
     expect(page.querySelector('h1')?.textContent).toBe('Ten link już nie działa');
     expect(links(page)[0]![0]).toBe('Zaloguj się, aby zarządzać zgodami na e-maile');
-    expect(await generateMetadata()).toEqual({ title: 'Ten link już nie działa', robots: { index: false, follow: false } });
+    expect(await generateMetadata()).toEqual({ title: 'Ten link już nie działa · Industria', robots: { index: false, follow: false } });
     // The page takes no props, so no query, token or reason can reach what it renders.
     expect(InvalidPage).toHaveLength(0);
   });
