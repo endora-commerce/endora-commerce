@@ -30,6 +30,7 @@ import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-retur
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
+import { SentWithdrawals } from '../../../../components/returns/SentWithdrawals';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
@@ -298,21 +299,7 @@ export default async function OrderConfirmationPage({
         </div>
       ) : null}
 
-      {sentWithdrawals?.sent?.length ? (
-        <ul className="mb-6 list-none p-0">
-          {sentWithdrawals.sent.map((sent) => (
-            <li key={sent.returnCaseId}>
-              {format(t('account.withdraw.sent'), {
-                date: withdrawalDate(sent.submittedAt, locale, sentWithdrawals.timeZone),
-                status: sent.statusLabel,
-              })}{' '}
-              <LocalizedLink href={`/returns/${sent.returnCaseId}`} className="b2b-account__link">
-                {format(t('account.withdraw.sentLink'), { reference: sent.reference })}
-              </LocalizedLink>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <SentWithdrawals availability={sentWithdrawals} locale={locale} />
 
       {withdrawal ? (
         <div className="mb-6">
