@@ -280,6 +280,19 @@ describe('the case page of an order’s return before it is settled (issue #3800
     expect(text).not.toMatch(/20\.00|15\.00|2\.50/);
   });
 
+  it('totals what is expected, as the list does, and says why a complaint left less of a line (#905)', async () => {
+    const line = { ...OPEN.items[0], defaultRefundAmount: 42.4, approvedRefundAmount: 32.4, earlierComplaints: { amount: 10, references: ['RMA-4'] } };
+    detail = { ...OPEN, items: [line], chargeRefunds: { delivery: 15, surcharge: 2.5 }, expectedRefundAmount: 49.9 };
+    const text = visibleText(await render());
+    expect(text).toMatch(/Expected in total.{0,8}49\.90/);
+    expect(text).toMatch(/42\.40 less .{0,5}10\.00 already settled in complaint RMA-4/);
+    locale = 'pl-PL';
+    detail = { ...detail, items: [{ ...line, earlierComplaints: { amount: 10, references: ['RMA-4', 'RMA-5'] } }] };
+    const polish = visibleText(await render());
+    expect(polish).toMatch(/Oczekiwana suma.{0,8}49,90/);
+    expect(polish).toMatch(/42,40.* minus 10,00.* rozliczone już w reklamacjach RMA-4, RMA-5/);
+  });
+
   it('gives no amount for a case that ended without a settlement', async () => {
     detail = { ...OPEN, statusCode: 'rejected', statusLabel: 'Rejected' };
     const text = visibleText(await render());

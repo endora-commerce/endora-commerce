@@ -207,7 +207,18 @@ export default async function ReturnDetailPage({
                     // Issue #3800 — not decided yet, or closed without a settlement: no amount to give.
                     <NoAmount words={t('returns.list.noAmount')} />
                   ) : (
-                    money(it.approvedRefundAmount)
+                    <>
+                      {money(it.approvedRefundAmount)}
+                      {it.earlierComplaints ? (
+                        <span className="block text-[12px] text-muted">
+                          {format(t(`returns.case.afterComplaint.${it.earlierComplaints.references.length === 1 ? 'one' : 'more'}`), {
+                            full: money(it.defaultRefundAmount),
+                            amount: money(it.earlierComplaints.amount),
+                            references: it.earlierComplaints.references.join(', '),
+                          })}
+                        </span>
+                      ) : null}
+                    </>
                   )}
                 </td>
               </tr>
@@ -226,13 +237,12 @@ export default async function ReturnDetailPage({
               </tr>
             ) : null}
           </tbody>
-          {/* Issue #3285 — the amount the list shows. Until the case is settled it is 0 while the lines
-              carry expected amounts, so there is no total to give yet. */}
-          {detail.resolutionType ? (
+          {/* Issue #3285 — the amount the list shows: the settled one, before that the expected one (#905). */}
+          {detail.resolutionType || detail.expectedRefundAmount !== undefined ? (
             <tfoot>
               <tr>
-                <th scope="row" colSpan={2} className="text-right"><strong>{t('account.common.total')}</strong></th>
-                <td className="text-right"><strong>{money(detail.totalRefundAmount)}</strong></td>
+                <th scope="row" colSpan={2} className="text-right"><strong>{t(detail.resolutionType ? 'account.common.total' : 'returns.case.expectedTotal')}</strong></th>
+                <td className="text-right"><strong>{money(detail.resolutionType ? detail.totalRefundAmount : (detail.expectedRefundAmount ?? 0))}</strong></td>
               </tr>
             </tfoot>
           ) : null}
