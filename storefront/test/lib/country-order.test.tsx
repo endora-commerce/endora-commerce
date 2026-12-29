@@ -50,12 +50,12 @@ describe('the order of a country list', () => {
 
   it("names the checkout's empty choice as a choice, not as a code to type", () => {
     const select = (locale: string): string =>
-      /<select[^>]*name="delivery_country".*?<\/option>/s.exec(
+      /<label[^>]*>[^<]*<\/label><select[^>]*name="delivery_country".*?<\/option>/s.exec(
         renderToString(<AddressSection deliveryAddresses={[]} billingAddresses={[]} locale={locale} countries={[]} />),
       )?.[0] ?? '';
-    expect(select('pl-PL')).toContain('aria-label="Kraj"');
+    expect(select('pl-PL')).toContain('>Kraj</label>');
     expect(select('pl-PL')).toContain('>Wybierz kraj</option>');
-    expect(select('en-US')).toContain('aria-label="Country"');
+    expect(select('en-US')).toContain('>Country</label>');
     expect(select('en-US')).toContain('>Choose a country</option>');
   });
 });

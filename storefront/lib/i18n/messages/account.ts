@@ -255,7 +255,7 @@ export const account = defineMessages({
     'account.profile.twoFactorDisabled': 'Disabled',
     'account.profile.emailLanguage': 'E-mail language',
     'account.profile.emailLanguageHint':
-      'E-mails about your orders, returns, invoices and approvals are written in this language.',
+      'We write to you in this language. E-mails about an order, and its returns and invoices, use the language the order was placed in.',
     'account.profile.emailLanguageSave': 'Save',
     'account.profile.emailLanguageSaved': 'E-mail language saved.',
     'account.profile.emailLanguageError': 'The e-mail language could not be saved. Try again.',
@@ -1344,7 +1344,7 @@ export const account = defineMessages({
     'account.profile.twoFactorDisabled': 'Wyłączone',
     'account.profile.emailLanguage': 'Język wiadomości e-mail',
     'account.profile.emailLanguageHint':
-      'W tym języku wysyłamy Ci e-maile o zamówieniach, zwrotach, fakturach i akceptacjach.',
+      'W tym języku wysyłamy Ci e-maile. Wiadomości o zamówieniu, jego zwrotach i fakturach wysyłamy w języku, w którym je złożono.',
     'account.profile.emailLanguageSave': 'Zapisz',
     'account.profile.emailLanguageSaved': 'Zapisano język wiadomości e-mail.',
     'account.profile.emailLanguageError': 'Nie udało się zapisać języka wiadomości e-mail. Spróbuj ponownie.',
