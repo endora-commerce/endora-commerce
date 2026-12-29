@@ -21,7 +21,6 @@ export const ERASED_FIELDS = [
   'refundMethodConsentNote',
   'withdrawalReceivedNote',
   'withdrawalMarkReason',
-  'withdrawalReceivedAt',
   'reimbursementExcludedReason',
   'alternativeConsentNote',
 ] as const;
@@ -243,6 +242,7 @@ export function eraseReturnPersonalDataCommand(
             returnAddress: null,
             personalDataErasedAt: at,
             // Issue #905 — the account, and what an operator wrote freely; the dates, who and what was agreed stay.
+            // So does the day a marked withdrawal was received (issue #3778): the settlement counts from it.
             refundAccountNumber: null,
             refundMethodConsentNote: null,
             withdrawalReceivedNote: null,
@@ -251,8 +251,6 @@ export function eraseReturnPersonalDataCommand(
             alternativeConsentNote: null,
           },
         );
-        // Issue #3722 — the day an operator stated goes with the reason. The due date stays: the refund is still owed.
-        await em.nativeUpdate(ReturnCase, { id: { $in: caseIds }, withdrawalMarkedAt: { $ne: null } }, { withdrawalReceivedAt: null });
         await em.nativeUpdate(ReturnCaseItem, { returnCaseId: { $in: caseIds }, deductionReason: { $ne: null } }, { deductionReason: null });
         await eraseDecisionReasons(em, caseIds);
         // Issue #905 (owner ruling of 2026-11-07) — a withdrawal statement is the shop's
