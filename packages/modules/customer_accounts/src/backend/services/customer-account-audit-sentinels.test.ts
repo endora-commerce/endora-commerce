@@ -339,7 +339,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
 
     expectNoAuditValues(h.entries, SENTINELS);
     expect(h.entries[0]?.action).toBe('customer.custom_fields.update');
-    expect(h.entries[0]?.stateAfter).toEqual({ changedCustomFields: ['risk', 'tier'] });
+    expect(h.entries[0]?.stateAfter).toEqual({ changedCustomFields: ['risk', 'tier'], valueChangeId: expect.any(String) });
     expect(account.customFieldValues).toEqual({ risk: S.customFieldNew, tier: S.customFieldNew });
     expectOnlyAllowedKeys(h.entries);
   });
@@ -463,7 +463,7 @@ describe('customer_accounts audit state carries names, never values (#470)', () 
     ]);
     // Issue #2250 — an operator's create carries no call grant, so no caller.
     expect(h.entries[0]?.stateAfter).not.toHaveProperty('buyerSelfServiceCaller');
-    expect(h.entries[1]?.stateAfter).toEqual({ changedFields: ['email', 'firstName'] });
+    expect(h.entries[1]?.stateAfter).toEqual({ changedFields: ['email', 'firstName'], valueChangeId: expect.any(String) });
     expect(h.entries[2]?.stateAfter).toMatchObject({ changedFields: ['organizationId', 'organizationRoleId'] });
     expectOnlyAllowedKeys(h.entries);
   });

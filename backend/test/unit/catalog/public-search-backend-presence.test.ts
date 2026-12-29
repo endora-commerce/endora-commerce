@@ -96,6 +96,7 @@ async function mountListing(backends: {
   await registerCatalogPublicRoutes(app, {
     queryService: {
       listProducts: backends.postgres,
+      offersRatingOrder: async () => false,
       currentCategorySlug: async (slug: string) => (slug === 'Narzedzia' ? 'narzedzia' : slug),
     } as unknown as CatalogQueryService,
     searchQueryService: {
@@ -247,6 +248,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
     const res = await app.inject({ method: 'GET', url: '/api/v1/catalog/products?limit=50' });
     expect((res.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities).toEqual({
       priceOrdering: true,
+      ratingOrdering: false,
       priceRangeBasis: 'net',
     });
   });
@@ -267,7 +269,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
         );
       });
       await registerCatalogPublicRoutes(shop, {
-        queryService: { listProducts: postgresListProducts } as unknown as CatalogQueryService,
+        queryService: { listProducts: postgresListProducts, offersRatingOrder: async () => false } as unknown as CatalogQueryService,
         listingPriceOrder: { pageDisplayMode: async () => mode } as unknown as ListingPriceOrderPort,
       });
       await shop.ready();
@@ -275,6 +277,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
         const res = await shop.inject({ method: 'GET', url: '/api/v1/catalog/products?limit=50' });
         expect((res.json() as { capabilities?: unknown }).capabilities).toEqual({
           priceOrdering: true,
+          ratingOrdering: false,
           priceDisplayMode: mode,
           priceRangeBasis: 'net',
         });
@@ -301,7 +304,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
       );
     });
     await registerCatalogPublicRoutes(nonPublic, {
-      queryService: { listProducts: postgresListProducts } as unknown as CatalogQueryService,
+      queryService: { listProducts: postgresListProducts, offersRatingOrder: async () => false } as unknown as CatalogQueryService,
       listingPriceOrder: { pageDisplayMode: async () => 'none' } as unknown as ListingPriceOrderPort,
     });
     await nonPublic.ready();
@@ -324,7 +327,7 @@ describe('catalog public listing — the Meilisearch read decides `search` prese
       expect(served.statusCode).toBe(200);
       expect(
         (served.json() as { capabilities?: { priceOrdering?: boolean } }).capabilities,
-      ).toEqual({ priceOrdering: false, priceDisplayMode: 'none' });
+      ).toEqual({ priceOrdering: false, ratingOrdering: false, priceDisplayMode: 'none' });
     } finally {
       await nonPublic.close();
     }

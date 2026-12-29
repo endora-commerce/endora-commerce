@@ -22,6 +22,16 @@ export interface FigureCardProps<T> {
   /** A control that belongs to this figure alone, beside its title. */
   action?: ReactNode;
   /**
+   * What the reader can do about an empty figure — a link to where it is set up — drawn under
+   * the empty message and nowhere else.
+   */
+  emptyAction?: ReactNode;
+  /**
+   * The level of the figure's heading: 2 by default, 3 for a figure under a section heading of
+   * the screen's own.
+   */
+  headingLevel?: 2 | 3;
+  /**
    * What is said under every answer, the empty one included — the basis a
    * module states its figures on (its period, what it counted). Not drawn
    * while there is no answer.
@@ -44,7 +54,9 @@ export interface FigureCardProps<T> {
  * #464): the module's sentences are props, so the frame names no module.
  */
 export function FigureCard<T>(props: FigureCardProps<T>): ReactNode {
-  const { title, description, figure, isEmpty, emptyMessage, errorFallback, action, footer, className, children } = props;
+  const { title, description, figure, isEmpty, emptyMessage, errorFallback, action, emptyAction, footer, className, children } =
+    props;
+  const Heading = props.headingLevel === 3 ? 'h3' : 'h2';
   const tCore = useTranslation('core');
   const headingId = useId();
   const { data, loading, error, reload } = figure;
@@ -61,9 +73,9 @@ export function FigureCard<T>(props: FigureCardProps<T>): ReactNode {
     >
       <div className="flex flex-wrap items-start justify-between gap-3 p-4 pb-0 sm:p-6 sm:pb-0">
         <div className="space-y-1">
-          <h2 id={headingId} className="text-base font-semibold leading-tight tracking-tight">
+          <Heading id={headingId} className="text-base font-semibold leading-tight tracking-tight">
             {title}
-          </h2>
+          </Heading>
           <p className="text-sm text-muted-foreground">{description}</p>
         </div>
         {action ?? null}
@@ -86,7 +98,10 @@ export function FigureCard<T>(props: FigureCardProps<T>): ReactNode {
             {isEmpty(data) ? (
               <div className="flex items-start gap-3 py-2 text-sm text-muted-foreground">
                 <BarChart3 aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
-                <p>{emptyMessage}</p>
+                <div className="space-y-3">
+                  <p>{emptyMessage}</p>
+                  {emptyAction ?? null}
+                </div>
               </div>
             ) : (
               children(data)

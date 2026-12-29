@@ -71,6 +71,6 @@ redirects, and rewrites the request to the unprefixed route with the language on
   message *"Internal storefront paths go through LocalizedLink / localizedPath / localeRedirect"*.
 - `usePathname()` returns the prefixed browser path; compare routes on
   `stripLocalePrefix(pathname, state)`.
-- Language-neutral paths are never prefixed: `/api`, `/pwa`, `/offline`,
+- Language-neutral paths are never prefixed: `/api`, `/pwa`, `/offline`, `/q`,
   `/service-unavailable` and files (`LANGUAGE_NEUTRAL_SEGMENTS` in `app/reserved-segments.ts`).
 - Indexable pages declare their alternates with `localizedAlternates(logicalPath)`.

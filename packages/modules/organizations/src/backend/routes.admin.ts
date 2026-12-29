@@ -54,7 +54,7 @@ import {
 import { escapeLikePattern } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
-import { getTenantContext, orgScopeWhere } from '@endora-commerce/platform/tenancy';
+import { getTenantContext, orgScopeTest, orgScopeWhere } from '@endora-commerce/platform/tenancy';
 import type { OrganizationTreeService } from './services/organization-tree-service.js';
 import { makePlaceInTreeCommand } from './commands/set-parent.command.js';
 import { makeSetCreditModeCommand } from './commands/set-credit-mode.command.js';
@@ -1453,7 +1453,7 @@ export async function registerOrganizationsAdminRoutes(
         if (!org) {
           throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization not found.');
         }
-        const items = await treeService.subtreeNodes(request.params.id);
+        const items = await treeService.subtreeNodes(request.params.id, await orgScopeTest());
         return { items };
       },
     );

@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, type ReorderUnavailableReason } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { Order } from '../entities/order.entity.js';
 import type {
@@ -24,12 +24,14 @@ import { assertOrderLinesFor, orderLineRefs, type OrderLineCheck, type OrderLine
 export interface ReorderUnavailableItem {
   productId: string;
   variantId?: string | null;
-  reason: 'discontinued' | 'out_of_catalog_scope' | 'out_of_stock' | 'no_price' | 'composite_product';
+  reason: ReorderUnavailableReason;
 }
 
 export interface ReorderResult {
   cartId: string;
   checkoutUrl: string;
+  /** How many of the order's lines are in the basket now. */
+  addedCount: number;
   unavailableItems: ReorderUnavailableItem[];
 }
 
@@ -192,7 +194,13 @@ export class OrderReorderService {
         productId: line.productId,
         variantId: line.variantId,
         // Issue #3376 — a set of an earlier order, whose contents nobody chose.
-        reason: line.reason === 'composite' ? 'composite_product' : 'no_price',
+        // Issue #3558 — nor is a variant chosen for a line of an earlier order that names none.
+        reason:
+          line.reason === 'composite'
+            ? 'composite_product'
+            : line.reason === 'variant_required' || line.reason === 'variant_unavailable'
+              ? line.reason
+              : 'no_price',
       });
     }
 
@@ -201,6 +209,7 @@ export class OrderReorderService {
     return {
       cartId: cart.cart.id,
       checkoutUrl: `/checkout?cartId=${cart.cart.id}&reorderOf=${order.id}`,
+      addedCount: items.length - unavailableItems.length,
       unavailableItems,
     };
   }

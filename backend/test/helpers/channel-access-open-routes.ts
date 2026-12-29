@@ -206,6 +206,11 @@ export const CHANNEL_ACCESS_OPEN_ROUTES: Readonly<Record<string, OpenRouteEntry>
     owner: 'product_feeds',
     reason: 'A feed consumer downloads by token and names no storefront channel.',
   },
+  'GET /api/v1/storefront/asset-codes/:code': {
+    owner: 'assets_library',
+    reason: 'A printed QR code leads to a public file, whose own link opens without signing in on any channel.',
+    anonymousStatus: 404,
+  },
   'GET /api/v1/newsletter/confirm': { owner: 'newsletter', reason: EMAIL_LINK },
   'GET /api/v1/newsletter/unsubscribe': { owner: 'newsletter', reason: EMAIL_LINK },
   'POST /api/v1/communication-consents/withdraw': { owner: 'customer_accounts', reason: EMAIL_LINK },

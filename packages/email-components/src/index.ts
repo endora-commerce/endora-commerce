@@ -20,6 +20,8 @@ export * from './tree/clean-stored-html.js';
 export * from './tree/catalog-links.js';
 export * from './defaults/default-header.js';
 export * from './defaults/default-footer.js';
+export * from './defaults/newsletter-footer.js';
+export type { EmailLayoutTexts } from './defaults/layout-texts.js';
 export * from './defaults/simple-email-body.js';
 export * from './components/email-embeds-context.js';
 export * from './components/email-branding-preview-context.js';

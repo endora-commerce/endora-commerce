@@ -9,6 +9,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { organizationSalesChannelsAnswer } from '../../helpers/organization-sales-channels';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * `specs/202-product-visibility-rules/` T087a (FR-041, US3-1) — **Create quote request** refused
@@ -117,9 +118,9 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) => {
+  postSpy.mockImplementation((path: string, body?: unknown) => {
     if (path === '/api/v1/admin/price-books/resolve') {
-      return Promise.resolve({ data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] });
+      return Promise.resolve(answerEveryLine(body as ResolveBody, () => '10.00'));
     }
     if (path === CREATE) return createAnswer instanceof Error ? Promise.reject(createAnswer) : Promise.resolve(createAnswer);
     return Promise.resolve({ data: {} });

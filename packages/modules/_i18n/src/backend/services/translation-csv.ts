@@ -91,8 +91,6 @@ export function unescapeSpreadsheetFormula(cell: string): string {
   return cell.startsWith("'") && FORMULA_LEAD.test(cell.slice(1)) ? cell.slice(1) : cell;
 }
 
-const BYTE_ORDER_MARK = '﻿';
-
 type Forms = Readonly<Record<string, string>>;
 
 /** One override an import writes: who it is, its forms, and the revision the file names. */
@@ -165,7 +163,7 @@ export class TranslationCsv {
         }
       }
     }
-    return BYTE_ORDER_MARK + serializeCsv(lines);
+    return serializeCsv(lines);
   }
 
   /**

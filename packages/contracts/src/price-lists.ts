@@ -895,8 +895,9 @@ export interface BuyerLinePriceAnswer {
  * A `null` channel prices on the system-default channel; with none, which a
  * booted deployment never has, it throws the platform's `NoSystemDefaultChannel`
  * (`500 INTERNAL`, issue #636).
- * The implementation resolves in bounded chunks, and callers send lines in
- * chunks.
+ * The implementation reads the products in bounded chunks and prices the whole
+ * query in one batch, resolving the buyer's pricing context once (issue #943);
+ * callers send lines in chunks of at most a quote request's worth.
  *
  * **No authority check**: the caller passes the owner of a quote request it
  * has already authorised. The HTTP probe, which serves arbitrary admin input,

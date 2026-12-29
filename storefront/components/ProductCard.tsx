@@ -14,6 +14,7 @@ import { LocalizedLink } from '../lib/i18n/localized-link';
 import type { ModuleActionPresence } from '../lib/module-action-presence';
 import type { ProductRatings } from '../lib/reviews/product-reviews-read';
 import { ProductRating } from './reviews/RatingSummary';
+import { StreamedRating } from './reviews/StreamedRating';
 
 /**
  * Industria-themed product card. Renders the brand/SKU strip, name,
@@ -64,6 +65,11 @@ export function ProductCard(props: {
   presence: ModuleActionPresence;
   /** The product's average rating, as a link to its reviews; nothing is shown without one. */
   rating?: ProductRatings[string] | undefined;
+  /**
+   * In place of `rating`, on a page sent without waiting for the averages: the started read of all
+   * its tiles (`startProductRatings`). `null` while *Product reviews* is off, and then nothing is shown.
+   */
+  ratings?: Promise<ProductRatings> | null;
 }): ReactNode {
   const { product, locale, stock, resolved, presence } = props;
   // Issue #852 — the product's own rate for this buyer, as the catalogue read
@@ -126,6 +132,9 @@ export function ProductCard(props: {
           </h3>
         </LocalizedLink>
         {props.rating ? <ProductRating rating={props.rating} href={`/p/${product.slug}#reviews`} locale={locale} t={t} /> : null}
+        {props.ratings ? (
+          <StreamedRating ratings={props.ratings} productId={product.id} href={`/p/${product.slug}#reviews`} locale={locale} />
+        ) : null}
         <div className="mt-auto flex items-end justify-between gap-2 border-t border-line pt-[10px]">
           <div>{renderPriceSlot({ product, locale, resolved, t, vatRate, quoteRequests: presence.quoteRequests })}</div>
           {stockNode}
@@ -139,6 +148,7 @@ export function ProductCard(props: {
           minOrderQuantity={product.minOrderQuantity ?? null}
           addToCartMinimumLabel={cardAddToCartLabel(product.minOrderQuantity, locale)}
           locale={locale}
+          needsVariant={product.type === 'configurable'}
           presence={presence}
         />
       </div>

@@ -19,6 +19,7 @@ import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admi
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
+import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
 import { DEFAULT_ORDER_TAB, orderTabOf } from '../lib/order-detail-tabs.js';
@@ -1029,11 +1030,22 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handlePaymentStatus}
                       consequence={(to): string => t(paymentStatusConsequenceKey(to))}
+                      confirmDetails={(to) => (to === 'refunded' ? <RefundMarkFigures orderId={order.id} /> : null)}
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.paymentChange')
                       }
                       disabledReason={canWrite ? undefined : t('orderDetail.statusChange.noPermission')}
                     />
+                    {canWrite && order.paymentStatus === 'refunded' ? (
+                      <RefundMarkWithdrawal
+                        orderId={order.id}
+                        confirm={confirm}
+                        onWithdrawn={async (): Promise<void> => {
+                          actionStatus.show(tOrders('refundMark.withdraw.done'), 'success');
+                          await refresh();
+                        }}
+                      />
+                    ) : null}
                   </div>
                 </Section>
 

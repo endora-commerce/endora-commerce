@@ -82,12 +82,14 @@ system-default channel. In this order:
 
 1. a disabled rule is `disabled` (tier `none`), compiled or not;
 2. an inactive channel answers `channel_inactive` (tier `none`);
-3. a channel that never compiled, or a rule changed (`updatedAt`) after the compile read the rules,
+3. a rule whose source the storefront needs (`URL_REDIRECT_SOURCE_PROTECTED` refuses such a source on
+   a save) answers `source_protected` (tier `none`), compiled or not;
+4. a channel that never compiled, or a rule changed (`updatedAt`) after the compile read the rules,
    answers `not_compiled` (tier `none`) — a save's own response is therefore always `not_compiled`;
-4. a rule in neither map answers the reason the compile dropped it (`language_not_served`,
+5. a rule in neither map answers the reason the compile dropped it (`language_not_served`,
    `unsafe_target`, `shadowed_by_live_page`, `dropped_loop`), else `not_compiled` — the stored
    warnings stop at 1 000 per channel;
-5. a rule in a map answers its flag, the first of `target_missing`, `target_unavailable`,
+6. a rule in a map answers its flag, the first of `target_missing`, `target_unavailable`,
    `shadows_live_page`, `lazy_only_when_not_found`, `target_moved`, else `in_force` (public map) or
    `in_force_lazy` (lazy set).
 

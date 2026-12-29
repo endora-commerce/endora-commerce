@@ -211,6 +211,17 @@ describe('orgCartDetailViewSchema (issue #650)', () => {
     expect(orgCartDetailViewSchema.safeParse(withoutOrder).success).toBe(false);
   });
 
+  // Issue #3634 — additive: an older backend answers no amounts.
+  it('carries the discount and the amount to pay, null where a reply has none', () => {
+    expect(orgCartDetailViewSchema.parse(DETAIL)).toMatchObject({ discount: null, grandTotal: null, vat: null });
+    const amounts = {
+      discount: { code: 'SPRING', amount: 3.69, currency: 'PLN' },
+      grandTotal: { amount: 27, currency: 'PLN' },
+      vat: { currency: 'PLN', rows: [{ taxRate: 0.23, net: 30, vat: 6.9, gross: 36.9 }], vatTotal: 6.9, subtotalGross: 36.9, discountNet: 3, grandTotalGross: 33.21 },
+    };
+    expect(orgCartDetailViewSchema.parse({ ...DETAIL, ...amounts })).toMatchObject(amounts);
+  });
+
   it('requires the lines', () => {
     const { items: _items, ...withoutLines } = DETAIL;
     expect(orgCartDetailViewSchema.safeParse(withoutLines).success).toBe(false);

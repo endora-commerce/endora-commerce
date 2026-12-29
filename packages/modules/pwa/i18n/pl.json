@@ -119,6 +119,7 @@
   "audience.search": "Szukaj opcji",
   "audience.loading": "Wczytywanie…",
   "audience.noOptions": "Brak opcji.",
+  "audience.unlisted": "Spoza listy (na przykład nie masz do tego dostępu albo już nie istnieje)",
   "audience.loadError": "Nie udało się wczytać opcji.",
   "audience.apply": "Zastosuj ({count})",
   "settingLabels.pwa.app_name.name": "Nazwa aplikacji",

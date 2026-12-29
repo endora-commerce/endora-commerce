@@ -64,7 +64,7 @@ Gdy usunięcie zostanie odrzucone, okno zostaje otwarte, podaje przyczynę i mó
 
 | Odmowa | Co mówi okno | Co zrobić |
 | --- | --- | --- |
-| `409 CMS_REFERENCED` | Rekord jest nadal używany na stronie, w bloku lub w menu. | Usuń go ze strony, bloku lub menu, które go używa, i usuń ponownie. |
+| `409 CMS_REFERENCED` | Rekord jest nadal używany na stronie, w bloku, w menu lub w stopce. | Usuń go ze strony, bloku, menu lub listy stopki, która go używa, i usuń ponownie. |
 | `409 CMS_HOOK_SYSTEM_PROTECTED` | Hooka systemowego nie można usunąć. | Nic. Hooki systemowe nie mają w menu pozycji **Usuń**. |
 | Każdy inny błąd | Usunięcie się nie powiodło. | Sprawdź połączenie i wybierz **Usuń** ponownie albo *Anuluj*. |
 
@@ -1622,7 +1622,27 @@ Aby dodać link, opublikuj w kanale stronę z takim slugiem. Może to być slug 
 który strona ma w dowolnym ze swoich języków, a strona może leżeć pod inną stroną. Link prowadzi pod adres strony w języku, w którym czyta
 odwiedzający, więc strona, która po angielsku ma slug `terms`, dostaje tam link `/en/terms`. Strona
 bez wersji w danym języku nie ma w nim linku, a slug bez opublikowanej strony nie ma linku wcale.
-Wszystko inne dodasz do stopki przez opisane wyżej hooki `footer.*`.
+
+### Własny wybór stron
+
+**Treści → Strony w stopce** (`/cms/footer`) ustawia linki osobno dla każdego kanału sprzedaży. Ekran otwiera
+się z uprawnieniem `cms.read`, a zapis wymaga `cms.write`.
+
+- **Wsparcie**: *Linki domyślne* to pierwsze cztery slugi z tabeli. *Wybrane strony* zastępują je Twoją listą,
+  w Twojej kolejności. Pusta lista oznacza brak linków do stron wsparcia. Aby wrócić, wybierz *Linki domyślne*.
+- **Informacje prawne**: strony o slugach `regulamin`, `polityka-prywatnosci` i `cookies` są w stopce zawsze,
+  gdy są opublikowane. Dodane strony stoją przed nimi. Dodaj jedną z tych trzech, aby ustalić jej miejsce i pokazać
+  ją pod jej własną nazwą.
+
+Grupa mieści do 10 stron, a strona stoi na jednej liście. Strona z listy informacji prawnych nie ma domyślnego
+linku wsparcia, a jedna z trzech stron prawnych wybrana do wsparcia ma link w obu grupach. Link do wybranej strony ma jej własną nazwę w języku
+odwiedzającego. Strona nieopublikowana w kanale jest oznaczona *Nie ma w stopce*, a strona bez wersji w danym
+języku nie ma w nim linku i nie jest oznaczona, nawet gdy nie ma wersji w żadnym języku kanału. Strony z którejkolwiek listy nie można usunąć (`409 CMS_REFERENCED`): najpierw usuń ją
+z listy.
+
+Link do kontaktu oraz link do odstąpienia od umowy w sklepie dla konsumentów należą do sklepu i nie ma ich na
+ekranie. Dopóki nic nie jest zapisane dla kanału, jego stopka jest domyślna. Wszystko inne dodasz do stopki przez
+opisane wyżej hooki `footer.*`.
 
 ## API HTTP
 
@@ -1648,6 +1668,8 @@ Wszystko inne dodasz do stopki przez opisane wyżej hooki `footer.*`.
 | GET     | `/page-builder/config?salesChannelId=`              | Połączony opis Page Buildera (tylko metadane) z `brandTokens`: obowiązującym zestawem marki wskazanego kanału albo zestawem globalnym. |
 | GET     | `/brand-tokens?salesChannelId=`                     | Zestaw globalny, nadpisanie wskazanego kanału, zestaw obowiązujący i jego ostrzeżenia o kontraście. `cms.read`. Zob. [Marka](./brand.md). |
 | PUT     | `/brand-tokens`                                     | Zapis zestawu globalnego albo nadpisania jednego kanału (`tokens: null` je resetuje). `cms.brand`. |
+| GET     | `/footer-pages/:salesChannelId`                     | Strony wybrane do stopki kanału. `support: null` oznacza linki domyślne. `cms.read`. |
+| PUT     | `/footer-pages/:salesChannelId`                     | Zapis obu grup (`support`, `legal`, `expectedVersion`). `cms.write`. |
 | GET     | `/page-builder/translation`                         | Stan tłumaczenia: `ready` (dostawca, model), `disabled`, `not_configured` albo `unavailable`, oraz limit rozmiaru. `cms.translate`. |
 | POST    | `/page-builder/translate`                           | Tłumaczy zawartość (opcjonalnie jeden komponent albo zaznaczony tekst) na język; nic nie jest zapisywane. `cms.translate`. |
 
@@ -1656,7 +1678,7 @@ Wszystko inne dodasz do stopki przez opisane wyżej hooki `footer.*`.
 | Metoda | Ścieżka                              | Zwraca                                                        |
 | ------ | --------------------------------- | -------------------------------------------------------------- |
 | GET    | `/pages/by-slug?slug=…&language=…`| Stronę z `embeds.blocks`, `embeds.templates` i plikami. `slug` przyjmuje całą ścieżkę publiczną strony w dowolnym z jej języków; własny slug zagnieżdżonej strony też działa. |
-| GET    | `/pages/by-channel?slugs=…`       | Opublikowane strony kanału, każdą z adresem w każdym języku. `slugs` (opcjonalne, po przecinku, najwyżej 20) zostawia strony, które mają jeden z tych slugów w kanale albo w którymś ze swoich języków. |
+| GET    | `/pages/by-channel?slugs=…`       | Opublikowane strony kanału, każdą z adresem w każdym języku. `slugs` (opcjonalne, po przecinku, najwyżej 20) zostawia strony, które mają jeden z tych slugów w kanale albo w którymś ze swoich języków. `footer=1` dodaje strony wybrane do stopki, z nazwą i adresem w każdym języku. |
 | GET    | `/blocks/by-code?code=…&language=…`| Blok (jeden, z filtrowaniem według kanału, tylko aktywny) z plikami osadzonymi w jego drzewie. |
 | GET    | `/hooks/by-code?code=…&language=…`| Uporządkowaną listę aktywnych bloków dla wskazanego hooka z plikami osadzonymi w tych blokach. |
 

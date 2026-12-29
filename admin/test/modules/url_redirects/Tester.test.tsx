@@ -258,7 +258,7 @@ describe('Tester (T106)', () => {
   it('builds the simulate file through csvCell, so no cell starts a formula', async () => {
     const csv = simulateCsv(SIMULATED.rows);
     const lines = csv.trimEnd().split('\n');
-    expect(lines[0]).toBe('row,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
+    expect(lines[0]).toBe('\uFEFFrow,url,expected,first_status,hops,final_url,final_status,outcome,error,chain');
     expect(lines[1]).toBe('1,/old,/new,301,1,/new,,pass,,/old 301');
     expect(lines[2]!.startsWith("2,'=cmd(),,,0,'=cmd(),,not_an_address,,")).toBe(true);
 
@@ -273,7 +273,8 @@ describe('Tester (T106)', () => {
     fireEvent.click(await screen.findByRole('button', { name: k('tester.run') }));
     fireEvent.click(await screen.findByRole('button', { name: k('tester.download') }));
     expect(created).toHaveLength(1);
-    expect(await created[0]!.text()).toBe(csv);
+    // The bytes start with one UTF-8 byte order mark (issue #3046); `text()` would drop it.
+    expect(new TextDecoder('utf-8', { ignoreBOM: true }).decode(await created[0]!.arrayBuffer())).toBe(csv);
   });
 
   it('runs live against a storefront, follows the run until it ends, and links its results file', async () => {

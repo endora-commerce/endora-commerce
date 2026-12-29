@@ -36,11 +36,13 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `mfa` | no | degrades-without `mfaEnrolmentStatePort` — Reads "no second factor" for every customer — admin customer detail, both organisation member panels, and the buyer's own account page. True while MFA is off; not a claim that nobody is enrolled. |
 | `mfa` | no | degrades-without `mfaLoginPort` — Customer sign-in stops asking for a second factor and offers no Google/Microsoft button. An account created by social sign-in has no known password: its route in is "forgot password". |
+| `orders` | no | degrades-without `orderReadPort` — Proofs of e-mail consents cannot be looked up by an order number, only by an e-mail address. |
 
 ## Permissions
 
 | Code | Label | Also needs |
 | --- | --- | --- |
+| `communication_consent_proofs:read` | Look up proofs of e-mail consents | — |
 | `customer_groups:read` | View customer groups | — |
 | `customer_groups:write` | Manage customer groups | — |
 
@@ -48,6 +50,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 
 | Action | Opens | Permission |
 | --- | --- | --- |
+| `open-communication-consent-proofs` | `/communication-consent-proofs` | `communication_consent_proofs:read` |
 | `open-customer-groups` | `/customer-groups` | `customer_groups:read` |
 
 ## Settings

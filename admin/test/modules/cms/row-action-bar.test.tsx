@@ -28,6 +28,7 @@ vi.mock('@endora-commerce/page-builder-core/editor', async (importOriginal) => (
 
 const { PageBuilderActionBar } = await import('../../../../packages/modules/cms/src/admin/components/PageBuilderActionBar');
 const { EmailBuilderActionBar } = await import('../../../../packages/page-builder-admin/src/email/EmailBuilderActionBar');
+const { canvasUnscale } = await import('../../../../packages/page-builder-admin/src/chrome/RowLayoutFlyout');
 
 type Bar = ComponentType<{ label?: string; children: ReactNode; parentAction: ReactNode }>;
 
@@ -56,5 +57,26 @@ describe.each([
   it('offers none on the bar of another block', () => {
     mount(Bar, type, 'Tekst');
     expect(screen.queryByTitle('Układ kolumn')).toBeNull();
+  });
+});
+
+/** Issue #3198 — the editor scales the canvas frame; the menu inside it is drawn that much larger. */
+describe('canvasUnscale', () => {
+  function frame(shown: number, laidOut: number): Document {
+    const element = document.createElement('iframe');
+    document.body.append(element);
+    Object.defineProperty(element, 'offsetWidth', { value: laidOut });
+    element.getBoundingClientRect = () => ({ width: shown }) as DOMRect;
+    return element.contentDocument!;
+  }
+
+  it('is what brings a scaled canvas back to full size', () => {
+    expect(canvasUnscale(frame(480, 1200))).toBe(2.5);
+    expect(canvasUnscale(frame(1200, 1200))).toBe(1);
+  });
+
+  it('is 1 outside a frame, and where the frame is not laid out', () => {
+    expect(canvasUnscale(document)).toBe(1);
+    expect(canvasUnscale(frame(0, 0))).toBe(1);
   });
 });

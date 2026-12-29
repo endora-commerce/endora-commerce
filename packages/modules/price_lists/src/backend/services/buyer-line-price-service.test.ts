@@ -286,7 +286,7 @@ describe('BuyerLinePriceService.resolveForBuyer (T019)', () => {
     expect(h.spies.findByIds).not.toHaveBeenCalled();
   });
 
-  it('resolves a 250-line query in bounded chunks, one load of each kind per chunk (T11)', async () => {
+  it('reads a 250-line query\'s products in bounded chunks (T11) and prices it in one call (issue #943)', async () => {
     const ids = Array.from({ length: 250 }, (_, i) => productId(1000 + i));
     const h = harness({
       knownProducts: ids,
@@ -311,11 +311,11 @@ describe('BuyerLinePriceService.resolveForBuyer (T019)', () => {
       expect(chunkIds.length).toBeLessThanOrEqual(BUYER_LINE_PRICE_CHUNK_SIZE);
     }
     for (const spy of [h.spies.findCustomer, h.spies.findOrganization, h.spies.findChannel]) {
-      expect(spy.mock.calls.length).toBeGreaterThanOrEqual(1);
-      expect(spy.mock.calls.length).toBeLessThanOrEqual(chunks);
+      expect(spy).toHaveBeenCalledTimes(1);
     }
-    // D-287 P0 — one batched pricing call per chunk, not one per line.
-    expect(h.batches).toHaveLength(chunks);
-    expect(h.batches.reduce((a, b) => a + b, 0)).toBe(250);
+    // D-287 P0 — one batched pricing call, not one per line. Issue #943 — and one per query, not
+    // one per chunk: the pricing context (channel offer, precedence, the buyer's books, the
+    // display mode) is resolved once for the whole query.
+    expect(h.batches).toEqual([250]);
   });
 });

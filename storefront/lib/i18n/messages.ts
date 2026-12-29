@@ -7,6 +7,7 @@ import { content } from './messages/content';
 import { core } from './messages/core';
 import { forms } from './messages/forms';
 import { reviews } from './messages/reviews';
+import { withdraw } from './messages/withdraw';
 import type { NamespaceKey } from './messages/define';
 import type { ReactNode } from 'react';
 import {
@@ -58,6 +59,7 @@ export const MESSAGE_NAMESPACES = {
   forms,
   communicationConsents,
   reviews,
+  withdraw,
 } as const;
 
 type Namespaces = typeof MESSAGE_NAMESPACES;

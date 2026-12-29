@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Card, CardContent, PageHeader } from '@endora-commerce/admin-kit/ui';
-import { StickyFormActions, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
+import { StickyFormActions, useTranslationLanguageOffer, useUnsavedChangesGuard } from '@endora-commerce/admin-kit/components';
 import { ApiError, isDraftEqual, useDerivedKey } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
@@ -25,7 +25,7 @@ import {
   type OptionIssues,
 } from '../lib/definition-draft.js';
 import { listPath } from '../lib/routes.js';
-import { labelTexts, sameLabel, withLanguages } from './localized-label.js';
+import { sameLabel } from './localized-label.js';
 import { CarryDriftDialog } from './CarryDriftWarning.js';
 import { DefinitionForm, type DefinitionFormErrors, type DefinitionFormValue } from './DefinitionForm.js';
 import type { CarryDriftGuard } from './DefinitionOptionsEditor.js';
@@ -167,7 +167,7 @@ function initialValue(props: DefinitionEditorProps): DefinitionFormValue {
       key: '',
       valueType: 'text',
       labelDefault: '',
-      labels: labelTexts({}),
+      labels: {},
       required: false,
       // `internal` until the administrator says otherwise: a field's values
       // reach a customer only as a decision, never as the form's resting state.
@@ -187,7 +187,7 @@ function initialValue(props: DefinitionEditorProps): DefinitionFormValue {
     key: definition.key,
     valueType: definition.valueType,
     labelDefault: definition.labelDefault,
-    labels: labelTexts(definition.label),
+    labels: { ...definition.label },
     required: definition.required,
     audience: definition.audience,
     listFilter: definition.listFilter,
@@ -242,6 +242,8 @@ export function DefinitionEditor(props: DefinitionEditorProps): ReactNode {
   const formId = useId();
   const [initial] = useState<DefinitionFormValue>(() => initialValue(props));
   const [value, setValue] = useState<DefinitionFormValue>(initial);
+  // One read of the enabled languages for the field's label and every option's (issue #2599).
+  const languageOffer = useTranslationLanguageOffer([]);
   const [current, setCurrent] = useState<CustomFieldDefinitionDto | null>(editedDefinition);
   const [errors, setErrors] = useState<DefinitionFormErrors>({});
   /** A refused save said beside the submit button — one no field is about. */
@@ -484,8 +486,8 @@ export function DefinitionEditor(props: DefinitionEditorProps): ReactNode {
     const patch: UpdateCustomFieldDefinitionRequest = {};
     const trimmedDefault = value.labelDefault.trim();
     if (trimmedDefault !== definition.labelDefault) patch.labelDefault = trimmedDefault;
-    const label = withLanguages(definition.label, value.labels);
-    if (!sameLabel(label, definition.label)) patch.label = label;
+    const label = trimmedLabel(value.labels);
+    if (!sameLabel(label, trimmedLabel(definition.label))) patch.label = label;
     if (value.required !== definition.required) patch.required = value.required;
     if (value.audience !== definition.audience) patch.audience = value.audience;
     if (value.listFilter !== definition.listFilter) patch.listFilter = value.listFilter;
@@ -547,6 +549,7 @@ export function DefinitionEditor(props: DefinitionEditorProps): ReactNode {
                 onChange={change}
                 entityTypeInfo={entityTypeInfo}
                 entityTypes={entityTypes}
+                languageOffer={languageOffer}
                 errors={errors}
                 busy={busy || readOnly}
                 carryError={carryError}
@@ -567,6 +570,7 @@ export function DefinitionEditor(props: DefinitionEditorProps): ReactNode {
                 onChange={change}
                 entityTypeInfo={entityTypeInfo}
                 entityTypes={entityTypes}
+                languageOffer={languageOffer}
                 errors={errors}
                 busy={busy || readOnly}
                 carryError={carryError}

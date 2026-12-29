@@ -173,6 +173,25 @@ describe('push audience rule builder (#1492)', () => {
     expect(screen.getByRole('checkbox', { name: /Retail/ })).not.toBeChecked();
   });
 
+  it('names a stored value the list does not hold, keeps it, and lets it be taken off', async () => {
+    get.mockResolvedValue(CHANNELS);
+    const user = userEvent.setup();
+    const values = (): string[] => (latest.kind === 'criterion' ? latest.values : []);
+    await mount({ kind: 'criterion', type: 'salesChannel', values: ['ch-gone', 'ch-1'] });
+    const unlisted = p('audience.unlisted');
+    const trigger = await screen.findByRole('button', { name: `${unlisted}, Wholesale` });
+
+    await user.click(trigger);
+    await user.click(await screen.findByRole('checkbox', { name: /Retail/ }));
+    await user.click(screen.getByRole('button', { name: p('audience.apply').replace('{count}', '3') }));
+    expect(values()).toEqual(['ch-gone', 'ch-1', 'ch-2']);
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('checkbox', { name: /ch-gone/ }));
+    await user.click(screen.getByRole('button', { name: p('audience.apply').replace('{count}', '2') }));
+    expect(values()).toEqual(['ch-1', 'ch-2']);
+  });
+
   it('announces the options loading as a status', async () => {
     get.mockImplementation(() => new Promise(() => undefined));
     await mount(GROUP);

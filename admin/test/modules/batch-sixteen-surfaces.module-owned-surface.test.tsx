@@ -194,8 +194,10 @@ const SUBJECTS: readonly Subject[] = [
       // Feature 163 — the brand screen, opened with the read code; its save
       // needs `cms.brand`, which the screen and the API enforce.
       ['/cms/brand', 'cms.read'],
+      // Issue #3044 — read-only without `cms.write`.
+      ['/cms/footer', 'cms.read'],
     ],
-    navTargets: ['/cms/pages', '/cms/blocks', '/cms/templates', '/cms/hooks', '/cms/brand'],
+    navTargets: ['/cms/pages', '/cms/blocks', '/cms/templates', '/cms/hooks', '/cms/brand', '/cms/footer'],
     retiredSharedKeys: [
       'appShell.nav.cmsPages',
       'appShell.nav.cmsBlocks',

@@ -48,12 +48,13 @@ import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
-import { caseCharges, caseDefaults, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
 import {
   consentRequiredFor,
   defaultResolution,
   refundMethodDiffers,
   resolutionNeedsConsent,
+  withdrawalStatedAt,
   type ConsentState,
 } from '../domain/consumer-withdrawal.js';
 import type { PreparedReturnTransition, ReturnTransitionService } from './return-transition-service.js';
@@ -124,12 +125,11 @@ export interface ReturnSettlementServiceDeps {
    */
   orderContext: OrderReturnContextPort;
   /**
-   * Whether the order's Organization is personal (B2C), through
-   * `organizations`' port (issue #876): a consumer's withdrawal that completes
-   * the order refunds the delivery and the payment surcharge. Absent: no
-   * Organization is, and no case refunds a charge.
+   * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
+   * consumer's withdrawal that completes the order refunds the delivery and the
+   * payment surcharge. Absent: no order is, and no case refunds a charge.
    */
-  isPersonalOrganization?: (organizationId: string | null, placedAt?: Date) => Promise<boolean>;
+  isConsumersOrder?: (context: OrderReturnContext) => Promise<boolean>;
   /**
    * `returns.time_zone` for a sales channel (issue #905): the zone the
    * withdrawal window that decides the charges' default counts calendar days
@@ -279,6 +279,8 @@ export class ReturnSettlementService {
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
     const decision = readSettlementDecision(rc);
+    // Issue #921 — not on a decided settlement, whose amounts are fixed.
+    const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
@@ -316,6 +318,7 @@ export class ReturnSettlementService {
           };
         }
         const mapped = this.#approved(rc, it, d, it.approvedRefundAmount);
+        const earlierComplaints = it.orderItemId ? complaints?.get(it.orderItemId) : undefined;
         return {
           returnCaseItemId: it.id,
           productName: it.productName,
@@ -324,6 +327,7 @@ export class ReturnSettlementService {
           defaultRefundAmount: Number(d.effective),
           approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
           ...kinds,
+          ...(earlierComplaints ? { earlierComplaints } : {}),
         };
       }),
     };
@@ -526,10 +530,10 @@ export class ReturnSettlementService {
       excludeCaseId: rc.id,
       kind: rc.kind,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
-      isPersonal: (await this.deps.isPersonalOrganization?.(context.organizationId, context.placedAt)) ?? false,
+      isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
         freeReturnEligible: rc.freeReturnEligible,
-        submittedAt: rc.submittedAt,
+        submittedAt: withdrawalStatedAt(rc),
         completingAt: withdrawalPeriodAnchor(context),
         consumerWithdrawal: rc.consumerWithdrawal ?? null,
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
@@ -1377,7 +1381,7 @@ export class ReturnSettlementService {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
           // Nothing to pay out: all of it lowered the debt, or nothing is refunded at all.
-          if (paidPart === 0) return { state: 'issued' };
+          if (paidPart === 0) return { state: 'issued', moneySent: true };
           const refund = {
             orderId: orderIdOf(rc),
             amount: paidPart,
@@ -1392,7 +1396,7 @@ export class ReturnSettlementService {
           // Issue #3412 — paid by hand, on the operator's word: no gateway is asked for it, and `payments`
           // is told, so nobody pays it again.
           if (!(await this.deps.paymentRefund.statePaidByHand(refund))) throw correctionWaiverRefused(rc, 'money_not_moved');
-          return { state: 'issued', providerDetails: { statedByOperator: true } };
+          return { state: 'issued', moneySent: true, providerDetails: { statedByOperator: true } };
         });
         if (gatewayOutcome.state === 'failed') {
           // Anything less than a confirmed refusal may have paid: the decision
@@ -1478,6 +1482,9 @@ export class ReturnSettlementService {
             'not_requested' as Refund['correctiveInvoiceOutcome'],
           correctionReplacedByNumber: waiver?.document?.number ?? null,
           correctionReplacedByDate: waiver?.document?.date ?? null,
+          payoutDue: false,
+          paidOutAt: null as Date | null,
+          paidOutByAdminUserId: null as string | null,
         }
       : null;
 
@@ -1497,6 +1504,14 @@ export class ReturnSettlementService {
         refundFields.creditLimitTopupApplied = creditApplied ?? false;
         result.creditLimitTopupApplied = creditApplied ?? false;
         result.refund = { settlementState: refundFields.settlementState };
+      }
+
+      // Issue #905 — the money that a person sends, until an operator confirms that it went out.
+      refundFields.payoutDue =
+        paidPart > 0 && (waiver?.paidByHand === true || !(refundFields.settlementState === 'issued' && (creditApplied || gatewayOutcome?.moneySent)));
+      if (waiver?.paidByHand && refundFields.payoutDue) {
+        refundFields.paidOutAt = new Date();
+        refundFields.paidOutByAdminUserId = attempt.adminUserId;
       }
 
       if (waiver) {

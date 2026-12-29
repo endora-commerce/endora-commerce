@@ -1,9 +1,11 @@
 import { LockMode } from '@mikro-orm/core';
-import { ERROR_CODES, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, normalizeEmailAddress } from '@endora-commerce/contracts';
 import type { Command, ErasureGrant } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { CustomerAccount } from '../entities/customer-account.entity.js';
-import { CustomerCommunicationConsent } from '../entities/customer-communication-consent.entity.js';
+import type { ConsentProofAddressCodec } from '../services/consent-proof-address-codec.js';
+import { archiveConsents } from '../services/consent-proof-archive.js';
+import { deleteAccountValueChanges } from '../services/customer-account-value-store.js';
 
 /** The name a scrubbed account's first and last name are replaced with. */
 export const ANONYMIZED_CUSTOMER_NAME = 'Deleted customer';
@@ -19,7 +21,8 @@ export const ANONYMIZED_PASSWORD_HASH = 'anonymized-no-login';
  * Whether an anonymised account still holds something today's scrub erases
  * (issue #843): a block reason, custom field values a pre-#802 scrub left, or a
  * preferred language a pre-#652 scrub left (D-292). Such an account is
- * unfinished, and the Command below finishes it. The residue branch of the
+ * unfinished, and the Command below finishes it. So is one with rows left in the
+ * value store (issue #3627), which the Command finds by deleting them. The residue branch of the
  * sweep's work list (`customer-account-ports.ts`, `dueForAnonymization`) is the
  * same rule as SQL.
  */
@@ -50,7 +53,9 @@ export interface AnonymizeOutcome {
  *   field value, the block reason and the preferred language (#802, #843,
  *   #652); the entry records which custom-field keys held a value and whether
  *   a reason was set — none of the erased data. The account's communication consents
- *   are deleted with it, and the entry records how many.
+ *   move to the proof archive (issue #3020), and the entry records how many and whether
+ *   the address was kept, encrypted, with them. The earlier
+ *   values its history shows are deleted (issue #3627).
  * - An account an earlier scrub left residue on is finished: the residue goes,
  *   `anonymizedAt` stays, one more entry is written (`stateBefore.anonymizedAt`
  *   the first scrub's time) and `transitioned` is `false`, so nothing is
@@ -69,6 +74,12 @@ export function makeAnonymizeCustomerAccountCommand(input: {
   readonly customerAccountId: string;
   /** The module's erasure grant for this action; without it the composed bus refuses the scrub. */
   readonly erasure?: ErasureGrant | undefined;
+  /**
+   * Encrypts the address kept with the proofs of the account's consents; `null` or absent where no key is
+   * configured. It throws on a key that cannot be used, and an account with consents
+   * then stays due.
+   */
+  readonly proofAddressCodec?: (() => ConsentProofAddressCodec | null) | undefined;
 }): Command<AnonymizeOutcome> {
   return {
     action: 'customer_account.anonymized',
@@ -84,7 +95,8 @@ export function makeAnonymizeCustomerAccountCommand(input: {
       );
       if (!row) throw customerNotFound();
       if (row.anonymizedAt) {
-        if (!hasScrubResidue(row)) return { result: { account: row, transitioned: false }, skipAudit: true };
+        const storedValueChanges = await deleteAccountValueChanges(em, row.id);
+        if (!hasScrubResidue(row) && storedValueChanges === 0) return { result: { account: row, transitioned: false }, skipAudit: true };
         const leftKeys = Object.keys(row.customFieldValues ?? {}).sort();
         const before = {
           anonymizedAt: row.anonymizedAt.toISOString(),
@@ -101,6 +113,7 @@ export function makeAnonymizeCustomerAccountCommand(input: {
           after: { anonymizedAt: row.anonymizedAt.toISOString() },
         };
       }
+      const address = normalizeEmailAddress(row.email);
       row.email = `deleted+${row.id}@anonymized.invalid`;
       row.firstName = ANONYMIZED_CUSTOMER_NAME;
       row.lastName = ANONYMIZED_CUSTOMER_NAME;
@@ -116,14 +129,24 @@ export function makeAnonymizeCustomerAccountCommand(input: {
       row.preferredLanguage = null;
       row.anonymizedAt = new Date();
       await em.flush();
-      // `specs/215-product-reviews/contracts/communication-consents.md` §6 — nobody is left to write to, so
-      // nothing remains to prove. The account's row is locked, and a grant takes the same lock.
-      const communicationConsentCount = await em.nativeDelete(CustomerCommunicationConsent, {
-        customerAccountId: row.id,
-      });
+      // Issue #3627 — the earlier names and custom-field values its history shows.
+      await deleteAccountValueChanges(em, row.id);
+      // `specs/215-product-reviews/contracts/consent-proofs.md` §2 — nobody is left to write to, and the shop
+      // may still have to show that the customer had agreed.
+      const archived = await archiveConsents(
+        em,
+        { id: row.id, address, anonymizedAt: row.anonymizedAt },
+        () => input.proofAddressCodec?.() ?? null,
+      );
       return {
         result: { account: row, transitioned: true },
-        before: { anonymizedAt: null, customFieldKeys, hadBlockReason, communicationConsentCount },
+        before: {
+          anonymizedAt: null,
+          customFieldKeys,
+          hadBlockReason,
+          communicationConsentCount: archived.count,
+          ...(archived.count > 0 ? { consentProofAddress: archived.addressKept ? 'encrypted' : 'not_kept' } : {}),
+        },
         after: { anonymizedAt: row.anonymizedAt.toISOString() },
       };
     },

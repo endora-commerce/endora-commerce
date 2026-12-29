@@ -1,4 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { parseCsv, rowsToRecords } from '@endora-commerce/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { FeedRunIssue } from './entities/feed-run-issue.entity.js';
 import { streamIssueCsv } from './routes.admin.js';
@@ -35,7 +36,8 @@ async function csvOf(issues: Array<Record<string, unknown>>): Promise<string> {
   return drain(streamIssueCsv(emWith(issues), 'run-1', null));
 }
 
-const HEADER = 'severity,reason,sku,productId,variantId,outputName,detail';
+/** The file starts with a UTF-8 byte order mark (issue #3046). */
+const HEADER = '\uFEFFseverity,reason,sku,productId,variantId,outputName,detail';
 
 const issue = (id: string, productId: string | null) => ({
   id,
@@ -70,7 +72,7 @@ describe('run issues CSV — cells a spreadsheet would read as a formula', () =>
 describe('run issues CSV — narrowed for a restricted administrator (spec 202 FR-107)', () => {
   const rows = [issue('i01', 'p-visible'), issue('i02', 'p-hidden'), issue('i03', null), issue('i04', 'p-hidden')];
 
-  it('null ⇒ today’s bytes (pin)', async () => {
+  it('null ⇒ every row (pin)', async () => {
     const csv = await drain(streamIssueCsv(emWith(rows), 'run-1', null));
     expect(csv).toBe(
       [
@@ -131,6 +133,17 @@ describe('run issues CSV — a failure after the first page (spec 202 T166)', ()
     expect(out.startsWith(HEADER)).toBe(true);
     expect(out).not.toContain('p-hidden');
     expect(out.split('\n').filter((line) => line.includes('p-visible'))).toHaveLength(500);
+  });
+});
+
+describe('run issues CSV — the byte order mark (issue #3046)', () => {
+  it('comes once in a streamed file of more than one page, and the first column keeps its name', async () => {
+    const rows = Array.from({ length: 501 }, (_, i) => issue(`m${String(i).padStart(4, '0')}`, null));
+    const csv = await drain(streamIssueCsv(emPaging(rows).em, 'run-1', null));
+    expect(csv.lastIndexOf('\uFEFF')).toBe(0);
+    const records = rowsToRecords(parseCsv(csv));
+    expect(records).toHaveLength(501);
+    expect(records[500]).toMatchObject({ severity: 'skip', sku: 'SKU-m0500' });
   });
 });
 

@@ -33,7 +33,9 @@
  *     existence follows its methods.
  *   * `port:<containerName>#<method>` — **stable**, call: every callable member of
  *     the port's type, inherited members included (the checker enumerates them).
- *     Its record and input types are covered by this assertion.
+ *     Its record and input types are covered by this assertion. A `@deprecated` on
+ *     one of its **parameters** licenses that parameter alone (issue #2539): see
+ *     *Deprecated parameters* below.
  *   * `hookable:<action>` — **frozen**, identity: the object type of a
  *     `hookableAction(...)` ref exported from contracts. `hookable:<action>#phases`
  *     — **additive-only**: the base phases must all still be offered.
@@ -87,6 +89,17 @@
  * and a sentinel assertion that must fail refuses a checker that reported nothing —
  * either would make every comparison pass vacuously.
  *
+ * ## Deprecated parameters (issue #2539)
+ *
+ * A marker on a parameter tells a caller to stop passing that argument and to keep
+ * calling the method. When the parameter comparison of a method fails, it is asked
+ * again with the parameters the **base** shipped `@deprecated` taken out of the base
+ * signature — or, where `HEAD` still declares one by that name, with `HEAD`'s type
+ * for it, optional if the base let a caller leave it out. A method that then compiles
+ * is `changed` and not a finding; every other parameter, and the return type, is
+ * judged as before. The grammar and the release of each marker at `HEAD` are held as
+ * a member's are, under the subject `port:<containerName>#<method>(<parameter>)`.
+ *
  * ## Extensible closed sets (ruling D-302)
  *
  * A closed set — an exported alias that is a union of string literals, or a `z.infer`
@@ -112,6 +125,9 @@
  *     changed against its own base copy (none is, today).
  *   * **Overloads**: `Parameters<>` and `ReturnType<>` read the **last** overload of
  *     an overloaded method; an incompatible change to an earlier overload passes.
+ *   * **Deprecated parameters**: a method whose last signature takes a rest parameter
+ *     gets no parameter licence (strict, so it fails safe), and a marker on a
+ *     *property* of a record or input type is not read.
  *   * **Dependency types**: both trees resolve one dependency set (`HEAD`'s), so a
  *     contract type that is a dependency's type changes with the dependency and is
  *     not compared.
@@ -196,6 +212,14 @@ export const OWNED_KIND_POPULATIONS: readonly ContractEntryKind[] = [
  *   lists the owner actions a module may claim as a buyer's own write through the
  *   owner's port; the composer seals it before the first module registers and
  *   refuses an entry that no composed manifest's `buyerSelfServiceActions` lists.
+ *
+ * Four more are the form declarations of `specs/193-admin-form-extensions/` (issue
+ * #2305), which any module writes in its own manifest and the form seal reads
+ * (`packages/platform/src/kernel/forms/inputs.ts`):
+ * - `fieldSets` declares the field set of an entity the module owns, `adminForms` the
+ *   forms its screens render;
+ * - `formOverrides` changes fields of another module's set, `inputControls` offers a
+ *   control the module's admin layer supplies.
  */
 export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   'hookableActions',
@@ -207,6 +231,10 @@ export const OWNED_MANIFEST_FIELDS: readonly string[] = [
   // Issue #2574 — the audit object types whose entries keep their network
   // details in a request that identifies nobody; a module lists its own.
   'keepNetworkDetailsObjectTypes',
+  'fieldSets',
+  'adminForms',
+  'formOverrides',
+  'inputControls',
 ];
 
 export type ContractSurfaceFindingKind =
@@ -238,6 +266,21 @@ export interface DeprecationTag {
   readonly line: number;
 }
 
+/** One parameter of a port method's signature. */
+export interface MethodParameter {
+  readonly name: string;
+  readonly optional: boolean;
+  readonly rest: boolean;
+  readonly deprecation: DeprecationTag | null;
+}
+
+/** One declaration of a port method: where its type is, and the parameters of its last signature. */
+export interface MethodVariant {
+  readonly file: string;
+  readonly expression: (ns: string) => string;
+  readonly parameters: readonly MethodParameter[];
+}
+
 /** One entry of the contract surface on one side. */
 export interface ContractSurfaceEntry {
   readonly id: string;
@@ -257,7 +300,9 @@ export interface ContractSurfaceEntry {
    * For a method of a container binding several interfaces: every interface that
    * declares it, by name, each compared with its namesake on the other side.
    */
-  readonly variants?: ReadonlyMap<string, { readonly file: string; readonly expression: (ns: string) => string }>;
+  readonly variants?: ReadonlyMap<string, MethodVariant>;
+  /** For a method, every parameter marked `@deprecated`, in any signature of any declaration of it. */
+  readonly deprecatedParameters?: readonly { readonly name: string; readonly deprecation: DeprecationTag }[];
   /** For a method or a port's interface set, its port's entry id. */
   readonly port?: string;
   /**
@@ -743,6 +788,46 @@ function deprecationOf(node: ts.Node, file: string): DeprecationTag | null {
   return { text, file, line: sf.getLineAndCharacterOfPosition(tag.getStart(sf)).line + 1 };
 }
 
+/** The repository-relative path of a file of the tree at `root`. */
+function fileWithin(root: string, sf: ts.SourceFile): string {
+  const fileName = normalise(sf.fileName);
+  return fileName.startsWith(`${root}/`) ? fileName.slice(root.length + 1) : fileName;
+}
+
+function parametersOf(signature: ts.Signature, root: string): MethodParameter[] {
+  const declaration = signature.getDeclaration() as ts.SignatureDeclaration | undefined;
+  return (declaration?.parameters ?? [])
+    .filter((parameter) => ts.isParameter(parameter) && parameter.name.getText() !== 'this')
+    .map((node) => {
+      const parameter = node as ts.ParameterDeclaration;
+      return {
+        name: parameter.name.getText(),
+        optional: parameter.questionToken !== undefined,
+        rest: parameter.dotDotDotToken !== undefined,
+        deprecation: deprecationOf(parameter, fileWithin(root, parameter.getSourceFile())),
+      };
+    });
+}
+
+/**
+ * The base parameters a caller that heeded the base's markers still passes, as a
+ * tuple type — or `null` when the base deprecated none of them in the grammar.
+ */
+function parametersWithoutDeprecated(base: MethodVariant, head: MethodVariant, bType: string, hType: string): string | null {
+  const deprecated = (parameter: MethodParameter): boolean =>
+    parameter.deprecation !== null && parseDeprecation(parameter.deprecation.text) !== null;
+  if (!base.parameters.some(deprecated)) return null;
+  if ([...base.parameters, ...head.parameters].some((parameter) => parameter.rest)) return null;
+  const elements = base.parameters.flatMap((parameter, index) => {
+    if (!deprecated(parameter)) return [{ type: `Parameters<${bType}>[${String(index)}]`, optional: parameter.optional }];
+    const now = head.parameters.findIndex((candidate) => candidate.name === parameter.name);
+    return now < 0 ? [] : [{ type: `Parameters<${hType}>[${String(now)}]`, optional: parameter.optional }];
+  });
+  // Only a trailing run of a tuple may be optional; the type of an optional element already carries `undefined`.
+  const lastRequired = elements.map((element) => element.optional).lastIndexOf(false);
+  return `[${elements.map(({ type }, index) => (index > lastRequired ? `(${type})?` : type)).join(', ')}]`;
+}
+
 /**
  * The `@deprecated` tag of the doc comment immediately before `node`, for a node
  * the parser attaches no JSDoc to — an array element (a `z.enum` member, a
@@ -1202,7 +1287,13 @@ function deriveEntries(
     // A method two bound interfaces both declare is the same member of the one
     // registration; it is one entry, and every declaration of it is compared
     // with its namesake on the other side.
-    const methods = new Map<string, ContractSurfaceEntry & { variants: Map<string, { file: string; expression: (ns: string) => string }> }>();
+    const methods = new Map<
+      string,
+      ContractSurfaceEntry & {
+        variants: Map<string, MethodVariant>;
+        deprecatedParameters: { name: string; deprecation: DeprecationTag }[];
+      }
+    >();
     for (const { rel, node, declared } of bound) {
       const symbol = checker.getSymbolAtLocation(node.name);
       const members =
@@ -1212,16 +1303,29 @@ function deriveEntries(
         const declaration = member.valueDeclaration ?? member.declarations?.[0];
         if (declaration === undefined) continue;
         const memberType = checker.getTypeOfSymbolAtLocation(member, declaration);
-        if (checker.getNonNullableType(memberType).getCallSignatures().length === 0) continue;
+        const signatures = checker.getNonNullableType(memberType).getCallSignatures();
+        if (signatures.length === 0) continue;
+        const perSignature = signatures.map((signature) => parametersOf(signature, root));
+        // `Parameters<>` reads the last signature, so the licence does too; a marker is held to the grammar on each.
+        const parameters = perSignature.at(-1) ?? [];
+        const marked = perSignature
+          .flat()
+          .flatMap((parameter) =>
+            parameter.deprecation === null ? [] : [{ name: parameter.name, deprecation: parameter.deprecation }],
+          );
         const expression = (ns: string): string => `${ns}.${declared.interfaceName}[${JSON.stringify(name)}]`;
         const existing = methods.get(name);
         if (existing !== undefined) {
-          existing.variants.set(declared.interfaceName, { file: rel, expression });
+          existing.variants.set(declared.interfaceName, { file: rel, expression, parameters });
+          // An inherited member is one declaration seen through several interfaces.
+          const seen = new Set(existing.deprecatedParameters.map(({ deprecation: d }) => `${d.file}:${String(d.line)}`));
+          existing.deprecatedParameters.push(
+            ...marked.filter(({ deprecation: d }) => !seen.has(`${d.file}:${String(d.line)}`)),
+          );
           continue;
         }
         const memberSf = declaration.getSourceFile();
-        const fileName = normalise(memberSf.fileName);
-        const memberFile = fileName.startsWith(`${root}/`) ? fileName.slice(root.length + 1) : fileName;
+        const memberFile = fileWithin(root, memberSf);
         methods.set(name, {
           id: `${portId}#${name}`,
           kind: 'port-method',
@@ -1231,7 +1335,8 @@ function deriveEntries(
           file: memberFile,
           line: memberSf.getLineAndCharacterOfPosition(declaration.getStart(memberSf)).line + 1,
           type: { file: rel, expression },
-          variants: new Map([[declared.interfaceName, { file: rel, expression }]]),
+          variants: new Map([[declared.interfaceName, { file: rel, expression, parameters }]]),
+          deprecatedParameters: marked,
           port: portId,
           deprecation: deprecationOf(declaration, memberFile),
         });
@@ -1247,8 +1352,12 @@ function deriveEntries(
 interface Assertion {
   readonly line: number;
   readonly entry: string;
-  /** `guard` lines must compile; `check` lines are the comparisons; `sentinel` must fail. */
-  readonly role: 'guard' | 'check' | 'sentinel';
+  /**
+   * `guard` lines must compile; `check` lines are the comparisons; `sentinel` must fail. A `licence`
+   * line follows the parameter comparison it answers for: that comparison without the parameters
+   * the base shipped `@deprecated` (issue #2539).
+   */
+  readonly role: 'guard' | 'check' | 'sentinel' | 'licence';
   readonly label: string;
   /**
    * A comparison in a read position — a `read` entry, or a method's return type — which an
@@ -1290,22 +1399,23 @@ function buildProbe(
     label: 'sentinel',
   });
 
-  const typed: { b: ContractSurfaceEntry; h: ContractSurfaceEntry; bType: string; hType: string }[] = [];
+  const typed: { b: ContractSurfaceEntry; h: ContractSurfaceEntry; bType: string; hType: string; heeded?: string | null }[] = [];
   for (const { base: b, head: h } of pairs) {
     if (b.type === undefined || h.type === undefined) continue;
     const shared = [...(b.variants?.keys() ?? [])].filter((name) => h.variants?.has(name) === true);
     if (shared.length > 0) {
       for (const name of shared.sort()) {
-        const bv = b.variants?.get(name) as { file: string; expression: (ns: string) => string };
-        const hv = h.variants?.get(name) as { file: string; expression: (ns: string) => string };
-        typed.push({ b, h, bType: bv.expression(nsOf(base, bv.file)), hType: hv.expression(nsOf(head, hv.file)) });
+        const bv = b.variants?.get(name) as MethodVariant;
+        const hv = h.variants?.get(name) as MethodVariant;
+        const [bType, hType] = [bv.expression(nsOf(base, bv.file)), hv.expression(nsOf(head, hv.file))];
+        typed.push({ b, h, bType, hType, heeded: parametersWithoutDeprecated(bv, hv, bType, hType) });
       }
       continue;
     }
     typed.push({ b, h, bType: b.type.expression(nsOf(base, b.type.file)), hType: h.type.expression(nsOf(head, h.type.file)) });
   }
 
-  for (const { b, h, bType, hType } of typed) {
+  for (const { b, h, bType, hType, heeded = null } of typed) {
     push((n) => `const ${n}: false = null! as IsAny<${bType}>;`, { entry: b.id, role: 'guard', label: 'base' });
     push((n) => `const ${n}: false = null! as IsAny<${hType}>;`, { entry: h.id, role: 'guard', label: 'HEAD' });
     if (b.direction === 'call') {
@@ -1314,6 +1424,13 @@ function buildProbe(
         role: 'check',
         label: 'the base parameters are no longer accepted',
       });
+      if (heeded !== null) {
+        push((n) => `const ${n}: true = null! as Ok<${heeded}, Parameters<${hType}>>;`, {
+          entry: b.id,
+          role: 'licence',
+          label: 'the base parameters without the deprecated ones',
+        });
+      }
       push((n) => `const ${n}: true = null! as Ok<ReturnType<${hType}>, ReturnType<${bType}>>;`, {
         entry: b.id,
         role: 'check',
@@ -1627,6 +1744,9 @@ export function compareContractSurface(
     changed.add(base.id);
     if (base.tier === 'stable') {
       if (deprecatedAt(base)) continue;
+      // The licence of a comparison is the line after it.
+      const licence = probe.assertions.find(({ role, line }) => role === 'licence' && line === assertion.line + 1);
+      if (licence !== undefined && !failedLines.has(licence.line)) continue;
       raw.push({
         kind: 'contract-changed-without-deprecation',
         subject: base.id,
@@ -1644,10 +1764,22 @@ export function compareContractSurface(
   }
 
   // The grammar, and backdating, of every marker at HEAD.
-  for (const entry of headEntries) {
-    if (entry.deprecation === null) continue;
-    if (entry.kind === 'hookable-phases' || entry.kind === 'hook-data' || entry.kind === 'outbox-data') continue;
-    if (entry.kind === 'port-interfaces') continue;
+  const informative = new Set<ContractEntryKind>(['hookable-phases', 'hook-data', 'outbox-data', 'port-interfaces']);
+  const markers = headEntries
+    .filter((entry) => !informative.has(entry.kind))
+    .flatMap((entry) => [
+      ...(entry.deprecation === null
+        ? []
+        : [{ id: entry.id, deprecation: entry.deprecation, shipped: deprecatedAt(baseById.get(entry.id)) }]),
+      ...(entry.deprecatedParameters ?? []).map(({ name, deprecation }) => ({
+        id: `${entry.id}(${name})`,
+        deprecation,
+        shipped: (baseById.get(entry.id)?.deprecatedParameters ?? []).some(
+          (parameter) => parameter.name === name && parseDeprecation(parameter.deprecation.text) !== null,
+        ),
+      })),
+    ]);
+  for (const entry of markers) {
     const version = parseDeprecation(entry.deprecation.text);
     if (version === null) {
       raw.push({
@@ -1660,7 +1792,7 @@ export function compareContractSurface(
       });
       continue;
     }
-    if (deprecatedAt(baseById.get(entry.id))) continue;
+    if (entry.shipped) continue;
     if ((compareVersions(version, baseVersion) ?? 1) > 0 && !nextReleases(baseVersion).includes(version)) {
       raw.push({
         kind: 'deprecation-postdated',

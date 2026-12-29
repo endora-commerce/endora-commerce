@@ -58,9 +58,10 @@ import {
   useDeclaredForm,
 } from '@endora-commerce/admin-kit/components';
 import { AdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
-import { History, UserRound } from 'lucide-react';
+import { History, ShoppingCart, UserRound } from 'lucide-react';
+import { CustomerHistory } from '../components/CustomerHistory.js';
 import { DeleteCustomerDialog } from '../components/DeleteCustomerDialog.js';
-import { DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
+import { CUSTOMER_TAB_IDS, DEFAULT_TAB_ID, customerTabOf } from '../lib/customer-detail-tabs.js';
 import { languageName } from '../lib/language-name.js';
 
 interface AdminCustomerDetail {
@@ -116,7 +117,7 @@ type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'en
 type ConfirmedAction = 'block' | 'resetMfa';
 
 /**
- * Issue #1517 (UX audit SALES-22) — the screen's two tabs, Profile and Activity, kept in `?tab=` so
+ * Issue #1517 (UX audit SALES-22) — the screen's own tabs, Profile, Activity and History, kept in `?tab=` so
  * a link can open either; `specs/197-universal-record-tabs/` WP-6 — and the tabs other modules add
  * through `customer.detail.tabs`. The screen's own tabs are `../lib/customer-detail-tabs.ts`.
  */
@@ -804,7 +805,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             // Zeigarnik: the tab says it holds what the page Save has not written yet.
             unsaved: unsaved ? t('detail.tabs.unsaved') : undefined,
           },
-          // The contributed run goes before Activity, the customer's history, which stays last
+          // The contributed run goes before Activity and History, which stay last
           // (RT11), each with its own label, count and module, which the kit draws as
           // `data-module` (FR-006b).
           ...contributed.tabs.map((item) => ({
@@ -816,7 +817,8 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
             // Layer 2a: the kit's words while a participant of this tab holds a change (FR-032).
             unsaved: item.unsaved,
           })),
-          { value: 'activity', label: t('detail.tabs.activity'), icon: <History /> },
+          { value: 'activity', label: t('detail.tabs.activity'), icon: <ShoppingCart /> },
+          { value: 'history', label: t('detail.tabs.history'), icon: <History /> },
         ]}
         value={tab}
         onValueChange={selectTab}
@@ -936,10 +938,12 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
           </div>
         ) : null}
 
+        {tab === 'history' ? <CustomerHistory customerId={id} reloadKey={JSON.stringify(c)} /> : null}
+
         {/* A contributed tab (spec 197 RT10 item 5): its panel, in the zone's error boundary. It
             saves its own data, immediately, or joins the page's one Save through the session in
             its props (layer 2a), its draft kept by the session while the panel is unmounted. */}
-        {tab !== 'profile' && tab !== 'activity' ? (
+        {!(CUSTOMER_TAB_IDS as readonly string[]).includes(tab) ? (
           <div data-customer-contributed-tab={tab}>{contributed.renderPanel(tab)}</div>
         ) : null}
       </RecordTabs>

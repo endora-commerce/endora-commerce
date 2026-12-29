@@ -12,7 +12,9 @@ import {
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
 import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
-import { getReturnable } from '../../../../lib/api/returns';
+import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
+import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
+import type { WithdrawalAvailability } from '@endora-commerce/contracts';
 import { mayStartReturn, orderReturnAction, type OrderReturnAction } from '../../../../lib/returns/returnForm';
 import { getMe } from '../../../../lib/api/account';
 import { memberSession } from '../../../../lib/commerce-permissions';
@@ -34,6 +36,8 @@ import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-elig
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
+import { encodeLeftOut, readLeftOut } from '../../../../lib/orders/left-out';
+import { OrderLeftOutNotice } from '../../../../components/orders/OrderLeftOutNotice';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
@@ -72,11 +76,19 @@ export default async function OrderConfirmationPage({
    * Kept optional: Next.js always passes it to a page, but the fallback costs
    * nothing and the destructure cannot throw on a caller that does not.
    */
-  searchParams?: Promise<{ payment?: string; error?: string; placed?: string }>;
+  searchParams?: Promise<{
+    payment?: string;
+    error?: string;
+    placed?: string;
+    /** Issue #3558 — what ordering again left out (`lib/orders/left-out.ts`), and where the rest went. */
+    leftOut?: string;
+    cartId?: string;
+    rfqId?: string;
+  }>;
 }): Promise<ReactNode> {
   const session = await getSessionCookie();
   const { id } = await params;
-  const { payment: paymentReturn, error: actionError, placed } = (await searchParams) ?? {};
+  const { payment: paymentReturn, error: actionError, placed, leftOut, cartId, rfqId } = (await searchParams) ?? {};
   if (!session) {
     // The marker comes back from the sign-in, so its query is encoded.
     return await localeRedirect(`/login?next=${placed === '1' ? encodeURIComponent(justPlacedOrderHref(id)) : `/orders/${id}`}`);
@@ -179,13 +191,16 @@ export default async function OrderConfirmationPage({
   //
   // Issue #672 — and only while `returns` is present: off, it is not even asked.
   let returnAction: OrderReturnAction | null = null;
+  // Issue #905 — the consumer's right to withdraw, whatever their role: the backend answers it to
+  // the account that placed the order and to nobody else.
+  let withdrawal: WithdrawalAvailability | null = null;
   if (modules.isPresent('returns')) {
-    try {
-      const returnable = await getReturnable(session, id);
-      returnAction = orderReturnAction(returnable, order.id, locale, mayStartReturn(member));
-    } catch {
-      returnAction = null;
-    }
+    const [returnable, availability] = await Promise.all([
+      getReturnable(session, id).catch(() => null),
+      getWithdrawalAvailability(session, id).catch(() => null),
+    ]);
+    returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
+    withdrawal = availability?.available ? availability : null;
   }
 
   // Issue #904 — the totals on the side the shop shows this buyer prices on,
@@ -222,6 +237,18 @@ export default async function OrderConfirmationPage({
         </p>
       ) : null}
 
+      <OrderLeftOutNotice
+        report={readLeftOut(leftOut, order.items)}
+        next={
+          cartId && isRecordId(cartId)
+            ? { href: `/checkout?cartId=${cartId}`, label: t('account.order.leftOut.toCheckout') }
+            : rfqId && isRecordId(rfqId)
+              ? { href: `/quote-requests/${rfqId}`, label: t('account.order.leftOut.toQuote') }
+              : null
+        }
+        locale={locale}
+      />
+
       {paymentNotice ? <p className="b2b-auth__hint">{t(paymentNotice)}</p> : null}
 
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
@@ -250,6 +277,21 @@ export default async function OrderConfirmationPage({
               {t('order.cancel.cta')}
             </button>
           </form>
+        </div>
+      ) : null}
+
+      {withdrawal ? (
+        <div className="mb-6">
+          <p className="b2b-auth__hint">
+            {withdrawal.periodEndsAt && !isPastStatutoryPeriod(withdrawal)
+              ? format(t('account.withdraw.orderHintUntil'), {
+                  date: withdrawalDate(withdrawal.periodEndsAt, locale, withdrawal.timeZone),
+                })
+              : t('account.withdraw.orderHint')}
+          </p>
+          <LocalizedLink href={withdrawalHref(order.id)} className="btn btn--outline mt-2">
+            {t('account.withdraw.here')}
+          </LocalizedLink>
         </div>
       ) : null}
 
@@ -387,6 +429,12 @@ async function reorderAction(formData: FormData): Promise<void> {
   try {
     const result = await reorderOrder(session, id);
     target = result.checkoutUrl || '/cart';
+    if (result.unavailableItems.length > 0) {
+      const query = new URLSearchParams({ leftOut: encodeLeftOut(result.unavailableItems) });
+      // Nothing of the order in the basket: there is no checkout to go on to.
+      if (result.addedCount !== 0) query.set('cartId', result.cartId);
+      target = `/orders/${id}?${query.toString()}`;
+    }
   } catch (err) {
     return await localeRedirect(`/orders/${id}?error=${ORDER_ERRORS.failureCode(err, 'REORDER_FAILED')}`);
   }
@@ -443,11 +491,16 @@ async function reorderToQuoteAction(formData: FormData): Promise<void> {
   const session = await getSessionCookie();
   if (!session) return await localeRedirect('/login');
   const id = (formData.get('id') as string) ?? '';
+  let target = '/quote-requests';
   try {
     const { ctx } = await getServerContext();
-    await cloneOrderToQuote(session, id, ctx);
+    const { quoteRequestId, unavailableItems } = await cloneOrderToQuote(session, id, ctx);
+    if (unavailableItems && unavailableItems.length > 0) {
+      const query = new URLSearchParams({ leftOut: encodeLeftOut(unavailableItems), rfqId: quoteRequestId });
+      target = `/orders/${id}?${query.toString()}`;
+    }
   } catch (err) {
     return await localeRedirect(`/orders/${id}?error=${ORDER_ERRORS.failureCode(err, 'REORDER_TO_QUOTE_FAILED')}`);
   }
-  return await localeRedirect('/quote-requests');
+  return await localeRedirect(target);
 }

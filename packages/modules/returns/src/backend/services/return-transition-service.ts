@@ -9,12 +9,14 @@ import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import {
   RETURN_STATUS_AUTHORIZED,
+  RETURN_STATUS_RECEIVED,
   RETURN_STATUS_CANCELLED,
   RETURN_STATUS_REJECTED,
   RETURN_STATUS_RESOLVED,
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
 import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
+import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
 import type { ReturnEmailResult } from './return-email-notifier.js';
@@ -239,7 +241,7 @@ export class ReturnTransitionService {
           before: { statusCode: from },
           // That there was a reason, never its text (#470, D-288): free text is the
           // Organization's, and the audit log is read without its reach.
-          after: { statusCode: to, hasReason: Boolean(reason) },
+          after: { statusCode: to, hasReason: Boolean(reason), ...(actor.kind === 'customer' ? customerOutsideOrganization() : {}) },
         };
       },
     };
@@ -306,6 +308,8 @@ export class ReturnTransitionService {
     em: EntityManager,
     reason: string | null,
   ): Promise<void> {
+    // Issue #905 — the goods came back; the trader may no longer withhold a withdrawal's refund for them.
+    if (to === RETURN_STATUS_RECEIVED) rc.goodsReceivedAt ??= new Date();
     if (to === RETURN_STATUS_AUTHORIZED) {
       if (!rc.rmaNumber && this.entryEffects.rmaGenerator) {
         rc.rmaNumber = await this.entryEffects.rmaGenerator.generate(em, rc.salesChannelId);

@@ -199,7 +199,10 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<PromotionCodePort>(
     'promotionCodePort',
     ctx
-      .asFunction(({ emFactory }: PromotionsCradle) => new PromotionCodeService(emFactory))
+      .asFunction(
+        ({ emFactory }: PromotionsCradle) =>
+          new PromotionCodeService(emFactory, lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort')),
+      )
       .singleton(),
   );
 

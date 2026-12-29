@@ -764,6 +764,30 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'for a withdrawal link that cannot be used, whatever is wrong with it. Raised by the register\'s ' +
       'two anonymous routes.',
   },
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020), which is `customer_accounts`\' own: no ' +
+      'encryption key is configured, so no address is kept to search by. Raised by its search.',
+  },
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): `orders` is not present, so an order ' +
+      'number names nothing. Raised by the search of `customer_accounts`, never by `orders`.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a proof belongs to no Organization, so an ' +
+      'administrator limited to some of them cannot search. Raised by both of its admin routes.',
+  },
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: {
+    to: 'customer_accounts',
+    reason:
+      'Minted with the archive of consent proofs (issue #3020): a search by address decrypts the whole ' +
+      'archive, so a process runs one at a time. Raised by the search of `customer_accounts`.',
+  },
   CRM_OPPORTUNITY_NOT_FOUND: {
     to: 'crm',
     reason:
@@ -2342,6 +2366,21 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'approved. The raise site is `orders`\' placement, which asks `carts` through ' +
       '`CartPlacementApplyPort.awaitsApproval`; the noun is the order being placed.',
   },
+  ORDER_COUPON_REMOVED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3638 for the refusal order placement earns when the coupon on the buyer\'s own ' +
+      'basket no longer counts. The raise site is `orders`\' placement, which asks `carts` through ' +
+      '`CartPlacementApplyPort.unusableCoupon` and answers the total without the coupon; ' +
+      '`CART_COUPON_REJECTED` is not reused: it refuses a code a buyer enters, and leaves the basket as it was.',
+  },
+  ORDER_TOTAL_INCREASED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3654 for the refusal order placement earns when the order costs more than the ' +
+      'total its request says the buyer was shown. The noun is the order being placed. ' +
+      '`CART_PRICE_CHANGED` is not reused: it names lines whose price moved, and here the lines may be unchanged.',
+  },
   ORGANIZATION_PERSONAL: {
     to: 'organizations',
     reason:
@@ -2580,6 +2619,24 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'or never answered once the break came after the MIME sniff head. The noun is the uploaded ' +
       'file, the asset\'s, and both raise sites are in `assets_library`\'s admin routes.',
   },
+  ASSET_QR_CODE_NOT_FOUND: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for an asset that has no QR code yet. The noun is the ' +
+      'code of an asset, which `assets_library` stores and is the only module to raise it about.',
+  },
+  ASSET_QR_CODE_NOT_PUBLIC: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a QR code asked for on a private asset: nobody could ' +
+      'open the file behind the print. The noun is the asset and its visibility, `assets_library`\' own.',
+  },
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a code image asked for with a channel that has no ' +
+      'shop address to print. The noun is the printed code; the channel only supplies the address.',
+  },
   MEGAMENU_ASSET_URL_UNSUPPORTED: {
     to: 'megamenu',
     reason:
@@ -2770,6 +2827,47 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by `specs/219-quote-base-document/` (FR-053) for a change of a derived draft\'s choice for ' +
       'its base quote when there is nothing to choose: no base, or a closed one. The noun is the ' +
       'base-document link, `quote_requests`\' own column, and the one raise site is its choice Command.',
+  },
+  QUOTE_LINE_VARIANT_MISSING: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for an operator who shares, approves or prepares the order of a quote with ' +
+      'a line that names no variant of a product sold in variants. The noun is the quote line, and the ' +
+      'raise sites are this module\'s own.',
+  },
+  QUOTE_LINE_HAS_VARIANT: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the Command that completes a quote line without a variant, asked about ' +
+      'a line that has one. The noun is the quote line.',
+  },
+  QUOTE_AWAITING_SELLER: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3558 for the buyer\'s side of `QUOTE_LINE_VARIANT_MISSING`: only the seller can ' +
+      'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
+      'is the quote.',
+  },
+  QUOTE_REQUEST_TOO_LARGE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #943 for a quote request write that carries lines past its body limit (4 MiB ' +
+      'the customer\'s, 8 MiB the operator\'s). It answers `413`, so `VALIDATION_FAILED` is not ' +
+      'reused, and the sentence has to say what to do: shorten the notes or split the quote. The noun ' +
+      'is the quote request, and the raise site is this module\'s `request-body-limits.ts`.',
+  },
+  PRODUCT_VARIANT_REQUIRED: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that orders a product sold in variants without naming one. The ' +
+      'noun is the product; carts, orders, quotes, quick order and shopping lists raise it through the ' +
+      'one rule in `line-variants.ts` of the contracts.',
+  },
+  PRODUCT_VARIANT_NOT_FOUND: {
+    to: 'catalog',
+    reason:
+      'Minted by issue #3558 for a line that names a variant its product does not have, or one that was ' +
+      'deleted. The noun is the variant; raised through the same rule as `PRODUCT_VARIANT_REQUIRED`.',
   },
   ONE_CLICK_UNAVAILABLE: {
     to: 'quick_order',
@@ -3825,6 +3923,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3292 for a Polish billing tax ID typed at checkout whose last digit does not ' +
       'match the other nine. The raise site is `orders`\' placement; the noun is the order\'s billing data.',
+  },
+  QUOTE_PAYER_NOT_USABLE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #3309 for an order placed from a quote that names another payer than the quote, or ' +
+      'whose quote names a payer that cannot pay now. The noun is the quote\'s payer, as ' +
+      '`QUOTE_VALIDITY_ENDED` is the quote\'s validity; the raise site is `orders`\' placement.',
   },
   RELATED_PAYER_TAX_ID_INVALID: {
     to: 'related_payers',

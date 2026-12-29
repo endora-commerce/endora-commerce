@@ -39,6 +39,8 @@ import { Migration20261223T131723CustomerAccountsCommunicationConsents } from '.
 import { Migration20261223T211958CustomerAccountsConsentsPerChannel } from './20261223T211958_customer_accounts_consents_per_channel.js';
 import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from './20261225T024500_customer_accounts_reset_token_recipient.js';
 import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from './20261228T081830_customer_accounts_history_redaction_version.js';
+import { Migration20261228T140500CustomerAccountsValueChanges } from './20261228T140500_customer_accounts_value_changes.js';
+import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from './20261228T181831_customer_accounts_communication_consent_proofs.js';
 
 export const migrations = [
   Migration20260425T055041CustomerAccountsPasswordResetTokens,
@@ -58,6 +60,8 @@ export const migrations = [
   Migration20261223T211958CustomerAccountsConsentsPerChannel,
   Migration20261225T024500CustomerAccountsResetTokenRecipient,
   Migration20261228T081830CustomerAccountsHistoryRedactionVersion,
+  Migration20261228T140500CustomerAccountsValueChanges,
+  Migration20261228T181831CustomerAccountsCommunicationConsentProofs,
 ];
 
 export {
@@ -78,4 +82,6 @@ export {
   Migration20261223T211958CustomerAccountsConsentsPerChannel,
   Migration20261225T024500CustomerAccountsResetTokenRecipient,
   Migration20261228T081830CustomerAccountsHistoryRedactionVersion,
+  Migration20261228T140500CustomerAccountsValueChanges,
+  Migration20261228T181831CustomerAccountsCommunicationConsentProofs,
 };

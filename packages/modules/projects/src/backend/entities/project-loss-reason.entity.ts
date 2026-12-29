@@ -25,7 +25,7 @@ export class ProjectLossReason {
   @Unique()
   code!: string;
 
-  /** Names per admin language, e.g. `{ en: 'Price', pl: 'Cena' }`, read with `pickLocalized`. */
+  /** Names per translation language, e.g. `{ en: 'Price', pl: 'Cena', de: 'Preis' }`, read with `pickOperatorText`. */
   @Property({ type: 'json' })
   name: Record<string, string> = {};
 

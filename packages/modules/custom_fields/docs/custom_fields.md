@@ -54,11 +54,13 @@ that later edits it, with the same sections in the same order. The page has its 
      new **Order** field cannot be keyed `extensions` either, so that the order keeps the key free
      for the fields modules will add to it; an order field keyed `extensions` made before keeps
      working.
-2. **Labels** — the **default label** (required) and one label per admin language, today English and
-   Polish. A record shows the label in the reader's language and falls back to the default label.
+2. **Labels** — the **default label** (required) and one label for every
+   language enabled on the Languages screen, each optional. A record shows the label in the
+   reader's language and falls back to the default label. A label in a language that is no longer
+   enabled stays in the form and is kept on save.
 3. **Options**, for *Single choice* and *Multiple choice* — **Add option** adds a row with:
    - its **stored value**, what records hold — unique within the field;
-   - its **default label** (required) and a label per admin language;
+   - its **default label** (required) and a label for every enabled language;
    - **Default**, the option a new record starts with. A *Single choice* field can have one default
      option at most; a *Multiple choice* field can have several. Neither needs one;
    - **Move up** / **Move down**, the order the options are offered in, and **Remove**.
@@ -104,7 +106,7 @@ Click a field's label in the table, or choose **Edit** in the row's actions menu
 on its own page (`/custom-fields/<id>`), in the same form as **New field**. The record type, the key
 and the type are shown as fixed text; the rest can be changed:
 
-- **Labels** — the default label (required) and the label per admin language.
+- **Labels** — the default label (required) and the label in every enabled language.
 - **Options** of a choice field — the section is marked **Applies immediately**: each option is
   changed on its own, at once, without pressing **Save**:
   - its default label and its label per language, saved when you leave the field or press Enter;
@@ -430,9 +432,11 @@ project, customer and product forms that modules declare — without a deploy. I
 fields: that is what custom fields are for. It changes the fields a form already has, and the fields
 other modules add to it:
 
-- **Label, help and placeholder.** Each is written in every admin language (English and Polish). A
-  text filled in for one language and left empty for another cannot be saved; leave every language
-  empty to keep the deployment's text, or the core one.
+- **Label, help and placeholder.** Each can be written in every language enabled on the Languages
+  screen. English is required once any language is filled in, because a reader whose language has no
+  text sees the English one; the others are optional. Leave every language empty to keep the
+  deployment's text, or the core one. A text in a language that is no longer enabled stays in the
+  form and is kept on save.
 - **Position.** Move a field up or down within its section with the arrows, or choose a position:
   the end of a section, or before or after another field.
 - **Hidden** and **read-only.** These change only how the form looks. They do **not** restrict the

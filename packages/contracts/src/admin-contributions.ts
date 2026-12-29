@@ -1169,7 +1169,7 @@ export const RECORD_TAB_HOSTS = {
   // (`packages/modules/customers/src/admin/lib/customer-detail-tabs.ts`).
   'customer.detail.tabs': {
     hostModule: 'customers',
-    reservedIds: ['profile', 'activity'],
+    reservedIds: ['profile', 'activity', 'history'],
     defaultTab: 'profile',
     saveSession: true,
     slotForms: ['customer_account.edit'],

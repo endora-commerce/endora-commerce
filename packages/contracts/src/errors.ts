@@ -98,6 +98,13 @@ export const ERROR_CODES = {
   PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY: 'PACKAGING_UNIT_BELOW_MINIMUM_QUANTITY',
   PACKAGING_UNIT_MISMATCH: 'PACKAGING_UNIT_MISMATCH',
 
+  // Issue #3558 — the variant a line names (owned by `catalog`, raised by the modules that accept
+  // lines: carts, orders, shopping_lists, quote_requests). `details.sku` is the product's.
+  /** The product is sold in variants and the line names none. */
+  PRODUCT_VARIANT_REQUIRED: 'PRODUCT_VARIANT_REQUIRED',
+  /** The variant was deleted, or belongs to another product. */
+  PRODUCT_VARIANT_NOT_FOUND: 'PRODUCT_VARIANT_NOT_FOUND',
+
   // Catalog 160 — a product or variant write names an old price field; prices
   // are set in price books (owned by `catalog`, raised by its admin writes and
   // by the products import of `import_export`)
@@ -341,7 +348,29 @@ export const ERROR_CODES = {
    */
   QUICK_ORDER_IMPORT_TOO_LARGE: 'QUICK_ORDER_IMPORT_TOO_LARGE',
   QUOTE_INCOMPLETE: 'QUOTE_INCOMPLETE',
+  /**
+   * 413 — issue #943: a quote request write that carries lines is past its body limit (4 MiB the
+   * customer's, 8 MiB the operator's). The sentence tells the user to shorten the notes or split
+   * the quote.
+   */
+  QUOTE_REQUEST_TOO_LARGE: 'QUOTE_REQUEST_TOO_LARGE',
+  /**
+   * Issue #3558 — a line of the quote names no variant of a product sold in variants, or one that
+   * was deleted. The operator's refusal (share, approve, prepare the
+   * customer's basket); `details.lines` names the lines.
+   */
+  QUOTE_LINE_VARIANT_MISSING: 'QUOTE_LINE_VARIANT_MISSING',
+  /** The line names a variant its product has; another one is a new negotiation (`modify`). */
+  QUOTE_LINE_HAS_VARIANT: 'QUOTE_LINE_HAS_VARIANT',
+  /** The buyer's side of `QUOTE_LINE_VARIANT_MISSING`: the seller completes the quote, then it can be ordered. */
+  QUOTE_AWAITING_SELLER: 'QUOTE_AWAITING_SELLER',
   QUOTE_VALIDITY_ENDED: 'QUOTE_VALIDITY_ENDED',
+  /**
+   * 422 — an order placed from a quote is paid by the payer the quote names
+   * (issue #3309). Token `mismatch` (the order names another payer, or none), or
+   * one of `quotePayerRefusalSchema`: that payer cannot pay for it now.
+   */
+  QUOTE_PAYER_NOT_USABLE: 'QUOTE_PAYER_NOT_USABLE',
   // Quote PDF by e-mail (`specs/153-quote-request-pdf-template/`, owner answer
   // Q4, FR-097). Declared by the `quote_requests` module's manifest.
   /** The quote PDF is larger than an e-mail may carry; `details.maxBytes` names the limit. */
@@ -580,7 +609,9 @@ export const ERROR_CODES = {
   /**
    * 409 — the order's payment status may not move to the one asked for (issue
    * #1574): token `payment_refunded` (nothing follows a refund) or
-   * `payment_not_paid` (only a paid order is refunded); `details.from`, `details.to`.
+   * `payment_not_paid` (only a paid order is refunded), and for the withdrawal of a
+   * mark (issue #2904) `payment_not_refunded` or `payment_refund_recorded`;
+   * `details.from`, `details.to`.
    */
   ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED',
   /**
@@ -607,6 +638,21 @@ export const ERROR_CODES = {
    * `cart_approval_rejected`.
    */
   ORDER_CART_APPROVAL_REQUIRED: 'ORDER_CART_APPROVAL_REQUIRED',
+  /**
+   * 409 — the coupon on the buyer's basket no longer counts (issue #3638). It
+   * is off the basket, which can be ordered again at the new total.
+   * `details: { couponCode, reason, total, currency, cartId }`; `reason` is a
+   * `CouponDropReason`, `total` a decimal string.
+   */
+  ORDER_COUPON_REMOVED: 'ORDER_COUPON_REMOVED',
+  /**
+   * 409 — the order costs more than the buyer was shown (`expectedTotal` of
+   * the request, issue #3654). Nothing was ordered; the same request with the
+   * new total goes through.
+   * `details: { expectedTotal, expectedCurrency, total, currency, cartId }`,
+   * the totals as decimal strings.
+   */
+  ORDER_TOTAL_INCREASED: 'ORDER_TOTAL_INCREASED',
   // Saved list views (`specs/147-saved-views/`, FR-022) — an admin already
   // holds a view on the order list whose name differs only by case or
   // surrounding spaces.
@@ -1012,6 +1058,14 @@ export const ERROR_CODES = {
   COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE: 'COMMUNICATION_CONSENT_PURPOSE_UNAVAILABLE',
   /** 422 — a withdrawal link that cannot be used; one answer whatever is wrong with it. */
   COMMUNICATION_CONSENT_LINK_INVALID: 'COMMUNICATION_CONSENT_LINK_INVALID',
+  /** 422, admin: no encryption key is configured, so proofs of consents are kept without an address to search by. */
+  COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ADDRESS_SEARCH_UNAVAILABLE',
+  /** 422, admin: `orders` is not present, so a proof cannot be found by an order number. */
+  COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE: 'COMMUNICATION_CONSENT_PROOF_ORDER_SEARCH_UNAVAILABLE',
+  /** 429, admin: another search by address is running; try again in a moment. */
+  COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY: 'COMMUNICATION_CONSENT_PROOF_SEARCH_BUSY',
+  /** 403, admin: a proof belongs to no Organization, and the administrator is limited to some of them. */
+  COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED: 'COMMUNICATION_CONSENT_PROOF_SCOPE_REFUSED',
   /** 403 — a session an administrator opened on the customer's behalf: only the customer can agree. */
   COMMUNICATION_CONSENT_ON_BEHALF_REFUSED: 'COMMUNICATION_CONSENT_ON_BEHALF_REFUSED',
 
@@ -1130,6 +1184,9 @@ export const ERROR_CODES = {
   ASSET_PERMALINK_TAKEN: 'ASSET_PERMALINK_TAKEN',
   ASSET_PERMALINK_PREVIOUSLY_USED: 'ASSET_PERMALINK_PREVIOUSLY_USED',
   ASSET_PERMALINK_INVALID: 'ASSET_PERMALINK_INVALID',
+  ASSET_QR_CODE_NOT_PUBLIC: 'ASSET_QR_CODE_NOT_PUBLIC',
+  ASSET_QR_CODE_NOT_FOUND: 'ASSET_QR_CODE_NOT_FOUND',
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: 'ASSET_QR_CODE_NO_SHOP_ADDRESS',
 
   // CMS (feature 014)
   CMS_PAGE_NOT_FOUND: 'CMS_PAGE_NOT_FOUND',

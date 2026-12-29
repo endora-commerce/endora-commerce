@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import { MemoryRouter } from 'react-router-dom';
 import type { ProductVisibilityOverviewResponse } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
@@ -67,11 +68,13 @@ function overview(): ProductVisibilityOverviewResponse {
       { id: RULE_EVIL, name: EVIL, version: 1 },
     ],
     websiteRuleAttachments: [
-      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z' },
-      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z' }] : []),
+      { salesChannelId: CHANNEL_X, productRuleId: RULE_A, attachedAt: '2026-11-20T10:00:00.000Z', leftOff: state.notChecked ? null : { count: state.leftOff?.total ?? 0, checkedAt: CHECKED } },
+      ...(allGoverned ? [{ salesChannelId: CHANNEL_Y, productRuleId: RULE_A, attachedAt: '2026-11-21T10:00:00.000Z', leftOff: { count: 0, checkedAt: CHECKED } }] : []),
     ],
   };
 }
+
+const CHECKED = '2026-11-22T10:00:00.000Z';
 
 const state = vi.hoisted(() => ({
   calls: [] as Array<{ method: string; url: string; body?: unknown; headers?: unknown }>,
@@ -87,6 +90,9 @@ const state = vi.hoisted(() => ({
   /** `/attributes`: the list, an empty list, or no answer until the gate opens. */
   attributes: 'listed' as 'listed' | 'empty',
   attributesGate: null as null | Promise<void>,
+  /** What the channel's rule could not add to it; `null`: nothing. */
+  notChecked: false,
+  leftOff: null as null | { items: unknown[]; hidden: number; total: number },
 }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -125,6 +131,10 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
               ],
             },
           };
+        }
+        if (url.includes('/left-off?')) {
+          const query = new URL(url, 'http://x').searchParams;
+          return { data: { ...state.leftOff, checkedAt: CHECKED, page: Number(query.get('page')), pageSize: Number(query.get('pageSize')) } };
         }
         const rule = /\/product-rules\/([^/]+)$/.exec(url);
         if (rule) return { data: savedRules[rule[1]!] };
@@ -214,6 +224,8 @@ describe('WebsiteRulesPage (T073)', () => {
   beforeEach(() => {
     setMobileViewport(false);
     state.calls.length = 0;
+    state.leftOff = null;
+    state.notChecked = false;
     state.previewAnswers = [
       { status: 'pending', counts: {} },
       { status: 'ready', counts: { [CHANNEL_Y]: { join: 12, leave: 3 } } },
@@ -411,6 +423,85 @@ describe('WebsiteRulesPage (T073)', () => {
     const channel = within(dialog).getByLabelText(k('rules.attach.field.channel'), { exact: false });
     await waitFor(() => expect(within(channel).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toContain(CHANNEL_Y));
     expect(within(channel).getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).not.toContain(CHANNEL_X);
+  });
+
+  describe('the products a rule left off its channel (issue #3495)', () => {
+    const PRODUCT = '00000000-0000-4000-8000-0000000000d1';
+    const HOLDER = '00000000-0000-4000-8000-0000000000d2';
+    const row = (over: object = {}) => ({
+      productId: PRODUCT,
+      name: 'Drill',
+      sku: 'DR-1',
+      conflicts: [{ key: 'drill', languageCode: null, former: false, heldBy: { productId: HOLDER, name: 'Old drill', languageCode: null } }],
+      ...over,
+    });
+
+    async function openLeftOff(): Promise<HTMLElement> {
+      render(['product_visibility:read']);
+      const governed = await screen.findByRole('region', { name: k('rules.channels.title') });
+      fireEvent.click(within(governed).getByRole('button', { name: k('rules.channels.leftOffNamed') }));
+      return screen.findByRole('dialog');
+    }
+
+    it('says that the channel was not checked yet, not that nothing is left off', async () => {
+      state.notChecked = true;
+      render();
+      expect(await screen.findByText(k('rules.channels.leftOffUnknown'))).toBeInTheDocument();
+      expect(screen.queryByText(k('rules.channels.leftOffNone'))).toBeNull();
+      expect(screen.queryByRole('button', { name: k('rules.channels.leftOffNamed') })).toBeNull();
+    });
+
+    it('says when the check found nothing left off', async () => {
+      render();
+      expect(await screen.findByText(k('rules.channels.leftOffNone'))).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: k('rules.channels.leftOffNamed') })).toBeNull();
+    });
+
+    it('lists each with its key, the other product and the way to where the key is changed', async () => {
+      state.leftOff = { items: [row(), row({ productId: HOLDER, name: 'Saw', conflicts: [{ key: 'pila', languageCode: 'pl-PL', former: true }] })], hidden: 0, total: 2 };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText('drill')).toBeInTheDocument();
+      expect(within(dialog).getByText(k('rules.channels.checked'))).toBeInTheDocument();
+      expect(within(dialog).getByRole('link', { name: 'Old drill' })).toHaveAttribute('href', `/catalog/products/${HOLDER}?scope=channel&channel=${CHANNEL_X}&field=urlKey`);
+      const change = within(dialog).getAllByRole('link', { name: k('rules.leftOff.changeNamed') });
+      expect(change.map((link) => link.getAttribute('href'))).toEqual([
+        `/catalog/products/${PRODUCT}?scope=channel&channel=${CHANNEL_X}&field=urlKey`,
+        `/catalog/products/${HOLDER}?scope=cl&channel=${CHANNEL_X}&field=urlKey&language=pl-PL`,
+      ]);
+      expect(within(dialog).getByText(k('rules.leftOff.heldByHidden'))).toBeInTheDocument();
+      expect(within(dialog).queryByText(k('rules.leftOff.hidden'))).toBeNull();
+    });
+
+    it('opens the other product in the language it has the key in, and says where a former address is deleted', async () => {
+      state.leftOff = {
+        items: [row({ conflicts: [{ key: 'drill', languageCode: null, former: true, heldBy: { productId: HOLDER, name: 'Old drill', languageCode: 'pl-PL' } }] })],
+        hidden: 0,
+        total: 1,
+      };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByRole('link', { name: 'Old drill' })).toHaveAttribute(
+        'href',
+        `/catalog/products/${HOLDER}?scope=cl&channel=${CHANNEL_X}&field=urlKey&language=pl-PL`,
+      );
+      expect(within(dialog).getByText(k('rules.leftOff.formerHelp'))).toBeInTheDocument();
+    });
+
+    it('counts the ones the administrator may not see, and says when another reason keeps one off', async () => {
+      state.leftOff = { items: [row({ conflicts: [] })], hidden: 1, total: 2 };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText(k('rules.leftOff.hidden'))).toBeInTheDocument();
+      expect(within(dialog).getByText(k('rules.leftOff.otherReason'))).toBeInTheDocument();
+    });
+
+    it('offers to load again after a failure', async () => {
+      state.leftOff = { items: [row()], hidden: 0, total: 1 };
+      state.refuse = { method: 'GET', url: '/left-off', status: 500, code: 'INTERNAL', message: 'Down.' };
+      const dialog = await openLeftOff();
+      expect(await within(dialog).findByText(k('rules.leftOff.error'))).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: k('config.retry') }));
+      expect(await within(dialog).findByText('Drill')).toBeInTheDocument();
+      expect(within(dialog).queryByText(k('rules.leftOff.error'))).toBeNull();
+    });
   });
 
   it('detaches a channel after a confirmation (FR-058)', async () => {
@@ -828,6 +919,19 @@ describe('WebsiteRulesPage (T073)', () => {
         await waitFor(() => expect(document.activeElement).toBe(next));
         fireEvent.click(next!);
         await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: k('rules.editor.addAttribute') })));
+      });
+
+      it('moves focus on when a condition is removed as soon as the saved rule is there', async () => {
+        const removes = (): HTMLElement[] => screen.queryAllByRole('button', { name: k('rules.editor.removeConditionN') });
+        await pressOnCommit({
+          after: () => openEditor(EVIL),
+          // The last one: its button goes with the condition.
+          ready: () => removes()[1] ?? null,
+          then: () => {
+            expect(removes()).toHaveLength(1);
+            expect(document.activeElement).toBe(screen.getByRole('button', { name: k('rules.editor.addAttribute') }));
+          },
+        });
       });
 
       it('moves focus to "add condition" when the last of several conditions is removed', async () => {

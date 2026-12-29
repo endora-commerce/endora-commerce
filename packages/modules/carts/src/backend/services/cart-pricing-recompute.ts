@@ -90,8 +90,16 @@ export class CartPricingRecompute {
     // since the last resolve is naturally dropped on the next read).
     const cached = await this.cache.get(ctx.cartId);
     if (cached && this.allLinesCached(cached, lines)) {
+      // Issue #943 — one lookup per line, not a scan of the cached lines for each: a basket seeded
+      // from a quote of 1,000 lines made that a million comparisons per read. The first entry of a
+      // line wins, as `find` answered.
+      const byId = new Map<string, CachedCartRecompute['lines'][number]>();
+      for (const entry of cached.lines) {
+        const id = entry.cartItemId;
+        if (!byId.has(id)) byId.set(id, entry);
+      }
       return lines.map((line) => {
-        const hit = cached.lines.find((c) => c.cartItemId === line.cartItemId);
+        const hit = byId.get(line.cartItemId);
         if (!hit) return { cartItemId: line.cartItemId, amount: null, currency: '', refusal: null };
         return {
           cartItemId: line.cartItemId,

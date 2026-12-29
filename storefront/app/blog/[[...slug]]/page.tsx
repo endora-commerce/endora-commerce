@@ -18,6 +18,7 @@ import { PageLanguagePathsMarker } from '../../../components/PageLanguagePathsMa
 import { pageLanguagePaths } from '../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../lib/server-context';
 import { notFoundOrRedirect } from '../../../lib/redirects/lazy-resolve';
+import { startProductRatings } from '../../../lib/reviews/product-reviews-read';
 import { moduleActionPresence } from '../../../lib/module-action-presence';
 import { blogViewAlternates } from '../../../lib/blog/blog-alternates';
 import { listingPageHeadFields, listingSearchParams, withListingQuery } from '../../../lib/catalog/listing-page';
@@ -253,6 +254,8 @@ export default async function BlogCatchAllPage({
     // Issue #590 — the related products are read as the viewer, here, and not
     // in the post payload, which is cached for every visitor.
     const relatedProducts = await getBlogRelatedProducts(payload.post.relatedProductIds, ctx, modules);
+    // Not awaited: the article is sent at once and the averages follow (issue #3053).
+    const ratings = startProductRatings(relatedProducts.map((product) => product.id), { ctx, modules });
     return (
       <>
         <PageLanguagePathsMarker paths={await pageLanguagePaths()} />
@@ -264,6 +267,7 @@ export default async function BlogCatchAllPage({
           relatedProducts={relatedProducts}
           salesChannelCode={ctx.salesChannelCode}
           presence={moduleActionPresence(modules)}
+          ratings={ratings}
           origin={(await pageOrigin()).toString()}
         />
       </>

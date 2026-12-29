@@ -55,12 +55,13 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
      modułów. Nowe pole typu **Zamówienie** również nie może mieć klucza `extensions`, aby
      zamówienie zachowało ten klucz dla pól, które moduły do niego dodadzą; pole zamówienia z
      kluczem `extensions` utworzone wcześniej nadal działa.
-2. **Etykiety** — **etykieta domyślna** (wymagana) i po jednej etykiecie na każdy język panelu
-   administracyjnego, dziś angielski i polski. Rekord pokazuje etykietę w języku czytającego, a gdy
-   jej brak — etykietę domyślną.
+2. **Etykiety** — **etykieta domyślna** (wymagana) i po jednej, nieobowiązkowej, etykiecie na
+   każdy język włączony na ekranie Języki. Rekord pokazuje etykietę w języku czytającego, a gdy jej
+   brak — etykietę domyślną. Etykieta w języku, który nie jest już włączony, zostaje w formularzu i
+   zapis jej nie usuwa.
 3. **Opcje**, dla *Pojedynczego wyboru* i *Wielokrotnego wyboru* — **Dodaj opcję** dodaje wiersz z:
    - **zapisaną wartością**, którą przechowują rekordy — niepowtarzalną w obrębie pola;
-   - **etykietą domyślną** (wymaganą) i etykietą w każdym języku panelu;
+   - **etykietą domyślną** (wymaganą) i etykietą w każdym włączonym języku;
    - **Domyślna** — opcją, od której zaczyna nowy rekord. Pole *Pojedynczego wyboru* może mieć
      najwyżej jedną opcję domyślną, pole *Wielokrotnego wyboru* — kilka. Żadne nie musi jej mieć;
    - **Przesuń w górę** / **Przesuń w dół** — kolejnością, w jakiej opcje są oferowane, oraz
@@ -110,7 +111,7 @@ Kliknij etykietę pola w tabeli albo wybierz **Edytuj** w menu akcji wiersza. Po
 osobnej stronie (`/custom-fields/<id>`), w tym samym formularzu co **Nowe pole**. Typ rekordu, klucz
 i typ są pokazane jako stały tekst; resztę można zmienić:
 
-- **Etykiety** — domyślną (wymaganą) i etykietę w każdym języku panelu.
+- **Etykiety** — domyślną (wymaganą) i etykietę w każdym włączonym języku.
 - **Opcje** pola wyboru — sekcja jest oznaczona **Działa od razu**: każdą opcję zmienia się
   osobno, od razu, bez naciskania **Zapisz**:
   - jej etykietę domyślną i etykiety w poszczególnych językach, zapisywane po opuszczeniu pola lub
@@ -446,9 +447,11 @@ organizacji, szansy sprzedaży, projektu, klienta i produktu, które deklarują 
 wdrożenia. Nie dodaje pól: do tego służą pola niestandardowe. Zmienia pola, które formularz już ma,
 oraz pola dodawane do niego przez inne moduły:
 
-- **Etykieta, pomoc i tekst zastępczy.** Każdy z nich wpisuje się w każdym języku panelu
-  (angielskim i polskim). Tekstu wpisanego w jednym języku i pustego w innym nie można zapisać;
-  zostaw wszystkie języki puste, aby zachować tekst wdrożenia albo rdzenia.
+- **Etykieta, pomoc i tekst zastępczy.** Każdy z nich można wpisać w każdym języku
+  włączonym na ekranie Języki. Gdy wypełnisz którykolwiek język, angielski jest wymagany, bo widzi go
+  czytający, w którego języku nie ma tekstu; pozostałe są nieobowiązkowe. Zostaw wszystkie języki
+  puste, aby zachować tekst wdrożenia albo rdzenia. Tekst w języku, który nie jest już włączony,
+  zostaje w formularzu i zapis go nie usuwa.
 - **Pozycja.** Przesuń pole w górę lub w dół w obrębie sekcji strzałkami albo wybierz pozycję:
   koniec sekcji albo miejsce przed innym polem lub za nim.
 - **Ukrycie** i **tylko do odczytu.** Zmieniają wyłącznie wygląd formularza. **Nie** ograniczają

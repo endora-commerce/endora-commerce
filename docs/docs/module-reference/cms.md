@@ -57,6 +57,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `new-page` | `/cms/pages/new` | `cms.write` |
 | `open-blocks` | `/cms/blocks` | `cms.read` |
 | `open-cms-brand` | `/cms/brand` | `cms.read` |
+| `open-cms-footer` | `/cms/footer` | `cms.read` |
 | `open-contact-form-settings` | `/settings` | `settings:read` |
 | `open-hooks` | `/cms/hooks` | `cms.read` |
 | `open-page-builder-translation-settings` | `/settings` | `settings:read` |

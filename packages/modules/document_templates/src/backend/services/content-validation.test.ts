@@ -45,6 +45,12 @@ describe('validateTree — the Line items table (153)', () => {
     expect(error.details).toMatchObject({ path: 'content.0.props.columns', blockName: TABLE, limit: 'maxColumns', max: 16 });
   });
 
+  it('issue #3418 — names the limit of the entries under a column’s value', () => {
+    const under = Array.from({ length: 9 }, () => ({ field: 'x' }));
+    const error = refusal(() => validateTree(tree([table({ columns: [{ id: 'c1', field: 'x', under }] })]), facts()));
+    expect(error.details).toMatchObject({ path: 'content.0.props.columns.0.under', limit: 'maxDetailEntries', max: 8 });
+  });
+
   it('refuses a collection the type does not declare', () => {
     const error = refusal(() => validateTree(tree([table({ collection: 'other' })]), facts()));
     expect(error.details).toMatchObject({ path: 'content.0.props.collection', collection: 'other', blockName: TABLE });
@@ -84,6 +90,30 @@ describe('validateTree — the table’s Grouping setting (159 FR-041, FR-045)',
   it('refuses an unknown grouping mode at the setting', () => {
     const error = refusal(() => validateTree(tree([table({ grouping: { by: 'brand' } })]), facts()));
     expect(error.details).toMatchObject({ path: 'content.0.props.grouping', blockName: TABLE });
+  });
+});
+
+describe('validateTree — a number outside the values its field takes (#3240)', () => {
+  const page = (props: Record<string, unknown>) => ({ root: { props }, content: [] });
+
+  it.each([
+    ['marginTop', 401, 0, 144],
+    ['marginLeft', -1, 0, 144],
+    ['baseFontSize', 5, 6, 18],
+  ])('names the page setting %s and its values', (field, value, min, max) => {
+    const error = refusal(() => validateTree(page({ [field]: value }), facts()));
+    expect(error.details).toEqual({ code: 'value_out_of_range', path: `root.props.${field}`, field, min, max });
+  });
+
+  it('names the Line items table’s setting, with the block', () => {
+    const error = refusal(() => validateTree(tree([table({ fontSize: 40 })]), facts()));
+    expect(error.details).toEqual({ code: 'value_out_of_range', path: 'content.0.props.fontSize', blockName: TABLE, field: 'fontSize', min: 6, max: 14 });
+  });
+
+  it('says so of nothing else: a value that is no number, a text that is too long', () => {
+    for (const props of [{ marginTop: 'wide' }, { headerText: 'x'.repeat(501) }]) {
+      expect(refusal(() => validateTree(page(props), facts())).details).not.toHaveProperty('code');
+    }
   });
 });
 

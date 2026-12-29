@@ -6,6 +6,7 @@ import {
   moneyDifference,
   moneySum,
   vatByRate,
+  type CartFullPayload,
 } from '@endora-commerce/contracts';
 
 /**
@@ -137,6 +138,36 @@ export function cartVatMoney(
     discountNet: Number(moneySum(['0', ...discountNets])),
     grandTotalNet: Number(after.net),
     grandTotalGross: Number(after.gross),
+  };
+}
+
+/**
+ * A cart's discount and what it comes to, as the buyer's cart read and the
+ * approver's view of the same cart (issue #3634) both publish them. `money` is
+ * {@link cartVatMoney}'s answer for the lines; `vat` is `null` when no rate was
+ * read or there is no line. A coupon that takes nothing off is still named.
+ */
+export function cartAmountsView(input: {
+  readonly money: CartVatMoney;
+  readonly currency: string;
+  readonly code: string | null;
+  readonly discountTotal: number;
+  readonly vatKnown: boolean;
+}): Pick<CartFullPayload, 'discount' | 'grandTotal' | 'vat'> {
+  const { money, currency, code, discountTotal } = input;
+  return {
+    discount: discountTotal > 0 || code ? { code, amount: Math.max(0, discountTotal), currency } : null,
+    grandTotal: { amount: money.grandTotalNet, currency },
+    vat: input.vatKnown
+      ? {
+          currency,
+          rows: money.rows,
+          vatTotal: money.vatTotal,
+          subtotalGross: money.subtotalGross,
+          discountNet: money.discountNet,
+          grandTotalGross: money.grandTotalGross,
+        }
+      : null,
   };
 }
 

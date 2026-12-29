@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import { pressOnCommit } from '../../helpers/press-on-commit';
 import userEvent from '@testing-library/user-event';
 import {
   FORM_CONDITION_OPERATORS_BY_TYPE,
@@ -170,6 +171,28 @@ describe('ConditionRuleEditor (T066)', () => {
     await userEvent.click(screen.getByRole('button', { name: en('conditions.remove', { n: 1 }) }));
     expect(onChange).toHaveBeenLastCalledWith(undefined);
     expect(screen.getByText(en('conditions.always'))).toBeInTheDocument();
+  });
+
+  it('focuses a new condition when it is added as soon as a render has come in', async () => {
+    function LateIssues(): ReactNode {
+      const [issues, setIssues] = useState<readonly FormDefinitionIssue[]>([]);
+      useEffect(() => {
+        const timer = setTimeout(() => setIssues([{ code: 'missing_options', elementId: 'f_topic', path: 'sections.0.fields.0' }]), 20);
+        return (): void => clearTimeout(timer);
+      }, []);
+      return (
+        <>
+          <p>{issues.length} issues</p>
+          <Harness issues={issues} />
+        </>
+      );
+    }
+    await pressOnCommit({
+      after: () => renderForms(<LateIssues />),
+      ready: () => screen.queryByText('1 issues'),
+      press: () => screen.getByRole('button', { name: en('conditions.add') }),
+      then: () => expect(screen.getByRole('combobox', { name: en('conditions.field', { n: 1 }) })).toHaveFocus(),
+    });
   });
 
   it('is operable with the keyboard alone, and keeps the focus where the change happened', async () => {

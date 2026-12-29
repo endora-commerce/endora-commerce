@@ -85,11 +85,12 @@ export function createFeedReaperQueue(
   });
 }
 
-export const FEED_REAPER_SCOPE_REASON = 'product_feeds: release stale run claims';
+export const FEED_REAPER_SCOPE_REASON = 'product_feeds: release stale run claims and start early runs';
 
 /**
- * What BullMQ invokes for one reaper job: ask whether any run holds a claim at
- * all, and open the system scope only when one does (issue #120).
+ * What BullMQ invokes for one reaper job: ask whether the tick has work — a run
+ * that holds a claim, or an early run that is due — and open the system scope
+ * only when it does (issue #120).
  *
  * Entering the scope is what writes the `tenant.escape_hatch` audit record, and
  * a tick is five minutes from the last — further apart than the audit writer's

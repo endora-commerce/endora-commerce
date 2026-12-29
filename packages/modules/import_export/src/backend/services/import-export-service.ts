@@ -210,20 +210,20 @@ export class ImportExportService {
    */
   async exportFile(entity: string, query: Readonly<Record<string, unknown>> = {}): Promise<{ csv: string; omittedNotVisible: number | null }> {
     const adapter = this.adapterFor(entity);
-    // Spec 216 — an adapter that declares it, or a table that asks for it, gets a UTF-8 byte order mark first.
-    const bom = adapter.exportByteOrderMark === true ? '\uFEFF' : '';
+    const file = (lines: readonly (readonly string[])[]): string =>
+      serializeCsv(lines, { neutralise: adapter.guardsOwnCells !== true });
     // An adapter whose columns depend on the data (feature 163 — one scoped-status
     // column per sales channel and language) answers the whole table.
     if (adapter.exportTable) {
       const table = await adapter.exportTable(query);
       return {
-        csv: (table.byteOrderMark === true ? '\uFEFF' : bom) + serializeCsv([table.header, ...table.rows], { neutralise: adapter.guardsOwnCells !== true }),
+        csv: file([table.header, ...table.rows]),
         omittedNotVisible: table.omittedNotVisible ?? null,
       };
     }
     const rows = await adapter.exportRows();
     return {
-      csv: bom + serializeCsv([Array.from(adapter.exportHeader), ...rows], { neutralise: adapter.guardsOwnCells !== true }),
+      csv: file([adapter.exportHeader, ...rows]),
       omittedNotVisible: null,
     };
   }

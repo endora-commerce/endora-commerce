@@ -343,8 +343,6 @@
   "lossReasons.showArchived": "Show archived reasons",
   "lossReasons.loadError": "The loss reasons could not be loaded.",
   "lossReasons.archivedNote": "An archived reason stays on the projects lost for it, and is no longer offered.",
-  "dictionary.language.en": "English",
-  "dictionary.language.pl": "Polish",
   "dictionary.col.name": "Name in {language}",
   "dictionary.col.status": "Status",
   "roles.builtIn": "Built-in",
@@ -362,8 +360,8 @@
   "dictionary.deleteTitle": "Delete “{name}”?",
   "dictionary.deleteBody": "It is removed for good. An entry a project or a template uses cannot be deleted — archive it instead.",
   "dictionary.field.name": "Name in {language}",
-  "dictionary.field.fallbackHint": "Required. Shown in every language that has no name of its own.",
-  "dictionary.field.required": "Enter a name in {language}.",
+  "dictionary.field.fallbackHint": "The English name is required; it is shown where a language has no name.",
+  "dictionary.field.required": "Enter a name in English.",
   "dictionary.save": "Save",
   "dictionary.saveError": "The change could not be saved.",
   "dictionary.actionError": "The change could not be made.",
@@ -824,5 +822,6 @@
   "notifications.merge.needsAttention.title": "Merging {loser} into {survivor} needs attention",
   "notifications.merge.completed.title": "{loser} was merged into {survivor}",
   "merge.participation.project-records": "comments, links and attachments",
-  "panel.baseNotLinked": "This quote is not linked to its base quote's project."
+  "panel.baseNotLinked": "This quote is not linked to its base quote's project.",
+  "assetReferences.project": "Project {number}"
 }

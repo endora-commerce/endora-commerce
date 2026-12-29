@@ -171,6 +171,7 @@ function ChannelCard({ channel }: { readonly channel: UrlRedirectChannelStatus }
                   <li key={`${index}:${warning.ruleId ?? ''}:${warning.code}`} className="py-1.5">
                     <WarningEntry warning={warning} />{' '}
                     <LoopNote loopWith={warning.loopWith} />
+                    {warning.code === 'source_protected' ? <span className="text-xs text-muted-foreground">{t('health.source_protected.hint')}</span> : null}
                   </li>
                 ))}
               </ul>

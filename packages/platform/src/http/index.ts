@@ -49,6 +49,8 @@ import './sales-channel-access-option.js';
 import './log-masked-parameters-option.js';
 // The same for `request.responseLanguage()` (feature 155, D3/D4).
 import './response-language.js';
+// And for `request.responseMessage()` (issue #2143).
+import './response-messages.js';
 
 export { HttpError } from './error-envelope.js';
 // Also carries the `adminGuard` route option, the way the imports above carry theirs.

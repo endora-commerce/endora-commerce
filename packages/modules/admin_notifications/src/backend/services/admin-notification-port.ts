@@ -58,5 +58,6 @@ export function toAdminNotificationRecord(
     titleMessage: notification.titleMessage ?? null,
     bodyMessage: notification.bodyMessage ?? null,
     sourceModuleId: notification.sourceModuleId ?? null,
+    requiredPermission: notification.requiredPermission ?? null,
   };
 }
