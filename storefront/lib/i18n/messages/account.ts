@@ -906,6 +906,7 @@ export const account = defineMessages({
 
     // Quote requests (`/quote-requests`, `/quote-requests/[id]`).
     'account.quoteRequests.heading': 'Quote requests',
+    'account.quoteRequests.closedTitle': 'Closed quote requests',
     'account.quoteRequests.empty': 'You don’t have any quote requests yet.',
     'account.quoteRequests.sections': 'Quote request sections',
     'account.quoteRequests.section.current': 'Current ({count})',
@@ -1982,6 +1983,7 @@ export const account = defineMessages({
     'returns.guest.notFound.help': 'Potrzebujesz pomocy?',
 
     'account.quoteRequests.heading': 'Zapytania ofertowe',
+    'account.quoteRequests.closedTitle': 'Zamknięte zapytania ofertowe',
     'account.quoteRequests.empty': 'Nie masz jeszcze żadnych zapytań ofertowych.',
     'account.quoteRequests.sections': 'Sekcje zapytań ofertowych',
     'account.quoteRequests.section.current': 'Aktualne ({count})',
