@@ -32,6 +32,8 @@ export type {
 // Issue #1441 (DS-07) — one primary action per view: a detail header's primary, secondary and "More" menu.
 export { DetailHeaderActions } from './DetailHeaderActions.js';
 export type { DetailHeaderActionsProps } from './DetailHeaderActions.js';
+export { DetailSidebarLayout } from './DetailSidebarLayout.js';
+export type { DetailSidebarLayoutProps } from './DetailSidebarLayout.js';
 // Issue #1439 (UX audit DS-05) — the list page pattern; README "List pages".
 export { ListPage } from './list-page/ListPage.js';
 export type { ListPageLoad, ListPageProps } from './list-page/ListPage.js';

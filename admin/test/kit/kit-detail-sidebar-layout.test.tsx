@@ -1,15 +1,13 @@
 import { useEffect, type ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import { DetailSidebarLayout } from '../../../../packages/modules/quote_requests/src/admin/components/DetailSidebarLayout';
+import { DetailSidebarLayout } from '@endora-commerce/admin-kit/components';
 
 /**
- * Issue #943 — the quote request screen's tabs-and-sidebar grid. The sidebar is drawn once a
- * contributor fills it, which is after the screen has mounted; the layout used to return its
- * children bare without a sidebar and wrap them in the grid once one appeared, so React mounted
- * the children a second time — the Modify form with them, which sent every one of its requests
- * twice (the browser measurement at 1,000 lines). The element tree is now the same with and
- * without a sidebar: the children mount once.
+ * Issues #943 and #3717 — the tabs-and-sidebar grid of the order, quote request and project
+ * screens. The sidebar is drawn once a contributor fills it, which can be after the screen has
+ * mounted. The element tree is the same with and without it, so the tabs mount once: they send
+ * their requests once and keep what was typed in them.
  */
 describe('DetailSidebarLayout', () => {
   function Child({ mounts }: { mounts: { count: number } }): ReactNode {
@@ -45,6 +43,19 @@ describe('DetailSidebarLayout', () => {
     );
     expect(mounts.count).toBe(1);
     expect(getByTestId('child')).toBe(before);
+  });
+
+  it('takes a screen’s own gap, only while there is a sidebar', () => {
+    const layout = (sidebar: ReactNode): ReactNode => (
+      <DetailSidebarLayout sidebar={sidebar} className="gap-6">
+        <p>tabs</p>
+      </DetailSidebarLayout>
+    );
+    const { container, rerender } = render(layout(null));
+    expect((container.firstElementChild as HTMLElement).className).toBe('');
+    rerender(layout(<aside>sidebar</aside>));
+    expect(container.firstElementChild).toHaveClass('grid', 'gap-6');
+    expect(container.firstElementChild).not.toHaveClass('gap-x-6');
   });
 
   it('draws the grid only while there is a sidebar', () => {
