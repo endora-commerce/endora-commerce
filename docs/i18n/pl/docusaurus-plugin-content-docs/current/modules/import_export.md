@@ -34,7 +34,7 @@ do których ma uprawnienie.
 | --- | --- | --- | --- | --- | --- |
 | `products` | ✓ | ✓ | `catalog:read` | `catalog:write` | Kolumny globalne, kanału oraz kanału i języka; import wymaga profilu i zapisuje produkty pojedynczo; `type` produktu nie można zmienić po utworzeniu |
 | `categories` | ✓ | ✓ | `catalog:read` | `catalog:write` | Wiersze dopasowywane po `id`, a bez niego po `slug`; klucze URL dla każdego kanału sprzedaży i języka; kategorie nadrzędne są wskazywane przez `parent_slug`; wiersze kategorii nadrzędnych muszą występować przed podrzędnymi |
-| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu. `variant_id` nadaje wariantowi własny stan, a produkt liczy odtąd stan osobno dla każdego wariantu (zobacz *Stan produktu z wariantami* w dokumentacji modułu magazynu); raport wymienia każdy taki produkt. Każdy wiersz, który da się zapisać, jest zapisywany; wiersz z nieznanym SKU, błędnym `variant_id` albo nieczytelną ilością trafia do raportu, a pozostałe zostają zapisane. Eksport zawiera ilości, które się liczą: ilość produktu, dopóki warianty dzielą jego stan, a ilości wariantów, gdy każdy ma własny. Pozostałe ilości są pominięte, a nie utracone |
+| `stock` | ✓ | ✓ | `inventory:read` | `inventory:write` | Operatorzy zmieniają tylko `on_hand`; rezerwacje są tylko do odczytu. `variant_id` nadaje wariantowi własny stan, a produkt liczy odtąd stan osobno dla każdego wariantu (zobacz *Stan produktu z wariantami* w dokumentacji modułu magazynu); raport wymienia każdy taki produkt. Każdy wiersz, który da się zapisać, jest zapisywany; wiersz z nieznanym SKU, błędnym `variant_id`, nieczytelną ilością albo magazynem, który nie może go przyjąć, trafia do raportu, a pozostałe zostają zapisane ([niżej](#the-stock-file)). Eksport zawiera ilości, które się liczą: ilość produktu, dopóki warianty dzielą jego stan, a ilości wariantów, gdy każdy ma własny. Pozostałe ilości są pominięte, a nie utracone |
 | `customers` | ✓ | — | `customers:read` | — | Import celowo nieobsługiwany — masowe tworzenie kont wymaga historii haseł, której nie da się przekazać w pliku CSV |
 | `orders` | ✓ | — | `orders:read` | — | Zamówienia powstają w procesie checkoutu; import historycznych zamówień ominąłby stany magazynowe, płatności i limity kredytowe |
 | `url-redirects` | ✓ | ✓ | `url_redirects:read` | `url_redirects:write` | Dostępna, gdy `url_redirects` jest włączony; najpierw sprawdzenie, a odrzucony wiersz nie zatrzymuje pozostałych (niżej) |
@@ -57,6 +57,34 @@ Arkusz klientów ma kolumny `email`, `organization_name`, `first_name`, `last_na
 dla ról predefiniowanych *Administrator* i *Member*, własna nazwa roli niestandardowej).
 `organization_role_kind` przyjmuje wartość `administrator`, `member` lub `custom`. Zastępują one
 kolumnę `role` (`organization_admin` / `regular_user`) z wcześniejszych wersji.
+
+### Plik stanów magazynowych {#the-stock-file}
+
+Eksport ma kolumny `product_sku`, `variant_id`, `on_hand`, `reserved` i `warehouse_code`, po
+jednym wierszu na produkt albo wariant i magazyn. `warehouse_code` to kod magazynu, także
+domyślnego, więc wczytany z powrotem plik zapisuje każdą ilość tam, skąd pochodzi: niczego nie
+zmienia, nie wysyła wiadomości o niskim stanie ani o ponownej dostępności i nie dodaje wpisu do
+dziennika audytu. `warehouse_code` dodano na końcu, więc odczyt pierwszych czterech kolumn według
+pozycji nadal je znajduje.
+
+Import wymaga kolumn `product_sku`, `variant_id` i `on_hand`; `reserved` jest pomijana. Każdy
+wiersz jest sprawdzany osobno, a te, które przejdą, są zapisywane:
+
+- `warehouse_code` wskazuje magazyn wiersza. Kod, którego nie ma żaden magazyn, jest odrzucany
+  (`unknown_warehouse`), tak samo jak wyłączony magazyn (`inactive_warehouse`). Pusta komórka
+  oznacza magazyn domyślny.
+- Plik **bez** kolumny `warehouse_code` zachowuje dotychczasowe znaczenie: każdy wiersz trafia do
+  magazynu domyślnego.
+- Dwa wiersze dla tego samego produktu, wariantu i magazynu są oba odrzucane, bo tylko autor pliku
+  wie, który z nich jest właściwy. W pliku bez `warehouse_code` raport mówi o tym wprost
+  (`repeated_stock_row_no_warehouse`): dodaj tę kolumnę albo zostaw jeden wiersz. Do zgłoszenia
+  #3792 późniejszy wiersz zastępował wcześniejszy.
+- Plik wyeksportowany, zanim ta kolumna istniała, nie wskazuje magazynu, więc jego wiersze nadal
+  trafiają do magazynu domyślnego, z jakiegokolwiek magazynu je wyeksportowano. Zamiast wczytywać
+  taki plik z powrotem, wyeksportuj stany jeszcze raz.
+- Wiersz bez `variant_id` dla produktu, który liczy stan osobno dla każdego wariantu, jest
+  odrzucany (`stock_kept_per_variant`): własna ilość produktu nie liczy się do żadnej sumy. Podaj
+  zamiast niej ilość każdego wariantu.
 
 ## Otwieranie pliku z eksportu w arkuszu kalkulacyjnym {#open-in-a-spreadsheet}
 
