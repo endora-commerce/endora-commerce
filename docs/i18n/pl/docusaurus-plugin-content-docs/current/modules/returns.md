@@ -517,14 +517,22 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `returns.rma_number_suffix`, nadawana przy autoryzacji, unikalna i nigdy nieużywana ponownie.
 - **Zwroty częściowe i wielokrotne** — ilość w każdej pozycji jest ograniczona do pozostałej ilości
   możliwej do zwrotu, bez ilości objętych już sprawami, które nie zostały odrzucone ani anulowane.
+  Odstąpienie konsumenta może objąć także sztuki, które po reklamacji zostały u klienta: zobacz
+  [Rozlicza odstąpienie po reklamacji](./consumer-withdrawals.md#complaints).
 - **Kwota zwrotu na listach** (zgłoszenie #3800) — dopóki sprawa nie jest rozliczona, lista *Zwroty*
   kupującego i lista w panelu pokazują, ile sprawa ma zwrócić: jej pozycje oraz, przy odstąpieniu od
   całego zamówienia, dostawę i dopłatę za płatność, z dopiskiem *(oczekiwana)* albo *(oczekiwany)*.
   Kreska stoi tam, gdzie kwoty nie ma: w sprawie zakończonej bez rozliczenia albo takiej, która nic nie
-  zwraca. Eksport CSV zostawia `totalRefundAmount` puste do rozliczenia. W API `resolutionType` ma
+  zwraca. Odstąpienie od zamówienia bez zapisanej wpłaty zamiast kwoty mówi, że wpłaty nie ma
+  (`nothingOwed`). Po rozliczeniu listy pokazują, ile oddano. Jeśli nic nie wypłacono, mówią, co się
+  obniżyło: kwota do zapłaty za zamówienie albo dług na limicie kredytowym. Gdy stało się jedno
+  i drugie, listy pokazują tylko to, co oddano (`refundLowered`). Eksport CSV zostawia
+  `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
   wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
 - **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
-  kupującego, w jego języku, oraz podany numer seryjny i opis.
+  kupującego, w jego języku, oraz podany numer seryjny i opis. Pod pozycjami stoi suma, przed
+  rozliczeniem oczekiwana. Pozycja zwrotu, którą obniżyła wcześniejsza reklamacja, mówi o ile
+  i podaje numer reklamacji (`earlierComplaints`).
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
@@ -623,6 +631,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   nie wie, która sztuka wróciła, dlatego formularz rozliczenia zwrotu wymienia pod produktem każdą
   wcześniejszą reklamację, w której zwrócono pieniądze za tę samą pozycję, z kwotą i linkiem: jeśli
   wraca właśnie wadliwa sztuka, za którą zrekompensowano reklamację, obniż kwotę ręcznie.
+  Przy odstąpieniu konsumenta proponowana kwota nie obejmuje już obniżek ceny.
 - **Odstąpienie konsumenta od umowy zwraca koszt dostawy i dopłatę za płatność**
   (art. 13 ust. 1 dyrektywy 2011/83/UE, art. 32 ust. 1 ustawy o prawach konsumenta).
   Sprawa, z którą wraca ostatnia zwracana sztuka zamówienia B2C (organizacja zamówienia jest
@@ -631,7 +640,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   - sprawa jest zwrotem, a nie reklamacją;
   - z tą sprawą wróciła każda sztuka każdej pozycji zamówienia, w zwrotach rozliczonych zwrotem
     pieniędzy albo zasileniem limitu. Zamówienia z pozycją, której nie można było zwrócić, nie da
-    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat;
+    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat. Przy odstąpieniu konsumenta sztuka,
+    za którą reklamacja zwróciła całą cenę, liczy się jako zwrócona;
   - sprawa jest rozliczana zwrotem pieniędzy albo zasileniem limitu. Wymiana i naprawa nie zwracają
     żadnej z opłat, a kwota wyższa niż 0 wysłana dla nich jest odrzucana.
 
@@ -1084,8 +1094,10 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
   | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
 
-  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu.
-- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
+  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu. Nie ma go też sprawa
+  zamówienia bez zapisanej wpłaty: nic nie jest należne, według tej samej reguły co przy rozliczeniu.
+  Gdy wpłata zostanie zapisana, termin wraca z tą samą datą; lista i dzwonek nadążają w ciągu godziny.
+- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received`, a towar ma wrócić, albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
   pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
 - **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i
@@ -1191,7 +1203,9 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
   nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
-  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
+  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt. Gdy ostatni dzień jest świętem,
+  przyjmij oświadczenie złożone następnego dnia roboczego; dzięki 7 dniom karencji funkcja
+  odstąpienia jest wtedy nadal dostępna.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na
   `0` lub na mniej dni nie może go skrócić.
 - **7 dni karencji.** Operator może zrealizować zamówienie, zanim paczka dotrze, dlatego odstąpienie
@@ -1200,6 +1214,12 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   ustawowym jest przyjmowane, a panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy
   skończyło się 14 dni, do oceny operatora (zob. [Odstąpienie konsumenta od umowy: przewodnik dla
   sklepu](./consumer-withdrawals.md)).
+- **Co czyta klient.** Strona zamówienia, formularz i e-mail o anulowanym odstąpieniu mówią, że data
+  liczy się od dnia, w którym sklep zrealizował zamówienie, i że klient, który otrzymał towar później,
+  ma więcej czasu. Gdy trwa własny, dłuższy okres zwrotu sklepu, formularz podaje jego koniec zamiast
+  pisać, że 14 dni minęło (`shopPeriodEndsAt`).
+- **Co czyta operator.** Daty sprawy związane z terminami są podane w strefie, w której liczy się
+  termin, razem z jej nazwą (`timeZone`).
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),
