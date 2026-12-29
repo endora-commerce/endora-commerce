@@ -131,6 +131,8 @@ export class ErasureService {
 
   /** The next page of distinct attributed account ids after `after`, in id order (keyset paging). */
   async #attributedAccounts(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the entries of those that were deleted or anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(FormEntry, 'e')
