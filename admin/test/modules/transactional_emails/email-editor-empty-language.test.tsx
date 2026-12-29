@@ -25,11 +25,22 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 });
 
 const paneData: unknown[] = [];
+/** The document the canvas mounted with under each key: Puck reads `data` only when it mounts. */
+const mountedWith = new Map<string, unknown>();
 
 // Puck needs an iframe and a layout engine, and nothing here is about the canvas.
 vi.mock('../../../../packages/modules/transactional_emails/src/admin/components/EmailEditorPane', () => ({
-  EmailEditorPane: ({ data, onChange }: { data: unknown; onChange?: (data: unknown) => void }): ReactElement => {
+  EmailEditorPane: ({
+    data,
+    onChange,
+    editorKey,
+  }: {
+    data: unknown;
+    onChange?: (data: unknown) => void;
+    editorKey: string;
+  }): ReactElement => {
     paneData.push(data);
+    if (!mountedWith.has(editorKey)) mountedWith.set(editorKey, data);
     return (
       <div data-testid="canvas-stub">
         canvas
@@ -107,6 +118,7 @@ let put: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   withLocalStorage();
   paneData.length = 0;
+  mountedWith.clear();
   get = vi.spyOn(apiClient, 'get').mockImplementation((path: string) => {
     if (path.startsWith('/api/v1/admin/sales-channels')) {
       return Promise.resolve({ items: [], page: 1, pageSize: 100, total: 0 } as never);
@@ -165,6 +177,23 @@ describe('EmailEditor — a language with no saved text (#3779)', () => {
     // Nothing reads as unsaved, and nothing has been written.
     expect(screen.queryByText(core['form.unsavedChanges.hint']!)).toBeNull();
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('mounts the canvas on the language’s own document, not on the one it switched away from', async () => {
+    const language = await open();
+    await chooseGerman(language);
+    // The canvas takes its document when it mounts (under a new key) and ignores later ones, so the
+    // key it mounted German under must carry German's empty document, not the English one.
+    const germanKeys = [...mountedWith.keys()].filter((key) => key.includes('de-DE'));
+    expect(germanKeys.length).toBeGreaterThan(0);
+    expect(mountedWith.get(germanKeys.at(-1)!)).toEqual(empty);
+    for (const key of germanKeys) expect(mountedWith.get(key)).not.toEqual(body('English body'));
+
+    fireEvent.click(screen.getByRole('button', { name: copy('editor.copyFrom', { language: nameOf('en-US') }) }));
+    await waitFor(() => expect(subjectField().value).toBe('Verify your e-mail'));
+    // A copy replaces the document, so the canvas mounts again, on the copied one.
+    const last = [...mountedWith.entries()].at(-1)!;
+    expect(last[1]).toEqual(body('English body'));
   });
 
   it('stores nothing until the operator writes a subject and saves', async () => {
