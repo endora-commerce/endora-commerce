@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Percent, Plus } from 'lucide-react';
 import { ApiError, apiClient, cn, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import {
   CountryPicker,
   ListPage,
@@ -325,13 +325,12 @@ function UpsertDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="trate">{t('taxes.field.rate')}</Label>
-            <Input
+            <DecimalInput
               id="trate"
-              type="number"
-              step="0.001"
-              min="0"
+              places={4}
+              min={0}
               value={rate}
-              onChange={(e): void => setRate(e.target.value)}
+              onValueChange={setRate}
             />
           </div>
           <div className="space-y-2">

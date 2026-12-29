@@ -659,7 +659,9 @@ line of the product in the cart (the Catalog module's page defines both).
   channel's audience); such a line keeps its `productName` and `productSku`, so
   the buyer can tell which line it is, and has `productSlug: null` — the
   storefront shows it without a link, because its product page answers
-  `404` there. Placing the order still refuses it. **If the
+  `404` there. Each line carries `productThumbnailUrl`, the picture a listing
+  of the basket's sales channel and language shows of the product, or `null`:
+  the product has none, or it is not available there. Placing the order still refuses it. **If the
   catalogue cannot be read the view fails with a `5xx`** instead of answering
   a cart without these flags. The mini view (`?view=mini`) is unchanged.
 - **Batch adds** — quote request → cart, shopping list → cart, quick order and

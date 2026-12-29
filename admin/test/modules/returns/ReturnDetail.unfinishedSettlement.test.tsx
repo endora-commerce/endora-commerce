@@ -176,7 +176,7 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     expect(await screen.findByText(MAY_HAVE_GONE_OUT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
-    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /approvedFor/ })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: FINISH }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));

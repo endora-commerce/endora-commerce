@@ -67,7 +67,7 @@ const shown = async () => {
   await summed();
   return [...region.querySelectorAll('dl > div')].map((row) => row.textContent!.replace(/\u00a0/g, ' '));
 };
-const amount = () => screen.getByRole('spinbutton', { name: 'Approved refund: Widget' });
+const amount = () => screen.getByRole('textbox', { name: 'Approved refund: Widget' });
 const settle = () => userEvent.click(screen.getByRole('button', { name: SETTLE }));
 
 beforeEach(() => {

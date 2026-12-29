@@ -20,10 +20,10 @@ const order: OrderSummary = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'awaiting_payment',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'pickup', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'pickup', name: 'Method', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Method', kind: 'bank_transfer' },
   items: [
     {
       id: 'i1',
@@ -106,7 +106,7 @@ describe('checkout success page — how to pay by transfer (issue #3291)', () =>
   });
 
   it('asks for nothing when the order is paid another way', async () => {
-    currentOrder = { ...order, paymentMethod: { id: 'p2', code: 'cod', name: {}, kind: 'pickup' } };
+    currentOrder = { ...order, paymentMethod: { id: 'p2', code: 'cod', name: 'Method', kind: 'pickup' } };
     await renderSuccessPage();
     expect(getOrderTransferDetails).not.toHaveBeenCalled();
   });
@@ -127,7 +127,7 @@ describe('checkout success page — GA4 purchase conversion (issue #277)', () =>
     currentOrder = {
       ...order,
       paymentStatus: 'paid',
-      paymentMethod: { id: 'p3', code: 'stripe_card', name: {}, kind: 'gateway' },
+      paymentMethod: { id: 'p3', code: 'stripe_card', name: 'Method', kind: 'gateway' },
     };
     expect(await renderSuccessPage()).toContain('data-transaction="ORD-4001-2026"');
   });
@@ -136,7 +136,7 @@ describe('checkout success page — GA4 purchase conversion (issue #277)', () =>
     currentOrder = {
       ...order,
       paymentStatus: 'awaiting_payment',
-      paymentMethod: { id: 'p3', code: 'stripe_card', name: {}, kind: 'gateway' },
+      paymentMethod: { id: 'p3', code: 'stripe_card', name: 'Method', kind: 'gateway' },
     };
     expect(await renderSuccessPage()).not.toContain('data-purchase-tracker');
   });

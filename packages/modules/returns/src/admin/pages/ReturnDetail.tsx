@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ExternalLink, FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
 import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { returnsClient, type RefundPaymentMethodOption, type ReturnShipmentRow, type SettlementBody } from '../api/returns-client.js';
 import { localizedText, returnStatusName } from '../labels.js';
@@ -1136,16 +1136,15 @@ export function ReturnDetail(): ReactNode {
                     </TableCell>
                     <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
                     <TableCell>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
+                      <DecimalInput
+                        places={2}
+                        min={0}
                         aria-label={tr('settlement.approvedFor', { product: it.productName })}
                         aria-describedby={it.earlierComplaints ? `earlier-complaints-${it.returnCaseItemId}` : undefined}
                         className="h-8 w-28 px-2"
                         value={approved[it.returnCaseItemId] ?? 0}
-                        onChange={(e) =>
-                          setApproved((prev) => ({ ...prev, [it.returnCaseItemId]: Number(e.target.value) }))
+                        onValueChange={(text, readable) =>
+                          setApproved((prev) => ({ ...prev, [it.returnCaseItemId]: readable ? Number(text) : 0 }))
                         }
                       />
                     </TableCell>
@@ -1191,15 +1190,14 @@ export function ReturnDetail(): ReactNode {
                       <TableCell>{label}</TableCell>
                       <TableCell className="tabular-nums">{formatMoney(charge.cap, rc.currency)}</TableCell>
                       <TableCell>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min="0"
+                        <DecimalInput
+                          places={2}
+                          min={0}
                           max={charge.cap}
                           aria-label={label}
                           className="h-8 w-28 px-2"
                           value={approvedCharges[key] ?? charge.approved}
-                          onChange={(e) => setApprovedCharges((prev) => ({ ...prev, [key]: Number(e.target.value) }))}
+                          onValueChange={(text, readable) => setApprovedCharges((prev) => ({ ...prev, [key]: readable ? Number(text) : 0 }))}
                         />
                       </TableCell>
                     </TableRow>
@@ -1339,6 +1337,7 @@ export function ReturnDetail(): ReactNode {
                     }
                     return;
                   }
+                  if (focusInvalidDecimal(document)) return;
                   // Issue #2787 (PR 3) — every reduced line says what it withheld
                   // and why before anything is sent; the first that does not is
                   // pointed out, and focus goes to what it lacks.

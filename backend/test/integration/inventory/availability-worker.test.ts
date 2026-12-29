@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -16,6 +17,7 @@ import { Product } from '../../helpers/package-entities.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
+import { createMinimumVariant } from '../../helpers/order-minimum-fixture.js';
 
 /**
  * The container's own registrations — feature 075, Phase C. The worker takes
@@ -199,7 +201,8 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
 
   it('scopes to a specific variant when variantId is supplied', async () => {
     const em = h.em();
-    const variantId = '99999999-9999-4999-8999-999999999999';
+    // One of the product's variants: a request for a variant it does not have is cancelled (issue #3793).
+    const variantId = await createMinimumVariant(h.em(), product.id, `AW-${randomUUID().slice(0, 8)}`);
     em.create(AvailabilityNotification, {
       customerAccountId: customer.id,
       organizationId: customer.organizationId,
@@ -226,5 +229,6 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     expect(remaining).toHaveLength(1);
     // MikroORM's forceUndefined coerces NULL → undefined on read.
     expect(remaining[0]?.variantId ?? null).toBeNull();
+    await h.em().getConnection().execute('delete from product_variants where id = ?', [variantId]);
   });
 });
