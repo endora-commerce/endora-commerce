@@ -2505,6 +2505,15 @@ odpowiada już wtedy żadnej ilości — a po poprawieniu ilości jest wyznaczan
 klienta czyści każdą cenę, która nie została wpisana ręcznie, i wyznacza ją ponownie dla nowego
 klienta, więc taka cena może stać się pusta.
 
+**Cena, której nie udało się pobrać, to nie „brak ceny”.** Gdy serwer odrzuca żądanie ceny, bo
+wysłano zbyt wiele żądań (`429`), ekran czeka tak długo, jak każe nagłówek `Retry-After`
+odpowiedzi — w tym czasie nie wysyła żadnego innego żądania ceny, bo wszystkie dzielą jeden limit —
+i pyta ponownie. Błąd serwera lub utracone połączenie są ponawiane po 1, 2, 4 i 8 sekundach. Żądanie
+każdej pozycji jest ponawiane najwyżej cztery razy; potem pozycja mówi *Nie udało się wczytać ceny.* i
+oferuje **Spróbuj ponownie** dla tej pozycji. Każda inna odmowa od razu prowadzi do tego stanu.
+Dopóki pozycja nie ma ceny, **Utwórz i udostępnij** pozostaje wyłączone i mówi, że części cen nie
+udało się wczytać.
+
 **Ofertę tworzą dwa przyciski**: **Zapisz bez udostępniania** tworzy ją jako nieudostępnioną, a **Utwórz
 i udostępnij** tworzy ją i udostępnia klientowi — zob. *Oferty nieudostępnione i udostępnianie*.
 
