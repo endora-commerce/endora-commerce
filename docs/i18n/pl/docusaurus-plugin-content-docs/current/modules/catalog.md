@@ -456,7 +456,7 @@ Na stronie modułu `price_lists` opisano, jak wybierana jest cena, którą płac
   Sklep wysyła `displayed`.
 - **Sortowanie po ocenie** {#sorting-by-rating} — `?sort=-rating` podaje najpierw produkty najlepiej oceniane;
   porządku rosnącego nie ma. Wyniki podaje moduł, do którego należą oceny, w platformie
-  [Opinie o produktach](./product-reviews/index.md#sorting-by-rating). Najpierw są produkty z oceną,
+  *Opinie o produktach*. Najpierw są produkty z oceną,
   a te z tym samym wynikiem w kolejności identyfikatora; po nich produkty bez oceny, od najnowszych.
   `capabilities.ratingOrdering` mówi, czy lista daje ten porządek. Gdy go nie daje (moduł jest wyłączony
   albo kanał nie pokazuje ocen na listach produktów), odpowiedź przychodzi w porządku domyślnym, a nie

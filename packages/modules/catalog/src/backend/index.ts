@@ -1342,14 +1342,13 @@ export function registerModule(ctx: ModuleContext): void {
 
   // Issue #2678 — where a listing's rating order comes from. Never gated: a contributor registers at
   // boot whether or not it is on, and its presence is asked at every read.
-  ctx.di.providePort(
-    'catalogListingRatingSourceRegistry',
-    ctx
+  ctx.di.register({
+    catalogListingRatingSourceRegistry: ctx
       .asFunction(
         () => new ListingRatingSourceRegistry({ isPresent: (moduleId) => effectiveState.isPresent(moduleId), log: ctx.log }),
       )
       .singleton(),
-  );
+  });
 
   ctx.di.providePort(
     'catalogQueryPort',

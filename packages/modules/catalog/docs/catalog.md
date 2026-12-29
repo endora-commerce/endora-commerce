@@ -439,7 +439,7 @@ buyer pays is chosen.
   net prices until the price worker has rebuilt the stored prices, which it does by itself. The
   storefront sends `displayed`.
 - **Sorting by rating** {#sorting-by-rating} — `?sort=-rating` lists the best rated products first; there is no
-  ascending order. The scores come from the module that owns ratings, [Product reviews](./product-reviews/index.md#sorting-by-rating)
+  ascending order. The scores come from the module that owns ratings, *Product reviews*
   in the platform. Rated products come first, those with the same score in the order of their id, and
   the products without a rating follow them, newest first. `capabilities.ratingOrdering` says whether
   the listing offers the order. Where it does not (the module is off, or the channel shows no ratings
