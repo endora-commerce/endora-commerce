@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { DeliveryMethodSummary } from '../api/methods';
 import { tForLocale } from '../i18n/messages';
-import { formatMoneyObject } from '../i18n/money';
 import { methodName } from '../checkout/method-name';
 
 /**
@@ -52,7 +51,7 @@ export const DefaultShippingMethodRenderer: ShippingMethodRenderer = ({
       />{' '}
       {methodName(method.name, locale)}
       {method.cost.amount > 0 ? (
-        <span className="muted">{` — ${formatMoneyObject(method.cost, locale)}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}</span>
+        <span className="muted">{` — ${method.cost.amount.toFixed(2)} ${method.cost.currency}${pricesNet ? ` ${t('commerce.common.gross')}` : ''}`}</span>
       ) : (
         <span className="muted">{` — ${t('checkout.shipping.free')}`}</span>
       )}

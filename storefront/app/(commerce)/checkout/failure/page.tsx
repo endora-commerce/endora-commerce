@@ -84,14 +84,7 @@ export default async function CheckoutFailurePage({
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
       : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
-    return (
-      <FailurePanel
-        reason={text}
-        alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'}
-        cartChanged={reason === 'ORDER_COUPON_REMOVED'}
-        locale={locale}
-      />
-    );
+    return <FailurePanel reason={text} alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'} locale={locale} />;
   }
 
   const outcome = parseReturnOutcome(rawOutcome);
