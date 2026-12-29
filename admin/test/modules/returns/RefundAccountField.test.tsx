@@ -31,7 +31,15 @@ const ON_RECORD: RefundAccountView = {
 };
 
 function show(
-  opts: { account?: RefundAccountView | null; closed?: boolean; settled?: boolean; permissions?: string[]; erased?: boolean; refundPayout?: { paidOutAt: string | null } } = {},
+  opts: {
+    account?: RefundAccountView | null;
+    closed?: boolean;
+    settled?: boolean;
+    permissions?: string[];
+    erased?: boolean;
+    refundPayout?: { paidOutAt: string | null };
+    writable?: boolean;
+  } = {},
 ): { onChanged: ReturnType<typeof vi.fn>; outerSubmit: ReturnType<typeof vi.fn> } {
   const onChanged = vi.fn(async () => undefined);
   const outerSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
@@ -46,6 +54,7 @@ function show(
             resolutionType: opts.settled ? 'refund' : null,
             personalDataErasedAt: opts.erased ? '2026-11-20T10:00:00Z' : null,
             refundPayout: (opts.refundPayout ?? null) as never,
+            refundAccountWritable: opts.writable ?? true,
           }}
           closed={opts.closed ?? false}
           onChanged={onChanged}
@@ -91,6 +100,19 @@ describe('RefundAccountField', () => {
   ])('%s', (_what, settled, buttons) => {
     show({ closed: true, settled });
     expect(screen.queryAllByRole('button')).toHaveLength(buttons);
+  });
+
+  // Issue #905 — a number only while a refund is owed or can still be, as the case says (`refundAccountWritable`).
+  it('offers no number on a case with no refund owed, and still lets the one on record be deleted', () => {
+    show({ account: ON_RECORD, closed: true, settled: true, writable: false });
+    expect(screen.queryByRole('button', { name: 'Change the account number' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record an account number' })).toBeNull();
+    expect(screen.getByRole('button', { name: en['refundAccount.clear'] })).toBeInTheDocument();
+  });
+
+  it('offers no number on an open case where nothing is owed', () => {
+    show({ writable: false });
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 
   it.each([

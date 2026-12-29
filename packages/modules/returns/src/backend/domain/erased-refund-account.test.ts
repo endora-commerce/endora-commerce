@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ERASED_REFUND_ACCOUNT_DAYS, erasedRefundAccountKeptUntil, keepsRefundAccountOnErasure } from './erased-refund-account.js';
+import { ERASED_REFUND_ACCOUNT_DAYS, erasedRefundAccountKeptUntil, keepsRefundAccountOnErasure, refundMayStillBeOwed } from './erased-refund-account.js';
 
 /**
  * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
@@ -58,6 +58,25 @@ describe('keepsRefundAccountOnErasure, when nothing is owed', () => {
     const open = { consumerWithdrawal: true, resolutionType: null, closedAt: null };
     expect(keepsRefundAccountOnErasure({ ...open, nothingOwed: true }, null, NOW)).toBe(false);
     expect(keepsRefundAccountOnErasure({ ...open, nothingOwed: false }, null, NOW)).toBe(true);
+  });
+});
+
+/** Issue #905 — while a refund is owed or can still be, a number is taken; the clearing keeps it then too. */
+describe('refundMayStillBeOwed', () => {
+  const open = { consumerWithdrawal: true, resolutionType: null, closedAt: null };
+  const settled = { consumerWithdrawal: true, resolutionType: 'refund' as const, closedAt: new Date('2026-12-20T10:00:00.000Z') };
+
+  it('holds on an open withdrawal, unless it is marked as owing nothing', () => {
+    expect(refundMayStillBeOwed(open, null)).toBe(true);
+    expect(refundMayStillBeOwed({ ...open, nothingOwed: true }, null)).toBe(false);
+  });
+
+  it('holds on a settled refund a person still has to send, and on nothing else', () => {
+    expect(refundMayStillBeOwed(settled, { payoutDue: true, paidOutAt: null })).toBe(true);
+    expect(refundMayStillBeOwed(settled, { payoutDue: true, paidOutAt: new Date('2026-12-21T10:00:00.000Z') })).toBe(false);
+    expect(refundMayStillBeOwed(settled, { payoutDue: false, paidOutAt: null })).toBe(false);
+    expect(refundMayStillBeOwed(settled, null)).toBe(false);
+    expect(refundMayStillBeOwed({ ...open, consumerWithdrawal: false }, null)).toBe(false);
   });
 });
 
