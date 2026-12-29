@@ -61,8 +61,12 @@ describe('905 — the refund account number of an erased account', () => {
   const customer = (label: string) => makeMember(h.em().fork(), organizationId, 'member', { label });
 
   /** A consumer's withdrawal of a new order, with the number and the consent sent with it. */
-  async function withdraw(placer: ReturnsFixtureMember): Promise<string> {
-    const { orderId } = await seedReturnableOrder(h.em().fork(), { organizationId, placedByCustomerAccountId: placer.id });
+  async function withdraw(placer: ReturnsFixtureMember, paymentStatus?: Order['paymentStatus']): Promise<string> {
+    const { orderId } = await seedReturnableOrder(h.em().fork(), {
+      organizationId,
+      placedByCustomerAccountId: placer.id,
+      ...(paymentStatus ? { paymentStatus } : {}),
+    });
     await h.em().fork().nativeUpdate(Order, { id: orderId }, { paymentMethodSnapshot: { code: 'cod', name: 'COD', kind: 'pickup' } } as never, {
       filters: false,
     });
@@ -165,6 +169,51 @@ describe('905 — the refund account number of an erased account', () => {
     // what is to be paid, and nobody sends money.
     await settle(id, { payoutDue: false, closedDaysAgo: null });
     await h.em().fork().nativeUpdate(Refund, { returnCaseId: id }, { amountDueLowered: '10.00' });
+    await erasure().eraseForAccount(placer.id);
+    expect(await numberOf(id)).toBeNull();
+  });
+
+  /**
+   * Issue #905 — a withdrawal not settled yet, of an order nobody has paid, owes nothing: the case is
+   * marked so when the withdrawal is received, and the erasure clears its number at once.
+   */
+  it('clears at once the number of an open case marked as owing nothing', async () => {
+    const placer = await customer('OpenNothingOwed905');
+    const id = await withdraw(placer, 'awaiting_payment');
+    expect((await stored(id)).nothingOwed).toBe(true);
+    await erasure().eraseForAccount(placer.id);
+    expect(await numberOf(id)).toBeNull();
+    const entries = await h.em().fork().find(AuditLogEntry, { objectId: placer.id, action: 'return_case.erase_personal_data' });
+    expect(entries[0]!.stateAfter).toMatchObject({ caseCount: 1, refundAccountsKept: 0 });
+  });
+
+  it('the hourly pass clears a kept number once the case is marked as owing nothing, and it does not come back', async () => {
+    const placer = await customer('LaterNothingOwed905');
+    const id = await withdraw(placer);
+    await erasure().eraseForAccount(placer.id);
+    expect(await numberOf(id)).toBe(IBAN);
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { nothingOwed: true }, { filters: false });
+    await pass();
+    expect(await numberOf(id)).toBeNull();
+    const cleared = await h.em().fork().find(AuditLogEntry, { objectId: id, action: 'return_case.refund_account.clear' });
+    expect(cleared.map((e) => e.stateAfter!['trigger'])).toEqual(['retention']);
+    // The money arrives after all: the number stays gone; the shop asks the customer.
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { nothingOwed: false }, { filters: false });
+    await pass();
+    expect(await numberOf(id)).toBeNull();
+  });
+
+  it('a real settlement of an order with no recorded payment leaves nothing to pay out, and the erasure clears the number', async () => {
+    const placer = await customer('SettledUnpaid905');
+    const id = await withdraw(placer, 'awaiting_payment');
+    const admin = (url: string, payload?: object) =>
+      h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${id}${url}`, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
+    expect((await admin('/authorize')).statusCode).toBe(200);
+    expect((await admin('/transition', { to: 'received' })).statusCode).toBe(200);
+    const settled = await admin('/settlement', { resolutionType: 'refund', paymentNotRecorded: 'amount_due_lowered', lines: [] });
+    expect(settled.statusCode, settled.body).toBe(200);
+    const refund = await h.em().fork().findOneOrFail(Refund, { returnCaseId: id }, { filters: false });
+    expect(refund).toMatchObject({ settlementState: 'issued', payoutDue: false });
     await erasure().eraseForAccount(placer.id);
     expect(await numberOf(id)).toBeNull();
   });

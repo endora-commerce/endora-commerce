@@ -52,6 +52,13 @@ describe('keepsRefundAccountOnErasure, when nothing is owed', () => {
     const settled = { consumerWithdrawal: true, resolutionType: 'refund' as const, closedAt: null };
     expect(keepsRefundAccountOnErasure(settled, { payoutDue: false, paidOutAt: null }, NOW)).toBe(false);
   });
+
+  it('keeps no number on a withdrawal not settled yet that is marked as owing nothing', () => {
+    const NOW = new Date('2026-12-29T12:00:00.000Z');
+    const open = { consumerWithdrawal: true, resolutionType: null, closedAt: null };
+    expect(keepsRefundAccountOnErasure({ ...open, nothingOwed: true }, null, NOW)).toBe(false);
+    expect(keepsRefundAccountOnErasure({ ...open, nothingOwed: false }, null, NOW)).toBe(true);
+  });
 });
 
 describe('erasedRefundAccountKeptUntil', () => {
