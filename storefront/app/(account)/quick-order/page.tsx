@@ -20,6 +20,7 @@ import type { CommerceAbilities } from '../../../lib/commerce-permissions';
 import { getServerContext } from '../../../lib/server-context';
 import { FileDropzone } from '../../../components/FileDropzone';
 import { QuickOrderPasteField, QuickOrderResultQuantity } from '../../../components/quick-order/QuickOrderKeptFields';
+import { QuickOrderImportForm } from '../../../components/quick-order/QuickOrderImportForm';
 import { previewEmptyKey, previewOfImport, summarizeQuickOrderPreview } from '../../../lib/quick-order-preview';
 import {
   buildOutcomeUnknown,
@@ -313,16 +314,18 @@ export default async function QuickOrderPage({
         </p>
       ) : null}
 
-      <form action={importAction} className="b2b-auth__form">
+      {/* Issue #3729 — each import form measures its body before sending: past the server action
+          budget it sends nothing, says so and keeps the file or the list. */}
+      <QuickOrderImportForm action={importAction} className="b2b-auth__form" contentField="quickOrderFileContent" content="file" locale={locale}>
         <FileDropzone
           filenameField="quickOrderFilename"
           contentField="quickOrderFileContent"
           locale={locale}
           label={t('quickOrder.page.dropzone')}
         />
-      </form>
+      </QuickOrderImportForm>
 
-      <form action={importAction} className="b2b-auth__form">
+      <QuickOrderImportForm action={importAction} className="b2b-auth__form" contentField="csv" content="paste" locale={locale}>
         <div className="b2b-auth__field">
           <label htmlFor="csv">{t('quickOrder.page.pasteLabel')}</label>
           {/* Issue #1253 — kept across the reload a search or an Add causes. */}
@@ -331,7 +334,7 @@ export default async function QuickOrderPage({
         <div className="b2b-auth__actions">
           <button type="submit">{t('quickOrder.page.preview')}</button>
         </div>
-      </form>
+      </QuickOrderImportForm>
 
       <h2>{t('quickOrder.search.heading')}</h2>
       <p className="b2b-auth__hint">{t('quickOrder.search.hint')}</p>
