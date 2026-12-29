@@ -70,8 +70,42 @@ describe('AddressSection', () => {
     for (const name of ['recipientName', 'street', 'postalCode', 'city', 'country']) {
       expect(control(`delivery_${name}`), name).toContain('required');
     }
-    expect(control('delivery_phone')).toContain('Phone (optional)');
+    expect(html).toMatch(/<label[^>]*>Phone \(optional\)<\/label>/);
     expect(control('delivery_phone')).not.toContain('required');
+  });
+});
+
+describe('AddressSection — every field has a visible name and tells the browser what it holds', () => {
+  const labelled = (html: string): Array<[string, string | undefined, string | undefined]> =>
+    [...html.matchAll(/<(?:input|select)[^>]*>/g)]
+      .map(([tag]) => tag)
+      .filter((tag) => /name="(?:delivery_|billing_|billingCompanyName|billingTaxId)/.test(tag))
+      .map((tag) => {
+        const attr = (name: string): string | undefined => new RegExp(`${name}="([^"]*)"`, 'i').exec(tag)?.[1];
+        const label = new RegExp(`<label for="${attr('id')}"[^>]*>([^<]+)</label>`).exec(html)?.[1];
+        return [attr('name')!, label, attr('autocomplete')];
+      });
+
+  it('for a new address and the company data', () => {
+    const html = renderToString(
+      <AddressSection
+        deliveryAddresses={[]}
+        billingAddresses={[]}
+        organizationName="Acme Sp. z o.o."
+        locale="en-US"
+        countries={[{ code: 'PL', label: 'Poland' }]}
+      />,
+    );
+    expect(labelled(html)).toEqual([
+      ['delivery_recipientName', 'Recipient name', 'shipping name'],
+      ['delivery_street', 'Street and number', 'shipping street-address'],
+      ['delivery_postalCode', 'Postal code', 'shipping postal-code'],
+      ['delivery_city', 'City', 'shipping address-level2'],
+      ['delivery_country', 'Country', 'shipping country'],
+      ['delivery_phone', 'Phone (optional)', 'shipping tel'],
+      ['billingCompanyName', 'Company name', 'billing organization'],
+      ['billingTaxId', 'Tax ID (NIP)', undefined],
+    ]);
   });
 });
 

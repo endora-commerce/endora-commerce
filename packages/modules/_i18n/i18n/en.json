@@ -998,7 +998,7 @@
   "errors.CURRENT_PASSWORD_INVALID": "The current password is incorrect.",
   "errors.EMAIL_ALREADY_REGISTERED": "An account with this email address already exists.",
   "errors.FORBIDDEN": "You do not have permission to perform this action.",
-  "errors.FORBIDDEN.organization_cannot_transact": "Your organization cannot place orders in its current status. Contact your account manager to restore ordering.",
+  "errors.FORBIDDEN.organization_cannot_transact": "Your organization cannot place orders in its current status. Contact your account manager.",
   "errors.FORBIDDEN.customer_outside_assignment_scope": "You may only create or price orders for customers in the organizations assigned to you.",
   "errors.FORBIDDEN.reorder_disabled": "Reordering is turned off for this sales channel.",
   "errors.FORBIDDEN.product_visibility_restricted_api_key_create": "Your role has limited product visibility, so it cannot create API keys. Ask an administrator with full product visibility.",

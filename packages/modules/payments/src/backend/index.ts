@@ -434,17 +434,12 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.subscribe('payment.received.v1', async (payload) => {
     const { orderId } = payload as unknown as { orderId: string };
-    await ctx.cradle<PaymentsCradle>().paymentEmailNotifier.notify(orderId, 'paid', null);
+    await ctx.cradle<PaymentsCradle>().paymentEmailNotifier.notify(orderId, 'paid');
   });
 
   ctx.subscribe('payment.failed.v1', async (payload) => {
-    const { orderId, failureReason } = payload as unknown as {
-      orderId: string;
-      failureReason: string | null;
-    };
-    await ctx
-      .cradle<PaymentsCradle>()
-      .paymentEmailNotifier.notify(orderId, 'failed', failureReason ?? null);
+    const { orderId } = payload as unknown as { orderId: string };
+    await ctx.cradle<PaymentsCradle>().paymentEmailNotifier.notify(orderId, 'failed');
   });
 
   ctx.routes(async (app) => {

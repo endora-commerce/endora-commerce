@@ -226,7 +226,7 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'payment.statusLabel', label: 'Payment status', sampleValue: 'Paid' },
-        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'Card declined' },
+        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'The payment was not accepted.' },
       ],
     },
   ],

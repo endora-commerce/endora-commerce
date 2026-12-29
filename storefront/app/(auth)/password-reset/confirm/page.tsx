@@ -49,8 +49,10 @@ export default async function PasswordResetConfirmPage({
       <div className="b2b-auth">
         <h1>{t('auth.passwordReset.missing.heading')}</h1>
         <p className="b2b-auth__error">
-          {t('auth.common.tokenMissingBefore')} <code>?token=</code>{' '}
-          {t('auth.passwordReset.missing.after')}
+          {t('auth.passwordReset.missing.body')}
+        </p>
+        <p>
+          <LocalizedLink href="/password-reset/request">{t('auth.passwordReset.confirm.askNew')}</LocalizedLink>
         </p>
       </div>
     );

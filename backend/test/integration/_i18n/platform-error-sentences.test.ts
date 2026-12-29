@@ -64,7 +64,7 @@ describe('the platform block keeps its sentences once `_i18n` declares it (featu
   const EN_INTERNAL = 'Internal server error.';
   const PL_CANNOT_TRANSACT =
     'Twoja organizacja nie może składać zamówień w obecnym statusie. ' +
-    'Skontaktuj się ze swoim opiekunem konta, aby przywrócić możliwość zamawiania.';
+    'Skontaktuj się ze swoim opiekunem konta.';
 
   /**
    * The message the raiser writes. It is deliberately **not** the English

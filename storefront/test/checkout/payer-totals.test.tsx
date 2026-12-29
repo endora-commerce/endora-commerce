@@ -149,6 +149,10 @@ describe('checkout payer totals (RP-16 b)', () => {
     expect(view.querySelector('#checkout-preview-status')?.textContent ?? null).toEqual(
       sentence === null ? null : expect.stringContaining(sentence),
     );
+    // Right above the button it is the reason for.
+    if (sentence !== null) {
+      expect(view.querySelector('#checkout-preview-status')?.nextElementSibling?.querySelector('button[type="submit"]')).not.toBeNull();
+    }
   });
 
   it("does not judge a method that does not draw on the payer's credit", async () => {
