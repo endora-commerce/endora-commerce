@@ -13,6 +13,8 @@ import { settledWithin } from './product-reviews-read';
  * it does every section's. The record never rejects and is not waited for longer than its bound.
  */
 
+/** A checkout page that reads the consent itself waits for it this long (`readCheckoutConsent`). */
+const READ_WAIT_MS = 500;
 /** The placed order's buyer waits for this before the confirmation. */
 const RECORD_WAIT_MS = 3_000;
 
@@ -30,6 +32,16 @@ interface Scope {
 export async function readRequestConsentWording(session: string, ctx: RequestContext): Promise<CommunicationConsentWording | null> {
   const state = await getRequestConsent(session, ctx);
   return state.offered && !state.active ? state.wording : null;
+}
+
+/**
+ * The consent as a 0.117.0 checkout page read it, presence and bound included: kept so that a shop's
+ * unchanged copy of that page still builds and behaves as it did. The current page reads it through
+ * the section host instead.
+ */
+export async function readCheckoutConsent({ session, ctx, modules }: Scope): Promise<CommunicationConsentWording | null> {
+  if (!modules.isPresent('product_reviews')) return null;
+  return await settledWithin(READ_WAIT_MS, readRequestConsentWording(session, ctx), null);
 }
 
 /** After the order is placed: records the ticked box, or logs by code that it was not recorded. */
