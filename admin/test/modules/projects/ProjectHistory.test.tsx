@@ -373,6 +373,33 @@ describe('Project change history — names and nested changes (issue #460)', () 
     for (const shown of [change!, create]) expect(shown).not.toHaveTextContent(ORGANIZATION_ID);
   });
 
+  // Issue #2583 — a stored role name is read through `pickOperatorText`: the reader's language,
+  // a name of the same primary language (`pl-PL` for `pl`), the default name, then English.
+  it('names a role by a name of the reader’s primary language, else by its default name before English', async () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000a9';
+    entries = [
+      entry(
+        1,
+        'projects.project.organization_role_set',
+        {
+          organizationId: ORGANIZATION_ID,
+          roleId: OTHER,
+          organizationRole: { name: { en: 'Fitter', 'pl-PL': 'Monter', de: 'Monteur' }, defaultName: 'Installer' },
+        },
+        {
+          organizationId: ORGANIZATION_ID,
+          roleId: ROLE_MANAGER,
+          organizationRole: { name: { en: 'Planner', de: 'Planer' }, defaultName: 'Designer' },
+        },
+      ),
+    ];
+    await renderHistory('pl');
+    const change = entryOf('projects.project.organization_role_set', pl);
+    expect(within(change).getByText('Monter')).toBeInTheDocument();
+    expect(within(change).getByText('Designer')).toBeInTheDocument();
+    expect(change).not.toHaveTextContent('Planner');
+  });
+
   it('ships every new sentence in both languages', () => {
     const keys = [
       'history.field.members',

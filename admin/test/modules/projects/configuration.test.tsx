@@ -14,6 +14,7 @@ import { en, renderProjects } from './projects-fixtures';
 
 const getSpy = vi.fn();
 const postSpy = vi.fn();
+const patchSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -25,7 +26,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
       get: (...args: unknown[]) => getSpy(...args),
       post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
-      patch: vi.fn(),
+      patch: (...args: unknown[]) => patchSpy(...args),
       delete: vi.fn(),
     },
   };
@@ -47,6 +48,7 @@ const CONFIGURATION = '/projects/settings';
 beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
+  patchSpy.mockReset();
   getSpy.mockImplementation(() => new Promise(() => {}));
 });
 
@@ -169,5 +171,45 @@ describe('Project configuration — the Organization roles', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
     expect(postSpy).toHaveBeenCalledWith(API, { defaultName: 'Installer', name: { en: 'Installer', pl: 'Wykonawca' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  // Issue #2583 (owner ruling of 2026-12-15) holds for Organization roles as for Project roles:
+  // a field and a column per enabled translation language, and a name stored in a language
+  // switched off since kept.
+  it('names a role in every enabled language, German included, and keeps one switched off since', async () => {
+    const ARCHITECT = {
+      id: '00000000-0000-4000-8000-0000000223a2',
+      code: 'architect',
+      defaultName: 'Architect',
+      name: { en: 'Architect', fr: 'Architecte', de: 'Architekt' },
+      label: 'Architect',
+      isSystem: false,
+      archivedAt: null,
+      position: 10,
+    };
+    patchSpy.mockResolvedValue({ data: ARCHITECT });
+    getSpy.mockImplementation(async (path: string) =>
+      path === LANGUAGES_API ? { data: ENABLED.map((code) => ({ code })) } : { data: [ARCHITECT] },
+    );
+    renderProjects(<OrganizationRolesPage />, { permissions: CONFIGURER, path: `${CONFIGURATION}/organization-roles` });
+    const table = await screen.findByRole('table');
+    expect(
+      await within(table).findByRole('columnheader', { name: en('dictionary.col.name', { language: 'German' }) }),
+    ).toBeTruthy();
+    expect(within(table).getByText('Architekt')).toBeTruthy();
+
+    await userEvent.click(within(table).getByRole('button', { name: en('dictionary.actionsFor', { name: 'Architect' }) }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: en('dictionary.rename') }));
+    const dialog = await screen.findByRole('dialog', { name: en('dictionary.renameTitle', { name: 'Architect' }) });
+    const french = await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'French' }));
+    expect((french as HTMLInputElement).value).toBe('Architecte');
+    const german = within(dialog).getByLabelText(en('dictionary.field.name', { language: 'German' }));
+    await userEvent.clear(german);
+    await userEvent.type(german, 'Architektin');
+    await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
+    expect(patchSpy).toHaveBeenCalledWith(`${API}/${ARCHITECT.id}`, {
+      defaultName: 'Architect',
+      name: { en: 'Architect', fr: 'Architecte', de: 'Architektin' },
+    });
   });
 });

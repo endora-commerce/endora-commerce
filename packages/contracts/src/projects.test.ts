@@ -433,13 +433,15 @@ describe('§2.5 configuration', () => {
     rejects(projects.UpdateProjectLossReasonBodySchema, { code: 'budget' });
   });
 
-  it('Roles and loss reasons: a name in any translation language, not only English and Polish (issue #2583)', () => {
+  it('Roles, loss reasons and Organization roles: a name in any translation language, not only English and Polish (issue #2583)', () => {
     const name = { en: 'Installer', pl: 'Monter', de: 'Monteur', 'de-AT': 'Monteur', fr: 'Installateur' };
     for (const schema of [
       projects.CreateProjectRoleBodySchema,
       projects.UpdateProjectRoleBodySchema,
       projects.CreateProjectLossReasonBodySchema,
       projects.UpdateProjectLossReasonBodySchema,
+      projects.CreateProjectOrganizationRoleBodySchema,
+      projects.UpdateProjectOrganizationRoleBodySchema,
     ]) {
       expect(schema.parse({ name, defaultName: 'Installer' }).name).toEqual(name);
       rejects(schema, { name: { x: 'Too short a code' }, defaultName: 'Installer' });
