@@ -4079,6 +4079,19 @@ export const RECORDED_READ_SIZES: Readonly<Record<string, RecordedReadSize>> = {
     // number wrong would hand the next author the same puzzle with one more merge
     // in front of it.
   },
+  'backend/scripts/check-entity-null-comparisons.ts': {
+    prefix: '[entity-null-comparisons]',
+    run: { kind: 'tsx', path: 'scripts/check-entity-null-comparisons.ts', args: [] },
+    // **New (issue #3257).** `files` is every `.ts` under the source roots, the
+    // platform's included, but tests and declarations; `sites` is every strict
+    // comparison of a property with `null`, whoever declares the property. The
+    // entities' own are a few dozen of them, so losing sight of the declarations
+    // would not move this number: a compared property without a type is a refusal
+    // (exit 2) instead.
+    files: 4160,
+    sites: 1068,
+    sources: ['manifest-index'],
+  },
   'backend/scripts/check-entity-tenant-classification.ts': {
     prefix: '[tenant-classification]',
     run: { kind: 'tsx', path: 'scripts/check-entity-tenant-classification.ts', args: [] },

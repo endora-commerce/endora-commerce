@@ -26,7 +26,8 @@
  * There is no ledger: every site has a one-word repair.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { isBuiltin } from 'node:module';
+import { dirname, join } from 'node:path';
 import ts from 'typescript';
 
 export const PREFIX = '[entity-null-comparisons]';
@@ -178,6 +179,8 @@ function unresolvedImportsOf(program: ts.Program, options: ts.CompilerOptions, h
   for (const source of program.getSourceFiles()) {
     if (source.isDeclarationFile) continue;
     for (const { fileName: specifier } of ts.preProcessFile(source.text, true, true).importedFiles) {
+      // Node's own types are left out of the program on purpose.
+      if (isBuiltin(specifier)) continue;
       const found = ts.resolveModuleName(specifier, source.fileName, options, host, cache).resolvedModule;
       if (found === undefined) missing.add(specifier);
     }
@@ -199,10 +202,13 @@ export function checkEntityNullComparisons(input: EntityNullComparisonInput): En
   if (roots.length === 0) return { sites: 0, violations: [], unresolvedImports: [] };
 
   const base = ts.createCompilerHost(options, true);
+  const directories = new Set([...input.sources.keys()].map((file) => dirname(file)));
   const host: ts.CompilerHost = {
     ...base,
     fileExists: (file) => input.sources.has(file) || base.fileExists(file),
     readFile: (file) => input.sources.get(file) ?? base.readFile(file),
+    directoryExists: (directory) => directories.has(directory) || (base.directoryExists?.(directory) ?? true),
+    realpath: (file) => (input.sources.has(file) ? file : (base.realpath?.(file) ?? file)),
     getSourceFile: (file, version, onError, fresh) => {
       const text = input.sources.get(file);
       return text === undefined
