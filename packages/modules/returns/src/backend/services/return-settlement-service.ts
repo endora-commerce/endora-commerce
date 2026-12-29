@@ -50,6 +50,7 @@ import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { paymentMissing } from './money-owed.js';
 import {
   consentRequiredFor,
   defaultResolution,
@@ -292,6 +293,7 @@ export class ReturnSettlementService {
     const defaults = context && history ? await this.#recompute(em, rc, items, context, history) : null;
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
+    const chargesLeft = context && history ? await this.#chargesLeft(rc, items, context, history) : null;
     const decision = readSettlementDecision(rc);
     // Issue #921 — not on a decided settlement, whose amounts are fixed.
     const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
@@ -305,6 +307,7 @@ export class ReturnSettlementService {
       ...(refundUnconfirmed ? { refundUnconfirmed } : {}),
       currency: rc.currency,
       ...this.#prefillCharges(rc, charges),
+      ...(chargesLeft ? { chargesNotReturned: chargesLeft } : {}),
       resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
       // Issue #905 (design D1) — a consumer withdrawal settles as a refund to
       // the order's own method; the other resolutions wait for consent.
@@ -559,6 +562,34 @@ export class ReturnSettlementService {
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
+  }
+
+  /**
+   * Issue #905 — what the consumer paid for delivery and the surcharge, on an open complaint with
+   * which a full refund would give back the last of an order they withdrew from: a complaint gives
+   * back neither, so the form says so while the operator can still choose another way.
+   */
+  async #chargesLeft(
+    rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
+    context: OrderReturnContext,
+    history: OrderCases,
+  ): Promise<{ delivery: number; surcharge: number } | null> {
+    if (rc.kind !== 'complaint' || rc.resolutionType != null) return null;
+    if (!history.cases.some((c) => c.consumerWithdrawal === true && c.resolutionType != null)) return null;
+    const { delivery, surcharge } = caseCharges({
+      context,
+      history,
+      basis: 'settled',
+      excludeCaseId: rc.id,
+      kind: 'return',
+      consumerWithdrawal: true,
+      current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
+      isPersonal: true,
+      withinWindow: true,
+    });
+    const left = { delivery: Number(delivery.cap), surcharge: Number(surcharge.cap) };
+    return left.delivery > 0 || left.surcharge > 0 ? left : null;
   }
 
   /**
@@ -2009,9 +2040,6 @@ export class ReturnSettlementService {
     this.deps.events.emit(RETURN_REFUND_SETTLED_EVENT, payload);
   }
 }
-
-/** Issue #3757 — no payment is recorded for the order, and no credit limit stands for one. */
-const paymentMissing = (context: OrderReturnContext): boolean => context.paymentRecorded === false && !context.owedOnCreditLimit;
 
 /** The two facts of a case the consent gate reads (issue #905). */
 function consentStateOf(rc: ReturnCase): ConsentState {

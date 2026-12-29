@@ -51,12 +51,19 @@ import { caseLinesOf, dayIn } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { creditDebtOf } from '../domain/credit-debt.js';
-import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
+import {
+  RETURN_STATUS_AUTHORIZED,
+  RETURN_STATUS_CANCELLED,
+  RETURN_STATUS_RECEIVED,
+  resolveReturnStatusName,
+  type ReturnStatusGraph,
+} from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { nothingIsOwed, nothingIsOwedFor } from './money-owed.js';
 import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
@@ -393,7 +400,7 @@ export class ReturnCaseService {
       return [{
         returnCaseId: rc.id,
         reference: caseReference(rc),
-        statusLabel: labelOf(graph, rc.statusCode, language),
+        statusLabel: buyerLabelOf(graph, rc, language),
         submittedAt: statement.submittedAt.toISOString(),
       }];
     });
@@ -797,6 +804,7 @@ export class ReturnCaseService {
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
           goodsNotExpected: consumerWithdrawal && (await goodsNeverSent(this.deps.goods, input.orderId, ctx)),
+          nothingOwed: consumerWithdrawal && (await nothingIsOwed(em, input.orderId, ctx)),
           reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
@@ -1279,7 +1287,7 @@ export class ReturnCaseService {
     );
     const graph = await this.deps.graphService.loadGraph();
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
-    return cases.map((rc) => this.toSummary(rc, labelOf(graph, rc.statusCode, language), lines.get(rc.id)));
+    return cases.map((rc) => this.toSummary(rc, buyerLabelOf(graph, rc, language), lines.get(rc.id)));
   }
 
   /**
@@ -1469,7 +1477,13 @@ export class ReturnCaseService {
       ? null
       : await reimbursementDetailOf(
           rc,
-          { payoutPending: isPayoutPending(refund), closed: graph.isTerminal(rc.statusCode), now: this.now() },
+          {
+            payoutPending: isPayoutPending(refund),
+            closed: graph.isTerminal(rc.statusCode),
+            now: this.now(),
+            // As it is now: the column is judged again only every hour.
+            nothingOwed: rc.consumerWithdrawal === true && !rc.resolutionType && (await nothingIsOwedFor(em, rc, this.deps.orderContext)),
+          },
           this.deps.adminUsers,
         );
     const withdrawalMark = opts.customerView ? null : await withdrawalMarkOf(rc, this.deps.resolveTimeZone, this.deps.adminUsers);
@@ -1497,7 +1511,7 @@ export class ReturnCaseService {
     const statement =
       rc.consumerWithdrawal === true ? await em.findOne(ReturnWithdrawalStatement, { returnCaseId: id }) : null;
     return {
-      ...this.toSummary(rc, labelOf(graph, rc.statusCode, opts.language), {
+      ...this.toSummary(rc, opts.customerView ? buyerLabelOf(graph, rc, opts.language) : labelOf(graph, rc.statusCode, opts.language), {
         productLabel: items[0]?.productName ?? '',
         lineCount: items.length,
       }),
@@ -1746,6 +1760,15 @@ export function attachmentDtoOf(a: ReturnCaseAttachment): ReturnCaseDetail['atta
 }
 
 /** A status's label: in `language` when the reader has one, else its `defaultName` (admin). */
+/**
+ * The status as the buyer reads it. *Received* is only the way to the settlement when nothing of
+ * the order ever left the shop (issue #905), so the buyer keeps reading the status before it.
+ */
+function buyerLabelOf(graph: ReturnStatusGraph, rc: ReturnCase, language: string | undefined): string {
+  const unsent = rc.statusCode === RETURN_STATUS_RECEIVED && nothingComesBack(rc) && graph.get(RETURN_STATUS_AUTHORIZED);
+  return labelOf(graph, unsent ? RETURN_STATUS_AUTHORIZED : rc.statusCode, language);
+}
+
 function labelOf(graph: ReturnStatusGraph, code: string, language: string | undefined): string {
   const def = graph.get(code);
   if (!def) return code;

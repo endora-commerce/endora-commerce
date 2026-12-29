@@ -682,13 +682,13 @@ export function registerModule(ctx: ModuleContext): void {
           emFactory,
           graph: new ReturnStatusGraphService(emFactory, commandBus),
           resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           log: ctx.log,
         };
         const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
         const deadlines = new ReimbursementDeadlines({
           ...shared,
           commandBus,
-          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
         });
@@ -707,7 +707,7 @@ export function registerModule(ctx: ModuleContext): void {
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
             },
-            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasWork(), run: (now) => deadlines.run(now) },
             { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
             {
               scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,

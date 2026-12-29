@@ -1026,6 +1026,15 @@ export function ReturnDetail(): ReactNode {
                 )}
               </div>
             )}
+            {movesMoney && prefill.chargesNotReturned && (
+              <Alert variant="warning">
+                <AlertDescription>
+                  {tr('detail.settlement.chargesNotReturned', {
+                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency),
+                  })}
+                </AlertDescription>
+              </Alert>
+            )}
             {resolution === 'refund' && !nothingToPayOut && refundMethodNote && (
               <>
                 <Alert variant="warning" live="polite" id={refundWarningId}>

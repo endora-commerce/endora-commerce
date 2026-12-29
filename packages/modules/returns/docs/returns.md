@@ -1200,8 +1200,10 @@ that they were sent back, arrive (art. 13(3)).
   | `settlement_unfinished` | a settlement was started and not finished, for example because a gateway did not confirm the refund. The money may have moved: finish the settlement before sending any |
   | `reimbursed` | a gateway sent the refund, its payout is confirmed, or the case was settled another way. The list shows nothing |
 
-  A case rejected, cancelled or closed without a settlement has no deadline.
-- **The goods arrived** when the case first enters `received`, or an inbound shipment is marked
+  A case rejected, cancelled or closed without a settlement has no deadline. Nor has one whose order
+  has no recorded payment: nothing is owed, by the same rule the settlement goes by. When a payment
+  is recorded, the deadline is back with the same date; the list and the bell follow within an hour.
+- **The goods arrived** when the case first enters `received` while goods are expected, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
   the first inbound shipment recorded with a tracking reference.
 - **No goods are expected** when nothing had left the shop. Such a case does not wait: it is on the

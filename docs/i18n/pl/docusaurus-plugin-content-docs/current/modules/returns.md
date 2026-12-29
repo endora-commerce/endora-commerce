@@ -1074,8 +1074,10 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
   | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
 
-  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu.
-- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
+  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu. Nie ma go też sprawa
+  zamówienia bez zapisanej wpłaty: nic nie jest należne, według tej samej reguły co przy rozliczeniu.
+  Gdy wpłata zostanie zapisana, termin wraca z tą samą datą; lista i dzwonek nadążają w ciągu godziny.
+- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received`, a towar ma wrócić, albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
   pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
 - **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i

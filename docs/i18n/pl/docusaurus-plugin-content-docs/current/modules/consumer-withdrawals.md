@@ -92,6 +92,17 @@ Reklamacja nie odbiera prawa do odstąpienia od umowy, dopóki biegnie 14 dni:
   zwrot, gdy reklamacja zostanie rozliczona, i [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) z dniem, w którym
   sklep otrzymał oświadczenie.
 
+**Zwrot całej ceny w reklamacji nie oddaje kosztu dostawy ani dopłaty.** Gdy klient odstąpił od reszty zamówienia, a
+reklamacja dotyczy ostatnich produktów, mówi o tym formularz rozliczenia. Aby oddać także te kwoty, zanim rozliczysz
+reklamację:
+
+1. Wyjaśnij klientowi, co zrobisz. Na stronie reklamacji zobaczy status *Anulowane*, a e-mail dostanie tylko wtedy, gdy
+   ten status ma włączone powiadamianie klienta.
+2. Anuluj reklamację. Nie odrzucaj jej: odrzucenie mówi klientowi, że reklamacji nie uznano.
+3. Zgłoś te same sztuki jako zwrot, [oznacz go jako odstąpienie konsumenta](#withdrawal-mark) i rozlicz.
+
+Po rozliczeniu reklamacji platforma nie odda już tych kwot. Wypłać je poza platformą i wystaw korektę ręcznie.
+
 ### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
 
 Formularz nie jest dostępny dla kont firmowych, więc oświadczenie w sprawie zamówienia firmy przyjdzie e-mailem lub
@@ -118,6 +129,22 @@ Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
   tego czasu zwrot uchodzi za niewykonany.
 - Gdy odstąpienie dotarło e-mailem, zanim je zgłoszono, wybierz w sprawie **Ustaw wcześniejszą datę otrzymania**.
   Termin liczy się wtedy od tego dnia.
+
+- Dopóki za zamówienie nie zapisano wpłaty, nie ma czego zwracać: sprawa nie ma terminu i nikt nie dostaje powiadomień.
+  Gdy pieniądze dotrą, termin wraca, nadal liczony od dnia odstąpienia.
+
+### Rozlicza odstąpienie, gdy towar nie opuścił sklepu {#never-sent}
+
+1. Autoryzuj sprawę i ustaw jej status *Odebrane*. Tutaj to tylko droga do rozliczenia: data odbioru nie jest
+   zapisywana, a klient nie dostaje informacji, że towar dotarł.
+2. Rozlicz zwrot pieniędzy.
+3. Anuluj zamówienie. To zwalnia sztuki dla niego zarezerwowane i nie oddaje pieniędzy drugi raz.
+
+Zwrot nigdy nie zmienia stanu magazynu. Sztuki, które nie opuściły sklepu, zwalnia anulowanie zamówienia, a towar, który
+wrócił, dodajesz do stanu samodzielnie albo robi to system ERP.
+
+Jeśli towar jednak dotrze, najpierw wybierz w sprawie **Towar wróci**. Potem dodaj paczkę w przesyłkach sprawy i oznacz ją
+jako odebraną.
 
 ### Informuje klientów {#inform-customers}
 

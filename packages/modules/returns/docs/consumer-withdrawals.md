@@ -93,6 +93,18 @@ A complaint does not take away the right to withdraw while the 14 days run:
   when the complaint is settled, and [mark it as a consumer withdrawal](#withdrawal-mark) with the day you received the
   statement.
 
+**A full refund of a complaint gives back no delivery cost and no surcharge.** When the customer has withdrawn from the
+rest of the order and the complaint is about the last products, the settlement form tells you so. To give these back
+too, before you settle the complaint:
+
+1. Explain to the customer what you are about to do. The page of the complaint will say *Cancelled*, and they get an
+   e-mail about it only when that status is set to notify them.
+2. Cancel the complaint. Do not reject it: a rejection tells the customer that you refused their complaint.
+3. File the same units as a return, [mark it as a consumer withdrawal](#withdrawal-mark) and settle it.
+
+Once the complaint is settled, the platform can no longer give these amounts back. Pay them outside the platform and
+issue the corrective invoice by hand.
+
 ### Mark a withdrawal that came by e-mail or letter {#withdrawal-mark}
 
 The form is not offered to company accounts, so a statement about a company's order reaches you by e-mail or letter.
@@ -119,6 +131,22 @@ also deletes the consents and the account number recorded for the refund.
   Until then the refund counts as not made.
 - When a withdrawal reached you by e-mail before it was filed, choose **Set an earlier date received** on the case.
   The deadline is then counted from that day.
+
+- While no payment is recorded for the order, there is nothing to refund: the case has no deadline and nobody is
+  notified. When money arrives, the deadline is back, still counted from the day of the withdrawal.
+
+### Settle a withdrawal whose goods never left {#never-sent}
+
+1. Authorize the case and set its status to *Received*. Here this is only the way to the settlement: no date of receipt
+   is recorded, and the customer is not told that goods arrived.
+2. Settle the refund.
+3. Cancel the order. That releases the units held for it, and gives no money back a second time.
+
+A return never changes stock. Units that never left are released when the order is cancelled; goods that came back are
+added to the stock by you, or by your ERP system.
+
+If goods do arrive after all, choose **Goods are coming back** on the case first. Then add the parcel under the case's
+shipments and mark it as received.
 
 ### Inform the customers {#inform-customers}
 

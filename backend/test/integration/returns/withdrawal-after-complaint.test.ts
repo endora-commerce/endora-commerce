@@ -155,9 +155,19 @@ describe('905 — withdrawing after a complaint', () => {
     expect(refused.statusCode, refused.body).toBe(422);
     const first = await withdrawn();
     expect(dataOf<ReturnCaseDetail>(await admin('GET', first)).withdrawalStatement).toMatchObject({ scope: 'lines' });
+    expect((await prefillOf(complaint)).chargesNotReturned).toBeUndefined();
     expect(await refunded(first)).toBe(300);
     await receive(complaint);
+    // A refund of the complaint would give the whole order back, but neither delivery nor surcharge.
+    expect((await prefillOf(complaint)).chargesNotReturned).toEqual({ delivery: 15, surcharge: 2.5 });
     expect((await settle(complaint, 'repair')).statusCode).toBe(200);
+    expect(await refunded(await withdrawn())).toBe(67.5);
+  });
+
+  it('gives delivery and surcharge back when the last complaint is cancelled and its unit is withdrawn from', async () => {
+    const complaint = await file('complaint', 1, 1);
+    expect(await refunded(await withdrawn())).toBe(300);
+    expect((await admin('POST', complaint, '/transition', { to: 'cancelled' })).statusCode).toBe(200);
     expect(await refunded(await withdrawn())).toBe(67.5);
   });
 

@@ -51,14 +51,14 @@ export function ReimbursementCard(props: {
   onChanged: () => Promise<void>;
 }): ReactNode {
   const { caseId, submittedAt, marked, reimbursement, timeZone, canWrite, onChanged } = props;
-  const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, goodsStatement, excluded } = reimbursement;
+  const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, goodsStatement, excluded, nothingOwed } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
   const [dialog, setDialog] = useState<'received' | 'exclude' | 'noGoods' | null>(null);
   const [busy, setBusy] = useState(false);
   const status = useInlineStatus();
-  if (!excluded && (state === null || state === 'reimbursed')) return null;
+  if (!excluded && !nothingOwed && (state === null || state === 'reimbursed')) return null;
 
   const saved = async (message: string): Promise<void> => {
     setDialog(null);
@@ -83,6 +83,19 @@ export function ReimbursementCard(props: {
       setBusy(false);
     }
   };
+
+  if (nothingOwed && !excluded) {
+    return (
+      <Card data-reimbursement-card="">
+        <CardHeader>
+          <CardTitle>{tr('reimbursement.title')}</CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm">
+          <p>{tr('reimbursement.nothingOwed', { due: formatDateTime(dueAt, language, timeZone) })}</p>
+        </CardContent>
+      </Card>
+    );
+  }
 
   return (
     <Card data-reimbursement-card="">

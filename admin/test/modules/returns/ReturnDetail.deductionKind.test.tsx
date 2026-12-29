@@ -159,6 +159,7 @@ const BUNDLE = {
     'detail.settlement.earlierComplaintLower',
     'detail.settlement.earlierComplaintTaken',
     'detail.settlement.maxRefund',
+    'detail.settlement.chargesNotReturned',
     'detail.settlement.opensInNewTab',
   ]),
 };
@@ -229,6 +230,12 @@ describe('ReturnDetail — an earlier complaint on the same line (#921)', () => 
     const amount = await screen.findByRole('spinbutton', { name: 'settlement.approvedFor' });
     expect(amount).toHaveAccessibleDescription(/earlierComplaintTaken.*maxRefund/);
     expect(amount).not.toHaveAccessibleDescription(/earlierComplaintLower/);
+  });
+
+  it('says on a complaint that its full refund leaves out delivery and the surcharge (#905)', async () => {
+    stub(RECEIVED, { ...PREFILL, chargesNotReturned: { delivery: 15, surcharge: 2.5 } });
+    render();
+    expect(await screen.findByText('detail.settlement.chargesNotReturned')).toBeInTheDocument();
   });
 
   it('says nothing when there is none', async () => {
