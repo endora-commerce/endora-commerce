@@ -274,7 +274,7 @@ export function EmailBrandingPage(): ReactNode {
           {read.error !== null ? (
             <Alert variant="destructive">
               <AlertDescription>
-                {read.error}{' '}
+                {t('branding.loadError')} {read.error}{' '}
                 <Button type="button" variant="link" className="h-auto p-0" onClick={read.retry}>
                   {tc('common.action.retry')}
                 </Button>
