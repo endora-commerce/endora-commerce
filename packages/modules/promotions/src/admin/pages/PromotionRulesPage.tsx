@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Pencil, Trash2, X } from 'lucide-react';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader } from '@endora-commerce/admin-kit/ui';
-import { RuleBuilder, useConfirmDialog, type RuleAttributeField } from '@endora-commerce/admin-kit/components';
+import { RuleBuilder, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import type { PromotionRule, PromotionRuleRecord } from '@endora-commerce/contracts';
-import { promotionRulesClient, promotionsClient } from '../api/promotions-client.js';
+import { promotionRulesClient } from '../api/promotions-client.js';
+import { useRuleFields } from '../lib/use-rule-fields.js';
 
 /**
  * Feature 045 (US6) — standalone named-rule library. Build a rule with the
@@ -19,7 +20,7 @@ export const PromotionRulesPage = (): ReactNode => {
   const [rule, setRule] = useState<PromotionRule>({ kind: 'all' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [description, setDescription] = useState<string | null>(null);
-  const [attributeFields, setAttributeFields] = useState<RuleAttributeField[]>([]);
+  const ruleFields = useRuleFields(rule);
   const [error, setError] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
 
@@ -27,18 +28,6 @@ export const PromotionRulesPage = (): ReactNode => {
     void promotionRulesClient.list().then(setRows).catch(() => setRows([]));
   }, []);
   useEffect(() => refresh(), [refresh]);
-
-  // Promo-rule-flagged catalog attributes power the RuleBuilder's attribute
-  // conditions (feature: attributes promoRule toggle). Best-effort: a failure
-  // leaves the attribute list empty rather than breaking the builder.
-  useEffect(() => {
-    void promotionsClient
-      .ruleAttributes()
-      .then((items) =>
-        setAttributeFields(items.map((a) => ({ attributeKey: a.key, label: a.labelDefault || a.key }))),
-      )
-      .catch(() => setAttributeFields([]));
-  }, []);
 
   const resetForm = (): void => {
     setEditingId(null);
@@ -105,7 +94,7 @@ export const PromotionRulesPage = (): ReactNode => {
             <Label htmlFor="ruleName">{t('promotionRules.field.name')}</Label>
             <Input id="ruleName" value={name} onChange={(e) => setName(e.target.value)} className="w-72" />
           </div>
-          <RuleBuilder value={rule} onChange={setRule} attributeFields={attributeFields} />
+          <RuleBuilder value={rule} onChange={setRule} {...ruleFields} />
           <div className="flex gap-2">
             <Button type="button" disabled={name.trim() === ''} onClick={() => void save()}>
               {editingId ? t('common.action.save') : t('promotionRules.create.save')}

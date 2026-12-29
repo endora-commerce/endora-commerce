@@ -453,6 +453,14 @@ an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
 
+### The amount to pay after a return
+
+A return of an unpaid order may be settled without a payout; it then lowers what the customer has
+to pay (see *An order with no recorded payment* on the `returns` page). The order keeps its total. Its page
+shows *Lowered by returns* and *Amount to pay* under it, the dialog that marks it as paid says how much has
+to arrive, and a customer whose payment took more is shown with the amount owed to them. Other
+modules read it from the `orderAmountDueReadPort` port. With `returns` switched off, the order shows its full
+total only.
 ### The refunded mark
 
 An operator who marks an order **refunded** states that the whole amount
@@ -1626,6 +1634,10 @@ payment status on the `payments` module's own transaction, together with the
 payment row, through `orderPaymentStatusApplyPort` (`@endora-commerce/mod-orders/ports`).
 That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
+
+`orderPaymentStatusLockPort`, beside it, answers whether a payment is recorded for an order and keeps
+the order's row locked until the caller's transaction ends. `returns` asks it as it finishes a return
+that pays nothing out.
 
 `orders` cannot be switched off, so the port is always available.
 

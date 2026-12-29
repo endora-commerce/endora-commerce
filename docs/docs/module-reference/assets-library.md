@@ -34,6 +34,7 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `admin_users` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | gating only | resolves `settingWriteValidatorRegistry`; withheld from `dependencies` because the install order cannot carry the edge |
+| `analytics` | no | degrades-without `reportingTimeZonePort` — The openings of a file are counted by days in UTC instead of the reporting time zone. |
 
 ## Permissions
 

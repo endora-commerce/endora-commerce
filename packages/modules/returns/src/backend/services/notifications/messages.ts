@@ -109,6 +109,8 @@ export interface SettledCase {
   readonly total: string;
   /** What it lowered of a debt on a credit limit, and what was left (issue #3395). */
   readonly creditDebt: CreditDebt | null;
+  /** Of a refund that paid nothing out: what the customer has to pay for the order is lower by it (issue #3757). */
+  readonly amountDueLowered?: string | null;
   /** What was withheld on each line. */
   readonly withheld: readonly string[];
 }
@@ -119,15 +121,16 @@ export interface SettledCase {
  * payout is a part *to be* paid: nothing here says that a transfer was made.
  */
 export function settlementVariables(settled: SettledCase, language: string) {
-  const { resolutionType, creditDebt } = settled;
+  const { resolutionType, creditDebt, amountDueLowered = null } = settled;
   const amount = (value: string): string => formatAmount(value, settled.currency, language);
   const when = (applies: boolean, value: string): string => (applies ? value : '');
   const rest = creditDebt && compareDecimals(creditDebt.rest, 0) > 0 ? amount(creditDebt.rest) : '';
   const withheld = moneySum(['0.00', ...settled.withheld]);
   return {
-    refundAmount: when(resolutionType === 'refund' && !creditDebt, amount(settled.total)),
+    refundAmount: when(resolutionType === 'refund' && !creditDebt && amountDueLowered === null, amount(settled.total)),
     creditAmount: when(resolutionType === 'credit' && !creditDebt, amount(settled.total)),
     debtLowered: creditDebt && compareDecimals(creditDebt.lowered, 0) > 0 ? amount(creditDebt.lowered) : '',
+    amountDueLowered: amountDueLowered === null ? '' : amount(amountDueLowered),
     payoutAmount: when(resolutionType === 'refund', rest),
     remainingCredit: when(resolutionType === 'credit' && !creditDebt?.outstanding, rest),
     outstandingCredit: when(creditDebt?.outstanding === true, rest),

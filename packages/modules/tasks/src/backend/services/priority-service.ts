@@ -139,6 +139,8 @@ export class TaskPriorityService {
         const priority = await this.#locked(commandEm as EntityManager, code);
         const before = snapshot(priority);
         if (patch.name !== undefined) {
+          // Replaces the stored names, as the returns editors do: the editor sends every
+          // language it holds, a disabled one included (#2583). English is the default name.
           priority.name = { ...patch.name };
           priority.defaultName = patch.name.en;
         }

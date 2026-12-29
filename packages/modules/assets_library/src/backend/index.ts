@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ASSET_CHANGED_EVENT,
+  configuredStorefrontAddress,
   type AssetChangedEvent,
 } from '@endora-commerce/contracts';
 import type {
@@ -11,6 +12,7 @@ import type {
   AssetsLibraryPort,
   ObjectStoragePort,
   PermissionReadPort,
+  ReportingTimeZonePort,
   SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -22,13 +24,20 @@ import {
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type {
+  RequireAdminFactory,
+  SalesChannelResolutionPort,
+  SettingsReadPort,
+} from '@endora-commerce/platform/kernel';
 import { assetsLibraryModule } from './plugin.js';
+import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
 import { AssetReadService } from './services/asset-read-port.js';
 import { ObjectStorageAdapter } from './services/storage/object-storage-port.js';
 import { AssetFolder } from './entities/asset-folder.entity.js';
 import { Asset } from './entities/asset.entity.js';
 import { AssetObjectCleanup } from './entities/asset-object-cleanup.entity.js';
+import { AssetAccessDay } from './entities/asset-access-day.entity.js';
+import { AssetQrCode } from './entities/asset-qr-code.entity.js';
 import { AssetPermalinkRelease } from './entities/asset-permalink-release.entity.js';
 import { startAssetRetentionSweep } from './workers/retention-sweep-worker.js';
 import { createRetentionDaysValidator } from './services/storage/retention-days-validator.js';
@@ -63,6 +72,9 @@ import { runBootStorageCheck } from './services/storage/boot-storage-check.js';
  * defect this wave keeps removing, and it is easy to write by accident here,
  * because the factory returns two things that look independent.
  */
+
+/** The address of a channel's shop, owned by `sales_channels` and read through the kernel. */
+const STOREFRONT_URL_SETTING = 'sales_channels.storefront_url';
 
 type AssetsLibraryResult = ReturnType<typeof assetsLibraryModule>;
 
@@ -135,6 +147,22 @@ export function registerModule(ctx: ModuleContext): void {
           // manifest declares the edge, and `admin_roles` cannot be switched off.
           isModulePresent: (moduleId) => effectiveState.isPresent(moduleId),
           permissions: () => lazyPort<PermissionReadPort>(ctx, 'permissionService'),
+          // The domains a QR code can be printed with (`specs/225-asset-qr-codes/`). Both reads are
+          // kernel-owned; `sales_channels` declares this module, so nothing here may need it.
+          channels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
+          shopAddress: async (channelId) => {
+            const read = await lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').getMany([STOREFRONT_URL_SETTING], channelId);
+            const setting = read.get(STOREFRONT_URL_SETTING);
+            return configuredStorefrontAddress({
+              setting: setting?.ok === true && typeof setting.value === 'string' ? setting.value : null,
+              env: process.env['STOREFRONT_BASE_URL'],
+            });
+          },
+          reportingTimeZone: reportingTimeZoneOf({
+            present: () => effectiveState.isPresent('analytics'),
+            port: lazyPort<ReportingTimeZonePort>(ctx, 'reportingTimeZonePort'),
+          }),
+          logWarn: ctx.log,
           // Issue #2730 — words a reference in the reader's language, from its owner's bundle.
           translate: lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService'),
         }),
@@ -362,4 +390,6 @@ export const entities = [
   Asset,
   AssetPermalinkRelease,
   AssetObjectCleanup,
+  AssetQrCode,
+  AssetAccessDay,
 ];

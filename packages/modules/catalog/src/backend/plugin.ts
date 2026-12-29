@@ -33,6 +33,7 @@ import {
 } from './services/bulk-operation-queue.js';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort, SchemaExtensionReads, SettingsReadPort } from '@endora-commerce/platform/kernel';
+import type { ListingRatingReads } from './services/listing-rating-source-registry.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
 import {
   CatalogAdminService,
@@ -188,6 +189,8 @@ export interface CatalogModuleOptions {
    * without it the page carries no content.
    */
   isPageBuilderPresent?: () => boolean;
+  /** Issue #2678 — the source of the listing's rating order. Optional: without it none is offered. */
+  listingRatings?: ListingRatingReads;
   /**
    * Feature 163 (T118c) — `seo`'s scopes of a product for the scope overview; answers
    * `[]` while `seo` is not effectively present. Optional: without it the overview lists
@@ -466,6 +469,7 @@ export function catalogModule(options: CatalogModuleOptions) {
       options.resolveSeoProductMeta,
       // Feature 172 — the product page's content, presence-probed by the caller.
       options.isPageBuilderPresent,
+      options.listingRatings,
     );
     // Feature 163 (FR-060, FR-061) — the completeness gate, composed into the
     // operator's admin services only (this file); the integration ports registered in

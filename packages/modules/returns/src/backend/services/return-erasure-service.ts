@@ -168,6 +168,8 @@ export class ReturnErasureService {
   }
 
   private async filers(after: string | null): Promise<string[]> {
+    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+    // Organization, to erase the personal data in the returns of those that were anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(ReturnCase, 'c')
