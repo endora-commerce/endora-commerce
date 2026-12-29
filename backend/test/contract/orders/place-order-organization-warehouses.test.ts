@@ -70,7 +70,7 @@ describe('an order takes its stock from the warehouses assigned to its Organizat
     await em.flush();
   };
 
-  const product = async (change: Partial<Product>): Promise<void> => {
+  const product = async (change: Record<string, unknown>): Promise<void> => {
     await h.em().fork().nativeUpdate(Product, { id: SEED_PRODUCT_101_ID }, change);
   };
 
