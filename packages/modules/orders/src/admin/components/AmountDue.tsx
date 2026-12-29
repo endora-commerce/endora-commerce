@@ -2,7 +2,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import type { OrderAmountDue, UnmatchedPayment } from '@endora-commerce/contracts';
 import type { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { ApiError, apiClient, formatDate, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Button, DateInput, InlineStatus, Input, Label, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, DateInput, DecimalInput, InlineStatus, Label, focusInvalidDecimal, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
 /**
@@ -174,22 +174,21 @@ function OverpaymentReturnForm({ path, owed, currency, onRecorded }: {
       className="space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
+        if (focusInvalidDecimal(e.currentTarget)) return;
         void record();
       }}
     >
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-40 space-y-1">
           <Label htmlFor={`${id}-amount`}>{t('overpayment.amount', { currency })}</Label>
-          <Input
+          <DecimalInput
             id={`${id}-amount`}
-            type="number"
-            inputMode="decimal"
-            min="0.01"
+            places={2}
+            min={0.01}
             max={owed}
-            step="0.01"
             required
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
           />
         </div>
         <div className="space-y-1">

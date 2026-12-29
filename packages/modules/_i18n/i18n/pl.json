@@ -310,6 +310,8 @@
   "auditLog.module.install_failed": "Instalacja modułu nie powiodła się",
   "auditLog.module.installed": "Zainstalowano moduł",
   "auditLog.module.uninstalled": "Odinstalowano moduł",
+  "auditLog.order.overpayment_return.record": "Zapisano zwrot nadpłaty",
+  "auditLog.order.overpayment_return.withdraw": "Wycofano wpis o zwrocie nadpłaty",
   "auditLog.order.place": "Złożono zamówienie",
   "auditLog.order.place_on_behalf": "Złożono zamówienie w imieniu klienta",
   "auditLog.order.place_via_api_key": "Złożono zamówienie kluczem API",

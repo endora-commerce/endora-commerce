@@ -70,6 +70,7 @@ const EXPECTED_ACTIONS = [
   'return_case.withdrawal_received_at.set',
   'return_case.reimbursement_exclusion.set',
   'return_case.consumer_withdrawal.classify',
+  'return_case.withdrawal_acknowledgement.send',
   // The platform-global workflow configuration.
   'return_case_clause.create',
   'return_case_clause.update',
@@ -452,6 +453,47 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     expect(only(entries, 'return.settled').stateAfter).toMatchObject({ resolutionType: 'refund', consumerWithdrawal: true, refundMethodDiffers: expect.any(Boolean) });
   });
 
+  it('a withdrawal’s acknowledgement sent again by an operator — whether it went out, never the address or the name', async () => {
+    const em = h.em();
+    const personalId = randomUUID();
+    em.create(Organization, {
+      id: personalId,
+      name: `S470 Ack ${personalId.slice(0, 8)}`,
+      taxId: null,
+      status: 'active',
+      vatStatus: 'vat_payer',
+      isPersonal: true,
+      registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
+    } as never);
+    await em.flush();
+    await bindOrganizationsToFixtureChannelsSql(em, [personalId]);
+    await em.nativeUpdate(Organization, { id: personalId }, { path: `/${personalId}/` } as never);
+    const consumer: ReturnsFixtureMember = await makeMember(em, personalId, 'member', { label: 'S470Ack' });
+    const order = await orderPlacedBy(em, consumer);
+    const withdrawn = await ok(
+      h.app.inject({
+        method: 'POST',
+        url: `/api/v1/orders/${order.orderId}/withdrawal`,
+        cookies: { b2b_session: consumer.cookie },
+        payload: {
+          submissionId: randomUUID(),
+          consumerName: S.contactName,
+          confirmationEmail: S.contactEmail,
+          scope: 'whole_order',
+          comment: S.comment,
+          confirm: true,
+        },
+      }),
+    );
+    const caseId = dataOf<{ returnCase: { id: string } }>(withdrawn).returnCase.id;
+    await ok(admin('POST', `/api/v1/admin/returns/${caseId}/withdrawal-acknowledgement/send`));
+
+    const entries = await entriesOf([caseId], { action: 'return_case.withdrawal_acknowledgement.send' });
+    expect(entries).toHaveLength(1);
+    expectCaseEntriesClean(entries, [personalId, consumer.id, consumer.email]);
+    expect(entries[0]!.stateAfter).toMatchObject({ acknowledged: expect.any(Boolean), acknowledgementOutcome: expect.any(String) });
+  });
+
   it('a guest’s case — filed, commented on and given a file through the link, the link reissued, the data erased', async () => {
     const email = `s470-guest-${randomUUID().slice(0, 8)}@example.test`;
     const filed = await fileGuestCase(h, complaintReason, {
@@ -505,7 +547,7 @@ describe('returns — the audit log carries names, never values (D-288, #470)', 
     const entries = await entriesOf([member.id], { action: 'return_case.erase_personal_data' });
     expect(entries).toHaveLength(1);
     expectCaseEntriesClean(entries, [organizationId, member.id, member.email]);
-    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote'] });
+    expect(entries[0]!.stateAfter).toEqual({ caseCount: 1, attachmentCount: 1, fields: ['contact', 'returnAddress', 'deductionReason', 'consumerName', 'confirmationEmail', 'refundAccountNumber', 'refundMethodConsentNote', 'withdrawalReceivedNote', 'withdrawalMarkReason', 'reimbursementExcludedReason', 'goodsNotExpectedReason', 'alternativeConsentNote', 'withdrawalComment'] });
   });
 
   it('an Organization merge — the cases and files moved, by id', async () => {

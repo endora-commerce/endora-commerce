@@ -65,7 +65,8 @@ import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
 import { nothingIsOwed, nothingIsOwedFor } from './money-owed.js';
-import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
+import { ReturnRefundReadService } from './return-refund-read-service.js';
+import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
@@ -118,7 +119,7 @@ export interface ReturnCaseServiceDeps {
    * FR-054, Q-R1 = A): whether the buyer may start a return from an order is
    * whether they may read it, decided by `orders` itself.
    */
-  orderRead: Pick<OrderReadPort, 'findByIdForCustomer' | 'findById'>;
+  orderRead: Pick<OrderReadPort, 'findByIdForCustomer' | 'findById' | 'isTerminal'>;
   /** The buyer's case scope — own cases, or the Organization's (FR-053). */
   scope: ReturnCaseScope;
   /**
@@ -507,6 +508,21 @@ export class ReturnCaseService {
       if (raced) return { result: raced, created: false };
       throw error;
     }
+  }
+
+  /**
+   * Issue #905 — whether `input` repeats a statement this account
+   * already filed for this order, with the same content: what the replay below answers with that
+   * statement. A cancelled one is not, nor one whose digest was cleared with the customer's data.
+   * Asked by the confirmation's rate limit, so it answers and never refuses.
+   */
+  async isOwnRepeatedWithdrawal(orderId: string, input: SubmitWithdrawalRequest, customerAccountId: string): Promise<boolean> {
+    if (!isUuidShape(orderId) || !isUuidShape(customerAccountId)) return false;
+    const em = this.deps.emFactory();
+    const rc = await em.findOne(ReturnCase, { customerAccountId, submissionKey: input.submissionId, orderId });
+    if (!rc || rc.statusCode === RETURN_STATUS_CANCELLED) return false;
+    const statement = await em.findOne(ReturnWithdrawalStatement, { returnCaseId: rc.id });
+    return statement !== null && statement.submissionDigest != null && statement.submissionDigest === submissionDigest(input);
   }
 
   private async withdrawalFiledWith(
@@ -1512,6 +1528,24 @@ export class ReturnCaseService {
     const returnableAtPurchase = new Map(
       (orderContext?.lines ?? []).map((l) => [l.orderItemId, l.returnableAtPurchase] as const),
     );
+    // Only what a settlement gave back, and only while no goods are known to have been out.
+    const orderToCancel =
+      !opts.customerView &&
+      rc.kind === 'return' &&
+      rc.resolutionType != null &&
+      rc.goodsReceivedAt == null &&
+      rc.deliveryRefused !== true &&
+      rc.orderId != null &&
+      orderContext !== null &&
+      (await orderHoldsReturnedGoods(
+        {
+          ...this.deps.goods,
+          orders: this.deps.orderRead,
+          returned: (orderId) => new ReturnRefundReadService(() => em).listReturnedQuantities(orderId),
+        },
+        rc.orderId,
+        orderContext,
+      ));
     const attachments = await em.find(
       ReturnCaseAttachment,
       { returnCaseId: id, storageLocator: { $ne: null } },
@@ -1615,6 +1649,7 @@ export class ReturnCaseService {
       ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
         ? { nothingToSendBack: true as const }
         : {}),
+      ...(orderToCancel ? { orderToCancel: true as const } : {}),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
@@ -1627,7 +1662,13 @@ export class ReturnCaseService {
       ...(rc.debitNoteOutcome && (!opts.customerView || rc.debitNoteOutcome === 'issued')
         ? { debitNote: { outcome: rc.debitNoteOutcome, id: rc.debitNoteId ?? null, number: rc.debitNoteNumber ?? null } }
         : {}),
-      withdrawalStatement: statement ? withdrawalStatementOf(statement, { hideEmail: opts.hideStatementEmail === true }) : null,
+      withdrawalStatement: statement
+        ? withdrawalStatementOf(statement, {
+            hideEmail: opts.hideStatementEmail === true,
+            operatorView: !opts.customerView,
+            personalDataErased: rc.personalDataErasedAt != null,
+          })
+        : null,
       refundAccount: opts.hideStatementEmail ? null : refundAccountOf(rc, opts),
       alternativeResolutionConsent: alternativeResolutionConsentOf(rc, opts),
       authorizedAt: rc.authorizedAt ? rc.authorizedAt.toISOString() : null,

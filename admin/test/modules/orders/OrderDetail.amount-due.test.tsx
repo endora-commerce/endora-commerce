@@ -185,8 +185,7 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 60 }, overpaymentReturns: [{ id: 'r1', amount: 40, returnedOn: '2026-12-28' }] };
     renderDetail('paid');
     const amount = await screen.findByLabelText('overpayment.amount');
-    expect(amount).toHaveValue(60);
-    expect(amount).toHaveAttribute('max', '60');
+    expect(amount).toHaveValue('60');
     fireEvent.change(screen.getByLabelText('overpayment.day'), { target: { value: '12/29/2026' } });
     fireEvent.blur(screen.getByLabelText('overpayment.day'));
     await userEvent.click(screen.getByRole('button', { name: 'overpayment.record' }));
@@ -203,6 +202,23 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'overpayment.withdraw.action' }));
     expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns/r1');
     await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('takes an amount typed with a comma, and sends none that it cannot read or that is more than owed (#3765)', async () => {
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 60 } };
+    renderDetail('paid');
+    const amount = await screen.findByLabelText('overpayment.amount');
+    fireEvent.change(screen.getByLabelText('overpayment.day'), { target: { value: '12/29/2026' } });
+    fireEvent.blur(screen.getByLabelText('overpayment.day'));
+    const record = () => userEvent.click(screen.getByRole('button', { name: 'overpayment.record' }));
+    for (const refused of ['1o', '', '60,01', '0', '10,505']) {
+      fireEvent.change(amount, { target: { value: refused } });
+      await record();
+      expect(postSpy, refused).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: '10,50' } });
+    await record();
+    expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns', { amount: 10.5, returnedOn: '2026-12-29' });
   });
 
   it('only shows the record to a reader', async () => {

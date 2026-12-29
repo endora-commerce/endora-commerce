@@ -631,6 +631,37 @@ export const withdrawalChannelSchema = z.enum(['withdrawal_function', 'withdrawa
 export type WithdrawalChannel = z.infer<typeof withdrawalChannelSchema>;
 
 /**
+ * Why one try of a withdrawal's acknowledgement did not send it (issue #905): the sender's answer,
+ * `no_recipient` when there was no address, `gone` when the case or its statement could not be read.
+ */
+export const withdrawalAcknowledgementFailureSchema = z.enum([
+  'failed',
+  'no_transport',
+  'deactivated',
+  'logged',
+  'no_definition',
+  'invalid_recipient',
+  'no_recipient',
+  'gone',
+]);
+export type WithdrawalAcknowledgementFailure = z.infer<typeof withdrawalAcknowledgementFailureSchema>;
+
+/**
+ * Issue #905 — how the acknowledgement of a statement went, as far as
+ * the platform knows: how many passes of the retry failed, when it was last tried, by the retry or
+ * an operator, and why it did not go out then. `hasAddress` is whether there is an address to send
+ * it to; `addressErased`, that the customer's personal data took it away. The operator's view only.
+ */
+export const withdrawalAcknowledgementDeliverySchema = z.object({
+  attempts: z.number().int().nonnegative(),
+  lastAttemptAt: isoDateTimeSchema.nullable(),
+  lastFailure: withdrawalAcknowledgementFailureSchema.nullable(),
+  hasAddress: z.boolean(),
+  addressErased: z.boolean(),
+});
+export type WithdrawalAcknowledgementDelivery = z.infer<typeof withdrawalAcknowledgementDeliverySchema>;
+
+/**
  * A consumer's withdrawal statement as received (issue #905, design §4.1): the shop's evidence,
  * unchanged by anything that happens to the case. `consumerName` and `confirmationEmail` are
  * `null` once the customer's personal data is erased; the e-mail address is also `null` for a
@@ -656,8 +687,34 @@ export const withdrawalStatementSchema = z.object({
   periodEndsAt: isoDateTimeSchema.nullable(),
   /** When the acknowledgement e-mail was sent; `null` = not sent yet. */
   acknowledgementSentAt: isoDateTimeSchema.nullable(),
+  /** Issue #905 — how the acknowledgement went. The operator's view only. */
+  acknowledgementDelivery: withdrawalAcknowledgementDeliverySchema.optional(),
 });
 export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
+
+/**
+ * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue
+ * #905) — the operator's *Send the confirmation again*: whether it went out now, and why not.
+ * One already sent answers `sent: true` and is not sent again.
+ */
+export const withdrawalAcknowledgementSendResultSchema = z.object({
+  sent: z.boolean(),
+  reason: withdrawalAcknowledgementFailureSchema.nullable(),
+});
+export type WithdrawalAcknowledgementSendResult = z.infer<typeof withdrawalAcknowledgementSendResultSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/:id/withdrawal-acknowledgement/text` (issue #905) — the acknowledgement
+ * as plain text, for the shop to send or print itself when the e-mail cannot go out: the wording the
+ * e-mail comes with, in the statement's language (`en-US` for any language it has no wording in),
+ * with the statement's content and the date and time it was received.
+ */
+export const withdrawalAcknowledgementTextSchema = z.object({
+  language: z.string(),
+  subject: z.string(),
+  text: z.string(),
+});
+export type WithdrawalAcknowledgementText = z.infer<typeof withdrawalAcknowledgementTextSchema>;
 
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
@@ -684,6 +741,12 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   reimbursement: returnReimbursementDetailSchema.optional(),
   /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
   nothingToSendBack: z.literal(true).optional(),
+  /**
+   * The settled case left its order open with nothing on it to deliver: every unit is given back,
+   * no goods are known to have been sent, and only cancelling the order releases what it reserves.
+   * The operator's view only.
+   */
+  orderToCancel: z.literal(true).optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).

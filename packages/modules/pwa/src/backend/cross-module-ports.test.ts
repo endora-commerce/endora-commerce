@@ -169,7 +169,6 @@ async function pickerApp(overrides: {
     messageService: unusedPort as PwaAdminRoutesDeps['messageService'],
     settingsWrite: unusedPort as PwaAdminRoutesDeps['settingsWrite'],
     settingsRead: unusedPort as PwaAdminRoutesDeps['settingsRead'],
-    resolveScopeChannelId: async () => null,
     channelCodeForId: async () => null,
     resolveAuditContext: () => ({ actorAdminUserId: null }),
     ...overrides,
