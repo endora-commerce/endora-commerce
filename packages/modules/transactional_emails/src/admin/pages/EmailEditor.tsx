@@ -414,7 +414,10 @@ export function EmailEditor(): React.ReactElement {
         builderLabel={t('editor.content')}
         builder={
           <EmailEditorPane
-            editorKey={`${code}:${channelId ?? 'global'}:${language}:${canvasGeneration}`}
+            // Issue #3779 — keyed by the scope of the document loaded, not the one picked: the
+            // canvas reads its document when it mounts, and the picker changes before the new
+            // language's document has arrived.
+            editorKey={`${code}:${detail?.scope.salesChannelId ?? 'global'}:${detail?.scope.language ?? ''}:${canvasGeneration}`}
             // Issue #3034 — what the canvas completes while it loads is no edit.
             onLoadNormalized={ignoreLoadCompletion}
             data={content}
