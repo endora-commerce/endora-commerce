@@ -41,7 +41,7 @@ import { seedCartOrganization } from '../../helpers/cart-approval-roles.js';
  * #510 drives the sidebar entry too. What is asserted here is the half no admin
  * test can see: the API refusing, the presence projection reporting it absent,
  * the configuration not being editable, and the palette withdrawing the
- * `open-carts` action.
+ * module's actions.
  */
 describe('carts off-state, from a package (Constitution XVII)', () => {
   let h: BackendServerHandle;
@@ -78,17 +78,18 @@ describe('carts off-state, from a package (Constitution XVII)', () => {
     });
   });
 
-  it('advertises its palette action while on, and none while off', async () => {
+  it('advertises its palette actions while on, and none while off', async () => {
     // Principle XVII item 5's palette half, resolved by the server from the
     // manifests against the effective enabled-set — which is why it cannot be
     // asserted from the admin at all.
     //
-    // `open-carts` arrived with issue #510 (Principle XVI). The expected ids are
-    // read from the manifest, and the manifest is required to declare exactly
-    // that one, so a later action fails here and asks for its own off-state.
+    // `open-carts` arrived with issue #510 (Principle XVI), `set-cart-approval-limit`
+    // with issue #3611. The manifest is required to declare exactly these, so a later
+    // action fails here and asks for its own off-state.
+    const ACTIONS = ['open-carts', 'set-cart-approval-limit'];
     const manifest = REGISTERED_MANIFESTS.find((e) => e.manifest.id === 'carts')?.manifest;
     expect(manifest, 'carts is not a registered module').toBeDefined();
-    expect((manifest?.actions ?? []).map((action) => action.id)).toEqual(['open-carts']);
+    expect((manifest?.actions ?? []).map((action) => action.id)).toEqual(ACTIONS);
 
     const advertised = async (): Promise<Map<string, string[]>> => {
       const res = await h.app.inject({
@@ -110,7 +111,7 @@ describe('carts off-state, from a package (Constitution XVII)', () => {
     // answering somebody.
     const on = await advertised();
     expect(on.get('analytics'), 'the palette advertises nothing at all').toBeDefined();
-    expect(on.get('carts') ?? []).toEqual(['open-carts']);
+    expect(on.get('carts') ?? []).toEqual(ACTIONS);
 
     const baseline = registryCache.enabledIds();
     try {
@@ -122,7 +123,7 @@ describe('carts off-state, from a package (Constitution XVII)', () => {
     } finally {
       registryCache.__setEnabledForTesting(baseline);
     }
-    expect((await advertised()).get('carts') ?? []).toEqual(['open-carts']);
+    expect((await advertised()).get('carts') ?? []).toEqual(ACTIONS);
   });
 
   it('takes its three organization permissions out of the catalogue and every effective set while absent, keeping the grants', async () => {

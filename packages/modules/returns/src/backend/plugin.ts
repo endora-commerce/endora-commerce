@@ -40,6 +40,7 @@ import { ReturnCorrectiveInvoiceService, type FirstInvoice } from './services/re
 import { ReturnDebitNoteService } from './services/return-debit-note-service.js';
 import { ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { ReturnRefundPayoutService } from './services/return-refund-payout-service.js';
+import { ConsumerWithdrawalMarkService } from './services/consumer-withdrawal-mark-service.js';
 import { ReturnReimbursementService } from './services/return-reimbursement-service.js';
 import { ReturnConsentService } from './services/return-consent-service.js';
 import { ReturnDeliveryRefusedService } from './services/return-delivery-refused-service.js';
@@ -360,6 +361,13 @@ export function returnsModule(
   });
   // Issue #905 — the deadline to reimburse a consumer's withdrawal.
   const reimbursementService = new ReturnReimbursementService({ commandBus: options.commandBus, resolveTimeZone });
+  // Issue #3722 — an operator marks a return as a consumer's withdrawal.
+  const withdrawalMarkService = new ConsumerWithdrawalMarkService({
+    commandBus: options.commandBus,
+    graphService,
+    orderContext,
+    resolveTimeZone,
+  });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
   const refundAccountService = new ReturnRefundAccountService({ emFactory, commandBus: options.commandBus, graphService });
   // Issue #2787 — the refused-parcel mark, a Command of its own.
@@ -454,6 +462,7 @@ export function returnsModule(
     closedCaseRefundService,
     refundPayoutService,
     reimbursementService,
+    withdrawalMarkService,
     consentService,
     refundAccountService,
     deliveryRefusedService,

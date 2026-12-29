@@ -178,7 +178,7 @@ describe('RulesList — the undo of a bulk delete (213 T122)', () => {
     expect(undoCalls()).toHaveLength(1);
     expect(undoCalls()[0]?.url).toBe(`/api/v1/admin/url-redirects/operations/${OPERATION}/undo`);
     expect(within(statusRegion()).queryByRole('button', { name: k('bulkDelete.undo') })).toBeNull();
-    expect(statusRegion()).toHaveFocus();
+    await waitFor(() => expect(statusRegion()).toHaveFocus());
   });
 
   it('restores in part: reads bulkDelete.undonePartly and lists each conflict by its source and reason', async () => {
@@ -199,7 +199,7 @@ describe('RulesList — the undo of a bulk delete (213 T122)', () => {
     expect(items[1]).toHaveTextContent('/old-b');
     expect(items[1]).toHaveTextContent(k('undoConflict.no_longer_valid'));
     expect(items[1]).toHaveTextContent(k('errors.URL_REDIRECT_LIMIT_REACHED'));
-    expect(statusRegion()).toHaveFocus();
+    await waitFor(() => expect(statusRegion()).toHaveFocus());
     await expectNoAxeViolations(document.body);
   });
 
@@ -209,7 +209,7 @@ describe('RulesList — the undo of a bulk delete (213 T122)', () => {
     await deleteBoth();
     fireEvent.click(within(statusRegion()).getByRole('button', { name: k('bulkDelete.undo') }));
     await within(statusRegion()).findByText(k('bulkDelete.undoFailed'));
-    expect(statusRegion()).toHaveFocus();
+    await waitFor(() => expect(statusRegion()).toHaveFocus());
   });
 
   it('takes the Undo away on the next bulk action', async () => {

@@ -209,7 +209,7 @@ describe('CartDetail — rejecting a cart (#1548)', () => {
     expect(screen.queryByRole('button', { name: 'common.action.more' })).toBeNull();
     const recorded = screen.getByTestId('cart-rejection');
     expect(recorded).toHaveTextContent('Out of budget');
-    expect(recorded).toHaveFocus();
+    await waitFor(() => expect(recorded).toHaveFocus());
     // Who rejected it, in words — never `admin:<uuid>`.
     expect(recorded).toHaveTextContent('carts.audit.actor.platform_admin');
     expect(recorded.textContent).not.toContain(ADMIN_ID);

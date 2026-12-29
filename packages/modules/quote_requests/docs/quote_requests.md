@@ -111,8 +111,20 @@ answered an error makes one quote request, not two.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | admin | Read / set an organization's price-negotiation value. Read needs `customers:read`, write `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | admin | Read / set a customer account's override, with the resulting effective value. Read needs `customers:read`, write `customers:manage`. |
 
-The customer create and draft-edit bodies accept at most **200 lines**; a longer
-list is refused with `400 VALIDATION_FAILED`.
+A quote request holds at most **1,000 lines**. The customer's create and draft edit and the
+operator's create and edit refuse a longer list with `400 VALIDATION_FAILED`. Those four writes
+take a request body of up to **4 MiB** (the customer's) and **8 MiB** (the operator's); an
+ordinary 1,000-line request with 200-character notes is about 0.31 MiB. A larger body is refused
+with `413 QUOTE_REQUEST_TOO_LARGE`, whose message tells the user to shorten the notes or split the
+quote into several; the admin's create and modify forms show it and keep what the user typed.
+Every other route keeps the server's default of 1 MiB.
+
+The customer's 4 MiB is the limit for the shop's own programs — integrations that call the API
+directly. The reference storefront's quote form sends a draft of up to **900 KiB** (about 0.9 MB):
+it submits through a Next.js server action, and Next refuses an action body over 1 MB before the
+API is called. A larger draft is not sent; the form shows the same sentence as
+`QUOTE_REQUEST_TOO_LARGE` and keeps the lines and the note. An ordinary 1,000-line draft with a
+2,000-character note is about 93 KB.
 
 The three endpoints that assign a sales representative *to* an organization —
 `GET`, `POST` and `DELETE` under
@@ -1090,7 +1102,7 @@ unknown, deleted or archived product does, so the reply never tells them apart. 
 cannot be read, both routes answer `5xx` rather than an unfiltered reply.
 
 **How many lines.** The `POST` takes at most 200 lines. The `GET` answers every line the quote
-holds — at most 200 through any write route — and reads the catalogue once per request whatever
+holds — at most 1,000 through any write route — and reads the catalogue once per request whatever
 the number of lines.
 
 ## Accessory suggestions {#accessory-suggestions}
@@ -2607,7 +2619,12 @@ an editable agreed unit price and a remove action.
 
 **The agreed unit price is prefilled from the customer's current price**, through
 `POST /api/v1/admin/price-books/resolve` for the chosen customer and the
-line's quantity, with at most four requests in flight. A price is prefilled
+line's quantity. **Lines are priced in batches**: the lines added together — one
+confirm of *Browse products*, or the lines re-priced after a customer change — go
+in one request of up to 200 lines, with at most two requests in flight, so 1,000
+lines take about five requests. Each answer is matched to its line by the line's
+key, never by its position in the reply; a line the reply leaves out has no
+price. A price is prefilled
 only once a customer with an organization is chosen — lines added before that
 are prefilled then — and an answer is applied only while it still matches the
 line's product, quantity and customer. Where no price resolves the field stays
@@ -2618,6 +2635,19 @@ quantity is not a whole number of 1 or more — it no longer answers any
 quantity — then resolved again once the quantity is valid. Changing the
 customer clears every price that was not typed by hand and resolves it again
 for the new customer, so such a price may become empty.
+
+**A price that could not be fetched is not "no price".** When the server refuses
+a price request because too many requests were made (`429`), the screen waits as
+long as the answer's `Retry-After` asks — and sends no other price request in
+the meantime, since they share one budget — then asks again. A server fault or a
+lost connection is asked again after 1, 2, 4 and 8 seconds. A failed batch is
+asked again as a batch, with only those of its lines that still ask the same
+question (a line removed, repriced by hand or given a new quantity meanwhile is
+left out), at most four more times; then each of its lines says *The price could
+not be loaded.* and offers **Try again** for that line. Lines of other batches
+are not affected. Any other refusal goes straight to that state. Until the
+line has a price, **Create and share** stays disabled and says that some
+prices could not be loaded.
 
 **Two buttons create the quote**: **Save without sharing** creates it unshared, and
 **Create and share** creates it and shares it with the customer — see

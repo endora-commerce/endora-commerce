@@ -35,9 +35,10 @@ logika biznesowa podstawia w chwili wysyłki.
   pytano. Odbiorca polski dostaje więc dostarczoną polską wartość domyślną przed globalnym
   nadpisaniem angielskim; aby zmienić to, co czytają odbiorcy polscy, edytuj treść polską.
 - **Bloki i szablony (Blocks & Templates)** — fragmenty bezpieczne dla e-maili, do wielokrotnego
-  użytku. Bloki są osadzane po `code` przez `EmailInsertBlock`. Szablony e-maili pozostają osobną
-  listą w panelu administracyjnym (stosowanie i zapisywanie poza obszarem roboczym edytora);
-  `EmailInsertTemplate` usunięto z palety (starsze drzewa treści nadal się wyświetlają). Systemowe
+  użytku. Bloki są osadzane po `code` przez `EmailInsertBlock`, a całe szablony przez
+  `EmailInsertTemplate`; w obu przypadkach edytor daje listę do wyboru. Osadzony szablon wnosi
+  własne bloki nagłówka i stopki. Newsletter nie osadza szablonów, więc jego edytor nie oferuje tego
+  bloku. Szablon można też zastosować w e-mailu albo zapisać z e-maila, poza obszarem roboczym. Systemowe
   bloki tworzone przy instalacji — `default_email_header` (pokazuje oznakowanie marki przez
   `EmailLogo` / `{{var branding.logoUrl}}`) i `default_email_footer` — są automatycznie dołączane do
   domyślnej treści. Domyślna stopka jest w języku wiadomości, z tekstów `core`

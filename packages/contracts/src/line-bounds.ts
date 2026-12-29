@@ -56,12 +56,14 @@ export function isLineQuantityExceededIssue(issue: unknown): boolean {
 
 /**
  * The most lines one request may carry — the basket, quick order, the admin and
- * API order intake, quote requests and returns. **The value is shared; the
- * refusal is not** (architect ruling R2 on PR #1009): the quote request and
- * return schemas bound their arrays with it, so one line more is
- * `400 VALIDATION_FAILED`; the order intakes (admin create and preview,
- * external API) and the quick-order build judge it in their services as their
- * first step, `422 VALIDATION_FAILED` with
+ * API order intake, and complaints without a platform order. Quote requests
+ * have their own bound, {@link QUOTE_REQUEST_LINE_ITEMS_MAX}, and a request
+ * naming lines of one order is bounded by {@link ORDER_LINE_ITEMS_MAX}
+ * (issue #943). **The value is shared; the refusal is not** (architect
+ * ruling R2 on PR #1009): the off-platform and guest complaint schemas bound
+ * their arrays with it, so one line more is `400 VALIDATION_FAILED`; the order
+ * intakes (admin create and preview, external API) and the quick-order build
+ * judge it in their services as their first step, `422 VALIDATION_FAILED` with
  * `details: { code: 'too_many_items', maximum }` — a released contract that
  * their request schemas must not turn into a 400 by adding a `.max()`. The
  * basket's own cap (`CART_MAX_LINES` in `carts`) answers
@@ -69,3 +71,29 @@ export function isLineQuantityExceededIssue(issue: unknown): boolean {
  * `QUICK_ORDER_BUILD_MAX_ITEMS` are this constant under their own names.
  */
 export const REQUEST_LINE_ITEMS_MAX = 200;
+
+/**
+ * Issue #943 — the most lines one quote request may carry: the customer's
+ * create and draft edit, and the operator's create and edit. One line more is
+ * `400 VALIDATION_FAILED`, as for {@link REQUEST_LINE_ITEMS_MAX}. A quick-order
+ * build to a quote request takes as many (`QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS`).
+ * Separate from the shared bound, which the basket and the order intakes keep
+ * at 200.
+ */
+export const QUOTE_REQUEST_LINE_ITEMS_MAX = 1000;
+
+/**
+ * Issue #943 — the most lines one order can hold, and so the bound of every
+ * request that names lines of one platform order: a return or complaint
+ * against it (`lines`, and a photo's `line` index), and a consumer's
+ * withdrawal from part of it. One line more is `400 VALIDATION_FAILED`, as for
+ * {@link REQUEST_LINE_ITEMS_MAX}.
+ *
+ * A basket and the order intakes still stop at 200, but an approved quote
+ * request becomes one order whole, with no cap of its own. **This value must
+ * therefore stay at least {@link QUOTE_REQUEST_LINE_ITEMS_MAX}**: below it, a
+ * customer could not return or withdraw from every line of an order they
+ * were allowed to place. A complaint without a platform order and a guest's
+ * complaint name no order's lines and keep {@link REQUEST_LINE_ITEMS_MAX}.
+ */
+export const ORDER_LINE_ITEMS_MAX = 1000;

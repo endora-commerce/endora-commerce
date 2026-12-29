@@ -139,7 +139,12 @@ export interface CartPlacementApplyPort {
    */
   closeForOrder(
     em: EntityManager,
-    input: { judged: CartWithItems; orderId: string },
+    input: {
+      judged: CartWithItems;
+      orderId: string;
+      /** The approval {@link judgeApproval} found the limit gives; written to the cart's history. */
+      automaticApproval?: CartApprovalJudgement['automatic'];
+    },
   ): Promise<void>;
   /**
    * {@link closeForOrder} without the comparison: it completes the cart with
@@ -197,6 +202,8 @@ export interface CartPlacementApplyPort {
    * Pass `em` — the transaction the basket was read on — so the comparison
    * reads the basket placement holds; without it the basket is read on this
    * module's own `EntityManager`.
+   *
+   * @deprecated since 0.118.0; use {@link CartPlacementApplyPort.judgeApproval} instead.
    */
   awaitsApproval(
     input: {
@@ -212,6 +219,16 @@ export interface CartPlacementApplyPort {
     },
     em?: EntityManager,
   ): Promise<boolean>;
+  /**
+   * {@link awaitsApproval}, and why not: `automatic` is set when the basket's owner
+   * needs approval and only the Organization's approval limit makes it unnecessary
+   * (`specs/225-cart-approval-limit/`). The caller hands it to {@link closeForOrder}.
+   * The basket is judged as it stands on `em`, the transaction it was read on.
+   */
+  judgeApproval(
+    input: Parameters<CartPlacementApplyPort['awaitsApproval']>[0],
+    em: EntityManager,
+  ): Promise<CartApprovalJudgement>;
   /**
    * The basket's coupon when it no longer counts — it expired, its usage limit
    * is used up, its minimum spend is not reached, or the basket's sales channel
@@ -238,4 +255,12 @@ export interface CartPlacementApplyPort {
 export interface CartUnusableCoupon {
   readonly code: string;
   readonly reason: CouponDropReason;
+}
+
+/** {@link CartPlacementApplyPort.judgeApproval}'s answer. */
+export interface CartApprovalJudgement {
+  /** The basket may not be ordered yet. */
+  readonly awaits: boolean;
+  /** The limit and the net value of the goods it covered, two-place decimals of one currency. */
+  readonly automatic: { readonly limit: string; readonly amount: string; readonly currency: string } | null;
 }

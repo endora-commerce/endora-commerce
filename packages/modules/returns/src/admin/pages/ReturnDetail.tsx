@@ -17,6 +17,7 @@ import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard
 import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
 import {
   DeductionKindField,
@@ -572,6 +573,7 @@ export function ReturnDetail(): ReactNode {
         <ReimbursementCard
           caseId={id}
           submittedAt={rc.submittedAt}
+          marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
           canWrite={canWrite}
           onChanged={refresh}
@@ -665,7 +667,7 @@ export function ReturnDetail(): ReactNode {
           <CardTitle>{tr('detail.caseCard')}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[max-content_1fr] text-sm">
             <dt className="text-muted-foreground">{tr('detail.submitted')}</dt>
             <dd>{formatDateTime(rc.submittedAt, language)}</dd>
             <dt className="text-muted-foreground">{tr('detail.authorized')}</dt>
@@ -689,6 +691,9 @@ export function ReturnDetail(): ReactNode {
             )}
             {rc.kind === 'return' && rc.orderId && (
               <DeliveryRefusedField rc={rc} closed={statusIsTerminal} onChanged={deliveryRefusedChanged} onError={setError} />
+            )}
+            {rc.kind === 'return' && rc.orderId && (
+              <ConsumerWithdrawalMark rc={rc} closed={statusIsTerminal} onChanged={refresh} />
             )}
           </dl>
         </CardContent>

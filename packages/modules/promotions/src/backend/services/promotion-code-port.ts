@@ -86,6 +86,7 @@ function toResolvedCode(promotion: Promotion, couponId: string | null): Resolved
     validFrom: promotion.validFrom ?? null,
     validUntil: promotion.validUntil ?? null,
     organizationId: promotion.organizationId ?? null,
+    customerGroupId: promotion.customerGroupId ?? null,
     minCartSubtotal: promotion.minCartSubtotal ?? null,
   };
 }

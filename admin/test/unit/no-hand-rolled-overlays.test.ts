@@ -73,10 +73,6 @@ const LEDGER: Record<string, { shapes: Partial<Record<OverlayShape, number>>; re
     reason: 'renders the brand sample into a shadow root; not an overlay',
   },
   'packages/modules/cms/src/admin/components/PageBuilderEditor.tsx': { shapes: { 'fixed-inset': 1 }, reason: FULLSCREEN },
-  'packages/modules/cms/src/admin/components/PageBuilderActionBar.tsx': {
-    shapes: { 'position-fixed': 1, 'create-portal': 1 },
-    reason: ACTION_BAR,
-  },
   'packages/modules/document_templates/src/admin/pages/DocumentTemplateEditor.tsx': {
     shapes: { 'fixed-inset': 1 },
     reason: `${FULLSCREEN}; in the shared editor shell since CONTENT-12 (#1532), as the e-mail pane's`,
@@ -92,7 +88,7 @@ const LEDGER: Record<string, { shapes: Partial<Record<OverlayShape, number>>; re
     shapes: { 'role-dialog': 2 },
     reason: 'the inspector drawer below desktop, and an alertdialog with its own trap; the latter to ConfirmDialog (follow-up to #1444)',
   },
-  'packages/page-builder-admin/src/email/EmailBuilderActionBar.tsx': {
+  'packages/page-builder-admin/src/chrome/RowLayoutFlyout.tsx': {
     shapes: { 'position-fixed': 1, 'create-portal': 1 },
     reason: ACTION_BAR,
   },

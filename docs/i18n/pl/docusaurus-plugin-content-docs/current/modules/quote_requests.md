@@ -115,8 +115,20 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 | `GET` / `PUT /api/v1/admin/organizations/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie wartości negocjacji cen organizacji. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 | `GET` / `PUT /api/v1/admin/customers/:id/quote-price-negotiation` | administrator | Odczyt i ustawienie nadpisania na koncie klienta, z wynikową obowiązującą wartością. Odczyt wymaga `customers:read`, zapis `customers:manage`. |
 
-Treść żądania utworzenia i edycji szkicu przez klienta przyjmuje najwyżej **200 pozycji**; dłuższa
-lista jest odrzucana z `400 VALIDATION_FAILED`.
+Zapytanie ofertowe zawiera najwyżej **1000 pozycji**. Utworzenie i edycja szkicu przez klienta oraz
+utworzenie i edycja przez opiekuna handlowego odrzucają dłuższą listę z `400 VALIDATION_FAILED`.
+Te cztery zapisy przyjmują treść żądania do **4 MiB** (po stronie klienta) i **8 MiB** (po stronie
+opiekuna); zwykłe zapytanie z 1000 pozycji i uwagami po 200 znaków ma około 0,31 MiB. Większa
+treść jest odrzucana z `413 QUOTE_REQUEST_TOO_LARGE`, którego komunikat prosi o skrócenie uwag albo
+podzielenie oferty na kilka; formularze tworzenia i modyfikacji w panelu administracyjnym pokazują
+go i zachowują to, co wpisał użytkownik. Pozostałe ścieżki zachowują domyślny limit serwera, 1 MiB.
+
+Limit 4 MiB po stronie klienta dotyczy własnych programów sklepu — integracji, które wywołują API
+bezpośrednio. Formularz zapytania w referencyjnym sklepie wysyła szkic do **900 KiB** (około
+0,9 MB): wysyła go przez akcję serwera Next.js, a Next odrzuca treść akcji większą niż 1 MB, zanim
+API zostanie wywołane. Większy szkic nie jest wysyłany; formularz pokazuje to samo zdanie co
+`QUOTE_REQUEST_TOO_LARGE` i zachowuje pozycje oraz uwagi. Zwykły szkic z 1000 pozycji i uwagami
+o długości 2000 znaków ma około 93 KB.
 
 Trzy endpointy przypisujące opiekuna handlowego *do* organizacji — `GET`, `POST` i `DELETE` pod
 `/api/v1/admin/organizations/:id/sales-reps` — należą do modułu **organizations** i są chronione
@@ -1044,7 +1056,7 @@ włączony, a jego reguł nie da się odczytać, obie ścieżki odpowiadają `5x
 bez filtra.
 
 **Liczba pozycji.** `POST` przyjmuje najwyżej 200 pozycji. `GET` odpowiada dla każdej pozycji
-oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 200 — i czyta katalog raz na
+oferty — przez żadną ścieżkę zapisu nie może ich być więcej niż 1000 — i czyta katalog raz na
 żądanie, niezależnie od liczby pozycji.
 
 ## Podpowiedzi akcesoriów {#accessory-suggestions}
@@ -2484,8 +2496,12 @@ Każda pozycja pokazuje nazwę i SKU produktu, edytowalną ilość (liczbę cał
 uzgodnioną cenę jednostkową i akcję usunięcia.
 
 **Uzgodniona cena jednostkowa jest wstępnie wypełniana bieżącą ceną klienta** przez
-`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji, przy
-najwyżej czterech żądaniach naraz. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
+`POST /api/v1/admin/price-books/resolve` dla wybranego klienta i ilości w pozycji. **Ceny pozycji są
+pobierane partiami**: pozycje dodane razem — jednym zatwierdzeniem *Przeglądaj produkty* albo
+wyceniane ponownie po zmianie klienta — trafiają do jednego żądania liczącego do 200 pozycji, przy
+najwyżej dwóch żądaniach naraz, więc 1000 pozycji to około pięciu żądań. Każda odpowiedź jest
+dopasowywana do pozycji po jej kluczu, nigdy po miejscu w odpowiedzi; pozycja, której odpowiedź nie
+obejmuje, nie ma ceny. Cena jest wypełniana dopiero po wybraniu klienta z organizacją —
 pozycje dodane wcześniej są wtedy uzupełniane — a odpowiedź jest stosowana tylko wtedy, gdy nadal
 pasuje do produktu, ilości i klienta pozycji. Gdy żadna cena nie zostanie wyznaczona, pole zostaje
 puste. **Cena wpisana ręcznie nigdy nie jest nadpisywana**: zmiana ilości jej nie zmienia. Cena
@@ -2494,6 +2510,18 @@ ilości i czyszczona, gdy tylko ilość przestaje być liczbą całkowitą równ
 odpowiada już wtedy żadnej ilości — a po poprawieniu ilości jest wyznaczana ponownie. Zmiana
 klienta czyści każdą cenę, która nie została wpisana ręcznie, i wyznacza ją ponownie dla nowego
 klienta, więc taka cena może stać się pusta.
+
+**Cena, której nie udało się pobrać, to nie „brak ceny”.** Gdy serwer odrzuca żądanie ceny, bo
+wysłano zbyt wiele żądań (`429`), ekran czeka tak długo, jak każe nagłówek `Retry-After`
+odpowiedzi — w tym czasie nie wysyła żadnego innego żądania ceny, bo wszystkie dzielą jeden limit —
+i pyta ponownie. Błąd serwera lub utracone połączenie są ponawiane po 1, 2, 4 i 8 sekundach. Partia,
+której żądanie się nie powiodło, jest ponawiana jako partia — tylko z tymi pozycjami, które nadal
+zadają to samo pytanie (pozycja usunięta, wyceniona ręcznie lub ze zmienioną w międzyczasie ilością
+zostaje pominięta) — najwyżej cztery razy; potem każda jej pozycja mówi *Nie udało się wczytać ceny.*
+i oferuje **Spróbuj ponownie** dla tej pozycji. Pozycji z innych partii to nie dotyczy. Każda inna
+odmowa od razu prowadzi do tego stanu.
+Dopóki pozycja nie ma ceny, **Utwórz i udostępnij** pozostaje wyłączone i mówi, że części cen nie
+udało się wczytać.
 
 **Ofertę tworzą dwa przyciski**: **Zapisz bez udostępniania** tworzy ją jako nieudostępnioną, a **Utwórz
 i udostępnij** tworzy ją i udostępnia klientowi — zob. *Oferty nieudostępnione i udostępnianie*.

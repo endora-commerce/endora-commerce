@@ -25,11 +25,14 @@
  */
 export {
   EmailEditorPane,
+  emailEmbedsIn,
   previewNode,
   type EmailEditorPaneProps,
   type EmailEmbedCodeOption,
   type EmailPreviewWidth,
+  type StoredEmailEmbeds,
 } from './EmailEditorPane.js';
+export { emailFieldLabelKeys } from './email-field-labels.js';
 export {
   composeEmailBlocks,
   emailBlockEditorConfig,

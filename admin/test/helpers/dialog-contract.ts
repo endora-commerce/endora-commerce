@@ -33,8 +33,9 @@ export async function expectBuilderDialogContract(
   const dialog = await screen.findByRole('dialog', { name: options.name });
   expect(dialog).toHaveAttribute('aria-modal', 'true');
   expect(dialog.closest('[data-layer]')).toHaveAttribute('data-layer', 'overlay');
+  // The dialog moves the focus in an effect, which may run after the dialog is in the document.
+  await waitFor(() => expect(dialog.contains(document.activeElement), 'focus moved into the dialog').toBe(true));
   await options.whenOpen?.(dialog);
-  expect(dialog.contains(document.activeElement), 'focus moved into the dialog').toBe(true);
 
   for (let i = 0; i < 12; i += 1) {
     await user.tab();
@@ -49,5 +50,5 @@ export async function expectBuilderDialogContract(
 
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog', { name: options.name })).toBeNull());
-  expect(options.returnTo()).toHaveFocus();
+  await waitFor(() => expect(options.returnTo()).toHaveFocus());
 }

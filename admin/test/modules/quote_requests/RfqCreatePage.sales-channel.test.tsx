@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { branchSearchAnswer, partyCandidatesAnswer, waitForContact } from '../../helpers/party-candidates';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { answerEveryLine, type ResolveBody } from './price-resolve-answer';
 
 /**
  * Feature 163 (FR-018, T155 finding §1.5c) — the operator names the sales
@@ -119,10 +120,10 @@ beforeEach(() => {
     }
     return Promise.resolve({ data: [] });
   });
-  postSpy.mockImplementation((path: string) =>
+  postSpy.mockImplementation((path: string, body?: unknown) =>
     Promise.resolve(
       path === '/api/v1/admin/price-books/resolve'
-        ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+        ? answerEveryLine(body as ResolveBody, () => '10.00')
         : { data: { id: 'new-rfq-1' } },
     ),
   );
@@ -244,10 +245,10 @@ describe('RfqCreatePage — the sales channel', () => {
   });
 
   it('names the lines unavailable on the channel before leaving the screen', async () => {
-    postSpy.mockImplementation((path: string) =>
+    postSpy.mockImplementation((path: string, body?: unknown) =>
       Promise.resolve(
         path === '/api/v1/admin/price-books/resolve'
-          ? { data: [{ key: 'line', price: { amount: '10.00', currency: 'PLN', source: 'base' } }] }
+          ? answerEveryLine(body as ResolveBody, () => '10.00')
           : { data: { id: 'new-rfq-1' }, warnings: [{ productId: 'prod-1', code: 'PRODUCT_UNAVAILABLE_IN_SCOPE' }] },
       ),
     );
