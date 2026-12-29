@@ -20,6 +20,7 @@ import {
 } from './services/order-service.js';
 import { OrderStatusGraphService } from './services/order-status-graph-service.js';
 import { OrderTransitionService } from './services/order-transition-service.js';
+import type { OrderStockSettings } from './services/order-stock-settings.js';
 import { applyStatusAsOutcome } from './services/order-status-outcome.js';
 import type { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderListService } from './services/order-list-service.js';
@@ -388,6 +389,11 @@ export interface OrdersModuleOptions {
    * instance.
    */
   transitionEffects: OrderTransitionEffectService;
+  /**
+   * Issue #3841 — which statuses count as sent and whether sent pieces leave the stock. The
+   * manifest defaults when absent.
+   */
+  stockSettings?: OrderStockSettings;
   /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
   refundMarkFacts: OrderRefundMarkFacts;
   /** The module's logger; the transition engine warns through it. */
@@ -612,6 +618,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       options.commandBus,
       options.transitionEffects,
       options.log,
+      options.stockSettings,
     );
     // Feature 043 — hand the configured transition engine to composition so the
     // orders prompt-action tools reuse it (guards + cancel side-effects).
@@ -711,8 +718,10 @@ export function commerceModule(options: OrdersModuleOptions) {
         commandBus: options.commandBus,
         events: options.eventBus as OrderEventBus,
         facts: options.refundMarkFacts,
+        ...(options.stockSettings ? { sentStatuses: () => options.stockSettings!.sentStatusCodes() } : {}),
       }),
       orderAmountDue: new OrderAmountDueService({ emFactory: options.emFactory, facts: options.refundMarkFacts }),
+      ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
       orderService,
       orderStatusGraphService,
       orderTransitionService,

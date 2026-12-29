@@ -3,7 +3,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
-import { effectsOwedByStatusTransition } from '../domain/transition-effects.js';
+import { effectsOwedByStatusTransition, isFirstSeenSent } from '../domain/transition-effects.js';
 import { Order } from '../entities/order.entity.js';
 import type { OrderTransitionEffectService } from '../services/order-transition-effect-service.js';
 
@@ -49,6 +49,12 @@ export interface OrderStatusTransitionCommandInput {
   /** The status the caller's unlocked read saw, and validated the edge from. */
   readonly from: string;
   readonly to: string;
+  /**
+   * Issue #3841 — the statuses in which the goods have left the warehouse
+   * (`orders.stock.sent_status` and `completed`), read from the setting before the Command. The
+   * seeded pair when absent.
+   */
+  readonly sentStatusCodes?: ReadonlySet<string>;
 }
 
 /**
@@ -63,7 +69,8 @@ export interface OrderStatusTransitionCommandInput {
  * locked `for update` (`refresh`, so the identity map's stale status is not
  * kept), and if it has moved on since the service read it the Command throws
  * {@link OrderStatusMovedError} and the bus rolls back. Otherwise the status,
- * the `completedAt` anchor of the first `completed` (issue #905), the audit
+ * the `completedAt` anchor of the first `completed` (issue #905), the `sentAt` of the first
+ * time the order is seen sent (issue #3841), the audit
  * entry and one row per follow-up the transition owes commit together.
  *
  * The entry is `{ status }` before and after — a code (audit-state.md list 1);
@@ -73,7 +80,7 @@ export function makeOrderStatusTransitionCommand(
   deps: OrderStatusTransitionCommandDeps,
   input: OrderStatusTransitionCommandInput,
 ): Command<Order> {
-  const { orderId, from, to } = input;
+  const { orderId, from, to, sentStatusCodes } = input;
   return {
     action: ORDER_STATUS_TRANSITION_ACTION,
     objectType: 'order',
@@ -87,7 +94,9 @@ export function makeOrderStatusTransitionCommand(
       if (!locked) throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
       if (locked.status !== from) throw new OrderStatusMovedError(orderId, from);
 
-      const owed = effectsOwedByStatusTransition(locked, to);
+      const context = { from, ...(sentStatusCodes ? { sentStatusCodes } : {}) };
+      const firstSeenSent = isFirstSeenSent(locked, to, context);
+      const owed = effectsOwedByStatusTransition(locked, to, context);
       if (owed.length > 0 && !deps.effects) {
         throw new Error(
           `OrderTransitionService: the transition to "${to}" owes ${owed
@@ -104,6 +113,9 @@ export function makeOrderStatusTransitionCommand(
       if (to === ORDER_STATUS_COMPLETED && locked.completedAt == null) {
         locked.completedAt = new Date();
       }
+      // Issue #3841 — the first time the order is seen sent, stamped once and never rewritten, in
+      // the transaction that records the `stock.consume` it owes. Going back from sent leaves it.
+      if (firstSeenSent) locked.sentAt = new Date();
       if (deps.effects && owed.length > 0) {
         await deps.effects.record(em, locked, owed, 'transition');
       }

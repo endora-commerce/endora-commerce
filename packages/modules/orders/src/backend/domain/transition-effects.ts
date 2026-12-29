@@ -1,6 +1,7 @@
 import type { OrderTransitionEffectKind } from '@endora-commerce/contracts';
 import type { OrderTransitionEffectReason } from '../entities/order-transition-effect.entity.js';
 import { mayHoldCreditLimitReservation } from './credit-limit-reservation.js';
+import { sentStatusCodes } from './sent-statuses.js';
 
 /**
  * Which follow-ups a transition owes — decided from state `orders` owns, and
@@ -25,6 +26,8 @@ export interface OwedEffect {
 /** The order facts the rule reads. An `Order` entity satisfies it. */
 export interface EffectSubject {
   paymentMethodSnapshot?: { kind?: string } | null;
+  /** When the order was first seen sent (issue #3841); `null` or absent = not yet. */
+  sentAt?: Date | null;
 }
 
 /**
@@ -34,10 +37,31 @@ export interface EffectSubject {
 const EFFECT_OWNERS: Readonly<Record<OrderTransitionEffectKind, string>> = {
   'stock.release': 'inventory',
   'credit.release': 'credit_limits',
+  'stock.consume': 'inventory',
 };
 
 export function ownerOfEffect(effect: OrderTransitionEffectKind): string {
   return EFFECT_OWNERS[effect];
+}
+
+/** Where a lifecycle transition starts and ends, and which statuses count as sent. */
+export interface StatusTransitionContext {
+  /** The status the order leaves. */
+  readonly from?: string;
+  /** `orders.stock.sent_status` and `completed`; the seeded pair when absent. */
+  readonly sentStatusCodes?: ReadonlySet<string>;
+}
+
+/**
+ * Issue #3841 — whether this transition is the first time the platform sees the order sent: it
+ * enters a sent status, or it leaves one while `sentAt` is still unstamped — an order sent before
+ * the column existed. An order already stamped is never seen sent again, so going back from sent
+ * and entering it again takes nothing a second time.
+ */
+export function isFirstSeenSent(order: EffectSubject, to: string, context: StatusTransitionContext = {}): boolean {
+  if (order.sentAt != null) return false;
+  const sent = context.sentStatusCodes ?? sentStatusCodes();
+  return sent.has(to) || (context.from !== undefined && sent.has(context.from));
 }
 
 /**
@@ -50,12 +74,23 @@ export function ownerOfEffect(effect: OrderTransitionEffectKind): string {
  * nothing — because `orders` cannot know what `inventory` holds without asking
  * it. The credit release is owed only by an order that can hold a reservation.
  *
+ * The first time an order is seen sent ({@link isFirstSeenSent}) owes taking its sold pieces off
+ * the stock (`stock.consume`, issue #3841) — whether or not the operator's switch is on, which the
+ * follow-up reads when it runs. A cancellation from a sent status owes it beside the release, and
+ * the one stock handler consumes before it releases.
+ *
  * The lifecycle status `paid` owes nothing: only the *payment* status releases
  * credit, and this feature keeps that asymmetry rather than widening it.
  */
-export function effectsOwedByStatusTransition(order: EffectSubject, to: string): OwedEffect[] {
-  if (to !== 'cancelled') return [];
-  const owed: OwedEffect[] = [{ effect: 'stock.release', reason: 'order_cancelled' }];
+export function effectsOwedByStatusTransition(
+  order: EffectSubject,
+  to: string,
+  context: StatusTransitionContext = {},
+): OwedEffect[] {
+  const owed: OwedEffect[] = [];
+  if (isFirstSeenSent(order, to, context)) owed.push({ effect: 'stock.consume', reason: 'order_sent' });
+  if (to !== 'cancelled') return owed;
+  owed.push({ effect: 'stock.release', reason: 'order_cancelled' });
   if (mayHoldCreditLimitReservation(order)) {
     owed.push({ effect: 'credit.release', reason: 'order_cancelled' });
   }

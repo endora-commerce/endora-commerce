@@ -29,25 +29,30 @@ export class OrderRefundMarkService {
       readonly commandBus: Pick<CommandBus, 'run'>;
       readonly events: OrderEventBus;
       readonly facts: OrderRefundMarkFacts;
+      /** Issue #3841 — the statuses that count as sent. The seeded pair when absent. */
+      readonly sentStatuses?: () => Promise<ReadonlySet<string>>;
     },
   ) {}
 
   async figures(orderId: string): Promise<OrderRefundMark> {
     const order = await this.#load(orderId);
     const returns = this.deps.facts.returns();
-    const [payments, refunds, returned, { lines }] = await Promise.all([
+    const [payments, refunds, returned, { lines }, sentStatuses] = await Promise.all([
       this.deps.facts.payments()?.listByOrderId(order.id) ?? [],
       returns?.listForOrder(order.id) ?? [],
       returns?.listReturnedQuantities(order.id) ?? [],
       loadArrangedOrderLines(this.deps.emFactory(), order.id),
+      this.deps.sentStatuses?.(),
     ]);
     return refundMarkOf({
+      ...(sentStatuses ? { sentStatuses } : {}),
       order: {
         currency: order.currency,
         total: order.total,
         status: order.status,
         paymentStatus: order.paymentStatus,
         paymentKind: order.paymentMethodSnapshot?.kind ?? null,
+        sentAt: order.sentAt ?? null,
       },
       lines,
       payments,

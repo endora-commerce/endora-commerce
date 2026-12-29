@@ -126,7 +126,8 @@ import type { OrderTransitionService } from './services/order-transition-service
 import type { OrderStatusGraphService } from './services/order-status-graph-service.js';
 import { OrderCommandService } from './services/order-command-port.js';
 import type { OrderCommentService } from './services/order-comment-service.js';
-import { releaseOrderAllocations } from './services/order-allocation-release.js';
+import { settleOrderStock } from './services/order-stock-settlement.js';
+import { createOrderStockSettings, type OrderStockSettings } from './services/order-stock-settings.js';
 import { createOrderTransitionEffectHandlers } from './services/order-transition-effect-handlers.js';
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
@@ -295,6 +296,8 @@ export interface OrdersCradle {
    * (`specs/142-order-transition-atomicity/`).
    */
   readonly orderTransitionEffectService: OrderTransitionEffectService;
+  /** Issue #3841 — `orders.stock.sent_status` and `orders.stock.consume_on_sent`. */
+  readonly orderStockSettings: OrderStockSettings;
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
@@ -510,9 +513,24 @@ export function registerModule(ctx: ModuleContext): void {
    * every other one — this registration is a singleton and a gate may not be
    * frozen inside one.
    */
+  /**
+   * Issue #3841 — the two settings that decide when a sent order's pieces leave the stock, read
+   * platform-wide per use and degrading to the manifest defaults, as every other read of this
+   * module's settings does.
+   */
+  ctx.di.register({
+    orderStockSettings: ctx
+      .asFunction(() =>
+        createOrderStockSettings((code, kind) =>
+          readSetting(code, null, kind === 'boolean' ? z.boolean() : z.string(), undefined),
+        ),
+      )
+      .singleton(),
+  });
+
   ctx.di.register({
     orderTransitionEffectService: ctx
-      .asFunction(({ emFactory }: OrdersCradle) => {
+      .asFunction(({ emFactory, orderStockSettings }: OrdersCradle) => {
         const isPresent = (moduleId: string): boolean => effectiveState.isPresent(moduleId);
         const creditLimit = lazyPort<CreditLimitPort>(ctx, 'creditLimitService');
         const reservationApply = lazyPort<InventoryReservationApplyPort>(
@@ -526,7 +544,12 @@ export function registerModule(ctx: ModuleContext): void {
           handlers: createOrderTransitionEffectHandlers({
             isPresent,
             creditLimit: () => creditLimit,
-            releaseStock: (orderId) => releaseOrderAllocations(emFactory, reservationApply, orderId),
+            settleStock: (orderId, kind) =>
+              settleOrderStock(
+                { emFactory, reservationApply, consumeOnSent: () => orderStockSettings.consumeOnSent() },
+                orderId,
+                kind,
+              ),
           }),
         });
       })
@@ -636,6 +659,7 @@ export function registerModule(ctx: ModuleContext): void {
           redis,
           orderPurchaseConversion,
           orderTransitionEffectService,
+          orderStockSettings,
         }: OrdersCradle) =>
           commerceModule({
             emFactory,
@@ -645,6 +669,7 @@ export function registerModule(ctx: ModuleContext): void {
             redis,
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
+            stockSettings: orderStockSettings,
             refundMarkFacts,
             log: ctx.log,
             translate: (key, language, params, options) =>
@@ -1041,7 +1066,7 @@ export function registerModule(ctx: ModuleContext): void {
     'orderReadPort',
     ctx
       .asFunction(
-        ({ emFactory }: OrdersCradle) =>
+        ({ emFactory, orderStockSettings }: OrdersCradle) =>
           new OrderReadService(
             emFactory,
             lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort'),
@@ -1050,6 +1075,8 @@ export function registerModule(ctx: ModuleContext): void {
             // `specs/187-side-table-extensions/` FR-058 — `include` on the
             // record reads; resolved only for a read that names one.
             lazyEntityExtensionReads(() => ctx.cradle<{ entityExtensionReads: EntityExtensionReads }>().entityExtensionReads),
+            // Issue #3841 — the sent lines follow `orders.stock.sent_status`.
+            () => orderStockSettings.sentStatusCodes(),
           ),
       )
       .singleton(),

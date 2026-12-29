@@ -79,6 +79,8 @@ export class OrderReadService implements OrderReadPort {
     private readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
+    /** Issue #3841 — `orders.stock.sent_status` and `completed`, read per call. The seeded pair when absent. */
+    private readonly sentStatuses: () => Promise<ReadonlySet<string>> = async () => sentStatusCodes(),
   ) {
     this.#access = new OrderAccessService(organizationPermissions);
   }
@@ -197,6 +199,9 @@ export class OrderReadService implements OrderReadPort {
    * on the order (`orgScopeSql`) rather than left to the filters; `OrderItem` is scoped through its
    * order, so that is the line's scope too. No buyer read asks it, so a customer's context reaches
    * no line rather than the own-orders rule being restated here.
+   *
+   * An order is sent when it was seen sent (`sent_at`, issue #3841) — also after it went back —
+   * or holds a sent status, which an order sent before `sent_at` existed does.
    */
   async listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]> {
     const ids = [...new Set(productIds.filter((id) => isUuidShape(id)).map((id) => id.toLowerCase()))];
@@ -207,9 +212,9 @@ export class OrderReadService implements OrderReadPort {
          from "order_items" as "oi"
          join "orders" as "o" on "o"."id" = "oi"."order_id"
         where "oi"."product_id" = any(?::uuid[])
-          and "o"."status" = any(?::text[])
+          and ("o"."sent_at" is not null or "o"."status" = any(?::text[]))
           and ${scope.sql}`,
-      [`{${ids.join(',')}}`, `{${[...sentStatusCodes()].join(',')}}`, ...scope.params],
+      [`{${ids.join(',')}}`, `{${[...(await this.sentStatuses())].join(',')}}`, ...scope.params],
     )) as Array<{ id: string; product_id: string; variant_id: string | null }>;
     return rows.map((row) => ({ orderItemId: row.id, productId: row.product_id, variantId: row.variant_id ?? null }));
   }

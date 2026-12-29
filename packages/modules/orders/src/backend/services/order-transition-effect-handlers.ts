@@ -2,9 +2,10 @@ import type { OrderTransitionEffectKind } from '@endora-commerce/contracts';
 import type { CreditLimitPort } from '@endora-commerce/mod-credit-limits/ports';
 import { ownerOfEffect } from '../domain/transition-effects.js';
 import type { OrderTransitionEffectReason } from '../entities/order-transition-effect.entity.js';
+import type { StockSettlementKind, StockSettlementResult } from './order-stock-settlement.js';
 
 /**
- * The two follow-ups an order transition can owe, as functions
+ * The follow-ups an order transition can owe, as functions
  * (`specs/142-order-transition-atomicity/`, D2, D3).
  *
  * Each one answers a **value**: `done`, with what the owner said, or `blocked`,
@@ -51,11 +52,13 @@ export interface OrderTransitionEffectHandlerDeps {
    */
   readonly creditLimit: () => Pick<CreditLimitPort, 'releaseByOrder'>;
   /**
-   * Releases every allocation the order still holds, through `inventory`'s
-   * port, and answers how many it released. Called only when `inventory` is
-   * present.
+   * Settles the order's stock through `inventory`'s port — takes the pieces of a sent order off
+   * the stock, releases what a cancellation gives back, or both, in that order
+   * (`order-stock-settlement.ts`, issue #3841) — and answers what it did. One function for both
+   * follow-ups, so that a release can never run ahead of the consume of the same order. Called
+   * only when `inventory` is present.
    */
-  readonly releaseStock: (orderId: string) => Promise<{ released: number }>;
+  readonly settleStock: (orderId: string, kind: StockSettlementKind) => Promise<StockSettlementResult>;
 }
 
 /**
@@ -81,12 +84,18 @@ export function createOrderTransitionEffectHandlers(
     'stock.release': async ({ orderId }) => {
       const owner = ownerOfEffect('stock.release');
       if (!deps.isPresent(owner)) return { outcome: 'blocked', moduleId: owner };
-      const { released } = await deps.releaseStock(orderId);
-      return { outcome: 'done', result: { released } };
+      return { outcome: 'done', result: { ...(await deps.settleStock(orderId, 'release')) } };
+    },
+    'stock.consume': async ({ orderId }) => {
+      const owner = ownerOfEffect('stock.consume');
+      if (!deps.isPresent(owner)) return { outcome: 'blocked', moduleId: owner };
+      return { outcome: 'done', result: { ...(await deps.settleStock(orderId, 'consume')) } };
     },
     'credit.release': async ({ orderId, reason }) => {
       const owner = ownerOfEffect('credit.release');
       if (!deps.isPresent(owner)) return { outcome: 'blocked', moduleId: owner };
+      // Only a cancellation and a payment owe a credit release; `order_sent` owes the stock alone.
+      if (reason === 'order_sent') throw new Error('credit.release is never owed by an order being sent.');
       const answer = await deps.creditLimit().releaseByOrder({ orderId, reason });
       return { outcome: 'done', result: creditResult(answer) };
     },

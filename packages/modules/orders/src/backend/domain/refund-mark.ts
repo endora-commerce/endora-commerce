@@ -32,6 +32,8 @@ export interface RefundMarkInput {
     readonly status: string;
     readonly paymentStatus: string;
     readonly paymentKind: string | null;
+    /** When the order was first seen sent (issue #3841); absent or `null` = not seen sent. */
+    readonly sentAt?: Date | null;
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];
   /** The order's payment attempts; empty with `payments` off. */
@@ -39,6 +41,8 @@ export interface RefundMarkInput {
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];
+  /** Issue #3841 — `orders.stock.sent_status` and `completed`; the seeded pair when absent. */
+  readonly sentStatuses?: ReadonlySet<string>;
 }
 
 /**
@@ -64,7 +68,8 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
 
   const back = new Map<string, number>();
   for (const row of input.returned) back.set(row.orderItemId, (back.get(row.orderItemId) ?? 0) + row.quantity);
-  const sent = SENT.has(input.order.status) || input.returned.length > 0;
+  const sent =
+    (input.sentStatuses ?? SENT).has(input.order.status) || input.order.sentAt != null || input.returned.length > 0;
 
   return {
     currency: input.order.currency,
