@@ -266,13 +266,14 @@ to give each its own stock, or the SKU of the product for stock they share.
   to their variants. This happens only when no other warehouse has stock of the
   product, because that quantity would count nowhere from then on.
 - **The stock is shared, and a variant is missing from the run or another
-  warehouse has stock of the product**: nothing is switched and the quantities of
-  the variants are not used. The product keeps its stock, or takes the quantity
-  sent under its own SKU. For a product with stock in several warehouses, give
-  each variant its own stock in the product editor first.
+  warehouse has stock of the product**: nothing is switched. The product's stock in
+  this warehouse becomes the **sum of the variants named**, or the quantity sent
+  under its own SKU when the run has that too. Any variant can then be sold from
+  it. For a product with stock in several warehouses, give each variant its own
+  stock in the product editor first.
 - **The product counts per variant already**: the variants named get their
-  quantity. When the run names some variants and not others, the others **keep
-  theirs**, so send a variant that is sold out with the quantity 0.
+  quantity, and a variant that is **left out is set to 0** in this warehouse, as a
+  product is.
 - **The product counts per variant and the run names none of its variants**: when
   the run leaves the product out, or sends its own SKU with the quantity 0, every
   variant gets 0 in this warehouse. A quantity above 0 is not used, because
@@ -282,8 +283,9 @@ The summary names these products and variants in `variantStock`, and the
 Inventory screen shows them with the last synchronisation. The operator also gets
 the **Stock of variants after a stock synchronisation** transactional e-mail
 (`stock_sync_variants`), sent to the recipient of the low-stock alerts, when the
-run switched a product or left something unused. A run that reports only what the
-warehouse's run before reported sends nothing.
+run switched a product, set a variant it left out to 0 or could not use what it
+was sent. A run that reports exactly the SKUs the warehouse's run before reported
+sends nothing.
 
 **Orders.** The synchronisation writes `on_hand` only; `reserved` goes on
 deducting orders placed on the platform, so an order awaiting payment stays
@@ -299,8 +301,9 @@ integration handing orders to the ERP records through
 `orderCommandPort.setExternalReference`; until one does, allocations stay until
 cancellation.
 
-A reservation is released only where the run set the quantity: one of a variant
-that was left out goes on counting.
+A reservation is released only where the run set the quantity, 0 for what it left
+out included. The reservations of a product that counts per variant and was sent
+only under its own SKU, with a quantity above 0, go on counting.
 
 **Out of scope.** A partial (delta) synchronisation does not exist: every run is
 the whole stock.

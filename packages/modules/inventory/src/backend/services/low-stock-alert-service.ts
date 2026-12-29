@@ -41,9 +41,9 @@ const LOW_STOCK_PROSE_EN = {
   'stockSyncVariants.email.subject': 'Stock of variants after a synchronisation: {warehouse}',
   'stockSyncVariants.email.text': 'A stock synchronisation of the warehouse {warehouse} named products with variants that need your attention:\n\n{list}\n\nThe Inventory screen in the admin panel shows the last synchronisation.\n',
   'stockSyncVariants.email.switchedToPerVariant': 'Each variant has its own stock from now on, in every warehouse: {skus}',
-  'stockSyncVariants.email.stockLeftElsewhere': 'Not changed, because another warehouse has stock of the product: {skus}',
-  'stockSyncVariants.email.partialProducts': 'Not changed, because a variant of the product was missing: {skus}',
-  'stockSyncVariants.email.variantsNotInRun': 'Variants that were missing and kept their quantity: {skus}',
+  'stockSyncVariants.email.stockLeftElsewhere': 'Stock still shared, because another warehouse has stock of the product. Set to the quantity sent for the product, or else to the sum of its variants: {skus}',
+  'stockSyncVariants.email.partialProducts': 'Stock still shared, because a variant of the product was missing. Set to the quantity sent for the product, or else to the sum of its variants: {skus}',
+  'stockSyncVariants.email.variantsNotInRun': 'Variants that were missing and were set to 0: {skus}',
   'stockSyncVariants.email.ignoredProductQuantities': 'Quantity not used, because it was sent for the product and each of its variants has its own stock: {skus}',
 } as const;
 
@@ -317,8 +317,8 @@ export class LowStockAlertService {
   /**
    * Issue #3558 — one e-mail that says what a stock synchronisation did with the stock of variants,
    * when it changed how a product counts, or could not use what it was sent. An ERP sends the same
-   * mistake with every run, so what the warehouse's run before reported already (`previous`) is no
-   * reason to write again.
+   * mistake with every run, so what the warehouse's run before reported in the same words
+   * (`previous`) is no reason to write again. Other SKUs are, also when there are fewer of them.
    */
   async sendVariantStockReport(
     syncId: string,
@@ -327,8 +327,9 @@ export class LowStockAlertService {
     previous: StockSyncVariantStock | null,
   ): Promise<void> {
     const isNew = VARIANT_REPORT_LINES.some((key) => {
+      const { count, skus } = stock[key];
       const known = key === 'switchedToPerVariant' ? undefined : previous?.[key];
-      return stock[key].count > (known?.count ?? 0) || stock[key].skus.some((sku) => !known?.skus.includes(sku));
+      return count > 0 && (count !== known?.count || skus.some((sku) => !known.skus.includes(sku)));
     });
     if (!isNew) return;
     const lines = VARIANT_REPORT_LINES.flatMap((key) => {

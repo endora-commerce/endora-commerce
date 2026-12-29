@@ -382,10 +382,10 @@ export const manifest = defineModuleManifest({
       group: 'inventory',
       variables: [
         { key: 'sync.warehouse', label: 'Warehouse code', sampleValue: 'MAIN' },
-        { key: 'sync.stockLeftElsewhere', label: 'Products not changed because another warehouse has stock of them (empty when none)', sampleValue: 'TEE-001' },
-        { key: 'sync.partialProducts', label: 'Products not changed because a variant was missing (empty when none)', sampleValue: 'TEE-002, TEE-003' },
+        { key: 'sync.stockLeftElsewhere', label: 'Products that still share their stock because another warehouse has stock of them (empty when none)', sampleValue: 'TEE-001' },
+        { key: 'sync.partialProducts', label: 'Products that still share their stock because a variant was missing (empty when none)', sampleValue: 'TEE-002, TEE-003' },
         { key: 'sync.ignoredProductQuantities', label: 'Products whose own quantity was not used (empty when none)', sampleValue: 'TEE-004' },
-        { key: 'sync.variantsNotInRun', label: 'Variants that were missing and kept their quantity (empty when none)', sampleValue: 'TEE-005-RED' },
+        { key: 'sync.variantsNotInRun', label: 'Variants that were missing and were set to 0 (empty when none)', sampleValue: 'TEE-005-RED' },
         { key: 'sync.switchedToPerVariant', label: 'Products whose variants have their own stock from now on (empty when none)', sampleValue: 'TEE-006' },
       ],
     },

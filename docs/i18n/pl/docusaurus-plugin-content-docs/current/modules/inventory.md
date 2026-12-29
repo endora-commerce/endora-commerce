@@ -289,22 +289,23 @@ albo SKU produktu, gdy warianty mają wspólny stan.
   Dzieje się tak tylko wtedy, gdy produkt nie ma stanu w innym magazynie, bo tamta ilość przestałaby
   się liczyć.
 - **Stan jest wspólny, a w synchronizacji brakuje wariantu albo produkt ma stan w innym magazynie**:
-  nic się nie przełącza, a ilości wariantów nie są używane. Produkt zachowuje swój stan albo dostaje
-  ilość wysłaną pod jego własnym SKU. Produktowi ze stanem w kilku magazynach najpierw nadaj własne
-  stany wariantów w edytorze produktu.
-- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość.
-  Gdy synchronizacja wymienia tylko część wariantów, pozostałe **zachowują dotychczasową**, więc
-  wariant, który się wyprzedał, wyślij z ilością 0.
+  nic się nie przełącza. Stan produktu w tym magazynie to odtąd **suma wymienionych wariantów** albo
+  ilość wysłana pod jego własnym SKU, jeśli synchronizacja ją zawiera. Można z niego sprzedać każdy
+  wariant. Produktowi ze stanem w kilku magazynach najpierw nadaj własne stany wariantów w edytorze
+  produktu.
+- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość,
+  a wariant **pominięty dostaje 0** w tym magazynie, tak jak pominięty produkt.
 - **Produkt liczy stan osobno dla każdego wariantu, a synchronizacja nie wymienia żadnego z nich**:
   gdy pomija cały produkt albo wysyła jego SKU z ilością 0, wszystkie warianty dostają 0 w tym
   magazynie. Ilość większa od 0 nie jest używana, bo nie wiadomo, których wariantów dotyczy;
   warianty zachowują swoje ilości.
 
 Podsumowanie wymienia te produkty i warianty w `variantStock`, a ekran magazynu pokazuje je przy
-ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt albo czegoś nie użyła, operator
-dostaje też e-mail transakcyjny **Stany wariantów po synchronizacji stanów** (`stock_sync_variants`),
-wysyłany do odbiorcy alertów o niskim stanie. Synchronizacja, która zgłasza tylko to, co zgłosiła
-poprzednia synchronizacja tego magazynu, nie wysyła nic.
+ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt, ustawiła pominiętemu wariantowi 0
+albo nie mogła użyć tego, co dostała, operator dostaje też e-mail transakcyjny **Stany wariantów po
+synchronizacji stanów** (`stock_sync_variants`), wysyłany do odbiorcy alertów o niskim stanie.
+Synchronizacja, która zgłasza dokładnie te same SKU co poprzednia synchronizacja tego magazynu, nie
+wysyła nic.
 
 **Zamówienia.** Synchronizacja zapisuje tylko `on_hand`; `reserved` nadal odejmuje zamówienia złożone
 na platformie, więc zamówienie czekające na płatność pozostaje odjęte. Zamówienie, które ERP już ma,
@@ -317,8 +318,9 @@ platformie; ERP przywróci tę ilość w kolejnych stanach. Bez `sourceSystem` n
 Referencje zapisuje integracja przekazująca zamówienia do ERP przez
 `orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania.
 
-Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość: rezerwacja pominiętego
-wariantu nadal się liczy.
+Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość, także 0 dla tego, co
+pominęła. Rezerwacje produktu, który liczy stan osobno dla każdego wariantu, a został wysłany tylko
+pod własnym SKU z ilością większą od 0, liczą się dalej.
 
 **Poza zakresem.** Synchronizacja częściowa (różnicowa) nie istnieje: każda synchronizacja to pełne
 stany.

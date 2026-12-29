@@ -573,11 +573,12 @@ export type StockSyncSkuList = z.infer<typeof stockSyncSkuListSchema>;
  *   stock from now on, in every warehouse.
  * - `stockLeftElsewhere` — products with shared stock of which the run named every variant, and that
  *   have a quantity in another warehouse. It would count nowhere once the variants had their own
- *   stock, so nothing was switched: the variants' quantities were not used.
- * - `partialProducts` — products with shared stock of which the run named some variants only. The
- *   variants' quantities were not used, and the product kept its stock.
+ *   stock, so nothing was switched.
+ * - `partialProducts` — products with shared stock of which the run named some variants only.
+ *   Nothing was switched. Like the products above, they go on sharing their stock in every
+ *   warehouse and have the sum of the variants named, or the quantity sent under their own SKU.
  * - `variantsNotInRun` — variants the run left out, of products that count stock per variant and
- *   that it did name. They kept their quantity.
+ *   that it did name. They have 0 now.
  * - `ignoredProductQuantities` — products that count stock per variant and that the run named only
  *   by their own SKU, with a quantity above 0. Nothing says which variants have it, so it was not
  *   used and the variants kept theirs.

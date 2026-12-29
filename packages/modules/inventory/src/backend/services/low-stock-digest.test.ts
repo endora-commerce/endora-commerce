@@ -257,7 +257,7 @@ describe('the message about the stock of variants (issue #3558)', () => {
       subject: 'Stock of variants after a synchronisation: MAIN',
     });
     expect(h.mails[0]!.text).toContain(
-      'Not changed, because a variant of the product was missing: CAP, HAT\n' +
+      'Stock still shared, because a variant of the product was missing. Set to the quantity sent for the product, or else to the sum of its variants: CAP, HAT\n' +
         'Each variant has its own stock from now on, in every warehouse: TEE\n',
     );
   });
@@ -271,20 +271,22 @@ describe('the message about the stock of variants (issue #3558)', () => {
     expect(h.mails).toEqual([]);
   });
 
-  it('writes again for something new, also beyond the SKUs the summary lists, and for every switch', async () => {
+  it('writes again when the SKUs are not the same, also with fewer of them or beyond the SKUs the summary lists, and for every switch', async () => {
     const h = harness([]);
     const before = { ...nothing, partialProducts: list('CAP') };
     await h.service.sendVariantStockReport('a', 'MAIN', { ...nothing, partialProducts: list('HAT') }, before);
     await h.service.sendVariantStockReport('b', 'MAIN', { ...nothing, partialProducts: { count: 2, skus: ['CAP'] } }, before);
+    const left = { ...nothing, variantsNotInRun: list('TEE-BLUE', 'TEE-RED') };
+    await h.service.sendVariantStockReport('fewer', 'MAIN', { ...nothing, variantsNotInRun: list('TEE-RED') }, left);
     const switched = { ...nothing, switchedToPerVariant: list('TEE') };
     await h.service.sendVariantStockReport('c', 'MAIN', switched, switched);
-    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'c']);
+    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'fewer', 'c']);
     expect(h.mails[1]!.text).toContain('CAP … (+1)');
   });
 
   it.each([
-    ['en-US', 'Not changed, because a variant of the product was missing: CAP'],
-    ['pl-PL', 'Bez zmian, bo brakowało któregoś wariantu produktu: CAP'],
+    ['en-US', 'Stock still shared, because a variant of the product was missing. Set to the quantity sent for the product, or else to the sum of its variants: CAP'],
+    ['pl-PL', 'Stan nadal wspólny, bo brakowało któregoś wariantu produktu. Ustawiono ilość wysłaną dla produktu, a gdy jej nie było, sumę wariantów: CAP'],
   ] as const)('renders the %s template with a line only for what there is to say', async (language, line) => {
     const h = harness([], { template: true });
     await h.service.sendVariantStockReport('sync-1', 'MAIN', { ...nothing, partialProducts: list('CAP') }, null);

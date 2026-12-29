@@ -317,7 +317,7 @@ arrive in any order and in parallel. Sending the same number again
 the items staged, `recognised` the ones a product or a variant holds and `unknown` the rest;
 `unknownSkus` lists at most 100 of them, ascending. `changed` counts the stock
 levels of the products and variants named whose quantity changed, `zeroed` the levels of
-products left out, or their variants, that went from a non-zero quantity to 0, and
+products and variants left out that went from a non-zero quantity to 0, and
 `releasedAllocations` the order allocations released (below); the three are 0
 until the synchronisation completed.
 
@@ -331,9 +331,9 @@ list has a `count` and at most 100 SKUs.
 | Field | What it lists |
 | --- | --- |
 | `switchedToPerVariant` | Products whose stock was shared. The run named all their variants and no other warehouse had stock of them, so each variant has its own stock from now on, **in every warehouse** |
-| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched** and the variants' quantities were not used. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
-| `partialProducts` | Products with shared stock of which some variant was missing. The variants' quantities were **not used** |
-| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They **kept their quantity**, so send a variant that is sold out with the quantity 0 |
+| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched**: the product has the sum of its variants in this warehouse, or the quantity sent under its own SKU. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
+| `partialProducts` | Products with shared stock of which some variant was missing. **Nothing was switched**: the product has the sum of the variants named, or the quantity sent under its own SKU |
+| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse |
 | `ignoredProductQuantities` | Products that count per variant and were sent only under their own SKU, with a quantity above 0. It was not used, and the variants kept theirs |
 
 A product that counts per variant and that the run leaves out, or sends under its
