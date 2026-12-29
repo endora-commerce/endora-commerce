@@ -467,7 +467,10 @@ export function registerModule(ctx: ModuleContext): void {
           new LineOrderabilityService(
             emFactory,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
-            new InventoryStockReadService(emFactory),
+            new InventoryStockReadService(
+              emFactory,
+              lazyPort<OrganizationRestrictionPort>(ctx, 'organizationRestrictionPort'),
+            ),
             lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           ),
       )
