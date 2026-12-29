@@ -126,23 +126,13 @@ const text = (pattern: RegExp) => screen.findByText((content) => pattern.test(co
 const settle = () => userEvent.click(screen.getByRole('button', { name: SETTLE }));
 
 describe('ReturnDetail — a return of an order with no recorded payment (#3757)', () => {
-  it('sends nothing until the operator chooses, and points at the choice', async () => {
-    stub(RECEIVED, UNPAID);
-    render();
-    expect(await screen.findByText('detail.paymentMissing.warning')).toBeInTheDocument();
-    expect(screen.getByText('detail.paymentMissing.max')).toBeInTheDocument();
-    expect(screen.queryByLabelText(METHOD)).toBeNull();
-    await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent('detail.paymentMissing.choose');
-    expect(screen.getByRole('radio', { name: LOWERED })).toHaveFocus();
-    expect(api.post).not.toHaveBeenCalled();
-  });
-
-  it('lowers the amount to pay, without a payment method', async () => {
+  it('starts from paying nothing out, without a payment method', async () => {
     stub(RECEIVED, UNPAID);
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
-    await userEvent.click(await screen.findByRole('radio', { name: LOWERED }));
+    expect(await screen.findByText('detail.paymentMissing.warning')).toBeInTheDocument();
+    expect(screen.getByText('detail.paymentMissing.max')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: LOWERED })).toBeChecked();
     expect(await text(/lower by .*12[.,]30/)).toBeInTheDocument();
     expect(screen.queryByLabelText(METHOD)).toBeNull();
     await settle();
@@ -166,11 +156,12 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
     stub(RECEIVED, UNPAID);
     api.post.mockResolvedValue({ data: { resolutionType: 'credit' } });
     render();
-    await userEvent.click(await screen.findByRole('radio', { name: LOWERED }));
-    await userEvent.click(screen.getByRole('radio', { name: 'returns.detail.resolution.credit' }));
-    // The choice made for the refund does not stand for the credit.
+    await userEvent.click(await screen.findByRole('radio', { name: 'returns.detail.resolution.credit' }));
+    // What a refund starts from does not stand for the credit.
     expect(screen.getByRole('radio', { name: /amount_due_lowered/ })).toBeDisabled();
     await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent('detail.paymentMissing.choose');
+    expect(screen.getByRole('radio', { name: ARRIVED })).toHaveFocus();
     expect(api.post).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('radio', { name: ARRIVED }));
     await settle();

@@ -27,13 +27,14 @@ export interface ResolutionRadioGroupProps<T extends string> {
   describedBy?: string;
   required?: boolean;
   invalid?: boolean;
-  /** Receives the checked radio, or the first one when none is checked: a dialog's initial focus. */
+  /** Receives the checked radio, or the first open one when none is checked: a dialog's initial focus. */
   focusRef?: Ref<HTMLInputElement>;
 }
 
 export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGroupProps<T>): ReactNode {
   const { name, legend, options, value, onChange, label, closed, closedReason, hint, describedBy, required, invalid, focusRef } =
     props;
+  const firstOpen = options.find((option) => !closed?.has(option));
   return (
     <fieldset
       role="radiogroup"
@@ -44,7 +45,7 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
       {...(invalid ? { 'aria-invalid': true } : {})}
     >
       <legend id={`${name}-legend`} className="mb-1 text-sm font-medium leading-none">{legend}</legend>
-      {options.map((option, index) => {
+      {options.map((option) => {
         const isClosed = closed?.has(option) === true;
         const hintText = hint?.(option);
         const hintId = `${name}-${option}-hint`;
@@ -56,7 +57,7 @@ export function ResolutionRadioGroup<T extends string>(props: ResolutionRadioGro
           >
             <input
               id={`${name}-${option}`}
-              ref={value === option || (value === null && index === 0) ? focusRef : undefined}
+              ref={value === option || (value === null && option === firstOpen) ? focusRef : undefined}
               type="radio"
               name={name}
               value={option}

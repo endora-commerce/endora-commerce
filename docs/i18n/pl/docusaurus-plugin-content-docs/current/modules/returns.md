@@ -982,7 +982,7 @@ Zamówienie, które *oczekuje na płatność* albo którego płatność *się ni
 wpłaty, więc zwrot pieniędzy za jego towary wypłacałby kwotę, której sklep nie dostał (zgłoszenie
 #3757). Formularz rozliczenia mówi o tym, a operator wybiera, co dzieje się z pieniędzmi:
 
-- **Nic nie jest wypłacane, a kwota do zapłaty maleje.** Sprawa jest rozliczona, faktura korygująca
+- **Nic nie jest wypłacane, a kwota do zapłaty maleje.** Zaznaczone od razu przy zwrocie pieniędzy. Sprawa jest rozliczona, faktura korygująca
   powstaje jak przy każdym zwrocie, a kwota do zapłaty za zamówienie jest niższa o rozliczoną kwotę:
   produkty oraz dostawę i dopłatę, jeśli sprawa je zwraca. Gdy firma zwraca wszystkie produkty,
   dostawa i dopłata nadal są do zapłaty. Zamówienie zachowuje swoją sumę i status płatności. Niższą

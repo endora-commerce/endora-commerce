@@ -398,9 +398,16 @@ export function ReturnDetail(): ReactNode {
           prefill.creditDebt.owed,
         )
       : null;
-  // Issue #3757 — a credit cannot lower what is left to pay, so a choice made for a refund does not stand for it.
+  // Issue #3757 — a refund starts from paying nothing out. A credit cannot lower what is left to pay, so the
+  // operator has to say for it that the money did arrive.
   const paymentMissing = prefill?.paymentNotRecorded === true && movesMoney;
-  const paymentSaid = paymentMissing && !(resolution === 'credit' && paymentChoice === 'amount_due_lowered') ? paymentChoice : null;
+  const paymentSaid: PaymentNotRecordedChoice | null = !paymentMissing
+    ? null
+    : paymentChoice === 'payment_received'
+      ? paymentChoice
+      : resolution === 'refund'
+        ? 'amount_due_lowered'
+        : null;
   const settledTotal = splitReturnValue(
     [
       ...(prefill?.items ?? []).map((it) => approved[it.returnCaseItemId] ?? 0),
@@ -410,7 +417,7 @@ export function ReturnDetail(): ReactNode {
     0,
   ).value;
   const nothingToPayOut =
-    resolution === 'refund' && ((debt !== null && debt.rest === 0) || (paymentMissing && paymentSaid !== 'payment_received'));
+    resolution === 'refund' && ((debt !== null && debt.rest === 0) || paymentSaid === 'amount_due_lowered');
   const reducedLines = movesMoney
     ? (prefill?.items ?? []).filter(
         (it) =>

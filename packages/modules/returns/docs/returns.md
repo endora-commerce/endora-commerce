@@ -1112,7 +1112,7 @@ An order that is *awaiting payment*, or whose payment *failed*, has no recorded 
 refund of its goods would pay out money the shop never received (issue #3757). The settlement form
 says so, and the operator chooses what becomes of the money:
 
-- **Nothing is paid out, and the amount to pay goes down.** The case is settled, its corrective
+- **Nothing is paid out, and the amount to pay goes down.** Selected from the start for a refund. The case is settled, its corrective
   invoice is issued as for any refund, and what the customer has to pay for the order is lower by
   the amount settled: the products, and the delivery and surcharge where the case refunds them. A
   company's return of every product still leaves the delivery and the surcharge to pay. The order
