@@ -331,6 +331,8 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Product not found',
     'commerce.pdp.sku': 'SKU:',
     'commerce.pdp.oneClick': 'Buy in one click',
+    // Issue #3803 — under the button, for a private customer: no other page comes before the order.
+    'commerce.pdp.oneClickNote': 'Places the order at once, with your saved address, delivery and payment method. The delivery cost is added.',
     // Issue #359 — one-click is on for the channel, the buyer's defaults are not all set.
     'commerce.pdp.oneClickSetup': 'To buy in one click, choose your default addresses, delivery and payment method.',
     'commerce.pdp.oneClickSetupLink': 'Set ordering preferences',
@@ -799,6 +801,7 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Nie znaleziono produktu',
     'commerce.pdp.sku': 'Kod:',
     'commerce.pdp.oneClick': 'Kup jednym kliknięciem',
+    'commerce.pdp.oneClickNote': 'Składa zamówienie od razu, z zapisanym adresem, dostawą i metodą płatności. Zostanie doliczony koszt dostawy.',
     'commerce.pdp.oneClickSetup': 'Aby kupować jednym kliknięciem, wybierz domyślne adresy, metodę dostawy i płatności.',
     'commerce.pdp.oneClickSetupLink': 'Ustaw preferencje zamówień',
     'commerce.pdp.datasheet': 'Karta katalogowa',

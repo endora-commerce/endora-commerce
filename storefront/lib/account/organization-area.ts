@@ -57,7 +57,12 @@ export function isPersonalOrganization(organization: OrganizationKind): boolean 
  * company (no organization, an unread account) reads the private wording.
  */
 export function placeOrderLabelKey(organization: OrganizationKind | undefined, companyKey: MessageKey): MessageKey {
-  return organization?.isPersonal === false ? companyKey : 'commerce.order.withDutyToPay';
+  return isKnownCompany(organization) ? companyKey : 'commerce.order.withDutyToPay';
+}
+
+/** Whether the buyer is known to be a company; `false` also where the page cannot tell. */
+export function isKnownCompany(organization: OrganizationKind | undefined): boolean {
+  return organization?.isPersonal === false;
 }
 
 export function organizationAreaAccess(me: OrganizationAreaSession, area: OrganizationArea): OrganizationAreaAccess {

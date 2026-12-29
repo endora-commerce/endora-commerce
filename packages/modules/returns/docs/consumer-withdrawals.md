@@ -34,6 +34,9 @@ Consumer law asks for a button that names the duty to pay. Every button that pla
 A company keeps *Place order* and *Buy in one click*. When the shop cannot tell who is buying, it shows the wording
 for a private person.
 
+The one-click button places the order at once. A private person reads that under it: the saved address, delivery and
+payment method are used, and the delivery cost is added.
+
 A button that only leads to the checkout, such as *Place order from this quote*, keeps its text.
 
 To change the wording, edit `commerce.order.withDutyToPay` under **Settings → Translations**. Keep the duty to pay in

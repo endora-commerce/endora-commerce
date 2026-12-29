@@ -33,6 +33,9 @@ dla osoby prywatnej treść **Zamawiam z obowiązkiem zapłaty**: ten w kasie i 
 produktu. Firma nadal widzi *Złóż zamówienie* i *Kup jednym kliknięciem*. Gdy sklep nie wie, kto kupuje, pokazuje treść
 dla osoby prywatnej.
 
+Zakup jednym kliknięciem składa zamówienie od razu. Osoba prywatna czyta to pod przyciskiem: używane są zapisany
+adres, dostawa i metoda płatności, a koszt dostawy jest doliczany.
+
 Przycisk, który tylko prowadzi do kasy, na przykład *Złóż zamówienie z tej oferty*, zachowuje swoją treść.
 
 Aby zmienić treść, edytuj `commerce.order.withDutyToPay` w **Ustawienia → Tłumaczenia**. Zostaw w niej obowiązek zapłaty.
