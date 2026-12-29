@@ -14,7 +14,7 @@ import { RefundPayoutCard } from '../components/RefundPayoutCard.js';
 import { HeldByUnconfirmedRefunds, heldByReturns } from '../components/HeldByUnconfirmedRefunds.js';
 import { PaymentNotRecorded } from '../components/PaymentNotRecorded.js';
 import { ReimbursementCard } from '../components/ReimbursementCard.js';
-import { UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
+import { UNFINISHED_SETTLEMENT_CARD_ID, UnfinishedSettlementCard } from '../components/UnfinishedSettlementCard.js';
 import { useFocusOnceRendered } from '../components/useFocusOnceRendered.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
@@ -185,6 +185,15 @@ export function ReturnDetail(): ReactNode {
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const focusOnceRendered = useFocusOnceRendered();
+  // The card and the form take each other's place, with the button that was pressed.
+  const settleAnew = (): void => {
+    setSettlingAnew(true);
+    focusOnceRendered(() => document.querySelector<HTMLElement>('input[name="resolution"]:checked'));
+  };
+  const backToStarted = (): void => {
+    setSettlingAnew(false);
+    focusOnceRendered(() => document.getElementById(UNFINISHED_SETTLEMENT_CARD_ID));
+  };
   // A rejected case is not rejected again: once its button has gone, the card takes the focus.
   const focusCardOnceRejected = useRef(false);
   useEffect(() => {
@@ -846,7 +855,7 @@ export function ReturnDetail(): ReactNode {
             await refresh();
             actionsStatus.show(t('returns.detail.settlement.done'));
           }}
-          onRefundNotMade={() => setSettlingAnew(true)}
+          onRefundNotMade={settleAnew}
           onSettleAnew={() => {
             // From the decided amounts: a corrective invoice may have been issued at them.
             const { items, deliveryRefundAmount, surchargeRefundAmount } = prefill.decision!;
@@ -855,7 +864,7 @@ export function ReturnDetail(): ReactNode {
               ...(prefill.charges?.delivery ? { delivery: deliveryRefundAmount } : {}),
               ...(prefill.charges?.surcharge ? { surcharge: surchargeRefundAmount } : {}),
             });
-            setSettlingAnew(true);
+            settleAnew();
           }}
           onTakenBack={async () => {
             setError(null);
@@ -1245,7 +1254,7 @@ export function ReturnDetail(): ReactNode {
               </div>
             )}
             {settlingAnew && (
-              <Button size="sm" variant="outline" className="mr-2" onClick={() => setSettlingAnew(false)}>
+              <Button size="sm" variant="outline" className="mr-2" onClick={backToStarted}>
                 {tr('detail.refundUnconfirmed.back')}
               </Button>
             )}

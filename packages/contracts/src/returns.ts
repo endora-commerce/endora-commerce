@@ -2226,6 +2226,11 @@ export interface OrderReturnRefund {
    */
   amountDueLowered?: string;
   /**
+   * Issue #3764 — the part of `amount` that lowered what was still owed for the order on a credit
+   * limit, and so was never received or given back. A two-place decimal string. Absent: none.
+   */
+  creditDebtLowered?: string;
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2256,10 +2261,10 @@ export interface OrderReturnRefund {
  * gateway. A gateway order's money refund is already on its payment, and one
  * still waiting for a person has not happened. The invoice and the figures of
  * the *refunded* mark (issue #2904) count the same refunds by this one rule.
- * One that only lowered the amount to pay gave nothing back (issue #3757).
+ * What only lowered the amount to pay or a debt was never given back (issues #3757, #3764).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
@@ -2267,22 +2272,31 @@ export function refundsOutsidePayments(
       .filter(
         (refund) =>
           refund.settlementState === 'issued' &&
-          refund.amountDueLowered === undefined &&
           (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
-      .map((refund) => refund.amount),
+      .map(amountGivenBack),
   );
 }
 
+/** What a settled return lowered instead of giving it back: the amount to pay (issue #3757) or a debt on a credit limit (issue #3764). */
+export function amountLowered(refund: Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneySum([refund.amountDueLowered ?? '0.00', refund.creditDebtLowered ?? '0.00']);
+}
+
+/** The rest of {@link amountLowered}: what is paid out, or raises a credit limit. */
+export function amountGivenBack(refund: Pick<OrderReturnRefund, 'amount' | 'amountDueLowered' | 'creditDebtLowered'>): string {
+  return moneyDifference(refund.amount, amountLowered(refund));
+}
+
 /**
- * Issue #3757 — an order's total less what its settled returns lowered the amount to pay by, never
- * below 0. An order marked as paid with no captured payment received this much.
+ * Issue #3757 — an order's total less what its settled returns lowered the amount to pay or its debt by,
+ * never below 0. An order marked as paid with no captured payment received this much.
  */
 export function totalLessLowered(
   total: string | number,
-  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'amountDueLowered' | 'creditDebtLowered'>[],
 ): string {
-  const left = moneyDifference(total, moneySum(refunds.map((refund) => refund.amountDueLowered ?? '0.00')));
+  const left = moneyDifference(total, moneySum(refunds.map(amountLowered)));
   return compareDecimals(left, 0) > 0 ? left : '0.00';
 }
 
