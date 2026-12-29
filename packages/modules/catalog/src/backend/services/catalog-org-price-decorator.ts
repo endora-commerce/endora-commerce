@@ -56,6 +56,8 @@ export interface ExternalPricingChannel {
 export type ResolveAvailabilityPort = (
   productIds: string[],
   salesChannelId: string,
+  /** The organization of a bound key; its own warehouses narrow the channel's. */
+  organizationId: string | null,
 ) => Promise<Map<string, ProductAvailability>>;
 
 export interface CatalogOrgPriceDecoratorDeps {
@@ -109,6 +111,7 @@ export class CatalogOrgPriceDecorator {
     const availabilityByProduct = await this.#resolveAvailability(
       summaries.map((s) => s.id),
       context.salesChannel.id,
+      context.organizationId,
     );
 
     if (context.organizationId === null) {
@@ -296,6 +299,7 @@ export class CatalogOrgPriceDecorator {
   async #resolveAvailability(
     productIds: string[],
     salesChannelId: string,
+    organizationId: string | null,
   ): Promise<Map<string, ProductAvailability>> {
     // D-61 — no `catch` here. `inventory` being absent is *decided* by the
     // contribution, in front of the gate, and arrives as the empty map this
@@ -303,7 +307,7 @@ export class CatalogOrgPriceDecorator {
     // degrade as `degrades-without`. What a `catch` would add is the ability to
     // turn a genuine inventory failure into a silently unpriced band.
     if (!this.deps.resolveAvailability) return new Map();
-    return this.deps.resolveAvailability(productIds, salesChannelId);
+    return this.deps.resolveAvailability(productIds, salesChannelId, organizationId);
   }
 
   #withAvailability(

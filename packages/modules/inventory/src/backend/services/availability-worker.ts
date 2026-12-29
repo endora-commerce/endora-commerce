@@ -11,8 +11,7 @@ import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
 import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
-import type { OrderWarehouses } from './order-warehouses.js';
-import { orderableStock, productStockMode, type OrderableStock } from './stock-scope.js';
+import { orderableStock, productStockMode, type OrderableStock, type OrderWarehouses } from './stock-scope.js';
 import { cancelRequestsOfDeletedVariants } from './retired-variants.js';
 
 export interface AdjustedPayload {
@@ -216,7 +215,7 @@ export class AvailabilityWorker {
       if (!stock) {
         // A request made before its channel was recorded waits for any warehouse.
         const warehouses = sub.salesChannelId ? await this.orderWarehouses(sub.salesChannelId, sub.organizationId ?? null) : undefined;
-        stock = await orderableStock(em, productId, warehouses);
+        stock = await orderableStock(em, productId, warehouses?.map(({ warehouseId }) => warehouseId));
         stocks.set(scope, stock);
       }
       const pieces = perVariant && sub.variantId ? (stock.ofVariant.get(sub.variantId) ?? 0) : stock.total;

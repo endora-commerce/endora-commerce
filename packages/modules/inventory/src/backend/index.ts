@@ -22,6 +22,7 @@ import type {
   InventoryStockImportPort,
   InventoryStockReadPort,
   OrderExternalReferencePort,
+  OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
 } from '@endora-commerce/contracts';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
@@ -96,10 +97,9 @@ import { RETIRED_VARIANTS_REASON, retireAllDeletedVariants, retireDeletedVariant
  * registry. It is a declared dependency now — the same finding `sales_channels`
  * produced in T110, in a second module.
  *
- * `templateEmail` and `resolveOrganizationWarehouseAllowList` stay contributed.
- * The first is built over `transactional_emails`' late-announced sender, the
- * second over `organizations`' warehouse assignment — both are adapters a root
- * builds across a boundary this module must not reach through.
+ * `templateEmail` stays contributed: it is built over `transactional_emails`'
+ * late-announced sender, an adapter a root builds across a boundary this module
+ * must not reach through.
  */
 
 /** What `inventory` resolves from the container, and the names it owns. */
@@ -126,14 +126,9 @@ export interface InventoryCradle {
    * through the composition root.
    */
   readonly templateEmailPort: NonNullable<InventoryModuleOptions['templateEmail']>;
-  /** The two halves the warehouse allow-list is composed from (T138). */
+  /** Whose warehouses the shop's stock figure counts (T138, issue #3840). */
   readonly customerOrganizationIdResolver: (req: FastifyRequest) => string | null;
-  readonly organizationRestrictionPort: {
-    allowedIdsFor(
-      organizationId: string,
-      kind: 'paymentMethodIds' | 'deliveryMethodIds' | 'warehouseIds',
-    ): Promise<string[] | null>;
-  };
+  readonly inventoryStockReadPort: InventoryStockReadPort;
   /** Spec 202 (T052) — the acting administrator of an admin request. */
   readonly adminContextResolver: (request: FastifyRequest) => { adminUserId: string };
   readonly inventory: ReturnType<typeof inventoryModule>;
@@ -264,9 +259,6 @@ export function registerModule(ctx: ModuleContext): void {
               NonNullable<InventoryModuleOptions['templateEmail']>['trySend']
             >[0]) => ctx.cradle<InventoryCradle>().templateEmailPort.trySend(input),
           },
-          // Composed from the two halves, without a `catch` — the root closure
-          // this replaces had one, which would have read a disabled-module
-          // throw as "every warehouse is allowed" (T138).
           // `specs/219-erp-stock-sync/` FR-016 — `orders` is a declared dependency.
           orderReferences: lazyPort<OrderExternalReferencePort>(ctx, 'orderExternalReferencePort'),
           // FR-020, FR-024 — `api_keys`' gate, resolved per request: the
@@ -278,9 +270,15 @@ export function registerModule(ctx: ModuleContext): void {
             (scope: string) =>
             async (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
               ctx.cradle<InventoryCradle>().requireApiKey(scope)(request, reply),
-          organizationWarehouses: (organizationId) =>
-            ctx.cradle<InventoryCradle>().organizationRestrictionPort.allowedIdsFor(organizationId, 'warehouseIds'),
-          organizationIdOf: (req: FastifyRequest) => ctx.cradle<InventoryCradle>().customerOrganizationIdResolver(req),
+          orderWarehouses: (salesChannelId, organizationId) =>
+            ctx.cradle<InventoryCradle>().inventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId),
+          listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => {
+            const cradle = ctx.cradle<InventoryCradle>();
+            return cradle.inventoryStockReadPort.listOrderWarehouses(
+              salesChannelId,
+              cradle.customerOrganizationIdResolver(req),
+            );
+          },
         }),
       )
       .singleton(),
@@ -308,7 +306,13 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InventoryStockReadPort>(
     'inventoryStockReadPort',
     ctx
-      .asFunction(({ emFactory }: InventoryCradle) => new InventoryStockReadService(emFactory))
+      .asFunction(
+        ({ emFactory }: InventoryCradle) =>
+          new InventoryStockReadService(
+            emFactory,
+            lazyPort<OrganizationRestrictionPort>(ctx, 'organizationRestrictionPort'),
+          ),
+      )
       .singleton(),
   );
 
@@ -429,11 +433,9 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<InventoryAvailabilityPort>(
     'inventoryAvailabilityPort',
     ctx
-      .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
-        // The warehouses placement asks for: these answers belong to no organization.
-        const stock = new InventoryStockReadService(emFactory);
-        const warehousesOf = async (channelId: string): Promise<string[]> =>
-          (await stock.listChannelWarehouses(channelId)).map((warehouse) => warehouse.warehouseId);
+      .asFunction(({ emFactory, commandBus, inventoryStockReadPort }: InventoryCradle) => {
+        const warehousesOf = async (channelId: string, organizationId: string | null = null): Promise<string[]> =>
+          (await inventoryStockReadPort.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
         const stockLevels = new StockLevelService(
           emFactory,
           lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -441,8 +443,8 @@ export function registerModule(ctx: ModuleContext): void {
           commandBus,
         );
         return {
-          async resolveAvailabilityBands(productIds: string[], salesChannelId: string) {
-            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId));
+          async resolveAvailabilityBands(productIds: string[], salesChannelId: string, organizationId?: string | null) {
+            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId, organizationId));
           },
           async resolveVariantAvailability(
             variants: ReadonlyArray<{ productId: string; variantId: string }>,
@@ -461,11 +463,11 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryOrderabilityPort',
     ctx
       .asFunction(
-        ({ emFactory }: InventoryCradle) =>
+        ({ emFactory, inventoryStockReadPort }: InventoryCradle) =>
           new LineOrderabilityService(
             emFactory,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
-            new InventoryStockReadService(emFactory),
+            inventoryStockReadPort,
             lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           ),
       )

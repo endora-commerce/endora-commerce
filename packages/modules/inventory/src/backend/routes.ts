@@ -7,6 +7,7 @@ import {
   type CatalogCategoryReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
+  type ChannelWarehouse,
   type CustomerAccountReadPort,
   type InventoryDisplayMode,
   type StorefrontProductStock,
@@ -22,7 +23,6 @@ import { resolveThresholds } from './services/threshold-resolver.js';
 import { InventoryThreshold } from './entities/inventory-threshold.entity.js';
 import { INVENTORY_SETTING_CODES } from '../manifest.js';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
-import type { OrderWarehouses } from './services/order-warehouses.js';
 import { orderableStock, productStockMode } from './services/stock-scope.js';
 
 export interface InventoryRoutesDeps {
@@ -50,10 +50,8 @@ export interface InventoryRoutesDeps {
   channelResolver?: SalesChannelResolutionPort;
   stockLevelService?: StockLevelService;
   settingsService?: SettingsReadPort;
-  /** The warehouses the stock figure counts, for a channel and an Organization. */
-  orderWarehouses: OrderWarehouses;
-  /** The caller's Organization; `null` for an anonymous request. */
-  organizationIdOf: (req: FastifyRequest) => string | null;
+  /** {@link InventoryStockReadPort.listOrderWarehouses} for the caller's organization (issue #3840). */
+  listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
 }
 
 export async function registerInventoryRoutes(
@@ -219,9 +217,8 @@ export async function registerInventoryRoutes(
       }
 
       const channelId = await resolveChannelId(request, channelResolver);
-      // The warehouses an order on this channel is placed against, narrowed by the caller's
-      // Organization when it has a list of its own (feature 026 US4).
-      const warehouseIds = await deps.orderWarehouses(channelId, deps.organizationIdOf(request));
+      // The warehouses an order of this caller is placed against, asked where placement asks.
+      const warehouseIds = (await deps.listOrderWarehouses(request, channelId)).map(({ warehouseId }) => warehouseId);
 
       // Issue #377 — what an order can still take, not what lies on the shelf.
       const orderable = await orderableStock(em, productId, warehouseIds);

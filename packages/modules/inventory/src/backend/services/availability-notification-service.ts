@@ -22,8 +22,7 @@ import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { restockDisposition } from './restock-product-state.js';
 import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
-import type { OrderWarehouses } from './order-warehouses.js';
-import { orderableStock, productStockMode } from './stock-scope.js';
+import { orderableStock, productStockMode, type OrderWarehouses } from './stock-scope.js';
 
 /** The (channel, scope language) a subscription is asked and stamped in (issue #696). */
 interface SubscriptionScope {
@@ -297,7 +296,7 @@ export class AvailabilityNotificationService {
     const ownVariantId =
       input.variantId && (await productStockMode(em, input.productId)) === 'per_variant' ? input.variantId : null;
     const warehouses = scope ? await this.orderWarehouses(scope.channelId, input.audience?.organizationId ?? null) : undefined;
-    const orderable = await orderableStock(em, input.productId, warehouses);
+    const orderable = await orderableStock(em, input.productId, warehouses?.map(({ warehouseId }) => warehouseId));
     if ((ownVariantId ? (orderable.ofVariant.get(ownVariantId) ?? 0) : orderable.total) > 0) {
       throw new HttpError(
         422,

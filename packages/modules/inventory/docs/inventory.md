@@ -205,6 +205,17 @@ When `backorderEnabled = true` (and `inventory.allow_negative_stock` is on), all
 
 The order-placement path writes one `stock_allocations` row per order item. Cancelling the order gives that stock back: the release decrements `stock_levels.reserved` per allocation and stamps `released_at`. What starts it, and what happens when it cannot complete, is the next section.
 
+## Which warehouses an order takes stock from
+
+One question, answered in one place: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. The active warehouses bound to the order's sales channel, or the Default warehouse when the channel has none.
+2. Of those, the ones assigned to the Organization the order is for, when it has any assigned.
+
+Nothing left after step 2 means that nothing which tracks stock can be ordered: placement answers `409 STOCK_UNAVAILABLE` and names the product. To an administrator who places the order, `error.details.code` is `no_warehouse_for_organization` and the message says that the assigned warehouses are the reason; the buyer reads the message of any product out of stock.
+
+Order placement and the shop's stock answer ask this method. A module that tells a buyer what an order can take asks it as well, and reads the empty answer as *nothing*, never as *no limit*. `listChannelWarehouses` answers step 1 alone.
+
 ## Reserve / release contract
 
 `OrderService.placeOrder` locks the stock rows of the whole basket with one `SELECT … FOR UPDATE` inside the placement transaction: every `(product_id, variant_id, warehouse_id)` row of a line that tracks stock, in each of the channel's candidate warehouses, ascending by product, variant (product-level rows first) and warehouse — the order in which a stock synchronisation's completion and a cancellation's release lock them as well. For a product whose variants share its stock that is every row of the product, since each may carry reservations. A product that does not track stock locks nothing. Each line is planned against what the lines before it in the basket left, so two lines of the same product cannot both promise the same units. The default warehouse is resolved from `warehouse_channel_assignments` for the order's sales channel. Concurrent placers serialise; the loser raises `409 STOCK_UNAVAILABLE` unless `backorderEnabled = true` on the product and `inventory.allow_negative_stock` is on for the channel, in which case the line goes through with `is_backorder = true`.

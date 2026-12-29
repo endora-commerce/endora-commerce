@@ -7,8 +7,7 @@ import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
 import { perVariantProducts } from './services/stock-scope.js';
 import type { StockImportNotifier } from './services/stock-import-notices.js';
-import { InventoryStockReadService } from './services/inventory-read-port.js';
-import { createOrderWarehouses } from './services/order-warehouses.js';
+import type { OrderWarehouses } from './services/stock-scope.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -31,6 +30,7 @@ import type {
   CatalogCategoryCommandPort,
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
+  ChannelWarehouse,
   CustomerAccountReadPort,
   DictionaryValidator,
   EmailMailerPort,
@@ -123,13 +123,10 @@ export interface InventoryModuleOptions {
    * #2474). Required: none of them has an unaudited path.
    */
   commandBus: CommandBus;
-  /**
-   * Feature 026 US4 — the Organization's own warehouses. They narrow the shop's stock figure and
-   * the back-in-stock message; none or `null` narrows nothing.
-   */
-  organizationWarehouses: (organizationId: string) => Promise<string[] | null>;
-  /** The Organization of the caller; `null` for an anonymous request. */
-  organizationIdOf: (req: FastifyRequest) => string | null;
+  /** The warehouses an order of the caller's organization is placed against (issue #3840). */
+  listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
+  /** The same for the back-in-stock message, by the channel and organization of a request for it. */
+  orderWarehouses: OrderWarehouses;
   /**
    * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
    * synchronisation's completion asks which allocations the ERP already holds
@@ -167,10 +164,6 @@ export interface InventoryModuleResult {
 
 export function inventoryModule(options: InventoryModuleOptions): InventoryModuleResult {
   const mailer = options.mailer;
-  const orderWarehouses = createOrderWarehouses(
-    new InventoryStockReadService(options.emFactory),
-    options.organizationWarehouses,
-  );
   const availabilityWorker = new AvailabilityWorker(
     options.emFactory,
     mailer,
@@ -178,7 +171,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.customerAccounts,
     options.catalogAvailability,
     options.templateEmail,
-    orderWarehouses,
+    options.orderWarehouses,
   );
   const lowStockAlertService = new LowStockAlertService(
     options.emFactory,
@@ -226,7 +219,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.customerAccounts,
       options.catalogAvailability,
-      orderWarehouses,
+      options.orderWarehouses,
       mailer,
       options.templateEmail,
     );
@@ -268,8 +261,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       stockLevelService,
       ...(options.channelResolver ? { channelResolver: options.channelResolver } : {}),
       ...(options.settingsService ? { settingsService: options.settingsService } : {}),
-      orderWarehouses,
-      organizationIdOf: options.organizationIdOf,
+      listOrderWarehouses: options.listOrderWarehouses,
     });
     if (options.requireAdmin) {
       const warehouseService = new WarehouseService(
