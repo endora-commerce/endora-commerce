@@ -23,6 +23,7 @@ import { normalize } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, EmptyState, FormField, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { dictionaryClient } from '../api/client.js';
+import { loadTranslationCompleteness } from '../translation-completeness';
 import { DictionaryRowActions } from '../components/DictionaryRowActions.js';
 import { EntryStatusBadges } from '../components/EntryStatusBadges.js';
 import { RowReorder } from '../components/RowReorder.js';
@@ -575,20 +576,4 @@ function CountryEditor({
 
 function nextSortOrder(rows: Array<{ sortOrder: number }>): number {
   return rows.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
-}
-
-async function loadTranslationCompleteness(
-  entryType: 'country',
-  entryCodes: string[],
-  languages: DictionaryLanguage[],
-): Promise<Record<string, boolean>> {
-  const activeLanguageCodes = languages.filter((language) => language.isActive).map((language) => language.code);
-  const pairs = await Promise.all(
-    entryCodes.map(async (code) => {
-      const res = await dictionaryClient.listTranslations(entryType, code);
-      const translated = new Set(res.data.map((row) => row.languageCode));
-      return [code, activeLanguageCodes.every((languageCode) => translated.has(languageCode))] as const;
-    }),
-  );
-  return Object.fromEntries(pairs);
 }
