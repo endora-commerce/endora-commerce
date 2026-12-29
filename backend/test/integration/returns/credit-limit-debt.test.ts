@@ -223,6 +223,15 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect(await standing(orderId)).toMatchObject({ granted: '1000.00', owed: '200.00' });
   });
 
+  it('ignores a statement about a missing payment: the debt goes first (#3765)', async () => {
+    const { orderId, orderItemId } = await orderOnCredit();
+    const caseId = await received(orderId, orderItemId);
+    const res = await settle(caseId, { ...credit, paymentNotRecorded: 'amount_due_lowered' });
+    expect(res.statusCode, res.body).toBe(200);
+    const row = await inScope(() => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));
+    expect([row.creditDebtLowered, row.amountDueLowered ?? null, row.paymentStatedReceived]).toEqual(['100.00', null, false]);
+  });
+
   it('touches nothing in another currency', async () => {
     const { orderId } = await orderOnCredit();
     const port = h.container.resolve<CreditTopupPort>('creditTopupPort');

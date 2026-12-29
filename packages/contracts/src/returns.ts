@@ -6,6 +6,7 @@ import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { OrderChargeLine } from './orders.js';
+import { unmatchedPaymentSchema, type UnmatchedPayment } from './payments.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -641,10 +642,10 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   amountDueLowered: z.number().finite().nonnegative().optional(),
   /**
    * Issue #3757 — with `amountDueLowered`: the customer paid more than was left to pay all the same,
-   * so this much is owed to them. From the payment's own amount; an order an operator marked as paid
-   * says nothing of it. The operator's view only.
+   * and a difference is owed to them. The order says how much, and is where it is dealt with
+   * (`OrderAmountDue.overpaid`). The operator's view only.
    */
-  owedAfterPayment: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  owedAfterPayment: z.literal(true).optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
@@ -1534,6 +1535,14 @@ export const settlementPrefillSchema = z.object({
    * credit limit. A settlement as a refund or a credit then has to say `paymentNotRecorded`.
    */
   paymentNotRecorded: z.literal(true).optional(),
+  /**
+   * Issue #3765 — present with `paymentNotRecorded` when another return of the order was settled on the
+   * statement that the money did arrive: that return's reference. This one then takes
+   * `payment_received` only; `amount_due_lowered` is refused `409 RETURN_PAYMENT_STATED_RECEIVED`.
+   */
+  paymentStatedReceivedBy: z.string().optional(),
+  /** Issue #3765 — with `paymentNotRecorded`: money a provider reported that matched no amount due, oldest first. */
+  unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1681,7 +1690,8 @@ export const settlementRequestSchema = z.object({
    * refused with damages withheld. When the order has been paid since, it is refused `409
    * RETURN_PAYMENT_RECORDED`. `payment_received` settles as on a paid order, and does not mark the
    * order as paid; it is ignored when the order's payment is recorded. An order owed on a credit limit
-   * ignores both.
+   * ignores both. `amount_due_lowered` is refused `409 RETURN_PAYMENT_STATED_RECEIVED` when another
+   * return of the order was settled as `payment_received`.
    */
   paymentNotRecorded: paymentNotRecordedChoiceSchema.optional(),
   /**
@@ -2217,6 +2227,11 @@ export interface OrderReturnRefund {
    */
   creditDebtLowered?: string;
   /**
+   * Issue #3765 — a person sends this money, so no payment of the order holds it as refunded.
+   * Absent: a gateway sent it, or it was settled before this was recorded.
+   */
+  sentByHand?: true;
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2705,6 +2720,8 @@ export interface OrderReturnContext {
    * Left out: it is recorded. Read after `owedOnCreditLimit`, which goes first.
    */
   paymentRecorded?: boolean;
+  /** Issue #3765 — with `paymentRecorded: false`: money a provider reported that matched no amount due. */
+  unmatchedPayments?: UnmatchedPayment[];
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the

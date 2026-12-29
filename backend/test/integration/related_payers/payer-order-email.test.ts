@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { OrderAmountDueReadPort } from '@endora-commerce/contracts';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedRoleGranting } from '../../helpers/cart-approval-roles.js';
@@ -131,6 +132,21 @@ describe('related_payer_order_placed (FR-074)', () => {
     const language = await channelLanguage(orderId);
     const expected = language.startsWith('pl') ? /anulowane/ : /cancelled/;
     for (const message of sent) expect(message.subject).toMatch(expected);
+  });
+
+  it('says in the cancellation what returns had lowered the amount to pay to (#3765)', async () => {
+    const { orderId } = await placePaidOrder(h, {
+      notifyPayerOnOrders: true,
+      beforePlacement: async (payerId) => {
+        await payerPeople(payerId, 'cancel-lowered');
+      },
+    });
+    const amountDue = h.container.resolve<OrderAmountDueReadPort>('orderAmountDueReadPort');
+    const read = vi.spyOn(amountDue, 'findByOrderId').mockResolvedValue({ lowered: 1, due: 12.3 });
+    await cancel(orderId);
+    await expect.poll(() => toOrder(orderId, 'related_payer_order_cancelled').length, { timeout: 5_000 }).toBe(2);
+    read.mockRestore();
+    expect(toOrder(orderId, 'related_payer_order_cancelled')[0]!.html).toContain('12.30 PLN');
   });
 
   it('RP-17: off, a cancelled paid order tells nobody in the payer', async () => {

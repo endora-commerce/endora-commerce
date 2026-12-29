@@ -19,7 +19,7 @@ import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admi
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
-import { AmountDueBeforePaid, AmountDueRows, OverpaidNotice } from '../components/AmountDue.js';
+import { AmountDueBeforePaid, AmountDueRows, Overpayment, UnmatchedPayments } from '../components/AmountDue.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
@@ -37,6 +37,7 @@ import {
   type OrderCommentSystemNote,
   type OrderPendingEffect,
   type OrderAmountDue,
+  type UnmatchedPayment,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
 import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
@@ -118,6 +119,8 @@ interface OrderDetail extends OrderAmounts {
   currency: string;
   /** Issue #3757 — what settled returns left to pay; absent when none lowered it. */
   amountDue?: OrderAmountDue;
+  /** Issue #3765 — money a provider reported for an unpaid order that matched no amount due. */
+  unmatchedPayments?: UnmatchedPayment[];
   customerNote: string | null;
   placedAt: string;
   /**
@@ -181,6 +184,8 @@ interface OrderCommentRow {
 
 /** A field name shown to an operator is cut here. */
 const SHOWN_KEY_LIMIT = 64;
+/** The payment statuses in which the customer still has something to pay. */
+const OWES: ReadonlySet<string> = new Set(['awaiting_payment', 'failed']);
 const SKIP_REASONS: ReadonlySet<string> = new Set(customFieldCarrySkipReasonSchema.options);
 // The note's own schema names the sources, so this host page names no contributor module.
 const NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentSystemNoteSchema.shape.source.shape.entityType.options);
@@ -867,7 +872,7 @@ export function OrderDetail(): ReactNode {
                           </td>
                         </tr>
                       ))}
-                      {order.amountDue ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
+                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
                     </tfoot>
                   </Table>
                 </Section>
@@ -1006,7 +1011,19 @@ export function OrderDetail(): ReactNode {
                 </Section>
 
                 <Section title={t('orderDetail.sections.status')}>
-                  {order.amountDue?.overpaid ? <OverpaidNotice overpaid={order.amountDue.overpaid} currency={order.currency} /> : null}
+                  {order.amountDue ? (
+                    <Overpayment
+                      orderId={order.id}
+                      amountDue={order.amountDue}
+                      currency={order.currency}
+                      canWrite={canWrite}
+                      confirm={confirm}
+                      onChanged={async (done): Promise<void> => {
+                        actionStatus.show(done, 'success');
+                        await refresh();
+                      }}
+                    />
+                  ) : null}
                   <div className="grid gap-4 md:grid-cols-2">
                     <StatusChangeControl
                       label={t('orderDetail.fields.orderStatus')}
@@ -1039,8 +1056,11 @@ export function OrderDetail(): ReactNode {
                       confirmDetails={(to) => 
                         to === 'refunded' ? (
                           <RefundMarkFigures orderId={order.id} />
-                        ) : to === 'paid' && order.amountDue ? (
-                          <AmountDueBeforePaid amountDue={order.amountDue} total={order.total} currency={order.currency} />
+                        ) : to === 'paid' ? (
+                          <>
+                            {order.amountDue ? <AmountDueBeforePaid amountDue={order.amountDue} total={order.total} currency={order.currency} /> : null}
+                            {order.unmatchedPayments ? <UnmatchedPayments payments={order.unmatchedPayments} /> : null}
+                          </>
                         ) : null
                       }
                       errorMessage={(err): string =>

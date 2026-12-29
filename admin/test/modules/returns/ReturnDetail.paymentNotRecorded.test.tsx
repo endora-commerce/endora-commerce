@@ -42,7 +42,11 @@ const BUNDLE = {
     ...passthroughBundle('returns', ['warning', 'legend', 'amount_due_lowered', 'payment_received', 'payment_received.hint', 'onlyRefund', 'choose', 'max', 'label', 'done', 'unfinished', 'anew', 'anew.hint'].map((key) => `detail.paymentMissing.${key}`)).returns,
     'detail.paymentMissing.amount_due_lowered.hint': 'lower by {amount}',
     'detail.refundUnconfirmed.back': 'detail.refundUnconfirmed.back',
-    'detail.paymentMissing.owed': 'paid {paid}, owed {owed}',
+    'detail.paymentMissing.owed': 'owed',
+    'detail.paymentMissing.owedLink': 'detail.paymentMissing.owedLink',
+    'detail.paymentMissing.statedReceived': 'settled as paid for by {reference}',
+    'detail.paymentMissing.unmatched': 'reported:',
+    'detail.paymentMissing.unmatchedRow': 'money {amount}',
   },
 };
 
@@ -169,6 +173,25 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
     expect(api.post.mock.calls[0]![1]).toMatchObject({ resolutionType: 'credit', paymentNotRecorded: 'payment_received' });
   });
 
+  it('offers only the payout once another return of the order was settled as paid for, and says why (#3765)', async () => {
+    stub(RECEIVED, { ...UNPAID, paymentStatedReceivedBy: 'RMA-7' });
+    api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
+    render();
+    expect(await screen.findByRole('radio', { name: ARRIVED })).toBeChecked();
+    const lowers = screen.getByRole('radio', { name: /amount_due_lowered/ });
+    expect(lowers).toBeDisabled();
+    expect(lowers).toHaveAccessibleName(/settled as paid for by RMA-7/);
+    await settle();
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(api.post.mock.calls[0]![1]).toMatchObject({ paymentNotRecorded: 'payment_received', refundPaymentMethodId: TRANSFER });
+  });
+
+  it('lists the money a provider reported that was not booked (#3765)', async () => {
+    stub(RECEIVED, { ...UNPAID, unmatchedPayments: [{ amount: '40.00', currency: 'PLN', reportedAt: '2026-12-28T10:00:00.000Z' }] });
+    render();
+    expect(await screen.findByText('money 40.00 PLN')).toBeInTheDocument();
+  });
+
   it('asks nothing of an order that is paid', async () => {
     stub(RECEIVED, { ...PREFILL, defaultRefundPaymentMethodId: TRANSFER });
     render();
@@ -207,11 +230,11 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
     expect(api.post.mock.calls[0]![1]).toMatchObject({ paymentNotRecorded: 'payment_received', refundPaymentMethodId: TRANSFER });
   });
 
-  it('shows on the settled case what was lowered, and what is owed after a payment of the full total', async () => {
-    stub({ ...RECEIVED, statusCode: 'resolved', resolutionType: 'refund', amountDueLowered: 12.3, owedAfterPayment: { paid: 100, owed: 12.3 } }, PREFILL);
+  it('shows on the settled case what was lowered, and sends to the order for what is owed (#3765)', async () => {
+    stub({ ...RECEIVED, statusCode: 'resolved', resolutionType: 'refund', amountDueLowered: 12.3, orderId: 'o9', owedAfterPayment: true }, PREFILL);
     render();
     const label = await screen.findByText('detail.paymentMissing.label');
     expect(label.nextElementSibling).toHaveTextContent(/^12[.,]30/);
-    expect(await text(/paid .*100[.,]00.*owed .*12[.,]30/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'detail.paymentMissing.owedLink' })).toHaveAttribute('href', '/orders/o9');
   });
 });

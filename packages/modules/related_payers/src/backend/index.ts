@@ -20,6 +20,7 @@ import {
   type CustomerAccountReadPort,
   type EmailDefaultsRegistryPort,
   type OrderEmailLanguagePort,
+  type OrderAmountDueReadPort,
   type OrderReadPort,
   type TransactionalEmailSender,
   type InvoicePdfPort,
@@ -482,6 +483,7 @@ export function registerModule(ctx: ModuleContext): void {
         {
           sender: () => ctx.cradle<RelatedPayersCradle>().transactionalEmailSenderAccessor(),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+          amountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           notifiesPayer: async (buyerOrganizationId, payerOrganizationId) =>
             (await ctx.cradle<RelatedPayersCradle>().relatedPayerLinkReads.listAsBuyer(buyerOrganizationId)).some(
               (link) => link.payerOrganizationId === payerOrganizationId && link.notifyPayerOnOrders,

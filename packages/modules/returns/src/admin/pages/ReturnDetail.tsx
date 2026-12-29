@@ -412,8 +412,8 @@ export function ReturnDetail(): ReactNode {
   const paymentMissing = prefill?.paymentNotRecorded === true && movesMoney;
   const paymentSaid: PaymentNotRecordedChoice | null = !paymentMissing
     ? null
-    : paymentChoice === 'payment_received'
-      ? paymentChoice
+    : paymentChoice === 'payment_received' || prefill?.paymentStatedReceivedBy
+      ? 'payment_received'
       : resolution === 'refund'
         ? 'amount_due_lowered'
         : null;
@@ -964,6 +964,8 @@ export function ReturnDetail(): ReactNode {
                 currency={rc.currency}
                 orderHref={orderId ? `/orders/${orderId}` : null}
                 missing={paymentChoiceMissing}
+                statedReceivedBy={prefill.paymentStatedReceivedBy ?? null}
+                unmatched={prefill.unmatchedPayments ?? []}
                 focusRef={paymentChoiceRef}
               />
             )}
@@ -1349,6 +1351,7 @@ export function ReturnDetail(): ReactNode {
                       prefill.refundUnconfirmed ||
                       // The order was paid, or stopped being, since the form was opened (issue #3757).
                       reread?.paymentNotRecorded !== prefill.paymentNotRecorded ||
+                      reread?.paymentStatedReceivedBy !== prefill.paymentStatedReceivedBy ||
                       // What is owed moved since the form was opened (issue #3395).
                       reread?.creditDebt?.owed !== prefill.creditDebt?.owed
                     ) {
@@ -1373,10 +1376,10 @@ export function ReturnDetail(): ReactNode {
       {rc.owedAfterPayment && (
         <Alert variant="warning">
           <AlertDescription>
-            {tr('detail.paymentMissing.owed', {
-              paid: formatMoney(rc.owedAfterPayment.paid, rc.currency),
-              owed: formatMoney(rc.owedAfterPayment.owed, rc.currency),
-            })}
+            {tr('detail.paymentMissing.owed')}{' '}
+            <Link to={`/orders/${rc.orderId}`} className="font-medium underline underline-offset-2">
+              {tr('detail.paymentMissing.owedLink')}
+            </Link>
           </AlertDescription>
         </Alert>
       )}

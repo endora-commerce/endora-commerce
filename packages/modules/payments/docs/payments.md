@@ -141,9 +141,10 @@ pending, the order keeps its payment status and its status, no
 `payment.received.v1` is emitted and no "paid" e-mail is sent. The difference is
 recorded on the attempt for follow-up — the amount and currency owed, the amount
 and currency reported, the gateway's reference and when it was recorded — as
-`providerDetails.settlementMismatch`, which the payment history serves as
-`settlementMismatch` and the order's **Payment & invoices** tab shows on the attempt while it
-is unsettled. It is also logged. An operator checks the payment with the gateway
+`providerDetails.settlementMismatches`, oldest first and the last twenty of them, which the payment history
+serves as `settlementMismatches`; `settlementMismatch` beside it is the latest one. The order's **Payment &
+invoices** tab shows them on the attempt while it is unsettled, and so do the dialog that marks the order as paid
+and the settlement of a return of it. It is also logged. An operator checks the payment with the gateway
 and settles it by hand, or waits for a matching settlement, which is applied as
 usual.
 
@@ -151,7 +152,7 @@ The call answers normally, with the attempt's unchanged status and a
 `settlementMismatch` field in the result, so a gateway's webhook acknowledges the
 provider and is not sent the same notification again. A repeat of the same
 notification answers `idempotent: true` and records nothing new; a different one
-replaces the record. A settlement that reports neither the amount nor the
+is added to those recorded before. A settlement that reports neither the amount nor the
 currency is applied as before, so a gateway module should pass both.
 
 ## Gateway refunds

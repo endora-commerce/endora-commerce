@@ -1590,6 +1590,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3757 for a refund or a credit of an order with no recorded payment (tokens name ' +
       'which). New with the code: such a return was paid out as if the order had been paid.',
   },
+  RETURN_PAYMENT_STATED_RECEIVED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3765 for a settlement that pays nothing out, of an order another return of which was settled ' +
+      'on the statement that the money did arrive. New with the code.',
+  },
   RETURN_PAYMENT_RECORDED: {
     to: 'returns',
     reason: 'Minted by issue #3757 for a settlement that pays nothing out, of an order paid since. New with the code.',
@@ -2358,6 +2364,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '/api/v1/admin/orders/:id/payment-status`: anything out of `refunded` (token ' +
       '`payment_refunded`) or `refunded` from an unpaid status (token `payment_not_paid`). The ' +
       'route used to accept every move. Not `INVALID_TRANSITION`, which is the lifecycle axis\'s.',
+  },
+  ORDER_OVERPAYMENT_RETURN_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3765 for `POST /api/v1/admin/orders/:id/overpayment-returns`: nothing is owed ' +
+      'to the customer (token `nothing_owed`), less is owed than was entered (`more_than_owed`), or the ' +
+      'day has not come yet (`future_date`).',
   },
   ORDER_SALES_CHANNEL_MISMATCH: {
     to: 'orders',

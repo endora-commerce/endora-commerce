@@ -1394,7 +1394,7 @@ export class ReturnCaseService {
   /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
   private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
     const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
-    return amountDue?.overpaid ? { owedAfterPayment: amountDue.overpaid } : {};
+    return amountDue?.overpaid ? { owedAfterPayment: true } : {};
   }
 
   private async mapDetail(

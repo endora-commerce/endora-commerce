@@ -152,7 +152,7 @@ as you wrote it.
 | Template | Sent to | When |
 | --- | --- | --- |
 | `related_payer_order_placed` | Payer members with *View orders we pay for* | An order is placed on the payer, if the link's payer e-mails are on. |
-| `related_payer_order_cancelled` | The same | Such an order is cancelled, under the same condition. |
+| `related_payer_order_cancelled` | The same | Such an order is cancelled, under the same condition. The variable `order.amountDue` holds the amount to pay when returns had lowered it. |
 | `related_payer_request_received` | The payer's approvers | A buyer asks it to pay. Never the contact e-mail. |
 | `related_payer_invitation_received` | The buyer's payer managers | A payer offers to pay. Never the contact e-mail. |
 | `related_payer_request_decided` | The sender and its managers or approvers | A request or invitation is accepted or rejected. |

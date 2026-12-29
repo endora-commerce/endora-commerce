@@ -8,8 +8,8 @@ export interface InvoicePaidInput {
   readonly paymentStatus: string;
   /** The kind of the order's payment method, as placement stamped it; `null` when unknown. */
   readonly paymentKind: string | null;
-  /** What `payments` captured and refunded over the captured attempts; `null` when nothing was captured or `payments` is absent. */
-  readonly payments: { readonly captured: string; readonly refunded: string } | null;
+  /** What `payments` captured and refunded over the captured attempts; `null` when nothing was captured or `payments` is absent. `returnedOutside`: what an operator gave back of a payment above the lowered amount (issue #3765). */
+  readonly payments: { readonly captured: string; readonly refunded: string; readonly returnedOutside?: string } | null;
   /** The money-moving resolutions of the order's settled return cases; empty when `returns` is absent. */
   readonly returnRefunds: readonly OrderReturnRefund[];
   /**
@@ -53,6 +53,8 @@ export interface InvoicePaidPosition {
  *   an operator makes the transfer). A gateway order's money refund is the
  *   gateway's, and `payments` already counts it. A refund still waiting for a
  *   person (`pending_manual`) has not happened and is not counted.
+ * - What an operator recorded as given back of a payment that took more than the order's returns had left to pay
+ *   (issue #3765), as `orders` counts it: less what `payments` has recorded of the same difference.
  * - An order an operator marked refunded was refunded everything received —
  *   with nothing captured, its stored total; with a captured payment, what was
  *   captured (a refund settled by hand, e.g. after a refund anomaly). The mark
@@ -109,7 +111,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
     const attributable = atLeastZero(moneyDifference(input.payments.refunded, otherThroughGateway));
     const deferredRecorded =
       compareDecimals(deferredThroughGateway, attributable) < 0 ? deferredThroughGateway : attributable;
-    refunded = moneySum([moneyDifference(input.payments.refunded, deferredRecorded), outsidePayments]);
+    refunded = moneySum([moneyDifference(input.payments.refunded, deferredRecorded), outsidePayments, input.payments.returnedOutside ?? '0.00']);
   } else if (input.paymentStatus === 'paid') {
     received = totalLessLowered(input.orderTotal, input.returnRefunds);
     refunded = outsidePayments;

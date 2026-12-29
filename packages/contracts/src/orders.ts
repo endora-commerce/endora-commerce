@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   addressSnapshotSchema,
+  calendarDateSchema,
   isoDateTimeSchema,
   multilingualStringSchema,
   OriginReferenceSchema,
@@ -32,6 +33,7 @@ import {
 import { twoDecimalAmountString, twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
+import { unmatchedPaymentSchema } from './payments.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -310,6 +312,16 @@ export const orderAmountDueSchema = z.object({
    * captured (an operator marked it as paid).
    */
   overpaid: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  /**
+   * Issue #3765 — how much of that difference was given back outside the payments, as the records in
+   * `overpaymentReturns` say. Never more than the difference: once a payment's own refund covers it,
+   * this goes down, so the money is counted once. Admin replies only; absent when it is nothing.
+   */
+  overpaymentReturned: z.number().finite().positive().optional(),
+  /** What an operator recorded as given back, oldest first; a withdrawn record is left out. Admin replies only. */
+  overpaymentReturns: z
+    .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))
+    .optional(),
 });
 export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
 
@@ -421,6 +433,8 @@ export const orderSchema = z.object({
    * order, for its buyer and for the admin. `total` stays what the order came to.
    */
   amountDue: orderAmountDueSchema.optional(),
+  /** Issue #3765 — on an order with no recorded payment: money a provider reported that matched no amount due, oldest first. Admin replies only. */
+  unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
   placedAt: isoDateTimeSchema,
   customerNote: z.string().nullable(),
@@ -860,6 +874,24 @@ export const orderPaymentStatusRefusalDetailsSchema = z.object({
   to: paymentStatusSchema,
 });
 export type OrderPaymentStatusRefusalDetails = z.infer<typeof orderPaymentStatusRefusalDetailsSchema>;
+
+/**
+ * `POST /api/v1/admin/orders/:id/overpayment-returns` (issue #3765) — an operator records that the
+ * difference a customer paid above the lowered amount was given back to them, outside the platform.
+ */
+export const recordOverpaymentReturnRequestSchema = z
+  .object({ amount: twoDecimalAmount(z.number().finite().positive()), returnedOn: calendarDateSchema })
+  .strict();
+export type RecordOverpaymentReturnRequest = z.infer<typeof recordOverpaymentReturnRequestSchema>;
+
+/** `error.details` of a 409 `ORDER_OVERPAYMENT_RETURN_REFUSED`. */
+export const overpaymentReturnRefusalDetailsSchema = z.object({
+  code: z.enum(['nothing_owed', 'more_than_owed', 'future_date']),
+  /** With `more_than_owed`: what is owed, a two-place decimal string in `currency`. */
+  owed: z.string().optional(),
+  currency: z.string().optional(),
+});
+export type OverpaymentReturnRefusalDetails = z.infer<typeof overpaymentReturnRefusalDetailsSchema>;
 
 /**
  * `GET /api/v1/admin/orders/:id/refund-mark` (issue #2904) — the figures an
@@ -2579,6 +2611,8 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
    */
   paymentSurcharge: z.number().finite().nonnegative().default(0),
   ...orderAmountRowFields,
+  /** Issue #3765 — as on the buyer's own order: what returns lowered the amount to pay to. */
+  amountDue: orderAmountDueSchema.pick({ lowered: true, due: true }).optional(),
   /** The order's billing snapshot — the payer's address, company name and tax ID. */
   billingAddress: addressSnapshotSchema,
   payer: orderPayerSchema,
@@ -2600,7 +2634,7 @@ export interface OrderLineReader {
 }
 
 /**
- * Container name: `orderAmountDueReadPort`. Owner: `orders`. Consumers: `payments`, `returns`.
+ * Container name: `orderAmountDueReadPort`. Owner: `orders`. Consumers: `payments`, `returns`, `invoices`.
  *
  * Issue #3757 — what is left to pay for an order whose settled returns paid nothing out. `null` when
  * none did, when `returns` is off, or when there is no such order.

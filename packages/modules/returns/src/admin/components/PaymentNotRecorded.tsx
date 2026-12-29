@@ -1,12 +1,12 @@
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
-import { formatMoney } from '@endora-commerce/admin-kit/lib';
+import { formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
-import { paymentNotRecordedChoiceSchema, type PaymentNotRecordedChoice } from '@endora-commerce/contracts';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { paymentNotRecordedChoiceSchema, type PaymentNotRecordedChoice, type UnmatchedPayment } from '@endora-commerce/contracts';
 import { ResolutionRadioGroup } from './ResolutionRadioGroup.js';
 
-const ONLY_REFUND: ReadonlySet<string> = new Set(['amount_due_lowered']);
+const LOWERED: ReadonlySet<string> = new Set(['amount_due_lowered']);
 const NONE: ReadonlySet<string> = new Set();
 
 /**
@@ -22,6 +22,8 @@ export function PaymentNotRecorded({
   currency,
   orderHref,
   missing,
+  statedReceivedBy,
+  unmatched,
   focusRef,
 }: {
   resolution: 'refund' | 'credit';
@@ -34,9 +36,14 @@ export function PaymentNotRecorded({
   orderHref: string | null;
   /** Settling was pressed without a choice. */
   missing: boolean;
+  /** The other return of the order that was settled as paid for, so this one is too (issue #3765). */
+  statedReceivedBy: string | null;
+  /** Money a provider reported that matched no amount due (issue #3765). */
+  unmatched: readonly UnmatchedPayment[];
   focusRef: Ref<HTMLInputElement>;
 }): ReactNode {
   const tr = useTranslation('returns');
+  const { language } = useTranslationContext();
   return (
     <div className="space-y-2">
       <Alert variant="warning">
@@ -48,6 +55,21 @@ export function PaymentNotRecorded({
               <Link to={orderHref} className="underline underline-offset-2">
                 {tr('detail.paymentMissing.openOrder')}
               </Link>
+            </>
+          )}
+          {unmatched.length > 0 && (
+            <>
+              <p className="mt-2">{tr('detail.paymentMissing.unmatched')}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {unmatched.map((payment) => (
+                  <li key={`${payment.reportedAt}-${payment.amount}`}>
+                    {tr('detail.paymentMissing.unmatchedRow', {
+                      amount: payment.amount === null ? payment.currency : `${payment.amount} ${payment.currency}`,
+                      at: formatDateTime(payment.reportedAt, language),
+                    })}
+                  </li>
+                ))}
+              </ul>
             </>
           )}
         </AlertDescription>
@@ -62,12 +84,14 @@ export function PaymentNotRecorded({
         hint={(option) =>
           option === 'payment_received'
             ? tr('detail.paymentMissing.payment_received.hint')
-            : resolution === 'refund'
+            : resolution === 'refund' && !statedReceivedBy
               ? tr('detail.paymentMissing.amount_due_lowered.hint', { amount: formatMoney(total, currency) })
               : undefined
         }
-        closed={resolution === 'credit' ? ONLY_REFUND : NONE}
-        closedReason={tr('detail.paymentMissing.onlyRefund')}
+        closed={resolution === 'credit' || statedReceivedBy ? LOWERED : NONE}
+        closedReason={
+          statedReceivedBy ? tr('detail.paymentMissing.statedReceived', { reference: statedReceivedBy }) : tr('detail.paymentMissing.onlyRefund')
+        }
         required
         focusRef={focusRef}
         {...(missing ? { invalid: true, describedBy: 'paymentNotRecordedMissing' } : {})}

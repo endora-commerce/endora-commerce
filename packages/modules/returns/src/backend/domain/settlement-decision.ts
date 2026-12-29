@@ -178,6 +178,16 @@ export function paymentRecordedSince(rc: DecidedCase): HttpError {
   });
 }
 
+/** The refusal of a settlement that pays nothing out, once another return of the order stated that the money did arrive (issue #3765). */
+export function paymentStatedReceived(by: { id: string; reference: string }): HttpError {
+  return new HttpError(
+    409,
+    ERROR_CODES.RETURN_PAYMENT_STATED_RECEIVED,
+    `Return ${by.reference} of this order was settled as one whose money did arrive, so this one is paid out too (\`payment_received\`).`,
+    { returnCaseId: by.id, reference: by.reference },
+  );
+}
+
 /** Issue #3757 — a debit note says that its damages were deducted from the refund, and nothing is paid out here. */
 export function damagesWithoutPayout(): HttpError {
   return new HttpError(

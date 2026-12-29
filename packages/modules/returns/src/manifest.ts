@@ -809,6 +809,7 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_PAYOUT_MISMATCH' },
     { code: 'RETURN_PAYMENT_NOT_RECORDED', tokens: ['refund', 'credit'] },
     { code: 'RETURN_PAYMENT_RECORDED' },
+    { code: 'RETURN_PAYMENT_STATED_RECEIVED' },
     { code: 'RETURN_DAMAGES_WITHOUT_PAYOUT' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },

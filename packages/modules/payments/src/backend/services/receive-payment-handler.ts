@@ -7,6 +7,7 @@ import {
   decimalText,
   hasAtMostTwoDecimals,
   roundHalfUp,
+  settlementMismatchesOf,
   type ReceivePayment,
   type ReceivePaymentSettlementMismatch,
 } from '@endora-commerce/contracts';
@@ -125,6 +126,10 @@ export interface ReceivePaymentResult {
 
 /** Where a differing settlement is kept on the attempt, beside `refundAnomaly`. */
 export const SETTLEMENT_MISMATCH_KEY = 'settlementMismatch';
+/** Every difference, oldest first; the key above keeps the latest (issue #3765). */
+export const SETTLEMENT_MISMATCHES_KEY = 'settlementMismatches';
+/** A provider that repeats itself with ever different amounts must not grow the row without end. */
+const SETTLEMENT_MISMATCHES_KEPT = 20;
 
 /**
  * Compare what a provider reported settling with what the attempt was owed.
@@ -165,6 +170,12 @@ function settlementDifference(
     notifiedCurrency,
     externalReference: input.externalReference ?? null,
   };
+}
+
+function mismatchesKept(details: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    [SETTLEMENT_MISMATCH_KEY, SETTLEMENT_MISMATCHES_KEY].filter((key) => details?.[key] !== undefined).map((key) => [key, details![key]]),
+  );
 }
 
 /** Whether the attempt already carries this very difference (a repeated notification). */
@@ -350,13 +361,16 @@ export class ReceivePaymentHandler {
       }
       const difference = input.outcome === 'success' ? settlementDifference(payment, input, due) : null;
       if (difference) {
-        const recorded = payment.providerDetails?.[SETTLEMENT_MISMATCH_KEY];
-        const repeat = sameDifference(recorded, difference);
-        const mismatch: ReceivePaymentSettlementMismatch = repeat
-          ? recorded
-          : { ...difference, recordedAt: new Date().toISOString() };
+        const recorded = settlementMismatchesOf(payment.providerDetails);
+        const repeated = recorded.find((entry) => sameDifference(entry, difference));
+        const repeat = repeated !== undefined;
+        const mismatch: ReceivePaymentSettlementMismatch = repeated ?? { ...difference, recordedAt: new Date().toISOString() };
         if (!repeat) {
-          payment.providerDetails = { ...(payment.providerDetails ?? {}), [SETTLEMENT_MISMATCH_KEY]: mismatch };
+          payment.providerDetails = {
+            ...(payment.providerDetails ?? {}),
+            [SETTLEMENT_MISMATCH_KEY]: mismatch,
+            [SETTLEMENT_MISMATCHES_KEY]: [...recorded, mismatch].slice(-SETTLEMENT_MISMATCHES_KEPT),
+          };
           await tx.flush();
         }
         return {
@@ -401,7 +415,8 @@ export class ReceivePaymentHandler {
       } else {
         payment.status = 'failed';
         payment.failureReason = input.failureReason ?? null;
-        if (input.providerDetails) payment.providerDetails = input.providerDetails;
+        // Money reported earlier stays on record: a decline says nothing of it (issue #3765).
+        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
         // Feature 085 (FR-001) — the decline is recorded on the money axis
         // too. The lifecycle status alone could not say it: the method's
         // `status_on_failure` is operator-configurable, so two orders sitting

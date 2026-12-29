@@ -156,7 +156,7 @@ Treść, którą zapisano samodzielnie, pozostaje bez zmian.
 | Szablon | Do kogo | Kiedy |
 | --- | --- | --- |
 | `related_payer_order_placed` | Członkowie płatnika z *Podglądem zamówień, za które płacimy* | Złożono zamówienie na płatnika, jeśli powiązanie ma włączone e-maile do płatnika. |
-| `related_payer_order_cancelled` | Ci sami | Takie zamówienie anulowano, pod tym samym warunkiem. |
+| `related_payer_order_cancelled` | Ci sami | Takie zamówienie anulowano, pod tym samym warunkiem. Zmienna `order.amountDue` zawiera kwotę do zapłaty, jeśli zwroty ją obniżyły. |
 | `related_payer_request_received` | Osoby zatwierdzające u płatnika | Kupujący prosi o płacenie. Nigdy na e-mail kontaktowy. |
 | `related_payer_invitation_received` | Osoby zarządzające płatnikami u kupującego | Płatnik proponuje płacenie. Nigdy na e-mail kontaktowy. |
 | `related_payer_request_decided` | Nadawca i osoby zarządzające albo zatwierdzające po jego stronie | Prośbę albo zaproszenie przyjęto lub odrzucono. |

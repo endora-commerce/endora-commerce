@@ -53,6 +53,16 @@ describe('invoicePaidPosition — refunds through payments (#417)', () => {
   });
 });
 
+describe('invoicePaidPosition — a payment above the amount returns had lowered (#3765)', () => {
+  it('takes off what an operator recorded as given back', () => {
+    const returnRefunds = [refund({ amount: '300.00', amountDueLowered: '300.00' })];
+    const paid = (returnedOutside?: string) =>
+      invoicePaidPosition(input({ orderTotal: '1000.00', returnRefunds, payments: { captured: '1000.00', refunded: '0.00', ...(returnedOutside ? { returnedOutside } : {}) } }));
+    expect(paid()).toMatchObject({ paid: '1000.00', refunded: '0.00' });
+    expect(paid('300.00')).toMatchObject({ paid: '700.00', refunded: '300.00' });
+  });
+});
+
 describe('invoicePaidPosition — a return that lowered a debt on a credit limit (#3764)', () => {
   const onCredit = (over: Partial<InvoicePaidInput>) =>
     invoicePaidPosition(input({ orderTotal: '1000.00', paymentKind: 'credit_limit', excludeAwaitingCorrection: true, ...over }));

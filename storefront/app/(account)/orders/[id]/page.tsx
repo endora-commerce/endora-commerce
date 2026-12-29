@@ -11,7 +11,6 @@ import {
 } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
-import { formatMoney } from '../../../../lib/i18n/money';
 import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
 import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
@@ -33,6 +32,7 @@ import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
+import { AmountDueNotice, amountStillDue } from '../../../../components/account/AmountDueNotice';
 import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-eligibility';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
@@ -155,8 +155,7 @@ export default async function OrderConfirmationPage({
   // placement, so a page that reads the order never saw it.
   const byTransfer = order.paymentMethod.kind === 'bank_transfer';
   // Issue #3757 — returns of an unpaid order pay nothing out: they lower what is left to pay.
-  const stillOwes = order.paymentStatus === 'awaiting_payment' || order.paymentStatus === 'failed';
-  const amountDue = stillOwes ? order.amountDue : undefined;
+  const amountDue = amountStillDue(order);
   const nothingLeft = amountDue !== undefined && amountDue.due <= 0;
   const transfer = byTransfer && awaitingPayment && !nothingLeft ? await getOrderTransferDetails(session, order.id) : null;
   // Issue #264 — deliberately not gated on `isTerminal`. It was written when
@@ -259,17 +258,9 @@ export default async function OrderConfirmationPage({
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {amountDue ? (
-        <p className="b2b-auth__hint">
-          {format(t(nothingLeft ? 'account.order.amountDue.nothing' : 'account.order.amountDue.rest'), {
-            lowered: formatMoney(amountDue.lowered, order.currency, locale),
-            due: formatMoney(amountDue.due, order.currency, locale),
-          })}
-          {!nothingLeft && order.paymentMethod.kind === 'gateway' ? ` ${t('account.order.amountDue.contactShop')}` : null}
-        </p>
-      ) : null}
+      <AmountDueNotice order={order} locale={locale} online={order.paymentMethod.kind === 'gateway'} />
 
-      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} currency={order.currency} locale={locale} /> : null}
+      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} lowered={amountDue !== undefined} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">

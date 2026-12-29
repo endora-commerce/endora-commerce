@@ -2,10 +2,10 @@ import { mayHoldCreditLimitReservation } from '../domain/credit-limit-reservatio
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
-import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
+import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod, PaymentReadPort } from '@endora-commerce/contracts';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import { orderDiscountNet, type DiscountedLine } from './order-money.js';
-import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
+import { decimalDifference, decimalSum, quotientHalfUp, roundHalfUp, isUuidShape, unmatchedPaymentsOf } from '@endora-commerce/contracts';
 
 /**
  * Orders-side implementation of `OrderReturnContextPort` (feature 046, R4).
@@ -32,7 +32,11 @@ export function paymentIsRecorded(paymentStatus: Order['paymentStatus']): boolea
 }
 
 export class OrderReturnContextProvider implements OrderReturnContextPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /** `null` while `payments` is off. */
+    private readonly payments: () => Pick<PaymentReadPort, 'listByOrderId'> | null = () => null,
+  ) {}
 
   async getReturnContext(orderId: string): Promise<OrderReturnContext | null> {
     const em = this.emFactory();
@@ -42,7 +46,10 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
     // Feature 159 — the lines in the order's display order.
     const items = (await loadArrangedOrderLines(em, orderId)).lines;
 
-    return returnContextFrom(order, items);
+    const context = returnContextFrom(order, items);
+    if (context.paymentRecorded !== false) return context;
+    const unmatchedPayments = unmatchedPaymentsOf((await this.payments()?.listByOrderId(order.id)) ?? []);
+    return unmatchedPayments.length > 0 ? { ...context, unmatchedPayments } : context;
   }
 }
 

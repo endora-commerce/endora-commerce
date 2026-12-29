@@ -12,6 +12,7 @@ import { makeOrderRefundMarkWithdrawCommand } from '../commands/order-refund-mar
 import { refundIsRecorded, refundMarkOf } from '../domain/refund-mark.js';
 import { Order } from '../entities/order.entity.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
+import type { OrderAmountDueService } from './order-amount-due-service.js';
 import type { OrderEventBus } from './order-service.js';
 import { announcePaymentStatusChange } from './payment-status-announcement.js';
 
@@ -29,17 +30,19 @@ export class OrderRefundMarkService {
       readonly commandBus: Pick<CommandBus, 'run'>;
       readonly events: OrderEventBus;
       readonly facts: OrderRefundMarkFacts;
+      readonly amountDue: Pick<OrderAmountDueService, 'of'>;
     },
   ) {}
 
   async figures(orderId: string): Promise<OrderRefundMark> {
     const order = await this.#load(orderId);
     const returns = this.deps.facts.returns();
-    const [payments, refunds, returned, { lines }] = await Promise.all([
+    const [payments, refunds, returned, { lines }, amountDue] = await Promise.all([
       this.deps.facts.payments()?.listByOrderId(order.id) ?? [],
       returns?.listForOrder(order.id) ?? [],
       returns?.listReturnedQuantities(order.id) ?? [],
       loadArrangedOrderLines(this.deps.emFactory(), order.id),
+      this.deps.amountDue.of(order),
     ]);
     return refundMarkOf({
       order: {
@@ -53,6 +56,7 @@ export class OrderRefundMarkService {
       payments,
       refunds,
       returned,
+      overpaymentReturned: amountDue?.overpaymentReturned,
     });
   }
 

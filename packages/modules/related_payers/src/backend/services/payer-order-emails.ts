@@ -1,11 +1,13 @@
 import type {
   CustomerAccountReadPort,
+  OrderAmountDueReadPort,
   OrderEmailLanguagePort,
   OrderReadPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
+import { moneySum } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { paidOrderRecipients } from './paid-order-recipients.js';
 import type {
@@ -22,6 +24,8 @@ export interface PayerOrderEmailDeps {
   /** `transactional_emails`' late-bound sender; `undefined` until announced. */
   readonly sender: () => TransactionalEmailSender | undefined;
   readonly orders: Pick<OrderReadPort, 'findById'>;
+  /** What returns lowered the amount to pay to (issue #3765). */
+  readonly amountDue: OrderAmountDueReadPort;
   /** Whether the buyer's link to this payer asks for the payer to be told (A-4). */
   readonly notifiesPayer: (buyerOrganizationId: string, payerOrganizationId: string) => Promise<boolean>;
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'listByOrganization'>;
@@ -52,11 +56,12 @@ export async function sendPayerOrderEmails(
   if (!order || !payerId) return;
   if (!(await deps.notifiesPayer(order.organizationId, payerId))) return;
 
-  const [recipients, buyer, payer, language] = await Promise.all([
+  const [recipients, buyer, payer, language, amountDue] = await Promise.all([
     paidOrderRecipients(deps, payerId),
     deps.organizations.findById(order.organizationId),
     deps.organizations.findById(payerId),
     deps.emailLanguage.languageOf(order),
+    deps.amountDue.findByOrderId(order.id),
   ]);
   const context = { orderId, code };
   if (recipients.length === 0) return deps.log('[related_payers] the payer order e-mail was not sent', { ...context, reason: 'no_recipient' });
@@ -66,6 +71,7 @@ export async function sendPayerOrderEmails(
     order: {
       number: order.businessId,
       total: `${order.total} ${order.currency}`,
+      ...(amountDue ? { amountDue: `${moneySum([amountDue.due])} ${order.currency}` } : {}),
       url: await deps.storefrontPage(order.salesChannelId, `/paid-orders/${encodeURIComponent(order.id)}`, language),
     },
   };

@@ -1135,24 +1135,37 @@ changed.
 - **What counts as paid.** An invoice and the figures of the order's *refunded* mark never count this
   settlement as a refund. For an order marked as paid with no captured payment they count its total
   less the amount it was lowered by.
+- **Said to have arrived on another return.** Once a return of the order was settled as *The money did
+  arrive*, a later one can only be paid out: the form says which return it was, and the API refuses
+  `amount_due_lowered` with `409 RETURN_PAYMENT_STATED_RECEIVED`. The other way round is allowed: a payout
+  after a return that lowered the amount.
+- **Money reported but not booked.** A payment the provider reported in an amount other than the one due is
+  not booked (see the `payments` page). The settlement form lists such amounts beside the question, so check
+  them with the provider before you choose.
 - **Paid meanwhile.** When the order is marked as paid between opening the form and the end of the
   settlement, nothing is settled: `409 RETURN_PAYMENT_RECORDED`, and the operator settles again as
   for a paid order. A case already settled keeps its result, and a later return of the same order is
   paid out.
 - **The rest is not paid online.** A new online payment would take the full total, so *Pay again* is
   not offered and `payments` refuses it (`PAYMENT_AMOUNT_LOWERED`); the shop agrees with the customer
-  how to pay the rest. A payment opened before the settlement can still take the full total. The case
-  and the order page then say how much the customer paid and how much is owed to them, from the
-  payment's own amount. Return it outside the platform. An order that an operator marked as paid
-  shows no such amount, because nobody recorded how much arrived.
+  how to pay the rest. A payment opened before the settlement can still take the full total. The order
+  page then says how much the customer paid and how much is owed to them, from the payment's own amount,
+  and is where you record that you returned it (see [The amount to pay after a
+  return](orders.md#the-amount-to-pay-after-a-return)). The case only says that a difference is owed, with a
+  link to the order. An order that an operator marked as paid shows no such amount, because nobody recorded
+  how much arrived: it counts as if the difference had already been given back, so return it yourself if the
+  customer paid the full total.
 - **A consumer's withdrawal** settled this way ends its deadline to reimburse and leaves *Refunds due
   to consumers*, as nothing is owed to the consumer.
-- While `returns` is switched off, the order shows its full total as the amount to pay.
+- **Before you switch `returns` off.** While it is off, nothing knows what a return lowered: an unpaid order
+  shows its full total as the amount to pay, *Pay again* takes the full total, and an invoice states it. Finish
+  the unpaid orders with a lowered amount first: collect the rest, or mark them as paid.
 
 Through the API, `GET /api/v1/admin/returns/:id/settlement` answers `paymentNotRecorded: true` for such
-an order, and `POST` takes `paymentNotRecorded`: `amount_due_lowered` or `payment_received`. A refund
+an order, with `paymentStatedReceivedBy` and `unmatchedPayments` where the points above apply, and `POST` takes `paymentNotRecorded`: `amount_due_lowered` or `payment_received`. A refund
 or a credit without it is refused with `422 RETURN_PAYMENT_NOT_RECORDED`. The order's reads carry
 `amountDue` (`lowered`, `due`, and for the admin `overpaid`), and the case `amountDueLowered`.
+
 ## A refund that a person pays out {#refund-payout}
 
 A settlement records a refund at once, but only a payment gateway sends the money by
@@ -1253,6 +1266,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_PAYMENT_NOT_RECORDED` | `422` | the settlement route — a refund or a credit of an order with no recorded payment, without `paymentNotRecorded`; a credit needs `payment_received` | `code`: `refund` or `credit` |
 | `RETURN_PAYMENT_RECORDED` | `409` | the settlement route — nothing was to be paid out, and the order has been paid since | `returnCaseId` |
+| `RETURN_PAYMENT_STATED_RECEIVED` | `409` | the settlement route — nothing was to be paid out, and another return of the order was settled on the statement that the money did arrive | `returnCaseId`, `reference` of that return |
 | `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | the settlement route — damages withheld while nothing is paid out | — |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | the settlement route (`refundMade`, `refundNotMade`), `POST …/refund-statement` and `PUT …/refund-payout` — what the request states about the case's refund does not agree with what is known | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` or `reported_after_statement`), `returnCaseId`, with `partly_reported` and `reported_after_statement` `amount`, `reported`, `currency`, and with `already_stated` `statedBy`, `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | the same route — a refund above what may be refunded, for a line or, with `code` `delivery` / `surcharge`, a charge | `returnCaseItemId` (a line), `requested`, `maximum`, `currency` |

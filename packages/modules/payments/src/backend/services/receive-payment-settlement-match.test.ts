@@ -5,6 +5,7 @@ import type {
   PaymentMethodRecord,
   ReceivePayment,
 } from '@endora-commerce/contracts';
+import { settlementMismatchesOf } from '@endora-commerce/contracts';
 import { describe, expect, it } from 'vitest';
 import type {
   OrderPaymentSettlementEffectsPort,
@@ -365,6 +366,30 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
     expect(again).toMatchObject({ status: 'awaiting_payment', idempotent: true, settlementMismatch: { amountDiffers: true } });
     expect(h.payment.providerDetails).toEqual(first);
     expect(h.flushes()).toBe(flushesAfterFirst);
+  });
+
+  it('keeps every difference, a repeated one once, and reads a single one recorded before (#3765)', async () => {
+    const h = harness();
+    const old = { amountDiffers: true, currencyDiffers: false, expectedAmount: '100.00', expectedCurrency: 'PLN', notifiedAmount: '40', notifiedCurrency: 'PLN', externalReference: 'psp-ref-1', recordedAt: '2026-12-01T10:00:00.000Z' };
+    h.payment.providerDetails = { settlementMismatch: old };
+    const kept = () => settlementMismatchesOf(h.payment.providerDetails).map((entry) => entry.notifiedAmount);
+
+    await settle(h, { amount: 99.99, currency: 'PLN' });
+    expect(kept()).toEqual(['40', '99.99']);
+    expect((await settle(h, { amount: 40, currency: 'PLN' })).settlementMismatch).toEqual(old);
+    expect(kept()).toEqual(['40', '99.99']);
+
+    // A decline afterwards says nothing of the money that came.
+    await settle(h, { outcome: 'failure', failureReason: 'declined', providerDetails: { state: 'declined' } });
+    expect(kept()).toEqual(['40', '99.99']);
+    expect(h.payment.providerDetails).toMatchObject({ state: 'declined' });
+  });
+
+  it('keeps no more than twenty', async () => {
+    const h = harness();
+    for (let i = 1; i <= 22; i += 1) await settle(h, { amount: i, currency: 'PLN' });
+    const kept = settlementMismatchesOf(h.payment.providerDetails);
+    expect([kept.length, kept[0]!.notifiedAmount, kept[19]!.notifiedAmount]).toEqual([20, '3', '22']);
   });
 
   it('keeps the latest difference when a different differing settlement arrives', async () => {

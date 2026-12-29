@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   lineAmountHalfUp,
+  recordOverpaymentReturnRequestSchema,
   adminAddOrderCommentRequestSchema,
   adminCreateOrderRequestSchema,
   adminOrderPaymentStatusTransitionSchema,
@@ -75,6 +76,7 @@ import type { OrderComment } from './entities/order-comment.entity.js';
 import type { OrderComment as OrderCommentView } from '@endora-commerce/contracts';
 import type { OrderReorderService } from './services/order-reorder-service.js';
 import type { OrderAmountDueService } from './services/order-amount-due-service.js';
+import type { OrderOverpaymentReturnService } from './services/order-overpayment-return-service.js';
 import type { OrderRefundMarkService } from './services/order-refund-mark-service.js';
 import type { OrderCloneToQuoteService } from './services/order-clone-to-quote-service.js';
 import type { OrderCreationAdminService } from './services/order-creation-admin-service.js';
@@ -111,7 +113,9 @@ export interface OrdersDeps {
   orderReorderService: OrderReorderService;
   orderRefundMarkService: OrderRefundMarkService;
   /** Issue #3757 — what settled returns left to pay. */
-  orderAmountDue: Pick<OrderAmountDueService, 'of'>;
+  orderAmountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>;
+  /** Issue #3765 — what an operator gave back of a payment above the lowered amount. */
+  orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
   /** Feature 038 US7 — clone an order into a Quote Request. */
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
@@ -1444,6 +1448,27 @@ export async function registerOrderRoutes(
     },
   );
 
+  // --- A returned overpayment (issue #3765) -----------------------------
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/orders/:id/overpayment-returns',
+    { preHandler: requireAdmin('orders:write'), schema: { body: recordOverpaymentReturnRequestSchema } },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.record(order, recordOverpaymentReturnRequestSchema.parse(request.body));
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue), deps.log);
+    },
+  );
+
+  app.delete<{ Params: { id: string; returnId: string } }>(
+    '/api/v1/admin/orders/:id/overpayment-returns/:returnId',
+    { preHandler: requireAdmin('orders:write') },
+    async (request) => {
+      const order = await loadScopedAdminOrder(request.params.id);
+      await deps.orderOverpaymentReturns.withdraw(order, request.params.returnId);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue), deps.log);
+    },
+  );
+
   // --- Order comments (feature 038 US5) ---------------------------------
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/orders/:id/comments',
@@ -1663,10 +1688,11 @@ function serializeCommentForCustomer(c: OrderComment): OrderCommentView {
 async function serializeAdminOrder(
   em: EntityManager,
   order: Order,
-  amountDue: Pick<OrderAmountDueService, 'of'>,
+  amountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>,
 ): Promise<OrderResponse> {
   // Issue #3757 — what settled returns left to pay.
   const due = await amountDue.of(order);
+  const unmatchedPayments = await amountDue.unmatchedPayments(order);
   const outstanding = await em.find(
     OrderTransitionEffect,
     { orderId: order.id, completedAt: null },
@@ -1681,6 +1707,7 @@ async function serializeAdminOrder(
   return {
     ...(await serializeOrderForAdmin(em, order)),
     ...(due ? { amountDue: due } : {}),
+    ...(unmatchedPayments.length > 0 ? { unmatchedPayments } : {}),
     ...(pendingEffects.length > 0 ? { pendingEffects } : {}),
   };
 }
