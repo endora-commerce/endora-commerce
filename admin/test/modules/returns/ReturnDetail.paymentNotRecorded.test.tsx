@@ -41,6 +41,7 @@ const BUNDLE = {
   returns: {
     ...passthroughBundle('returns', ['warning', 'legend', 'amount_due_lowered', 'payment_received', 'payment_received.hint', 'onlyRefund', 'choose', 'max', 'label', 'done', 'unfinished', 'anew', 'anew.hint'].map((key) => `detail.paymentMissing.${key}`)).returns,
     'detail.paymentMissing.amount_due_lowered.hint': 'lower by {amount}',
+    'detail.refundUnconfirmed.back': 'detail.refundUnconfirmed.back',
     'detail.paymentMissing.owed': 'paid {paid}, owed {owed}',
   },
 };
@@ -195,6 +196,10 @@ describe('ReturnDetail — a return of an order with no recorded payment (#3757)
     expect(screen.getByText('detail.paymentMissing.done')).toBeInTheDocument();
 
     // No money has moved, so the operator may still say that it did arrive.
+    await userEvent.click(screen.getByRole('button', { name: 'detail.paymentMissing.anew' }));
+    expect(screen.getByRole('radio', { name: /returns\.detail\.resolution\.refund/ })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'detail.refundUnconfirmed.back' }));
+    expect(screen.getByText('detail.paymentMissing.unfinished').closest('#unfinished-settlement')).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'detail.paymentMissing.anew' }));
     await userEvent.click(screen.getByRole('radio', { name: ARRIVED }));
     await settle();
