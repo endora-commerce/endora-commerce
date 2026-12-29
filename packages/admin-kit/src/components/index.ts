@@ -168,6 +168,9 @@ export type { StatusChangeControlProps, StatusChangeOption } from './status-chan
 // Issue #1495 (CONTENT-13) — a list search that runs as the operator types, one request per pause.
 export { SEARCH_DEBOUNCE_MS, useDebouncedValue } from './hooks/useDebouncedValue.js';
 // Issue #1495 (CONTENT-13) — focus to the next row, or the create action, after a row is deleted.
+// Issue #3754 — the options of a picker whose list is longer than one page: a server search, and the chosen values by id.
+export { useLookupOptions } from './hooks/useLookupOptions.js';
+export type { LookupOptions, LookupRequest, UseLookupOptionsOptions } from './hooks/useLookupOptions.js';
 export { useRemovalFocus } from './hooks/useRemovalFocus.js';
 export type { RemovalFocus } from './hooks/useRemovalFocus.js';
 export { useViewportTier } from './hooks/useViewportTier.js';
@@ -247,7 +250,7 @@ export type { InlineEditTitleProps } from './inline-edit/InlineEditTitle.js';
 // Issue #1558 (UX audit WORK-07) — the *List | Board* switch, moved from Tasks.
 export { ViewModeToggle } from './view-mode-toggle/ViewModeToggle.js';
 export type { ViewModeToggleProps } from './view-mode-toggle/ViewModeToggle.js';
-export type { RuleAttributeField, RuleBuilderBuiltinField, RuleBuilderLabels, RuleBuilderProps, RuleFieldOptions, StructuralRule, StructuralRuleCondition, StructuralRuleField, StructuralRuleValue } from './rule-builder/RuleBuilder.js';
+export type { RuleAttributeField, RuleBuilderBuiltinField, RuleBuilderLabels, RuleBuilderProps, RuleFieldOptions, RuleFieldSearches, StructuralRule, StructuralRuleCondition, StructuralRuleField, StructuralRuleValue } from './rule-builder/RuleBuilder.js';
 // Feature 163 — the collaboration components promoted from CRM (`specs/163-projects-and-tasks/research.md` R-17).
 export { ReferenceField } from './references/ReferenceField.js';
 export type { ReferenceFieldProps } from './references/ReferenceField.js';

@@ -4,7 +4,7 @@ import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-
 import { calendarDateSchema, isoDateTimeSchema } from './common.js';
 import { customFieldFiltersQueryParamSchema, customFieldValuesSchema } from './custom-fields.js';
 import { dataEnvelope } from './envelopes.js';
-import type { TranslationLanguage } from './platform-language.js';
+import { TranslationLanguageSchema, type TranslationLanguage } from './platform-language.js';
 import { RecordReferenceSchema } from './record-references.js';
 
 /**
@@ -176,13 +176,28 @@ const queryBooleanSchema = z.preprocess(
   z.boolean(),
 );
 
-/** A name per Admin UI language — both are required (FR-012, FR-024). */
+const taskNameSchema = z.string().trim().min(1).max(TASK_STATUS_NAME_MAX);
+
+/**
+ * A status's or a priority's name per translation language (FR-012, FR-024).
+ *
+ * Issue #2583 (owner ruling of 2026-12-15): any translation language — a
+ * lower-case primary subtag, as the Languages screen lists them — not only
+ * English and Polish. English is required, because the record's default name
+ * is its English one. A language that is named carries a name. Whether the
+ * language is enabled is not checked: a name stored in a language switched off
+ * since is kept by the editor and sent back.
+ */
 export const TaskLocalizedNameSchema = z
-  .object({
-    en: z.string().trim().min(1).max(TASK_STATUS_NAME_MAX),
-    pl: z.string().trim().min(1).max(TASK_STATUS_NAME_MAX),
-  })
-  .strict();
+  .object({ en: taskNameSchema })
+  .catchall(taskNameSchema)
+  .superRefine((name, ctx) => {
+    for (const code of Object.keys(name)) {
+      if (!TranslationLanguageSchema.safeParse(code).success) {
+        ctx.addIssue({ code: 'custom', path: [code], message: 'A translation language is a lower-case primary subtag, such as `de`.' });
+      }
+    }
+  });
 export type TaskLocalizedName = z.infer<typeof TaskLocalizedNameSchema>;
 
 // ---------------------------------------------------------------------------

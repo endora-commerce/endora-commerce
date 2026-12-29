@@ -148,6 +148,7 @@ przez liczbę klientów.
   `maxPrice`) nigdy nie obsługuje Meilisearch: katalog kieruje taką listę do PostgreSQL, gdzie
   wstępnie wyliczona powierzchnia cen modułu `price_lists` porządkuje ją według cen, które karty
   pokazują temu oglądającemu.
+- **Sortowania po ocenie** (`?sort=-rating`) też nie obsługuje Meilisearch: indeks nie zawiera ocen.
 
 ### Sortowanie
 

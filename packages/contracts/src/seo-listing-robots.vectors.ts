@@ -31,6 +31,7 @@ export const LISTING_ROBOTS_STATES: readonly ListingRobotsState[] = [
   { name: 'both price bounds', search: { minPrice: '10', maxPrice: '20' }, filterCount: 1, hasQuery: false },
   { name: 'one value and a price bound', search: { 'filter[attr.color]': 'red', maxPrice: '20' }, filterCount: 2, hasQuery: false },
   { name: 'sort, page size, view and cursor', search: { sort: 'price', limit: '48', view: 'list', cursor: 'abc' }, filterCount: 0, hasQuery: false },
+  { name: 'the rating sort', search: { sort: '-rating' }, filterCount: 0, hasQuery: false },
   { name: 'one value with sort, page size, view and cursor', search: { 'filter[attr.color]': 'red', sort: 'price', limit: '48', view: 'list', cursor: 'abc' }, filterCount: 1, hasQuery: false },
   { name: 'two values with a cursor', search: { 'filter[attr.color]': ['red', 'blue'], cursor: 'abc' }, filterCount: 2, hasQuery: false },
   { name: 'an empty query', search: { q: '' }, filterCount: 0, hasQuery: false },
