@@ -73,7 +73,7 @@ afterEach(async () => {
 describe('VariantChoice', () => {
   it('sends a choice at once, without the empty fields, and stays where the page is scrolled to', async () => {
     await render({ 'opt.colour': 'red', 'opt.size': '' });
-    expect(host.querySelector<HTMLButtonElement>('button[type=submit]')!.hidden).toBe(true);
+    expect(host.querySelector('button[type=submit]')).toBeNull();
     await act(async () => radio('blue').click());
     expect(replaced).toEqual(['/p/tee?opt.colour=blue&was.colour=red {"scroll":false}']);
   });

@@ -70,9 +70,11 @@ export function VariantChoice({
         className="mt-4 flex flex-col gap-4"
       >
         {options}
-        <button type="submit" hidden={enhanced} className="btn btn--outline min-h-touch self-start">
-          {submitLabel}
-        </button>
+        {enhanced ? null : (
+          <button type="submit" className="btn btn--outline min-h-touch self-start">
+            {submitLabel}
+          </button>
+        )}
       </LocalizedForm>
       <div inert={pending} aria-busy={pending || undefined}>
         {children}
