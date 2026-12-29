@@ -119,7 +119,9 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   i każdy inny język, który już ma, nazwane w języku administratora. Język bez tekstu otwiera się
   z pustym obszarem roboczym i informacją, że zapis go doda; tekst innego języka nigdy nie jest do
   niego kopiowany. Zmiana języka przy niezapisanych zmianach najpierw pyta, tak jak opuszczenie
-  strony.
+  strony. W edytorze e-maila tekst wybranego kanału i języka jest wczytywany po każdym wyborze.
+  Dopóki go nie ma, obszar roboczy pokazuje wczytywanie i niczego nie można edytować, zapisać,
+  przywrócić ani podejrzeć. Zapis trafia do kanału i języka, dla których tekst wczytano.
 - Paleta Puck bezpieczna dla e-maili z `@endora-commerce/email-components` (bez punktów przełamania
   CMS i bez responsywnego układania elementów jeden pod drugim). **Row** otwiera wybór układu kolumn
   (1–6 kolumn), tak jak w CMS; kolumny w chwili wysyłki tworzą stałą tabelę, a w obszarze roboczym —
