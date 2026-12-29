@@ -547,6 +547,27 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       });
     });
 
+    // The page alone: order placement does not look at the organization's list yet.
+    it("counts only the organization's own warehouses, and nothing when the channel has none of them (#377)", async () => {
+      const { warehouse, shirt } = await shelf(4);
+      const other = await createWarehouse();
+      const soldOut = async (...own: string[]): Promise<boolean> => {
+        await sql(`delete from organization_warehouses where organization_id = ?`, [TEST_ORGANIZATION_ID]);
+        for (const id of own) {
+          await sql(`insert into organization_warehouses (organization_id, warehouse_id, created_at) values (?, ?, now())`, [TEST_ORGANIZATION_ID, id]);
+        }
+        const response = await h.app.inject({ method: 'GET', url: `/api/v1/storefront/inventory/stock/${shirt.id}`, cookies: CUSTOMER });
+        expect(response.statusCode, response.body).toBe(200);
+        return (response.json() as { data: { isOutOfStock: boolean } }).data.isOutOfStock;
+      };
+      try {
+        expect(await soldOut(warehouse.id, other.id)).toBe(false);
+        expect(await soldOut(other.id)).toBe(true);
+      } finally {
+        expect(await soldOut()).toBe(false);
+      }
+    });
+
     it('holds over all warehouses, not only the one that was written', async () => {
       const { shirt } = await shelf(5);
       const other = await createWarehouse();

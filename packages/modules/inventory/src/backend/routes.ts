@@ -231,13 +231,10 @@ export async function registerInventoryRoutes(
 
       // Feature 026 US4 — intersect with the caller's Organization allow-
       // list when one is configured. Empty per-org assignment (or no
-      // resolver wired) falls through to the platform defaults above, and so
-      // does a list that names none of the channel's warehouses.
-      if (deps.resolveOrganizationWarehouseAllowList) {
-        const allowSet = new Set((await deps.resolveOrganizationWarehouseAllowList(request)) ?? []);
-        const allowed = warehouseIds.filter((id) => allowSet.has(id));
-        if (allowed.length > 0) warehouseIds = allowed;
-      }
+      // resolver wired) falls through to the platform defaults above. A list
+      // that names none of the channel's warehouses leaves nothing to order.
+      const allowList = (await deps.resolveOrganizationWarehouseAllowList?.(request)) ?? [];
+      if (allowList.length > 0) warehouseIds = warehouseIds.filter((id) => allowList.includes(id));
 
       // Issue #377 — what an order can still take, not what lies on the shelf.
       const orderable = await orderableStock(em, productId, warehouseIds);
