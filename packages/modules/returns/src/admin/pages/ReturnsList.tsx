@@ -24,6 +24,7 @@ import {
   type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { NoReturnableProductsAlert } from '../components/NoReturnableProductsAlert.js';
 import { returnsClient } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 
@@ -666,7 +667,10 @@ export function ReturnsList(): ReactNode {
               focusAfterClear={searchRef}
             />
           ) : (
-            <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            <>
+              <NoReturnableProductsAlert />
+              <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            </>
           )
         }
         // The case number is the way in; the menu holds where else a row

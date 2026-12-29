@@ -31,7 +31,7 @@ const ON_RECORD: RefundAccountView = {
 };
 
 function show(
-  opts: { account?: RefundAccountView | null; closed?: boolean; settled?: boolean; permissions?: string[] } = {},
+  opts: { account?: RefundAccountView | null; closed?: boolean; settled?: boolean; permissions?: string[]; erased?: boolean; refundPayout?: { paidOutAt: string | null } } = {},
 ): { onChanged: ReturnType<typeof vi.fn>; outerSubmit: ReturnType<typeof vi.fn> } {
   const onChanged = vi.fn(async () => undefined);
   const outerSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
@@ -44,6 +44,8 @@ function show(
             submittedAt: '2026-11-01T10:00:00Z',
             refundAccount: opts.account ?? null,
             resolutionType: opts.settled ? 'refund' : null,
+            personalDataErasedAt: opts.erased ? '2026-11-20T10:00:00Z' : null,
+            refundPayout: (opts.refundPayout ?? null) as never,
           }}
           closed={opts.closed ?? false}
           onChanged={onChanged}
@@ -88,6 +90,16 @@ describe('RefundAccountField', () => {
     ['still takes one on a settled refund, which may wait for its transfer', true, 1],
   ])('%s', (_what, settled, buttons) => {
     show({ closed: true, settled });
+    expect(screen.queryAllByRole('button')).toHaveLength(buttons);
+  });
+
+  it.each([
+    ['an open case', {}, 1],
+    ['a payout still to be made', { closed: true, settled: true, refundPayout: { paidOutAt: null } }, 1],
+    ['a payout made', { closed: true, settled: true, refundPayout: { paidOutAt: '2026-11-21T10:00:00Z' } }, 0],
+    ['no payout', { closed: true, settled: true }, 0],
+  ])('of an erased customer, asks for a number only while money is owed: %s', (_what, over, buttons) => {
+    show({ ...over, erased: true });
     expect(screen.queryAllByRole('button')).toHaveLength(buttons);
   });
 
