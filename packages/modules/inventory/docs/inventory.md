@@ -273,7 +273,9 @@ to give each its own stock, or the SKU of the product for stock they share.
   stock in the product editor first.
 - **The product counts per variant already**: the variants named get their
   quantity, and a variant that is **left out is set to 0** in this warehouse, as a
-  product is.
+  product is. Send a variant that is sold out with the quantity 0 rather than leave
+  it out: the stock is the same, and the run then reports only what is missing by
+  mistake.
 - **The product counts per variant and the run names none of its variants**: when
   the run leaves the product out, or sends its own SKU with the quantity 0, every
   variant gets 0 in this warehouse. A quantity above 0 is not used, because
@@ -284,8 +286,9 @@ Inventory screen shows them with the last synchronisation. The operator also get
 the **Stock of variants after a stock synchronisation** transactional e-mail
 (`stock_sync_variants`), sent to the recipient of the low-stock alerts, when the
 run switched a product, set a variant it left out to 0 or could not use what it
-was sent. A run that reports exactly the SKUs the warehouse's run before reported
-sends nothing.
+was sent. After that it is sent again only for a SKU that the warehouse's run before
+did not report. `variantStock` lists the first 100 SKUs of each kind and their
+number, so a SKU that takes the place of another beyond the first 100 goes unnoticed.
 
 **Orders.** The synchronisation writes `on_hand` only; `reserved` goes on
 deducting orders placed on the platform, so an order awaiting payment stays

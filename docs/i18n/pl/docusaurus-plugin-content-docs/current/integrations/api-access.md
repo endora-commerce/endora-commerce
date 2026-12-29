@@ -307,7 +307,7 @@ w `variantStock`, co zrobiono; każda lista ma `count` i najwyżej 100 SKU.
 | `switchedToPerVariant` | Produkty, których stan był wspólny. Synchronizacja wymieniła wszystkie ich warianty, a produkt nie miał stanu w innym magazynie, więc od teraz każdy wariant ma własny stan, **w każdym magazynie** |
 | `stockLeftElsewhere` | Produkty ze wspólnym stanem, których wszystkie warianty wymieniono, a które mają stan w innym magazynie. **Nic nie zostało przełączone**: produkt ma w tym magazynie sumę swoich wariantów albo ilość wysłaną pod własnym SKU. Nadaj każdemu wariantowi własny stan w edytorze produktu albo ustaw 0 w drugim magazynie |
 | `partialProducts` | Produkty ze wspólnym stanem, w których zabrakło wariantu. **Nic nie zostało przełączone**: produkt ma sumę wymienionych wariantów albo ilość wysłaną pod własnym SKU |
-| `variantsNotInRun` | Pominięte warianty produktów, których inne warianty wymieniono. **Dostały 0** w tym magazynie |
+| `variantsNotInRun` | Pominięte warianty produktów, których inne warianty wymieniono. **Dostały 0** w tym magazynie. Wariant, który się wyprzedał, lepiej wyślij z ilością 0, niż pomiń |
 | `ignoredProductQuantities` | Produkty, które liczą stan osobno dla każdego wariantu, a zostały wysłane tylko pod własnym SKU, z ilością większą od 0. Ta ilość nie została użyta, a warianty zachowały swoje |
 
 Produkt, który liczy stan osobno dla każdego wariantu, a którego synchronizacja nie wymienia albo

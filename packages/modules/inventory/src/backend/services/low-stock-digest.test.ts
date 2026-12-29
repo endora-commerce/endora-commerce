@@ -268,19 +268,24 @@ describe('the message about the stock of variants (issue #3558)', () => {
     await h.service.sendVariantStockReport('sync-1', 'MAIN', nothing, null);
     await h.service.sendVariantStockReport('sync-2', 'MAIN', same, same);
     await h.service.sendVariantStockReport('sync-3', 'MAIN', { ...same, variantsNotInRun: none }, same);
+    // Fewer SKUs than before are good news, also when a shorter list shows one that was cut off.
+    const left = { ...nothing, variantsNotInRun: list('TEE-BLUE', 'TEE-RED') };
+    await h.service.sendVariantStockReport('sync-4', 'MAIN', { ...nothing, variantsNotInRun: list('TEE-RED') }, left);
+    const cutOff = { ...nothing, variantsNotInRun: { count: 3, skus: ['TEE-BLUE', 'TEE-GREEN'] } };
+    await h.service.sendVariantStockReport('sync-5', 'MAIN', left, cutOff);
     expect(h.mails).toEqual([]);
   });
 
-  it('writes again when the SKUs are not the same, also with fewer of them or beyond the SKUs the summary lists, and for every switch', async () => {
+  it('writes again for a SKU that is new, also on a shorter list or beyond the SKUs the summary lists, and for every switch', async () => {
     const h = harness([]);
     const before = { ...nothing, partialProducts: list('CAP') };
     await h.service.sendVariantStockReport('a', 'MAIN', { ...nothing, partialProducts: list('HAT') }, before);
     await h.service.sendVariantStockReport('b', 'MAIN', { ...nothing, partialProducts: { count: 2, skus: ['CAP'] } }, before);
     const left = { ...nothing, variantsNotInRun: list('TEE-BLUE', 'TEE-RED') };
-    await h.service.sendVariantStockReport('fewer', 'MAIN', { ...nothing, variantsNotInRun: list('TEE-RED') }, left);
+    await h.service.sendVariantStockReport('other', 'MAIN', { ...nothing, variantsNotInRun: list('TEE-GREEN') }, left);
     const switched = { ...nothing, switchedToPerVariant: list('TEE') };
     await h.service.sendVariantStockReport('c', 'MAIN', switched, switched);
-    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'fewer', 'c']);
+    expect(h.mails.map((mail) => mail.messageId?.split(':')[1])).toEqual(['a', 'b', 'other', 'c']);
     expect(h.mails[1]!.text).toContain('CAP … (+1)');
   });
 

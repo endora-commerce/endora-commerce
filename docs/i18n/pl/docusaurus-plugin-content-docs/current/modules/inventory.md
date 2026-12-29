@@ -294,7 +294,9 @@ albo SKU produktu, gdy warianty mają wspólny stan.
   wariant. Produktowi ze stanem w kilku magazynach najpierw nadaj własne stany wariantów w edytorze
   produktu.
 - **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość,
-  a wariant **pominięty dostaje 0** w tym magazynie, tak jak pominięty produkt.
+  a wariant **pominięty dostaje 0** w tym magazynie, tak jak pominięty produkt. Wariant, który się
+  wyprzedał, lepiej wyślij z ilością 0, niż pomiń: stan będzie taki sam, a synchronizacja zgłosi
+  wtedy tylko to, czego zabrakło przez pomyłkę.
 - **Produkt liczy stan osobno dla każdego wariantu, a synchronizacja nie wymienia żadnego z nich**:
   gdy pomija cały produkt albo wysyła jego SKU z ilością 0, wszystkie warianty dostają 0 w tym
   magazynie. Ilość większa od 0 nie jest używana, bo nie wiadomo, których wariantów dotyczy;
@@ -304,8 +306,9 @@ Podsumowanie wymienia te produkty i warianty w `variantStock`, a ekran magazynu 
 ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt, ustawiła pominiętemu wariantowi 0
 albo nie mogła użyć tego, co dostała, operator dostaje też e-mail transakcyjny **Stany wariantów po
 synchronizacji stanów** (`stock_sync_variants`), wysyłany do odbiorcy alertów o niskim stanie.
-Synchronizacja, która zgłasza dokładnie te same SKU co poprzednia synchronizacja tego magazynu, nie
-wysyła nic.
+Kolejny e-mail jest wysyłany tylko wtedy, gdy pojawi się SKU, którego nie zgłosiła poprzednia
+synchronizacja tego magazynu. `variantStock` wymienia pierwsze 100 SKU każdego rodzaju i podaje ich
+liczbę, więc SKU, które zastąpi inne poza pierwszą setką, pozostanie niezauważone.
 
 **Zamówienia.** Synchronizacja zapisuje tylko `on_hand`; `reserved` nadal odejmuje zamówienia złożone
 na platformie, więc zamówienie czekające na płatność pozostaje odjęte. Zamówienie, które ERP już ma,

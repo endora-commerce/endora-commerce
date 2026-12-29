@@ -317,8 +317,8 @@ export class LowStockAlertService {
   /**
    * Issue #3558 — one e-mail that says what a stock synchronisation did with the stock of variants,
    * when it changed how a product counts, or could not use what it was sent. An ERP sends the same
-   * mistake with every run, so what the warehouse's run before reported in the same words
-   * (`previous`) is no reason to write again. Other SKUs are, also when there are fewer of them.
+   * mistake with every run, so only a SKU that the warehouse's run before (`previous`) did not
+   * report under the same heading is a reason to write again, and a shorter list is none.
    */
   async sendVariantStockReport(
     syncId: string,
@@ -329,7 +329,11 @@ export class LowStockAlertService {
     const isNew = VARIANT_REPORT_LINES.some((key) => {
       const { count, skus } = stock[key];
       const known = key === 'switchedToPerVariant' ? undefined : previous?.[key];
-      return count > 0 && (count !== known?.count || skus.some((sku) => !known.skus.includes(sku)));
+      if (count > (known?.count ?? 0)) return true;
+      if (!known) return false;
+      // The lists are sorted and cut off: a SKU behind the last one listed may have been reported too.
+      const last = known.count > known.skus.length ? known.skus.at(-1) : undefined;
+      return skus.some((sku) => !known.skus.includes(sku) && (last === undefined || sku < last));
     });
     if (!isNew) return;
     const lines = VARIANT_REPORT_LINES.flatMap((key) => {

@@ -333,7 +333,7 @@ list has a `count` and at most 100 SKUs.
 | `switchedToPerVariant` | Products whose stock was shared. The run named all their variants and no other warehouse had stock of them, so each variant has its own stock from now on, **in every warehouse** |
 | `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched**: the product has the sum of its variants in this warehouse, or the quantity sent under its own SKU. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
 | `partialProducts` | Products with shared stock of which some variant was missing. **Nothing was switched**: the product has the sum of the variants named, or the quantity sent under its own SKU |
-| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse |
+| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse. Send a variant that is sold out with the quantity 0 rather than leave it out |
 | `ignoredProductQuantities` | Products that count per variant and were sent only under their own SKU, with a quantity above 0. It was not used, and the variants kept theirs |
 
 A product that counts per variant and that the run leaves out, or sends under its
