@@ -401,6 +401,8 @@ export type StockSyncCompleteResult =
       changes: StockLevelChange[];
       /** What each product named by its variants' SKUs had in all warehouses, for the low-stock check. */
       variantTotals: Array<{ productId: string; before: number; after: number; ofVariants: true }>;
+      /** The products this run made count stock per variant, whose deleted variants' rows are retired after the commit (issue #3793). */
+      switched: string[];
     };
 
 /** What a run does with the products it named by the SKUs of their variants (issue #3558). */
@@ -583,7 +585,7 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
       await lockWarehouse(em, { id: located[0].warehouse_id });
       const row = await lockSession(em, values.syncId);
       if (row.status === 'completed') {
-        return { result: { alreadyCompleted: true, changes: [], variantTotals: [] }, skipAudit: true };
+        return { result: { alreadyCompleted: true, changes: [], variantTotals: [], switched: [] }, skipAudit: true };
       }
       if (await expireIfDue(em, row, values.now)) {
         return { result: { refused: 'not_open', status: 'expired' }, skipAudit: true };
@@ -855,7 +857,12 @@ export function makeCompleteStockSyncCommand(values: StockSyncCompleteValues): C
         after: totalsAfter.get(productId) ?? 0,
         ofVariants: true as const,
       }));
-      const result: StockSyncCompleteResult = { alreadyCompleted: false, changes, variantTotals };
+      const result: StockSyncCompleteResult = {
+        alreadyCompleted: false,
+        changes,
+        variantTotals,
+        switched: switched.map((product) => product.productId),
+      };
       if (changes.length === 0 && releasedAllocations === 0) return { result, skipAudit: true };
 
       const warehouse = await em.findOne(Warehouse, { id: warehouseId });

@@ -37,6 +37,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Also `return_case.consumer_withdrawal.classify` (issue #905), `.mark` and `.unmark` (issue #3722):
   // a boolean before and after.
   'consumerWithdrawal',
+  // Issue #905, `return_case.goods_not_expected.set`: a boolean before and after, with `hasReason`.
+  'goodsNotExpected',
   // `.mark`: whether it states another day than before — never the day, which goes with the customer's data.
   'receivedOnChanged',
   // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,

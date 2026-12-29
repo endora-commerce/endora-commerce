@@ -14,6 +14,7 @@ import {
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings, settledPastTheMandatoryCorrection } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, withDeductionReasons } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -187,7 +188,7 @@ describe('invoices — a correction leaves what the invoice keeps (#873, #885)',
           })),
           movesMoney,
         ),
-        ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+        ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
         ...(opts.createCorrectiveInvoice === false ? { createCorrectiveInvoice: false } : {}),
       },
     });

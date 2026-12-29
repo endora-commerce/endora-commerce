@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { blogSlugSchema } from '@endora-commerce/contracts';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useScopeRead } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
   AlertDescription,
@@ -39,6 +39,7 @@ export function UrlKeysPanel({
   onSaved: () => void;
 }): ReactNode {
   const t = useTranslation('blog');
+  const tc = useTranslation('core');
   const inputId = useId();
   const [keys, setKeys] = useState<BlogUrlKeysResponse | null>(null);
   const [draft, setDraft] = useState('');
@@ -51,16 +52,21 @@ export function UrlKeysPanel({
   const own = (data: BlogUrlKeysResponse | null) =>
     data?.keys.find((k) => k.languageCode.toLowerCase() === language.toLowerCase())?.key ?? '';
 
-  const load = useCallback(async () => {
-    const data = await blogClient.getUrlKeys(kind, entityId);
-    setKeys(data);
-    setDraft(own(data));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, entityId, language]);
-
-  useEffect(() => {
-    void load().catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
-  }, [load]);
+  // Issue #3839 — the key typed for one language is never offered, or saved, for another.
+  const scope = `${kind} ${entityId} ${language}`;
+  const chosenScope = useRef(scope);
+  chosenScope.current = scope;
+  const read = useScopeRead(
+    scope,
+    () => blogClient.getUrlKeys(kind, entityId),
+    (data) => {
+      // Read again for the same language, after a former address was deleted: a typed key stays.
+      const typed = read.state === 'ready' && draft.trim() !== own(keys);
+      setKeys(data);
+      if (!typed) setDraft(own(data));
+    },
+  );
+  const shown = read.state === 'ready' ? keys : null;
 
   const save = async (confirmTakeover: string | null): Promise<void> => {
     if (!keys) return;
@@ -78,13 +84,19 @@ export function UrlKeysPanel({
         ...(confirmTakeover ? { confirmTakeover: [{ languageCode: language, key: confirmTakeover }] } : {}),
         version: keys.version,
       });
+      if (chosenScope.current !== scope) {
+        // Another language is chosen by now: read its key again, with the version this save made.
+        read.reload();
+        onSaved();
+        return;
+      }
       setKeys(saved);
       setDraft(own(saved));
       setTakeover(null);
       status.show(t('urlKeys.saved'));
       onSaved();
     } catch (err) {
-      if (err instanceof ApiError && err.envelope.error.code === 'BLOG_URL_KEY_REDIRECT_TAKEOVER_REQUIRED') {
+      if (chosenScope.current === scope && err instanceof ApiError && err.envelope.error.code === 'BLOG_URL_KEY_REDIRECT_TAKEOVER_REQUIRED') {
         setTakeover(key);
       } else {
         setError(err instanceof Error ? err.message : String(err));
@@ -101,7 +113,7 @@ export function UrlKeysPanel({
     try {
       await blogClient.deleteUrlRedirect(kind, entityId, redirectToDelete.id);
       setRedirectToDelete(null);
-      await load();
+      read.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -109,9 +121,9 @@ export function UrlKeysPanel({
     }
   };
 
-  const effective = keys?.effective.filter((e) => e.languageCode.toLowerCase() === language.toLowerCase()) ?? [];
-  const redirects = keys?.redirects?.filter((r) => r.languageCode.toLowerCase() === language.toLowerCase()) ?? [];
-  const dirty = keys !== null && draft.trim() !== own(keys);
+  const effective = shown?.effective.filter((e) => e.languageCode.toLowerCase() === language.toLowerCase()) ?? [];
+  const redirects = shown?.redirects?.filter((r) => r.languageCode.toLowerCase() === language.toLowerCase()) ?? [];
+  const dirty = shown !== null && draft.trim() !== own(shown);
 
   return (
     // A section of the editor's one settings panel (issue #1511), not a card of its own.
@@ -130,21 +142,31 @@ export function UrlKeysPanel({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
+      {read.error !== null ? (
+        <Alert variant="destructive">
+          <AlertDescription className="space-y-2">
+            <p>{read.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={read.retry}>
+              {tc('common.action.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <div className="space-y-1">
         <Label htmlFor={inputId}>{t('urlKeys.key')}</Label>
         <div className="flex gap-2">
           <Input
             id={inputId}
             className="font-mono"
-            value={draft}
-            placeholder={keys?.slug ?? ''}
-            disabled={busy || keys === null}
+            value={shown ? draft : ''}
+            placeholder={shown?.slug ?? ''}
+            disabled={busy || !read.current}
             onChange={(event) => {
               status.clear();
               setDraft(event.target.value.toLowerCase());
             }}
           />
-          <Button type="button" variant="outline" disabled={busy || !dirty} aria-busy={busy} onClick={() => void save(null)}>
+          <Button type="button" variant="outline" disabled={busy || !read.current || !dirty} aria-busy={busy} onClick={() => void save(null)}>
             {t('urlKeys.save')}
           </Button>
         </div>
@@ -161,7 +183,7 @@ export function UrlKeysPanel({
           </ul>
         </div>
       ) : null}
-      {keys?.redirects !== undefined ? (
+      {shown?.redirects !== undefined ? (
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground">{t('urlKeys.redirects')}</p>
           {redirects.length === 0 ? (

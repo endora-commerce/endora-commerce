@@ -1181,6 +1181,8 @@ parametrem `?extensions=<moduleId>[,…]`.
 
 Dwie zasady na produkcie decydują o tym, jak można go zamówić i czy można go odesłać. Obie edytuje
 się na karcie **Zasady zamawiania** w zakładce **Inventory** edytora produktu.
+Gdy moduł Inventory jest wyłączony, tej zakładki nie ma, a karta i jednostki
+opakowań są na końcu zakładki **Szczegóły**.
 
 > **Aktualizacja: każdy istniejący produkt zaczyna jako niepodlegający zwrotowi.** Produkt, na
 > którym nikt nie ustawił **Podlega zwrotowi**, nie podlega zwrotowi — dotyczy to również każdego

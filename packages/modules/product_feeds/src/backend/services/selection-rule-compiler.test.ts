@@ -246,6 +246,47 @@ describe('selection rule compiler [unit]', () => {
     });
   });
 
+  describe('ordered comparisons of an attribute (issue #3838)', () => {
+    const months = (op: 'gt' | 'gte' | 'lt' | 'lte' | 'between', values: Array<string | number>): ProductSelectionRule => ({
+      kind: 'condition',
+      field: { kind: 'attribute', attributeKey: 'warranty_months' },
+      op,
+      values,
+    });
+    const has = (value: unknown): SelectionCandidate => candidate({ attributeValues: { warranty_months: value } });
+
+    it('decides a range in memory, over a query for the products that have the attribute', () => {
+      const compiled = compileSelectionRule(months('between', [9, 24]), context());
+      expect(compiled.filter).toEqual(attribute('warranty_months', 'isNotNull', []));
+      expect(compiled.needsStock).toBe(false);
+      expect(compiled.needsPrice).toBe(false);
+      // Both ends count, and 12 is more than 9 although "12" sorts before "9".
+      for (const inside of [9, 12, '12', 24, '24.0']) expect(compiled.evaluate!(has(inside))).toBe(true);
+      for (const outside of [8, '100', 'long', '', null, undefined, true]) expect(compiled.evaluate!(has(outside))).toBe(false);
+    });
+
+    it('takes the bounds as text too, and the four one-sided comparisons', () => {
+      expect(compileSelectionRule(months('between', ['9', '24']), context()).evaluate!(has(12))).toBe(true);
+      expect(compileSelectionRule(months('gt', [12]), context()).evaluate!(has('12'))).toBe(false);
+      expect(compileSelectionRule(months('gte', [12]), context()).evaluate!(has('12'))).toBe(true);
+      expect(compileSelectionRule(months('lt', [12]), context()).evaluate!(has(9))).toBe(true);
+      expect(compileSelectionRule(months('lte', [12]), context()).evaluate!(has(13))).toBe(false);
+    });
+
+    it('compares dates as dates', () => {
+      const compiled = compileSelectionRule(months('between', ['2026-01-01', '2026-06-30']), context());
+      expect(compiled.evaluate!(has('2026-06-30'))).toBe(true);
+      expect(compiled.evaluate!(has('2026-07-01'))).toBe(false);
+      expect(compiled.evaluate!(has(12))).toBe(false);
+    });
+
+    it('matches nothing while a bound is missing, or is a word', () => {
+      for (const rule of [months('between', [9]), months('between', [9, '']), months('between', ['a', 'z']), months('gt', [])]) {
+        expect(compileSelectionRule(rule, context()).filter).toEqual({ kind: 'none' });
+      }
+    });
+  });
+
   describe('AND / OR nesting', () => {
     it('compiles a nested group to $and / $or', () => {
       const rule: ProductSelectionRule = {

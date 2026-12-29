@@ -111,7 +111,7 @@ describe('RfqDetail Modify — a scannable editor (SALES-16)', () => {
 
   it('shows the reference alone while no price is typed', async () => {
     const panel = await openModify();
-    const input = within(panel).getByRole('spinbutton', { name: 'rfq.detail.modify.agreedUnitPrice' });
+    const input = within(panel).getByRole('textbox', { name: 'rfq.detail.modify.agreedUnitPrice' });
     await userEvent.clear(input);
     const cell = within(panel).getByTestId('rfq-modify-reference');
     expect(cell).toHaveTextContent('120.00 PLN');

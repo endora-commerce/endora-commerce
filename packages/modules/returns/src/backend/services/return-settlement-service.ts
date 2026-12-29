@@ -50,6 +50,7 @@ import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { paymentMissing } from './money-owed.js';
 import {
   consentRequiredFor,
   defaultResolution,
@@ -62,6 +63,7 @@ import type { PreparedReturnTransition, ReturnTransitionService } from './return
 import { lockReturnWorkflow, type ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { VatInvoiceIssuer } from './order-invoiced.js';
 import { withOrderSettlementLock } from './order-settlement-lock.js';
+import type { RefundMethodConsent } from './refund-method-consent.js';
 import type { SettlementAttempts } from './settlement-attempts.js';
 import {
   correctedCharge,
@@ -108,6 +110,8 @@ export interface ReturnSettlementServiceDeps {
   transitions: ReturnTransitionService;
   graphService: ReturnStatusGraphService;
   paymentRefund: PaymentRefundPort;
+  /** Issue #905 — by which payment method a consumer withdrawal may be refunded. */
+  refundMethods: Pick<RefundMethodConsent, 'methodsWithoutConsent' | 'assertAllowed'>;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /**
@@ -182,6 +186,8 @@ interface LineDefault {
   discount: string;
   /** What may be refunded: the default, bounded by the line ceiling. */
   effective: string;
+  /** What the form proposes: `effective`, less the price reductions of the units withdrawn from (issue #905). */
+  proposed: string;
   /** Whether the line was returnable when bought — a non-returnable complaint line's 0 is an amount. */
   returnable: boolean;
 }
@@ -287,10 +293,12 @@ export class ReturnSettlementService {
     const defaults = context && history ? await this.#recompute(em, rc, items, context, history) : null;
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
+    const chargesLeft = context && history ? await this.#chargesLeft(rc, items, context, history) : null;
     const decision = readSettlementDecision(rc);
     // Issue #921 — not on a decided settlement, whose amounts are fixed.
     const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
+    const refundMethods = context && !decision ? await this.deps.refundMethods.methodsWithoutConsent(rc, context) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
       ...(context?.owedOnCreditLimit ? { creditDebt: { owed: await this.#owedNumber(rc) } } : {}),
@@ -299,12 +307,14 @@ export class ReturnSettlementService {
       ...(refundUnconfirmed ? { refundUnconfirmed } : {}),
       currency: rc.currency,
       ...this.#prefillCharges(rc, charges),
+      ...(chargesLeft ? { chargesNotReturned: chargesLeft } : {}),
       resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
       // Issue #905 (design D1) — a consumer withdrawal settles as a refund to
       // the order's own method; the other resolutions wait for consent.
       defaultResolution: defaultResolution(),
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
+      ...(refundMethods ? { refundMethodsWithoutConsent: refundMethods } : {}),
       // Issue #2754 — on an open case: whether the form may switch the
       // correction off, and why (issue #2819). Not after a VAT invoice the
       // platform issued, nor before the order's first VAT invoice, which its
@@ -333,9 +343,10 @@ export class ReturnSettlementService {
           returnCaseItemId: it.id,
           productName: it.productName,
           quantity: it.quantity,
-          // The most the operator may approve.
-          defaultRefundAmount: Number(d.effective),
-          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
+          // What is proposed, and the most the operator may approve where that is more.
+          defaultRefundAmount: Number(d.proposed),
+          ...(compareDecimals(d.effective, d.proposed) > 0 ? { maxRefundAmount: Number(d.effective) } : {}),
+          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.proposed),
           ...kinds,
           ...(earlierComplaints ? { earlierComplaints } : {}),
         };
@@ -540,6 +551,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
       isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
@@ -550,6 +562,34 @@ export class ReturnSettlementService {
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
+  }
+
+  /**
+   * Issue #905 — what the consumer paid for delivery and the surcharge, on an open complaint with
+   * which a full refund would give back the last of an order they withdrew from: a complaint gives
+   * back neither, so the form says so while the operator can still choose another way.
+   */
+  async #chargesLeft(
+    rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
+    context: OrderReturnContext,
+    history: OrderCases,
+  ): Promise<{ delivery: number; surcharge: number } | null> {
+    if (rc.kind !== 'complaint' || rc.resolutionType != null) return null;
+    if (!history.cases.some((c) => c.consumerWithdrawal === true && c.resolutionType != null)) return null;
+    const { delivery, surcharge } = caseCharges({
+      context,
+      history,
+      basis: 'settled',
+      excludeCaseId: rc.id,
+      kind: 'return',
+      consumerWithdrawal: true,
+      current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
+      isPersonal: true,
+      withinWindow: true,
+    });
+    const left = { delivery: Number(delivery.cap), surcharge: Number(surcharge.cap) };
+    return left.delivery > 0 || left.surcharge > 0 ? left : null;
   }
 
   /**
@@ -576,6 +616,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
     });
     const returnable = new Map(context.lines.map((l) => [l.orderItemId, isLineReturnable(l.returnableAtPurchase)]));
@@ -584,7 +625,13 @@ export class ReturnSettlementService {
         const c = computed[i]!;
         return [
           it.id,
-          { refund: c.refund, discount: c.discount, effective: c.effective, returnable: returnable.get(orderItemIdOf(it)) ?? true },
+          {
+            refund: c.refund,
+            discount: c.discount,
+            effective: c.effective,
+            proposed: c.proposed,
+            returnable: returnable.get(orderItemIdOf(it)) ?? true,
+          },
         ] as const;
       }),
     );
@@ -592,8 +639,10 @@ export class ReturnSettlementService {
 
   /** What `requested` settles at on line `it`, against its recomputed default ({@link settlementApproved}). */
   #approved(rc: ReturnCase, it: ReturnCaseItem, d: LineDefault, requested: string | number) {
+    // The amount proposed when the withdrawal was filed is the proposal, whatever it comes to now.
+    const proposalKept = rc.consumerWithdrawal === true && compareDecimals(approvedAmount(requested), it.approvedRefundAmount) === 0;
     return settlementApproved({
-      requested,
+      requested: proposalKept ? d.proposed : requested,
       previousDefault: it.defaultRefundAmount,
       recomputedDefault: d.refund,
       effectiveDefault: d.effective,
@@ -851,6 +900,7 @@ export class ReturnSettlementService {
         refund: roundHalfUp(it.defaultRefundAmount),
         discount: roundHalfUp(it.defaultDiscountAmount),
         effective: roundHalfUp(it.defaultRefundAmount),
+        proposed: roundHalfUp(it.defaultRefundAmount),
         returnable: true,
       };
     // What this settlement refunds, over **every** line of the case: a line the
@@ -866,7 +916,7 @@ export class ReturnSettlementService {
       ? this.#correctedAmounts(rc, items, attempt, input, {
           declared: declaredByItemId,
           discountOf: (it) => returnedLineDiscount(defaultOf(it).discount),
-          effectiveOf: (it) => defaultOf(it).effective,
+          effectiveOf: (it) => defaultOf(it).proposed,
         })
       : null;
     for (const it of items) {
@@ -899,7 +949,7 @@ export class ReturnSettlementService {
     // operator declared it as, judged against the effective default
     // recomputed under the lock. Refused before any money moves.
     const deductions = this.#deductions(rc, items, input.resolutionType, declaredByItemId, (it) =>
-      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).effective, approvedOf(it)),
+      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).proposed, approvedOf(it)),
     );
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
@@ -980,7 +1030,12 @@ export class ReturnSettlementService {
       if (input.payoutAmount !== undefined && compareDecimals(input.payoutAmount, split.rest) !== 0) {
         throw payoutMismatch(rc.currency, input.payoutAmount, split);
       }
-      if (compareDecimals(split.rest, 0) > 0 && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      const paysOut = compareDecimals(split.rest, 0) > 0;
+      if (paysOut && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      // Money an earlier attempt already moved is not judged again: the settlement has to be finished.
+      if (input.refundPaymentMethodId && !attempt?.moved) {
+        await this.deps.refundMethods.assertAllowed(rc, context, input.refundPaymentMethodId, paysOut);
+      }
       if (lowersDebt) payout = split.rest;
     }
     const rule = movesMoney ? await this.#correctionRule(rc) : null;
@@ -1952,8 +2007,8 @@ export class ReturnSettlementService {
   /**
    * What the audit row says about a consumer withdrawal (issue #905, design
    * D1): that it was one, and — for a refund — whether the money went to
-   * another payment method than the order's own. Not refused: a
-   * cash-on-delivery order cannot be refunded by the same means.
+   * another payment method than the order's own, which the customer's consent
+   * allows (`RefundMethodConsent`), or a second bank transfer method.
    */
   async #withdrawalAudit(
     rc: ReturnCase,
@@ -1985,9 +2040,6 @@ export class ReturnSettlementService {
     this.deps.events.emit(RETURN_REFUND_SETTLED_EVENT, payload);
   }
 }
-
-/** Issue #3757 — no payment is recorded for the order, and no credit limit stands for one. */
-const paymentMissing = (context: OrderReturnContext): boolean => context.paymentRecorded === false && !context.owedOnCreditLimit;
 
 /** The two facts of a case the consent gate reads (issue #905). */
 function consentStateOf(rc: ReturnCase): ConsentState {

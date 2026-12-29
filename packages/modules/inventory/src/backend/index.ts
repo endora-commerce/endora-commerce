@@ -16,6 +16,7 @@ import type {
   EmailDefaultsRegistryPort,
   EmailMailerPort,
   InventoryAvailabilityPort,
+  InventoryOrderabilityPort,
   InventoryFulfilmentPlanningPort,
   InventoryProductThresholdWritePort,
   InventoryStockImportPort,
@@ -48,6 +49,7 @@ import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
 import { StockLevelService } from './services/stock-level-service.js';
+import { LineOrderabilityService } from './services/line-orderability.js';
 import { InventoryStockReadService } from './services/inventory-read-port.js';
 import { InventoryReservationApplyService } from './services/inventory-reservation-apply-port.js';
 import { InventoryStockImportService } from './services/stock-import.service.js';
@@ -385,10 +387,11 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryStockImportPort',
     ctx
       .asFunction(
-        ({ commandBus, stockImportNotifier }: InventoryCradle) =>
+        ({ commandBus, stockImportNotifier, emFactory }: InventoryCradle) =>
           new InventoryStockImportService(
             commandBus,
             lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            emFactory,
             ctx.log,
             stockImportNotifier,
           ),
@@ -452,6 +455,23 @@ export function registerModule(ctx: ModuleContext): void {
           },
         };
       })
+      .singleton(),
+  );
+
+  // The one reader of what a shopper can order: the basket, the checkout, quick order, saved lists
+  // and ordering again ask it. Consumers decide this module's presence in front of the port.
+  ctx.di.providePort<InventoryOrderabilityPort>(
+    'inventoryOrderabilityPort',
+    ctx
+      .asFunction(
+        ({ emFactory }: InventoryCradle) =>
+          new LineOrderabilityService(
+            emFactory,
+            lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
+            new InventoryStockReadService(emFactory),
+            lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
+          ),
+      )
       .singleton(),
   );
 

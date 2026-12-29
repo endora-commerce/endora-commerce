@@ -71,6 +71,7 @@ export const core = defineMessages({
     // Feature 155, U4 — the buy controls, the quick-order page and the shopping-list quantity.
     'common.quantity': 'Quantity',
     'product.buy.unit': 'Packaging unit',
+    'product.buy.quantityCorrected': 'The quantity you entered cannot be ordered, so it was changed to {count}. Check it and order again.',
     'product.quote.add': 'Add to quote',
     'product.quote.added': 'Added ✓',
     'product.cartPopup.added': 'Product added to the cart.',
@@ -182,14 +183,14 @@ export const core = defineMessages({
     'checkout.quotePayer.heading': 'The payer from the quote',
     'checkout.quotePayer.blocked': 'The payer named on the quote cannot pay for this order now.',
     'batchReport.more': '+{count} more',
-    'cart.submitForApprovalFailed': 'Could not submit the cart for approval.',
+    'cart.submitForApprovalFailed': 'Could not submit the cart for approval. Please try again in a moment.',
     'cart.buyingFor.failed': 'Could not change who pays for this cart.',
     'cart.dropped.belowMinimum': 'below the minimum order quantity (minimum {minimum})',
     'cart.dropped.belowMinimumBare': 'below the minimum order quantity',
     'checkout.belowMinimum.heading': 'These lines cannot be ordered yet',
     'checkout.belowMinimum.intro': 'Change the quantity or remove the line in your cart, then come back to place the order.',
     'checkout.belowMinimum.backToCart': 'Fix in cart',
-    'checkout.belowMinimum.blocked': 'Some lines are below the minimum order quantity or no longer available.',
+    'checkout.belowMinimum.blocked': 'Some lines cannot be ordered as they are. The list above says why.',
     'checkout.quoteEnded.heading.lapsed': 'The quote has expired',
     'checkout.quoteEnded.heading.withdrawn': 'The quote is no longer in force',
     'checkout.quoteEnded.heading.unavailable': 'Quote prices cannot be confirmed',
@@ -240,6 +241,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_not_found': 'Product no longer available',
     'shoppingList.skip.composite_product': 'This product is a set — add it from its product page',
     'shoppingList.skip.variant_required': 'This product is sold in variants — choose one on its product page',
+    'shoppingList.skip.out_of_stock': 'Out of stock',
     'product.inStock': 'In stock',
     'product.stockBand.high': 'In stock — plenty',
     'product.stockBand.medium': 'In stock',
@@ -259,6 +261,15 @@ export const core = defineMessages({
     'product.variants.heading': 'Variants',
     'product.variants.sku': 'SKU',
     'product.variants.selectThisVariant': 'Currently selected',
+    'product.variants.choose': 'Choose',
+    'product.variants.show': 'Show selection',
+    'product.variants.chosen': 'Chosen: {variant}',
+    'product.variants.stillToChoose': 'Still to choose: {axes}',
+    'product.variants.cleared': 'Your choice “{axis}: {value}” was cleared: there is no variant with it and your new choice.',
+    'product.variants.unknown': 'The variant in this link is no longer available. Choose another one below.',
+    'product.variants.notTogether': 'not available with your other choices',
+    'product.variants.crossedOut': 'Crossed out: not available with your other choices.',
+    'product.variants.stockDepends': 'Availability depends on the variant',
     'product.links.related': 'Related products',
     'product.links.upSell': 'You might also like',
     'product.links.crossSell': 'You may also need',
@@ -311,6 +322,7 @@ export const core = defineMessages({
     'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
     'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
+    'checkout.failure.changeCart': 'Change the cart',
     'checkout.failure.backToCart': 'Back to cart',
     // Issue #287 — the failure page's second reader: a buyer whose order exists
     // and whose payment did not settle. The keys above stay for the buyer whose
@@ -325,7 +337,7 @@ export const core = defineMessages({
       'The payment was left before it was finished, so nothing was charged.',
     'checkout.paymentFailure.payAgain': 'Pay for this order again',
     'checkout.paymentFailure.retryHint':
-      'You can start the payment again for this same order.',
+      'The button takes you back to the payment you started. If that payment is over, it starts a new one for this same order. If the payment page no longer works, contact the shop.',
     'checkout.paymentFailure.noRetryHint':
       'This order cannot be paid online at the moment. Open it to see what to do next.',
     'checkout.paymentFailure.viewOrder': 'View order details',
@@ -343,10 +355,13 @@ export const core = defineMessages({
     // Issue #264 — paying an order again after the first attempt did not go
     // through. Shown on the order page, which is where a buyer looks for it.
     'order.payment.retry.cta': 'Pay again',
+    'order.payment.retry.pay': 'Pay for this order',
+    'order.payment.retry.continues':
+      'If you have started a payment, the button takes you back to it. If its page no longer works, contact the shop.',
     'order.payment.retry.hint':
       'Your payment did not go through. Nothing has been charged — you can pay for this order again.',
     'order.payment.retry.inProgress':
-      'A payment is already in progress for this order. Finish it on the payment page or wait for it to time out before starting a new one.',
+      'A payment for this order is already open, but we cannot take you back to its page. Finish it on the payment page if you still have it open. If you do not, contact the shop.',
     'order.payment.retry.failed': 'We could not start the payment. Please try again in a moment.',
     // Feature 085 — the buyer cancelling an order they placed, offered exactly
     // when the platform says they may.
@@ -427,7 +442,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Our sales team will review your request and prepare a quote with prices and terms. You will be notified when the offer is ready.',
     'quoteRequest.success.viewRequest': 'View quote request',
-    'quoteRequest.success.allRequests': 'All quote requests',
+    'quoteRequest.success.allRequests': 'Quote requests',
     'quoteRequest.success.continueShopping': 'Continue shopping',
     // Feature 159 — a document's line groups, read-only, and the comparison's
     // notice that the arrangement changed.
@@ -724,6 +739,7 @@ export const core = defineMessages({
     'product.minimum.addToCart': 'Dodaj {count} szt. do koszyka',
     'common.quantity': 'Ilość',
     'product.buy.unit': 'Jednostka',
+    'product.buy.quantityCorrected': 'Podanej ilości nie można zamówić, więc zmieniono ją na {count}. Sprawdź ją i zamów ponownie.',
     'product.quote.add': 'Dodaj do zapytania',
     'product.quote.added': 'Dodano ✓',
     'product.cartPopup.added': 'Produkt został dodany do koszyka.',
@@ -834,14 +850,14 @@ export const core = defineMessages({
     'checkout.quotePayer.heading': 'Płatnik z oferty',
     'checkout.quotePayer.blocked': 'Płatnik wskazany w ofercie nie może teraz zapłacić za to zamówienie.',
     'batchReport.more': '+{count} więcej',
-    'cart.submitForApprovalFailed': 'Nie udało się wysłać koszyka do akceptacji.',
+    'cart.submitForApprovalFailed': 'Nie udało się wysłać koszyka do akceptacji. Spróbuj ponownie za chwilę.',
     'cart.buyingFor.failed': 'Nie udało się zmienić, kto płaci za ten koszyk.',
     'cart.dropped.belowMinimum': 'poniżej minimalnej ilości zamówienia (minimum {minimum})',
     'cart.dropped.belowMinimumBare': 'poniżej minimalnej ilości zamówienia',
     'checkout.belowMinimum.heading': 'Tych pozycji nie można jeszcze zamówić',
     'checkout.belowMinimum.intro': 'Zmień ilość lub usuń pozycję w koszyku, a następnie wróć, aby złożyć zamówienie.',
     'checkout.belowMinimum.backToCart': 'Popraw w koszyku',
-    'checkout.belowMinimum.blocked': 'Niektóre pozycje są poniżej minimalnej ilości zamówienia lub nie są już dostępne.',
+    'checkout.belowMinimum.blocked': 'Niektórych pozycji nie można zamówić w tej postaci. Powody podajemy na liście powyżej.',
     'checkout.quoteEnded.heading.lapsed': 'Oferta straciła ważność',
     'checkout.quoteEnded.heading.withdrawn': 'Oferta już nie obowiązuje',
     'checkout.quoteEnded.heading.unavailable': 'Nie można potwierdzić cen z oferty',
@@ -887,6 +903,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_not_found': 'Produkt nie jest już dostępny',
     'shoppingList.skip.composite_product': 'To zestaw — dodaj go ze strony produktu',
     'shoppingList.skip.variant_required': 'Ten produkt ma warianty — wybierz jeden na jego stronie',
+    'shoppingList.skip.out_of_stock': 'Brak na stanie',
     'product.inStock': 'Dostępny',
     'product.stockBand.high': 'Dużo w magazynie',
     'product.stockBand.medium': 'Średni stan',
@@ -906,6 +923,15 @@ export const core = defineMessages({
     'product.variants.heading': 'Warianty',
     'product.variants.sku': 'Kod',
     'product.variants.selectThisVariant': 'Wybrany',
+    'product.variants.choose': 'Wybierz',
+    'product.variants.show': 'Pokaż wybór',
+    'product.variants.chosen': 'Wybrano: {variant}',
+    'product.variants.stillToChoose': 'Do wyboru: {axes}',
+    'product.variants.cleared': 'Cofnęliśmy wybór „{axis}: {value}”: nie ma wariantu z nim i z Twoim nowym wyborem.',
+    'product.variants.unknown': 'Wariant z tego linku nie jest już dostępny. Wybierz inny poniżej.',
+    'product.variants.notTogether': 'niedostępne przy pozostałych wyborach',
+    'product.variants.crossedOut': 'Przekreślone: niedostępne przy pozostałych wyborach.',
+    'product.variants.stockDepends': 'Dostępność zależy od wariantu',
     'product.links.related': 'Powiązane produkty',
     'product.links.upSell': 'Może Cię zainteresować',
     'product.links.crossSell': 'Dokup także',
@@ -957,6 +983,7 @@ export const core = defineMessages({
     'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
     'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',
+    'checkout.failure.changeCart': 'Zmień koszyk',
     'checkout.failure.backToCart': 'Wróć do koszyka',
     // Issue #287 — the buyer whose order exists.
     'checkout.paymentFailure.title.failed': 'Płatność nie doszła do skutku',
@@ -969,7 +996,7 @@ export const core = defineMessages({
       'Płatność została przerwana przed jej dokończeniem, więc nic nie zostało obciążone.',
     'checkout.paymentFailure.payAgain': 'Zapłać ponownie za to zamówienie',
     'checkout.paymentFailure.retryHint':
-      'Możesz ponownie rozpocząć płatność za to samo zamówienie.',
+      'Przycisk prowadzi do rozpoczętej płatności. Jeśli ta płatność już się zakończyła, rozpocznie nową za to samo zamówienie. Jeśli strona płatności już nie działa, skontaktuj się ze sklepem.',
     'checkout.paymentFailure.noRetryHint':
       'Tego zamówienia nie można teraz opłacić online. Otwórz je, aby zobaczyć, co dalej.',
     'checkout.paymentFailure.viewOrder': 'Zobacz szczegóły zamówienia',
@@ -983,10 +1010,13 @@ export const core = defineMessages({
     'checkout.paymentPending.checkAgain': 'Sprawdź ponownie',
     'checkout.paymentPending.viewOrder': 'Zobacz szczegóły zamówienia',
     'order.payment.retry.cta': 'Zapłać ponownie',
+    'order.payment.retry.pay': 'Zapłać za zamówienie',
+    'order.payment.retry.continues':
+      'Jeśli płatność została już rozpoczęta, przycisk do niej prowadzi. Jeśli jej strona już nie działa, skontaktuj się ze sklepem.',
     'order.payment.retry.hint':
       'Płatność nie doszła do skutku. Nic nie zostało obciążone — możesz opłacić to zamówienie ponownie.',
     'order.payment.retry.inProgress':
-      'Dla tego zamówienia trwa już płatność. Dokończ ją na stronie płatności albo poczekaj, aż wygaśnie, zanim rozpoczniesz nową.',
+      'Płatność za to zamówienie jest już otwarta, ale nie możemy otworzyć jej strony ponownie. Dokończ ją na stronie płatności, jeśli nadal masz ją otwartą. Jeśli nie, skontaktuj się ze sklepem.',
     'order.payment.retry.failed': 'Nie udało się rozpocząć płatności. Spróbuj ponownie za chwilę.',
     'order.cancel.cta': 'Anuluj zamówienie',
     'order.cancel.hint':
@@ -1051,7 +1081,7 @@ export const core = defineMessages({
     'quoteRequest.success.nextStepsHint':
       'Dział sprzedaży przeanalizuje zapytanie i przygotuje ofertę z cenami oraz warunkami. Powiadomimy Cię, gdy oferta będzie gotowa.',
     'quoteRequest.success.viewRequest': 'Zobacz zapytanie ofertowe',
-    'quoteRequest.success.allRequests': 'Wszystkie zapytania ofertowe',
+    'quoteRequest.success.allRequests': 'Zapytania ofertowe',
     'quoteRequest.success.continueShopping': 'Kontynuuj zakupy',
     'quoteRequest.diff.grouping': 'Zmieniono układ pozycji.',
     'lineGroups.otherItems': 'Pozostałe pozycje',

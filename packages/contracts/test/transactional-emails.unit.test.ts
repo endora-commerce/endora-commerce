@@ -7,6 +7,8 @@ import {
   emailEmbedPreviewSchema,
   emailTemplateDetailSchema,
   emailVariableDescriptorSchema,
+  resolvedEmailContentSchema,
+  transactionalEmailDetailSchema,
 } from '../src/transactional-emails.js';
 
 // Issue #560 — a template variable's sample value per language lives in the
@@ -83,5 +85,46 @@ describe('the embeds an e-mail preview draws', () => {
     });
     expect(parsed.blocks['footer']?.language).toBe('pl-PL');
     expect(() => emailEmbedPreviewSchema.parse({ blocks: { footer: { content: tree } }, templates: {} })).toThrow();
+  });
+});
+
+// Issue #3779 — an e-mail's detail answers a language with no text in it with the text the send
+// falls back to. It says which language that text is in, and which languages have text, so the
+// editor opens such a language empty instead of storing another language's text under its name.
+describe('an e-mail detail says which language its text is in', () => {
+  const tree = { root: { props: {} }, content: [] };
+  const effective = { subject: 'Verify your e-mail', content: tree, source: 'default', version: null };
+  const detail = {
+    code: 'customer_email_verification',
+    name: 'Customer e-mail verification',
+    ownerModule: 'organizations',
+    group: null,
+    description: null,
+    active: true,
+    languages: ['en-US', 'pl-PL'],
+    editableLanguages: ['en-US', 'pl-PL', 'de-DE'],
+    variables: [],
+    scope: { salesChannelId: null, language: 'de-DE' },
+    default: { subject: '', content: tree },
+    hasGlobalOverride: false,
+    hasChannelOverride: false,
+    deactivatable: false,
+    nonDeactivatableReason: null,
+  };
+
+  it('carries the language of the text that answered, which may differ from the one asked for', () => {
+    expect(resolvedEmailContentSchema.parse({ ...effective, language: 'en-US' }).language).toBe('en-US');
+    expect(() => resolvedEmailContentSchema.parse(effective)).toThrow();
+  });
+
+  it('carries the languages the e-mail has text in at this scope', () => {
+    const parsed = transactionalEmailDetailSchema.parse({
+      ...detail,
+      effective: { ...effective, language: 'en-US' },
+      contentLanguages: ['en-US', 'pl-PL'],
+    });
+    expect(parsed.contentLanguages).toEqual(['en-US', 'pl-PL']);
+    expect(parsed.effective.language).not.toBe(parsed.scope.language);
+    expect(() => transactionalEmailDetailSchema.parse({ ...detail, effective: { ...effective, language: 'en-US' } })).toThrow();
   });
 });

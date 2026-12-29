@@ -42,6 +42,7 @@ describe('Shopping list convert-to-cart in the request language (issue #1293)', 
       TEST_ORGANIZATION_ID,
     ]);
     const product = await createMinimumProduct(h.em(), {
+      manageStock: false,
       sku: `SL1293-${run}`,
       nameEn: `Shopping list ${run}`,
       namePl: `Lista zakupowa ${run}`,

@@ -106,7 +106,7 @@ function renderDetail(language: 'en' | 'pl' = 'en'): void {
       </MemoryRouter>,
       {
         session: adminSession({ permissions: ['customers:read', 'customers:manage', 'mfa:reset'] }),
-        presence: modulePresence({ present: ['customers'] }),
+        presence: modulePresence({ present: ['customers', 'mfa'] }),
         contributions: [],
       },
     ),

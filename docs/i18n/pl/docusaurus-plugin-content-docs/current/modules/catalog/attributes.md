@@ -262,6 +262,16 @@ których co najmniej jeden porównywany produkt ma wartość. Listę dostarcza
 Produkty konfigurowalne mają wybór wariantu, którego osie pochodzą z atrybutów z flagą
 `isVariantAxis = true` w zestawie atrybutów obecnie przypisanym do produktu.
 
+Strona produktu pokazuje jedną grupę opcji na oś, w kolejności z zestawu atrybutów. Nic nie
+jest wybrane z góry, poza wartością lub wariantem, który jest jedyny. Dopóki wybór nie jest
+pełny, strona pokazuje najniższą cenę, jaką on zostawia. Opcja, której żaden wariant nie ma
+razem z pozostałymi wyborami, jest przekreślona; jej wybranie cofa starszy wybór, a strona
+mówi, który. Pełny wybór ma własny adres, `?variant=<sku>`, z ceną i stanem tego wariantu.
+Adresu wyboru w toku, `?opt.<atrybut>=<wartość>`, wyszukiwarki nie indeksują. Odpowiedź
+o produkcie (`GET /api/v1/catalog/products/:slug`) podaje osie w `variantAxes`, a każdy wariant
+ma w niej swoje `values` i cenę `price`, którą płaci ten kupujący. Gdy żaden wariant produktu nie
+jest kompletny i różny od pozostałych, strona zamiast tego wypisuje warianty.
+
 Z tych samych osi korzysta zakładka **Warianty** edytora produktu. Tworzenie lub
 edycja wariantu oferuje jedno pole na oś — listę opcji atrybutu dla atrybutu
 jednokrotnego wyboru, *Tak* / *Nie* dla atrybutu tak/nie oraz zwykłe pole dla

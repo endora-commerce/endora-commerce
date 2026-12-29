@@ -398,7 +398,6 @@
   "create.confirm.title": "Utworzyć ofertę i udostępnić ją klientowi?",
   "share.confirm.validityDefault": "Jej ważność wynika z domyślnego ustawienia sklepu, liczona od teraz.",
   "create.gate.prices": "Przed udostępnieniem każda pozycja musi mieć cenę. Zapisz bez udostępniania, by dokończyć później.",
-  "create.line.priceInvalid": "Podaj uzgodnioną cenę jednostkową równą 0 lub większą.",
   "create.gate.pricesFailed": "Nie udało się wczytać niektórych cen. Przed udostępnieniem spróbuj ponownie przy tych pozycjach albo wpisz ceny.",
   "create.line.priceFailed": "Nie udało się wczytać ceny.",
   "create.line.priceRetry": "Spróbuj ponownie",

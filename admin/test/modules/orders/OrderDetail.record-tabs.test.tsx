@@ -162,7 +162,7 @@ type Axis = 'platform' | 'operator';
 
 /** The presence projection, with `test_probe` present, or off on one axis. */
 function presence(off?: Axis): AdminModulePresenceResponse {
-  const base = modulePresence({ present: [...everyDeclaredModule(), PROBE] });
+  const base = modulePresence({ present: [...everyDeclaredModule(), 'shipments', PROBE] });
   if (off === undefined) return base;
   return {
     ...base,

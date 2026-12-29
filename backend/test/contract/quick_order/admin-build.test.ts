@@ -116,6 +116,7 @@ describe('Admin quick-order on behalf', () => {
       const em = h.em();
       const channels = await buyerChannelIds(em);
       A = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-A-${RUN}`,
         nameEn: `Anchor ${RUN}`,
         namePl: `Kotwa ${RUN}`,
@@ -123,12 +124,14 @@ describe('Admin quick-order on behalf', () => {
         channelIds: channels,
       });
       D = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-D-${RUN}`,
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
       });
       H = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `QOA-H-${RUN}`,
         nameEn: `Hidden hinge ${RUN}`,
         namePl: `Ukryty zawias ${RUN}`,

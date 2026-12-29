@@ -3055,6 +3055,8 @@ export class OrderService {
                 {
                   productId: item.productId,
                   sku: flags?.sku ?? '',
+                  // The line's own variant, so a client can name the line the buyer has to change.
+                  variantId,
                   productName: flags?.name || flags?.sku || item.productId,
                   requestedQuantity: item.quantity,
                 },
@@ -3592,6 +3594,9 @@ export class OrderService {
             })
           : ({ kind: 'none' } as const);
         order.nextAction = this.mapNextAction(startResult, { total, currency });
+        if (startResult.kind === 'redirect') {
+          await this.neighbours.paymentPlacementApply.keepGatewayUrl(tx, { paymentId: payment.id, url: startResult.url });
+        }
 
         // Feature 035 (FR-020) — fire the shipping adapter's order_created hook.
         // Offline adapters are no-ops; a Shipment is opened later by the explicit

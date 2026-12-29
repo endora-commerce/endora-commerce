@@ -122,6 +122,7 @@ describe('placeOrder — the T048 apply ports, against a live transaction', () =
           completionRan = true;
           throw new Error('T048: placement fails after every apply port has written');
         },
+        keepGatewayUrl: (em, input) => real.paymentPlacementApply.keepGatewayUrl(em, input),
         markDeferred: (em, input) => real.paymentPlacementApply.markDeferred(em, input),
       },
     });

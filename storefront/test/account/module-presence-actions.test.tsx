@@ -83,10 +83,10 @@ const order = {
   organizationId: 'org-1',
   status: 'completed',
   paymentStatus: 'paid',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Payment', kind: 'bank_transfer' },
   items: [],
   subtotal: 100,
   taxTotal: 23,
@@ -199,7 +199,7 @@ describe('order detail — module presence of its actions (issue #672)', () => {
     expect(out).toContain(REORDER);
     // Issue #905 — the consumer's withdrawal, with its deadline in the shop's zone.
     expect(out).toContain(`href="/orders/${order.id}/withdraw"`);
-    expect(out).toContain('until January 15, 2999');
+    expect(out).toContain('until January 15, 2999, counted from the day we completed the order. If you received the goods later, you have longer: contact us.');
   });
 
   it('drops the return, and does not ask returns about the order, while returns is off', async () => {

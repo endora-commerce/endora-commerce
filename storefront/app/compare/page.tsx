@@ -6,6 +6,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 import { getServerContext } from '../../lib/server-context';
 import { getCommerceAbilitiesAction } from '../../lib/actions/cart';
 import { pageOrigin } from '../../lib/seo/page-origin';
+import { pageTitle } from '../../lib/seo/page-title';
 
 /**
  * `/compare` — server-rendered shell with a client-side table that
@@ -16,9 +17,9 @@ import { pageOrigin } from '../../lib/seo/page-origin';
  * `specs/170-organization-roles/` (FR-057): the table's add-to-cart follows the
  * buyer's `carts.create`, read here on the server.
  */
-export const metadata: Metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.compare.title'), robots: { index: false, follow: false } };
+}
 
 export default async function ComparePage(): Promise<ReactNode> {
   const [{ locale, ctx }, abilities] = await Promise.all([getServerContext(), getCommerceAbilitiesAction()]);

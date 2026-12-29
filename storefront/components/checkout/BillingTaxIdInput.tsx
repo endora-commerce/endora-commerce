@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { sameTaxId, taxIdProblem } from '@endora-commerce/contracts';
 import type { AddressSummary } from '../../lib/api/organization';
+import { CheckoutTextField } from './CheckoutTextField';
 
 /**
  * Issue #3292 — the checkout's billing tax ID input, checked by the backend's own rule
@@ -25,7 +26,9 @@ export function BillingTaxIdInput({
   billingAddresses: readonly AddressSummary[];
   /** The sentence said for a wrong last digit, in the page language. */
   message: string;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'name'>): React.ReactNode {
+  /** The field's name, shown on screen. */
+  label: string;
+} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'id' | 'name' | 'placeholder'>): React.ReactNode {
   const ref = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [invalid, setInvalid] = useState(false);
@@ -54,7 +57,7 @@ export function BillingTaxIdInput({
 
   return (
     <>
-      <input
+      <CheckoutTextField
         {...input}
         ref={ref}
         name="billingTaxId"

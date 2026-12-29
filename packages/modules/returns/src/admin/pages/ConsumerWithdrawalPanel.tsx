@@ -102,7 +102,7 @@ export function ConsumerWithdrawalPanel(props: {
         {late ? (
           <Alert variant={late.inShopPeriod ? 'default' : 'warning'}>
             <AlertDescription>
-              {t(late.inShopPeriod ? 'consent.lateInShopPeriod' : 'consent.late', { date: formatDateTime(late.endedAt, language) })}
+              {t(late.inShopPeriod ? 'consent.lateInShopPeriod' : 'consent.late', { date: formatDateTime(late.endedAt, language, rc.timeZone) })}
             </AlertDescription>
           </Alert>
         ) : null}

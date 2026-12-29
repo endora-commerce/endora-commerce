@@ -105,10 +105,17 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   e-mail's own languages and every content language of a sales channel whose
   language is enabled on the Languages screen, named in the admin's language; a
   save under any other language is refused with `422 VALIDATION_FAILED`, and the
-  detail response lists the offered languages as `editableLanguages`. A regional
-  variant with no content of its own (`de-AT`) opens on the content of its
-  primary language (`de-DE`), which is also what its recipients get until it is
-  saved. The editor opens in the administrator's own language where the e-mail has
+  detail response lists the offered languages as `editableLanguages`. A language
+  with no text of its own opens empty, subject and canvas, with a note that saving
+  adds it. It never opens on the text its recipients get until then: English, or for
+  a regional variant such as `de-AT` its primary language's `de-DE`. **Copy from …** (for example
+  **Copy from English (United States)**) puts another language's subject and text on the canvas: the button
+  copies from the language a send falls back to, and the menu beside it from any other
+  language with text. Nothing is stored until **Save**, and copying over unsaved changes
+  asks first. The detail response names the language its text is in as
+  `effective.language`; when that is not the language asked for, that language has no
+  text of its own. It lists the languages with text at the scope as `contentLanguages`.
+  Sending and the preview still fall back as described above. The editor opens in the administrator's own language where the e-mail has
   content in it, and otherwise in the default content language of the sales channel —
   for all channels, of the shop's default channel — or in the e-mail's first language.
   This only chooses what is shown first; which language is saved or sent does not
@@ -121,7 +128,10 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   or template* above) and any other language it already holds, named in the admin's
   language. A language with no text yet opens on an empty canvas, with a note that saving
   adds it; another language's text is never copied into it. Switching the language with
-  unsaved changes asks first, as leaving the page does.
+  unsaved changes asks first, as leaving the page does. In the e-mail editor, the text of
+  the chosen channel and language is read after each choice. Until it is there, the canvas
+  shows that it loads, and nothing can be edited, saved, reset or previewed. A save goes to
+  the channel and language the text was read for.
 - Email-safe Puck palette from `@endora-commerce/email-components` (no CMS breakpoints /
   responsive stacking). **Row** opens a column-layout picker (1–6 columns) like
   CMS; columns use a fixed table at send time and the CMS 12-col grid on the

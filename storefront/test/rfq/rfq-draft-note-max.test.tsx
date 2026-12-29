@@ -12,7 +12,7 @@ import { QUOTE_REQUEST_NOTE_MAX } from '@endora-commerce/contracts';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }) }));
 vi.mock('../../app/(commerce)/quote-request/actions', () => ({
-  readDraftMinimums: async () => ({}),
+  readDraftProducts: async () => ({ minimums: {}, variantNames: {} }),
   submitQuoteRequest: async () => ({ ok: true, id: 'rfq-1' }),
 }));
 

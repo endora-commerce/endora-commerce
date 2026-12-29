@@ -11,6 +11,10 @@ zakupowych) i jedyna część dokumentu OpenAPI na żywo (`GET /api/v1/_openapi.
 dokumentowana dla partnerów. Publiczne endpointy storefrontu (`/api/v1/catalog/…`) i endpointy sesji
 klienta (`/api/v1/orders…`) nie są API partnerskim — całkowicie ignorują klucze API.
 
+Ten dokument wymienia parametry i treść żądania każdej trasy `/api/v1/external/*`, więc można z niego
+wygenerować klienta. Odpowiedzi i nagłówki opisuje ta strona; co jeszcze dokument zawiera, a czego nie,
+mówią [Kontrakty API](../contracts/README.md#co-dokument-mówi-o-trasie).
+
 ## Uwierzytelnianie
 
 Każde żądanie do `/api/v1/external/*` musi zawierać token bearer klucza API:

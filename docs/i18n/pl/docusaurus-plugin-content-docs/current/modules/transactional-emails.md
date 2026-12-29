@@ -97,8 +97,17 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   **Język** oferuje własne języki e-maila i każdy język treści kanału sprzedaży, którego język jest
   włączony na ekranie Języki, nazwane w języku administratora; zapis w innym języku jest odrzucany
   z `422 VALIDATION_FAILED`, a odpowiedź ze szczegółami podaje oferowane języki jako
-  `editableLanguages`. Wariant regionalny bez własnej treści (`de-AT`) otwiera się z treścią swojego
-  języka głównego (`de-DE`), którą do czasu zapisu dostają też jego odbiorcy. Edytor otwiera się
+  `editableLanguages`. Język bez własnego tekstu otwiera się pusty, z pustym tematem i obszarem
+  roboczym oraz z informacją, że zapis go doda. Nigdy nie otwiera się z tekstem, który do tego czasu
+  dostają jego odbiorcy: angielskim albo, dla wariantu regionalnego takiego jak `de-AT`, tekstem jego
+  języka głównego `de-DE`. **Kopiuj z języka: …** (na przykład **Kopiuj z języka: angielski (Stany
+  Zjednoczone)**) wstawia do obszaru roboczego temat i tekst
+  innego języka: przycisk kopiuje z języka, na który przechodzi wysyłka, a menu obok niego z każdego
+  innego języka, który ma tekst. Nic nie jest zapisywane przed **Zapisz**, a kopiowanie na
+  niezapisane zmiany najpierw pyta. Odpowiedź ze szczegółami podaje język swojego tekstu jako
+  `effective.language`; jeśli nie jest to język, o który pytano, ten język nie ma własnego tekstu.
+  Języki, które mają tekst w danym zakresie, podaje jako `contentLanguages`. Wysyłka i podgląd nadal
+  przechodzą na inne języki tak, jak opisano wyżej. Edytor otwiera się
   w języku administratora, jeśli e-mail ma w nim treść, a w przeciwnym razie w domyślnym języku treści
   kanału sprzedaży (dla wszystkich kanałów: domyślnego kanału sklepu) albo w pierwszym języku e-maila.
   To tylko wybór tego, co widać na początku; język zapisu i wysyłki się nie zmienia. Edytory bloku
@@ -110,7 +119,9 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   i każdy inny język, który już ma, nazwane w języku administratora. Język bez tekstu otwiera się
   z pustym obszarem roboczym i informacją, że zapis go doda; tekst innego języka nigdy nie jest do
   niego kopiowany. Zmiana języka przy niezapisanych zmianach najpierw pyta, tak jak opuszczenie
-  strony.
+  strony. W edytorze e-maila tekst wybranego kanału i języka jest wczytywany po każdym wyborze.
+  Dopóki go nie ma, obszar roboczy pokazuje wczytywanie i niczego nie można edytować, zapisać,
+  przywrócić ani podejrzeć. Zapis trafia do kanału i języka, dla których tekst wczytano.
 - Paleta Puck bezpieczna dla e-maili z `@endora-commerce/email-components` (bez punktów przełamania
   CMS i bez responsywnego układania elementów jeden pod drugim). **Row** otwiera wybór układu kolumn
   (1–6 kolumn), tak jak w CMS; kolumny w chwili wysyłki tworzą stałą tabelę, a w obszarze roboczym —

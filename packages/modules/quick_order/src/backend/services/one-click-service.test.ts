@@ -378,6 +378,26 @@ describe('OneClickService.place', () => {
       expect(await quantityPlaced(null)).toBe(1);
     });
 
+    it('hands a packaging unit on, with the units asked for or one (issue #3810)', async () => {
+      const addItems = vi.fn(async () => ({ cart: { id: 'working-1', status: 'working' }, items: [], outcomes: [] }));
+      const place = vi.fn(async () => ({ id: 'o-1', status: 'new', nextAction: null }) as unknown as PlacedOrderRecord);
+      const svc = new OneClickService(
+        prefStub(FULL_DEFAULTS),
+        { addItems } as unknown as CartWritePort,
+        { place } as unknown as OrderPlacer,
+        async () => true,
+        catalogOf(),
+        ALLOW_ALL,
+      );
+      await svc.place(ctx, { productId: 'p-1', quantity: 3, packagingUnitId: 'u-1' }, CHANNEL_ID);
+      await svc.place(ctx, { productId: 'p-1', packagingUnitId: 'u-1' }, CHANNEL_ID);
+      const lines = (addItems.mock.calls as unknown as Array<[unknown, unknown[]]>).flatMap(([, added]) => added);
+      expect(lines).toEqual([
+        { productId: 'p-1', quantity: 3, packagingUnitId: 'u-1' },
+        { productId: 'p-1', quantity: 1, packagingUnitId: 'u-1' },
+      ]);
+    });
+
     it('passes an explicit quantity through, below the minimum included', async () => {
       expect(await quantityPlaced({ id: 'p-a', type: 'simple', minOrderQuantity: 10 }, 5)).toBe(5);
     });

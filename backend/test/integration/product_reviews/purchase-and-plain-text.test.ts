@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   PRODUCT_REVIEWS_SETTING_CODES,
@@ -29,6 +28,7 @@ import {
 } from '../../helpers/seed-product-reviews.js';
 import { OTHER_TEST_ORGANIZATION_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * `specs/215-product-reviews/` review of PR B2, item 4 — what the purchase mark and the texts do with
@@ -110,7 +110,7 @@ describe('product_reviews — purchase marks from real orders and returns, and p
     expect((await admin(`/api/v1/admin/returns/${detail.id}/transition`, { to: 'received' })).statusCode).toBe(200);
     const settled = await admin(`/api/v1/admin/returns/${detail.id}/settlement`, {
       resolutionType: 'refund',
-      refundPaymentMethodId: randomUUID(),
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: refund }],
     });
     expect(settled.statusCode, settled.body).toBe(200);

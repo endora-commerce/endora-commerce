@@ -129,6 +129,7 @@ describe('905 — the withdrawal function', () => {
       const done = dataOf<WithdrawalAvailability>(await read((await order()).orderId));
       expect(done.available).toBe(true);
       expect(done.periodEndsAt).not.toBeNull();
+      expect(done.shopPeriodEndsAt).toBeNull();
       expect(done.lines.map((l) => l.remainingReturnableQty)).toEqual(expect.arrayContaining([3, 1]));
     });
 
@@ -247,6 +248,23 @@ describe('905 — the withdrawal function', () => {
       expect((await read(orderId, placer)).statusCode).toBe(404);
       expect((await withdraw(orderId, body(), placer)).statusCode).toBe(404);
     });
+  });
+
+  it('names on the order what its placer sent, the newest first, and nothing an operator marked', async () => {
+    const { orderId } = await order();
+    expect(dataOf<WithdrawalAvailability>(await read(orderId)).sent).toEqual([]);
+    const first = dataOf<SubmitWithdrawalResult>(await withdraw(orderId)).returnCase;
+    const cancelled = await asMember(h, consumer, 'POST', `/api/v1/returns/${first.id}/cancel`, {});
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    const second = dataOf<SubmitWithdrawalResult>(await withdraw(orderId)).returnCase;
+    const { sent } = dataOf<WithdrawalAvailability>(await read(orderId));
+    expect(sent!.map((s) => s.returnCaseId)).toEqual([second.id, first.id]);
+    expect(sent![0]).toMatchObject({ reference: second.reference, statusLabel: second.statusLabel, submittedAt: second.submittedAt });
+    expect(sent![1]!.statusLabel).toBe(dataOf<ReturnCaseDetail>(cancelled).statusLabel);
+
+    // A case without a statement of theirs, as an operator's mark leaves it.
+    await h.em().fork().nativeDelete(ReturnWithdrawalStatement, { returnCaseId: second.id }, { filters: false });
+    expect(dataOf<WithdrawalAvailability>(await read(orderId)).sent!.map((s) => s.returnCaseId)).toEqual([first.id]);
   });
 
   it('withdraws from an order of another channel than the one the request comes from', async () => {

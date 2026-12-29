@@ -34,6 +34,42 @@ function mount(node: React.ReactNode): HTMLElement {
   return host;
 }
 
+describe('CartSubmitButton and the keyboard', () => {
+  const setup = () => {
+    let release = (): void => undefined;
+    const el = mount(
+      <>
+        <a href="#x">elsewhere</a>
+        <form action={() => new Promise<void>((resolve) => { release = resolve; })}>
+          <CartSubmitButton label="Add to cart" />
+        </form>
+      </>,
+    );
+    const button = el.querySelector('button')!;
+    const press = async (): Promise<void> => { await act(async () => { button.focus(); button.click(); }); };
+    const settle = async (): Promise<void> => { await act(async () => { release(); }); };
+    return { el, button, press, settle };
+  };
+
+  it('has the focus again once the add is done', async () => {
+    const { button, press, settle } = setup();
+    await press();
+    expect(button.disabled).toBe(true);
+    button.blur(); // A browser takes the focus off a button that becomes disabled; jsdom does not.
+    await settle();
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('leaves the focus where the shopper took it meanwhile', async () => {
+    const { el, press, settle } = setup();
+    await press();
+    el.querySelector('a')!.focus();
+    await settle();
+    expect(document.activeElement).toBe(el.querySelector('a'));
+  });
+});
+
 describe('CartSubmitButton trackNativeSubmit (F-9)', () => {
   // A dispatched `submit` event does not navigate in jsdom, so no handler has to stop it.
   it('disables itself with aria-busy and the pending label once its form submits', () => {

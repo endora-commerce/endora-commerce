@@ -14,11 +14,12 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const RETURNS_MODULE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../packages/modules/returns');
 
 /** The refund method every attempt names, unless a test changes it. */
-const METHOD = randomUUID();
+const METHOD = SEED_PAYMENT_METHOD_ID;
 
 interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };

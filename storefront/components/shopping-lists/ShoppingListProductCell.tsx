@@ -8,14 +8,24 @@ export interface ShoppingListResolvedProduct {
   name: string;
   sku: string;
   slug: string;
-  variants: ReadonlyArray<{ id: string; sku: string }>;
+  /** `name`: what the variant is chosen by, `Colour: Blue · Size: M`; `null` when it has no named value. */
+  variants: ReadonlyArray<{ id: string; sku: string; name: string | null }>;
+}
+
+/** A saved variant as the list and its reports name it. */
+export function shoppingListVariantText(
+  variant: ShoppingListResolvedProduct['variants'][number],
+  t: ReturnType<typeof tForLocale>,
+): string {
+  return variant.name ?? format(t('account.shoppingList.variant'), { sku: variant.sku });
 }
 
 /**
  * A shopping-list line's product: its name and SKU linking to its page. A product that no longer
  * resolves in the sales channel is said to be no longer available, in the words of the report
- * after adding the list to the cart (issue #3384) — never by its record id. A variant is named by its SKU, as on the product page,
- * and one the product no longer has is said to be no longer available (issue #3414).
+ * after adding the list to the cart (issue #3384) — never by its record id. A variant is named by what it is
+ * chosen by, or by its SKU without that, and one the product no longer has is said to be no longer
+ * available (issue #3414).
  */
 export function ShoppingListProductCell({
   product,
@@ -37,7 +47,7 @@ export function ShoppingListProductCell({
       {variantId ? (
         <span className="text-xs text-fg-soft">
           {' · '}
-          {variant ? format(t('account.shoppingList.variant'), { sku: variant.sku }) : t('shoppingList.skip.variant_unavailable')}
+          {variant ? shoppingListVariantText(variant, t) : t('shoppingList.skip.variant_unavailable')}
         </span>
       ) : null}
     </>

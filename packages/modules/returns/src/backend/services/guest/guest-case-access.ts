@@ -4,9 +4,9 @@ import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../../entities/return-case-attachment.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
-import { ReturnReason } from '../../entities/return-reason.entity.js';
 import { caseReference } from '../../domain/case-reference.js';
 import { resolveReturnStatusName } from '../../domain/return-status-graph.js';
+import { reasonLabelsOf } from '../case-lines.js';
 import type { ReturnStatusGraphService } from '../return-status-graph-service.js';
 import type { GuestLinks } from './guest-tracking-link.js';
 
@@ -52,12 +52,6 @@ export function isTrackingLinkOpen(rc: TrackingLinkFacts, version: number, now: 
   if (rc.personalDataErasedAt) return false;
   const until = trackingLinkValidUntil(rc);
   return until === null || until.getTime() > now.getTime();
-}
-
-/** A label of a language map: the exact tag, its primary subtag, English, then any. */
-function labelIn(label: Record<string, string>, language: string): string {
-  const english = label['en'] ?? Object.values(label)[0] ?? '';
-  return resolveReturnStatusName({ name: label, defaultName: english, code: '' }, language);
 }
 
 export interface GuestCaseAccessDeps {
@@ -115,10 +109,7 @@ export class GuestCaseAccess {
       em.find(ReturnCaseAttachment, { returnCaseId: rc.id, storageLocator: { $ne: null } }, { orderBy: { createdAt: 'asc' } }),
       this.deps.graphService.loadGraph(),
     ]);
-    const reasonIds = [...new Set(items.map((it) => it.reasonId).filter((id): id is string => Boolean(id)))];
-    const reasons = new Map(
-      (reasonIds.length > 0 ? await em.find(ReturnReason, { id: { $in: reasonIds } }) : []).map((r) => [r.id, r]),
-    );
+    const reasons = await reasonLabelsOf(em, items, language);
     const lineIndex = new Map(items.map((it, index) => [it.id, index] as const));
     const status = graph.get(rc.statusCode);
     const until = trackingLinkValidUntil(rc);
@@ -128,16 +119,13 @@ export class GuestCaseAccess {
       status: { code: rc.statusCode, label: status ? resolveReturnStatusName(status, language) : rc.statusCode },
       isClosed: graph.isTerminal(rc.statusCode),
       submittedAt: rc.submittedAt.toISOString(),
-      lines: items.map((it) => {
-        const reason = it.reasonId ? reasons.get(it.reasonId) : undefined;
-        return {
-          productName: it.productName,
-          quantity: it.quantity,
-          reasonLabel: reason ? labelIn(reason.label, language) : '',
-          description: it.description ?? '',
-          serialNumber: it.serialNumber ?? null,
-        };
-      }),
+      lines: items.map((it) => ({
+        productName: it.productName,
+        quantity: it.quantity,
+        reasonLabel: (it.reasonId && reasons.get(it.reasonId)) || '',
+        description: it.description ?? '',
+        serialNumber: it.serialNumber ?? null,
+      })),
       purchase: { proofNumber: rc.purchaseProofNumber ?? null, date: rc.purchaseDate ?? '' },
       contact: { name: rc.contact?.name ?? '', email: rc.contact?.email ?? '', phone: rc.contact?.phone ?? null },
       returnAddress: rc.returnAddress!,

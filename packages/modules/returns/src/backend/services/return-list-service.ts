@@ -28,6 +28,8 @@ export interface ReturnListServiceDeps {
   transitions: ReturnTransitionService;
   /** `admin_users`' reader: the *Authorized by* column, one batched lookup per page (180 FR-A41). */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
+  /** `returns.time_zone`, else the channel's own: the zone a deadline is shown in. */
+  resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** The *Customer* and *Organization* columns, one batched lookup of each per page (issue #3791). */
   parties: CasePartyReaders;
 }
@@ -75,9 +77,13 @@ export class ReturnListService {
     const toIssue = await correctionsToIssue(em, cases.map((rc) => rc.id));
     const toPayOut = await payoutsPending(em, cases.map((rc) => rc.id));
     const now = new Date();
+    const withDeadline = cases.filter((rc) => rc.reimbursementDueAt != null).map((rc) => rc.salesChannelId);
+    const zones = new Map(
+      await Promise.all([...new Set(withDeadline)].map(async (id) => [id, await this.deps.resolveTimeZone(id)] as const)),
+    );
     const deadlineOf = (rc: ReturnCase) => {
       const reimbursement = reimbursementOf(rc, { payoutPending: toPayOut.has(rc.id), closed: graph.isTerminal(rc.statusCode), now });
-      return reimbursement ? { reimbursement } : {};
+      return reimbursement ? { reimbursement, timeZone: zones.get(rc.salesChannelId)! } : {};
     };
     const rows: AdminReturnRow[] = cases.map((rc) => ({
       id: rc.id,
@@ -93,7 +99,7 @@ export class ReturnListService {
       // FR-053): the account that filed the case.
       customerAccountId: rc.customerAccountId ?? null,
       reference: caseReference(rc),
-      ...summaryExtras(rc, lines.get(rc.id)),
+      ...summaryExtras(rc, lines.get(rc.id), graph.isTerminal(rc.statusCode)),
       // `specs/181-guest-complaints/` (admin-api.md A1) — a guest has no account to name,
       // so the column names the contact as given, until the data is erased.
       customerName: rc.customerAccountId == null ? (rc.contact?.name ?? null) : (parties.get(rc.id)?.customer?.name ?? null),

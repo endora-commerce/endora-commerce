@@ -14,10 +14,10 @@ const order: OrderSummary = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'awaiting_payment',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'payu_pbl', name: {}, kind: 'gateway' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'payu_pbl', name: 'Payment', kind: 'gateway' },
   items: [
     {
       id: 'i1',
@@ -118,5 +118,22 @@ describe('order page — a return lowered what is left to pay (issue #3757)', ()
 
   it('says nothing of it on an order that is paid', async () => {
     expect(await textOf({ paymentStatus: 'paid', amountDue: { lowered: 23, due: 100 } })).not.toContain('Left to pay');
+  });
+});
+
+describe('order page — paying an unpaid order (issue #3796)', () => {
+  it('leads back to a started payment, and says whom to ask when its page is gone', async () => {
+    const text = await textOf({});
+    expect(text).toContain('Pay for this order');
+    expect(text).toContain('If you have started a payment, the button takes you back to it. If its page no longer works, contact the shop.');
+    expect(text).not.toContain('Your payment did not go through.');
+    expect(await textOf({ paymentStatus: 'failed' })).toContain('Your payment did not go through.');
+  });
+
+  it.each(['cancelled', 'completed'])('offers no payment on a %s order, and does not say that it waits for one', async (status) => {
+    currentOrder = { ...order, status, paymentStatus: 'failed' };
+    const html = await renderOrderPage({ payment: 'failed' });
+    expect(html).not.toContain('Pay again');
+    expect(html).not.toContain('still waiting for payment');
   });
 });

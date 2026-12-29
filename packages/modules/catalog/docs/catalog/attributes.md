@@ -280,6 +280,17 @@ Configurable products expose a variant picker whose axes come from the
 attributes flagged `isVariantAxis = true` on the product's currently
 assigned Attribute Set.
 
+The product page shows one group of options per axis, in the order of the attribute
+set. Nothing is chosen in advance, except a value or a variant that is the only one.
+Until the choice is complete the page shows the lowest price it leaves. An option that
+no variant has together with the other choices is crossed out; choosing it takes the
+older choice back, and the page says which. A complete choice has its own address,
+`?variant=<sku>`, with that variant's price and stock. The address of a choice in
+progress, `?opt.<attribute>=<value>`, is not indexed by search engines. The product reply
+(`GET /api/v1/catalog/products/:slug`) carries the axes in `variantAxes`, and each variant
+its `values` and the `price` this buyer pays. When no variant of the product is complete
+and different from the others, the page lists the variants instead.
+
 The product editor's **Variants** tab uses the same axes. Creating or editing a
 variant offers one field per axis — a list of the attribute's options for a
 single-choice attribute, *Yes* / *No* for a yes/no attribute, and a plain field
