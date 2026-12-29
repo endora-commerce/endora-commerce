@@ -342,6 +342,10 @@ describe('returns — fee or damages withheld on a return line (#2787, PR 3)', (
     const note = await noteOf(caseId);
     expect(note!.lines).toEqual([expect.objectContaining({ amount: 9.6, name: `Odszkodowanie za nieodebranie przesyłki — zwrot ${rmaNumber}: Gadget` })]);
 
+    // The transfer counts once an operator confirmed it (issue #3819).
+    const confirmed = await h.app.inject({ method: 'PUT', url: `/api/v1/admin/returns/${caseId}/refund-payout`, cookies: ADMIN_COOKIE, payload: { paidOut: true } });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+
     // The goods stay off the invoice; the damages are paid toward the note, not the invoice (Q-2).
     const invoice = await issueInvoice(orderId);
     expect([invoice.grossTotal, invoice.paidTotal, invoice.amountDue]).toEqual([36.9, 36.9, 0]);
