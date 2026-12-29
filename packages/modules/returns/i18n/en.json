@@ -694,6 +694,7 @@
   "mark.marked": "Marked on {at}.",
   "mark.markedBy": "Marked on {at} by {by}.",
   "mark.receivedOn": "The statement was received on {day}.",
+  "mark.receivedOnLost": "The day the statement was received was deleted with the customer's data, so the day the return was filed is used: {day}.",
   "mark.markedInfo": "The return was marked as a consumer withdrawal.",
   "mark.changedInfo": "The mark was changed.",
   "mark.undoneInfo": "The mark was undone.",

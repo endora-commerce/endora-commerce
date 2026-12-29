@@ -488,7 +488,7 @@ When a customer account is anonymised, its cases keep their lines, purchase data
 and comments, and lose the contact details, the return address, the account number of a refund, every file, the
 reason an operator gave for an amount withheld on a line, the notes an operator wrote
 about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
-evidence of the consumer's consent; the dates, who and what was agreed stay), the reason and the day
+evidence of the consumer's consent; the dates, who and what was agreed stay), the reason
 of a return marked as a consumer's withdrawal, and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
 is switched off at that moment, the daily `returns-maintenance` pass clears the reason
@@ -1355,9 +1355,9 @@ the shop's to judge.
   moved for it the mark can no longer change (`409`, `mark_frozen`, or `RETURN_SETTLEMENT_UNFINISHED`
   while a settlement is not finished), nor on a closed case (`409`, `case_closed`).
 - **No e-mail is sent** because of the mark, and the buyer does not see who made it or why.
-- **The case** reports it as `withdrawalMark`. Anonymising the customer's account clears the reason
-  and the day; the date by which to refund stays, and nothing more can be marked on such a case
-  (`409`, `personal_data_erased`).
+- **The case** reports it as `withdrawalMark`. Anonymising the customer's account clears the reason.
+  The day stays, as a date alone, because the settlement and the consents count from it, and so does
+  the date by which to refund. Nothing more can be marked on such a case (`409`, `personal_data_erased`).
 
 ### The withdrawal function
 

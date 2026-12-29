@@ -520,7 +520,7 @@ export const returnReimbursementDetailSchema = returnReimbursementSchema.extend(
   state: reimbursementStateSchema.nullable(),
   /**
    * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
-   * `null` on a case an operator marked, once the customer's personal data was erased.
+   * `null` on a case an operator marked whose day was lost: an erasure before issue #3778 took it.
    */
   receivedAt: isoDateTimeSchema.nullable(),
   receivedNote: z.string().nullable(),
@@ -560,7 +560,7 @@ export const markConsumerWithdrawalRequestSchema = z
   .strict();
 export type MarkConsumerWithdrawalRequest = z.infer<typeof markConsumerWithdrawalRequestSchema>;
 
-/** The mark as the case shows it. The day and the reason are `null` once the customer's personal data was erased. */
+/** The mark as the case shows it. The reason is `null` once the customer's personal data was erased; the day stays (issue #3778). */
 export const consumerWithdrawalMarkSchema = z.object({
   receivedOn: calendarDateSchema.nullable(),
   reason: z.string().nullable(),
