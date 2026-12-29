@@ -251,7 +251,7 @@
   "notifications.reimbursement.body.due_soon": "The consumer has to be refunded by {date}.",
   "notifications.reimbursement.body.overdue": "The consumer had to be refunded by {date}.",
   "notifications.unsentAcknowledgement.title": "Withdrawal {reference}: acknowledgement not sent",
-  "notifications.unsentAcknowledgement.body": "The e-mail that confirms the withdrawal could not be sent. Send the customer the confirmation yourself.",
+  "notifications.unsentAcknowledgement.body": "The e-mail that confirms the withdrawal has not gone out. The case says why. Send it again from there, or send the customer its text yourself.",
   "notifications.kind.return": "Return",
   "notifications.kind.complaint": "Complaint",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Complaints about goods not bought on this platform are not accepted here.",

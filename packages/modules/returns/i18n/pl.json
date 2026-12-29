@@ -251,7 +251,7 @@
   "notifications.reimbursement.body.due_soon": "Pieniądze trzeba oddać konsumentowi do {date}.",
   "notifications.reimbursement.body.overdue": "Pieniądze trzeba było oddać konsumentowi do {date}.",
   "notifications.unsentAcknowledgement.title": "Odstąpienie {reference}: potwierdzenie niewysłane",
-  "notifications.unsentAcknowledgement.body": "Nie udało się wysłać e-maila z potwierdzeniem odstąpienia od umowy. Wyślij klientowi potwierdzenie samodzielnie.",
+  "notifications.unsentAcknowledgement.body": "E-mail z potwierdzeniem odstąpienia od umowy nie został wysłany. Przyczynę podaje sprawa. Wyślij go stamtąd ponownie albo wyślij klientowi jego treść samodzielnie.",
   "notifications.kind.return": "Zwrot",
   "notifications.kind.complaint": "Reklamacja",
   "errors.RETURN_OFF_PLATFORM_DISABLED": "Nie przyjmujemy tu reklamacji towarów kupionych poza tą platformą.",

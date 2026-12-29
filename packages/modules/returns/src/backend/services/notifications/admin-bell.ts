@@ -128,7 +128,7 @@ export function unsentAcknowledgementBellEntry(
     subjectId: rc.id,
     sourceModuleId: 'returns',
     title: `Withdrawal ${rc.reference}: acknowledgement not sent`,
-    body: 'The e-mail that confirms the withdrawal could not be sent. Send the customer the confirmation yourself.',
+    body: 'The e-mail that confirms the withdrawal has not gone out. The case says why. Send it again from there, or send the customer its text yourself.',
     linkPath: `/returns/${rc.id}`,
     titleMessage: {
       scope: 'returns',

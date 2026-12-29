@@ -661,7 +661,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
-          acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
+          acknowledge: (returnCaseId) => returnsNotificationDispatch.sendAcknowledgementNow(returnCaseId),
           bell: returnsAdminBell,
           log: ctx.log,
         });

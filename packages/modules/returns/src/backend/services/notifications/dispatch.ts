@@ -210,6 +210,14 @@ export type MessageStatus =
   | 'no_definition'
   | 'failed';
 
+/**
+ * What one try of a withdrawal's acknowledgement came to (issue #905): out, or why not — the
+ * sender's answer, `no_recipient` when there is no address, `gone` when the case or the statement is.
+ */
+export type AcknowledgementOutcome =
+  | { readonly sent: true }
+  | { readonly sent: false; readonly reason: Exclude<MessageStatus, 'sent'> | 'gone' };
+
 export interface MessageOutcome {
   readonly code: NotificationCode;
   readonly recipient: 'shop' | 'customer' | 'guest';
@@ -291,11 +299,19 @@ export class ReturnsNotificationDispatch {
    * message alone, never the shop's e-mail or the bell again. Answers whether it is sent now.
    */
   async acknowledge(returnCaseId: string): Promise<boolean> {
+    return (await this.sendAcknowledgementNow(returnCaseId)).sent;
+  }
+
+  /**
+   * One try of a withdrawal's acknowledgement, by the hourly retry or an operator's *Send the
+   * confirmation again* (issue #905): the same message, the same id, and why it did not go out.
+   */
+  async sendAcknowledgementNow(returnCaseId: string): Promise<AcknowledgementOutcome> {
     const [rc, statement] = await Promise.all([
       this.deps.store.loadCase(returnCaseId),
       this.deps.store.loadStatement(returnCaseId),
     ]);
-    if (!rc || !statement) return false;
+    if (!rc || !statement) return { sent: false, reason: 'gone' };
     const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
     const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
     return this.sendAcknowledgement(run, rc, statement, language, timeZone);
@@ -696,28 +712,15 @@ export class ReturnsNotificationDispatch {
     statement: NotificationStatement,
     language: string,
     timeZone: string,
-  ): Promise<boolean> {
+  ): Promise<AcknowledgementOutcome> {
     const code = 'return_withdrawal_acknowledgement' as const;
     const account = rc.customerAccountId ? await this.deps.customers.findById(rc.customerAccountId) : null;
     const to = acknowledgementAddresses(statement.confirmationEmail, account);
     if (to.stated === null) {
       run.outcome(code, 'customer', 'no_recipient');
-      return false;
+      return { sent: false, reason: 'no_recipient' };
     }
-    const variables = {
-      consumerName: statement.consumerName ?? '',
-      orderNumber: statement.orderNumber,
-      submittedAt: formatReceivedAt(statement.submittedAt, language, timeZone),
-      wholeOrder: statement.wholeOrder ? 'yes' : '',
-      partOfOrder: statement.wholeOrder ? '' : 'yes',
-      withdrawnItems: productList(statement.lines),
-      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
-      notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
-      confirmationEmail: to.stated,
-      caseReference: caseReference(rc),
-      caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
-      shopContact: await this.deps.shopContact(rc.salesChannelId),
-    };
+    const variables = await this.acknowledgementVariables(rc, statement, to.stated, language, timeZone);
     const message = (address: string, messageId: string) => ({
       code,
       salesChannelId: rc.salesChannelId,
@@ -728,17 +731,44 @@ export class ReturnsNotificationDispatch {
       meta: { returnCaseId: rc.id, kind: code },
     });
     const messageId = `${code}:${rc.id}`;
-    const once = async (key: string, sentAt: Date | null, address: string, id: string): Promise<boolean> => {
-      if (sentAt !== null) return true;
-      if (run.done.has(key)) return false;
-      if ((await this.send(run, key, 'customer', message(address, id))) !== 'sent') return false;
+    const once = async (key: string, sentAt: Date | null, address: string, id: string): Promise<MessageStatus> => {
+      if (sentAt !== null) return 'sent';
+      // Answered already in an earlier attempt of this job, and not by a mail server.
+      if (run.done.has(key)) return 'failed';
+      const status = await this.send(run, key, 'customer', message(address, id));
+      if (status !== 'sent') return status;
       const now = this.deps.now ? this.deps.now() : new Date();
       await this.deps.store.markAcknowledged(statement.id, key === CUSTOMER_COPY_KEY, now);
-      return true;
+      return 'sent';
     };
-    const sent = await once(CUSTOMER_KEY, statement.acknowledgementSentAt, to.stated, messageId);
+    const status = await once(CUSTOMER_KEY, statement.acknowledgementSentAt, to.stated, messageId);
     if (to.account !== null) await once(CUSTOMER_COPY_KEY, statement.copySentAt, to.account, `${messageId}:account`);
-    return sent;
+    return status === 'sent' ? { sent: true } : { sent: false, reason: status };
+  }
+
+  /** What the acknowledgement states: the statement as received, with the time it was received. */
+  private async acknowledgementVariables(
+    rc: NotificationCase,
+    statement: NotificationStatement,
+    confirmationEmail: string,
+    language: string,
+    timeZone: string,
+  ): Promise<Record<string, string>> {
+    return {
+      consumerName: statement.consumerName ?? '',
+      orderNumber: statement.orderNumber,
+      // Art. 11a(4): the date and time the statement was received, also when this goes out days later.
+      submittedAt: formatReceivedAt(statement.submittedAt, language, timeZone),
+      wholeOrder: statement.wholeOrder ? 'yes' : '',
+      partOfOrder: statement.wholeOrder ? '' : 'yes',
+      withdrawnItems: productList(statement.lines),
+      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
+      notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
+      confirmationEmail,
+      caseReference: caseReference(rc),
+      caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
+    };
   }
 
   // --- internals ----------------------------------------------------------------------

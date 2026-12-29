@@ -32,6 +32,8 @@ export class ReturnWithdrawalStatement {
     | 'acknowledgementSentAt'
     | 'acknowledgementCopySentAt'
     | 'acknowledgementAttempts'
+    | 'acknowledgementLastAttemptAt'
+    | 'acknowledgementLastFailure'
     | 'createdAt';
 
   @PrimaryKey({ type: 'uuid' })
@@ -110,8 +112,17 @@ export class ReturnWithdrawalStatement {
   @Property({ type: 'datetime', nullable: true })
   acknowledgementCopySentAt?: Date | null;
 
+  /** How many passes of the hourly retry failed to send it; the administrators are told at the fifth. */
   @Property({ type: 'integer' })
   acknowledgementAttempts: number = 0;
+
+  /** When it was last tried, by the retry or an operator: the schedule of the next try counts from it. */
+  @Property({ type: 'datetime', nullable: true })
+  acknowledgementLastAttemptAt?: Date | null;
+
+  /** Why the last try did not send it: the sender's answer by code (`failed`, `no_transport`, …). */
+  @Property({ type: 'string', length: 32, nullable: true })
+  acknowledgementLastFailure?: string | null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();
