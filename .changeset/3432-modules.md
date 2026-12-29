@@ -1,5 +1,6 @@
 ---
 "@endora-commerce/mod-catalog": patch
+"@endora-commerce/mod-crm": patch
 "@endora-commerce/mod-customers": patch
 "@endora-commerce/mod-inventory": patch
 "@endora-commerce/mod-orders": patch

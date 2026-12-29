@@ -2389,6 +2389,33 @@
         }
       }
     },
+    "/api/v1/admin/crm/analytics/stall-outcomes": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stall-trend": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/crm/analytics/stalled-now": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/crm/analytics/time-in-status": {
       "get": {
         "responses": {
@@ -7183,6 +7210,15 @@
     },
     "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}": {
       "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/product-visibility/website-rules/attachments/{salesChannelId}/left-off": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
