@@ -133,7 +133,7 @@ describe('the reserved pieces of sent orders (issue #3841)', () => {
       expect(pl[`inventoryTab.${key}`], key).toBeTruthy();
     }
     expect(fill('inventoryTab.hint.shelfPlusSent', { count: 4 }, pl)).toBe(
-      'Wpisz to, co jest na półce, plus 4 (już wysłane, nadal liczone na stanie).',
+      'Wpisz stan z półki plus 4: sztuki już wysłane, które stan magazynowy jeszcze liczy, do rozliczenia zamówienia albo najbliższej synchronizacji z ERP.',
     );
   });
 });

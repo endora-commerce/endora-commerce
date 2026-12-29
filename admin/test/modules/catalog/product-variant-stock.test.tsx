@@ -287,7 +287,8 @@ describe('the stock of the variants', () => {
 
 /** Issue #3841 — what to type after counting the shelf, where pieces are already sent. */
 describe('the reserved pieces of sent orders', () => {
-  const hint = (count: number) => `Type what is on the shelf plus ${count} (already sent, still counted as on hand).`;
+  const hint = (count: number) =>
+    `Type what is on the shelf plus ${count}: pieces already sent that on hand still counts, until their order is settled or your ERP's next stock run.`;
 
   it('splits reserved into not sent and sent, and says under the quantity what to type', async () => {
     mode = 'per_variant';
@@ -295,7 +296,7 @@ describe('the reserved pieces of sent orders', () => {
     blue = [{ warehouseId: WARSAW, onHand: 2, reserved: 1 }];
     await section();
     const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
-    expect(headers.slice(1, 5)).toEqual(['On hand', 'Reserved, not sent yet', 'Reserved, sent or completed', 'Can be ordered']);
+    expect(headers.slice(1, 5)).toEqual(['On hand', 'Reserved, not sent yet', 'Sent, not yet taken off', 'Can be ordered']);
     expect(cells('Red')).toEqual(['4', '1', '2', '1']);
     expect(quantity('Red')).toHaveAccessibleDescription(hint(2));
     expect(screen.getAllByText(/^Type what is on the shelf/)).toHaveLength(1);
