@@ -29,7 +29,7 @@ import {
   type ListPageLoad,
   type MethodSalesChannelOptions,
 } from '@endora-commerce/admin-kit/components';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import {
   paymentMethodsClient,
@@ -658,13 +658,12 @@ function UpsertDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="pmprice">{t('legacyMethods.fields.additionalPrice')}</Label>
-            <Input
+            <DecimalInput
               id="pmprice"
-              type="number"
-              min="0"
-              step="0.01"
+              min={0}
+              places={2}
               value={additionalPrice}
-              onChange={(e): void => setAdditionalPrice(e.target.value)}
+              onValueChange={setAdditionalPrice}
             />
           </div>
           {paid ? (

@@ -193,13 +193,13 @@ describe('CreditLimitsPage (issue #1664)', () => {
       'href',
       '/orders/00000000-0000-4000-8000-0000000000c1',
     );
-    const amount = within(dialog).getByRole('spinbutton', { name: new RegExp(escape(fill(core['creditLimits.field.newGranted']!, { currency: 'PLN' }))) });
+    const amount = within(dialog).getByRole('textbox', { name: new RegExp(escape(fill(core['creditLimits.field.newGranted']!, { currency: 'PLN' }))) });
     await userEvent.clear(amount);
-    await userEvent.type(amount, '2000');
+    await userEvent.type(amount, '2000,50');
     await userEvent.click(within(dialog).getByRole('button', { name: core['creditLimits.action.saveAdjust']! }));
     await waitFor(() =>
       expect(api.patch).toHaveBeenCalledWith('/api/v1/admin/organizations/00000000-0000-4000-8000-000000000001/credit-limit', {
-        grantedAmount: 2000,
+        grantedAmount: 2000.5,
         allowOverAllocation: false,
       }),
     );
@@ -232,7 +232,7 @@ describe('CreditLimitsPage (issue #1664)', () => {
     expect(within(dialog).queryByRole('button', { name: core['creditLimits.action.grant']! })).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'pick organization' }));
     expect(await within(dialog).findByText(core['creditLimits.grant.notGrantedYet']!)).toBeInTheDocument();
-    const amount = within(dialog).getByRole('spinbutton', { name: new RegExp(escape(core['creditLimits.field.grantedAmount']!)) });
+    const amount = within(dialog).getByRole('textbox', { name: new RegExp(escape(core['creditLimits.field.grantedAmount']!)) });
     await userEvent.clear(amount);
     await userEvent.type(amount, '7500');
     await userEvent.click(within(dialog).getByRole('button', { name: core['creditLimits.action.grant']! }));
@@ -258,7 +258,7 @@ describe('CreditLimitsPage (issue #1664)', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'pick organization' }));
     expect(
-      await within(dialog).findByRole('spinbutton', { name: new RegExp(escape(fill(core['creditLimits.field.newGranted']!, { currency: 'PLN' }))) }),
+      await within(dialog).findByRole('textbox', { name: new RegExp(escape(fill(core['creditLimits.field.newGranted']!, { currency: 'PLN' }))) }),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: core['creditLimits.action.saveAdjust']! })).toBeInTheDocument();
   });

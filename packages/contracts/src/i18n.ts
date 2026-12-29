@@ -38,6 +38,9 @@ export const upsertLanguageRequestSchema = z.object({
   sortOrder: z.number().int().optional(),
 });
 
+/** `PUT /api/v1/admin/languages/:code` — the language the write names. */
+export const languageCodeParamsSchema = z.object({ code: LANGUAGE_CODE });
+
 export const setDefaultLanguageRequestSchema = z.object({
   code: LANGUAGE_CODE,
 });
@@ -70,6 +73,9 @@ export const upsertCurrencyRequestSchema = z.object({
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
 });
+
+/** `PUT /api/v1/admin/currencies/:code` — the currency the write names. */
+export const currencyCodeParamsSchema = z.object({ code: CURRENCY_CODE });
 
 export const setDefaultCurrencyRequestSchema = z.object({
   code: CURRENCY_CODE,

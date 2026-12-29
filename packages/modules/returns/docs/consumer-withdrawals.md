@@ -28,6 +28,21 @@ in [Returns](./returns.md#consumer-withdrawal).
 - **It lets the customer change their mind.** A customer who cancels the withdrawal gets an e-mail that the contract
   stands, and may withdraw again while the period runs.
 
+## The order button {#order-button}
+
+Consumer law asks for a button that names the duty to pay. Every button that places an order therefore reads
+**Order with obligation to pay** for a private person: the one at checkout and the one-click one on the product page.
+A company keeps *Place order* and *Buy in one click*. When the shop cannot tell who is buying, it shows the wording
+for a private person.
+
+The one-click button places the order at once. A private person reads that under it: the saved address, delivery and
+payment method are used, and the delivery cost is added.
+
+A button that only leads to the checkout, such as *Place order from this quote*, keeps its text.
+
+To change the wording, edit `commerce.order.withDutyToPay` under **Settings → Translations**. Keep the duty to pay in
+your text. Texts you set for *Place order* and *Buy in one click* apply to companies only.
+
 ## What the shop does {#what-the-shop-does}
 
 ### Mark which products can be returned {#returnable-products}

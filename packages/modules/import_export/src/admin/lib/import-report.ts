@@ -145,8 +145,8 @@ export const fieldErrorLabels = defineEnumLabels({
 
 /**
  * Spec 216 — the codes of a refused row that carry their own sentence: the SEO metadata sheet's
- * (`contracts/seo-meta-sheet.md` §2, §4, §5). A row whose code is not here is shown by its reason,
- * as it came.
+ * (`contracts/seo-meta-sheet.md` §2, §4, §5) and the stock file's (issue #3792). A row whose code is
+ * not here is shown by its reason, as it came.
  */
 export const rowErrorCodeLabels = defineEnumLabels({
   not_found: 'rowError.code.not_found',
@@ -157,6 +157,12 @@ export const rowErrorCodeLabels = defineEnumLabels({
   missing_identity: 'rowError.code.missing_identity',
   ambiguous_language: 'rowError.code.ambiguous_language',
   DUPLICATE_IN_FILE: 'rowError.code.DUPLICATE_IN_FILE',
+  // Issue #3792 — the stock file: its warehouse column, a repeated row, the product's own quantity.
+  unknown_warehouse: 'rowError.code.unknown_warehouse',
+  inactive_warehouse: 'rowError.code.inactive_warehouse',
+  repeated_stock_row: 'rowError.code.repeated_stock_row',
+  repeated_stock_row_no_warehouse: 'rowError.code.repeated_stock_row_no_warehouse',
+  stock_kept_per_variant: 'rowError.code.stock_kept_per_variant',
 });
 
 /** A refused row's sentence: its code's label when it has one, else the reason as it came. */

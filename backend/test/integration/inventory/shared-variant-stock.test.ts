@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import {
   SEED_ADDRESS_BILLING_ID,
@@ -543,6 +543,94 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await roster(shirt)).cumulativeOnHand).toBe(4);
     });
 
+    /** The rows of the Import/Export stock file for the product. */
+    async function exported(shirt: Shirt): Promise<string[]> {
+      const file = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/stock.csv', cookies: ADMIN });
+      expect(file.statusCode, file.body).toBe(200);
+      return file.body.split(/\r?\n/).filter((row) => row.includes(shirt.sku));
+    }
+
+    const rowOf = async (shirt: Shirt, variantId: string) =>
+      sql<{ on_hand: number; reserved: number; retired: boolean }>(
+        `select on_hand, reserved, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ?`,
+        [shirt.id, variantId],
+      );
+
+    it('opens the row of a deleted variant for its reservation as retired: in no total, not exported, and released there (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await deleteVariant(shirt, shirt.red);
+      await setStock(shirt, warehouse.id, shirt.blue, 3);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0,${warehouse.code}`]);
+      await release(shirt);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
+    });
+
+    it('retires at the switch the row a deleted variant kept from an earlier time, which holds no quantity (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 2);
+      const shared = await share(shirt, [{ warehouseId: warehouse.id, onHand: 5 }]);
+      expect(shared.statusCode, shared.body).toBe(200);
+      // Deleted while nobody listened: the row stays as the share left it.
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: false }]);
+      await setStock(shirt, warehouse.id, shirt.blue, 3);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 0, retired: true }]);
+      expect(await exported(shirt)).toEqual([`${shirt.sku},${shirt.blue},3,0,${warehouse.code}`]);
+    });
+
+    it('a write that overlaps the deletion of its variant ends as if it came first (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const letGo = await holdProduct(shirt);
+      const answer = putStock(shirt, warehouse.id, shirt.red, 4);
+      await someoneWaits();
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBe(200);
+      // Retired after the commit, as the deletion's clean-up would have retired it had it come second.
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 4, reserved: 2, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 0, stockMode: 'per_variant' });
+      expect(await exported(shirt)).toEqual([]);
+    });
+
+    it('stores the write when retiring the rows of deleted variants after it fails, and the catch-up retires them later (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await sql(`delete from product_variants where id = ?`, [shirt.red]);
+      const failing = vi
+        .spyOn(CatalogProductReadService.prototype, 'listVariantsByProductIds')
+        .mockRejectedValue(new Error('catalog unreachable'));
+      try {
+        await setStock(shirt, warehouse.id, shirt.blue, 3);
+      } finally {
+        failing.mockRestore();
+      }
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: false }]);
+      await retireAllDeletedVariants(h.em, new CatalogProductReadService(h.em));
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 0, reserved: 2, retired: true }]);
+    });
+
+    it('refuses a quantity for a variant whose row was retired while the write waited, and writes nothing there (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      await setStock(shirt, warehouse.id, shirt.blue, 1);
+      const letGo = await holdProduct(shirt);
+      const answer = putStock(shirt, warehouse.id, shirt.red, 4);
+      await someoneWaits();
+      await deleteVariant(shirt, shirt.red);
+      await vi.waitFor(async () => expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 3, reserved: 0, retired: true }]));
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBe(422);
+      expect(await rowOf(shirt, shirt.red)).toEqual([{ on_hand: 3, reserved: 0, retired: true }]);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 1, stockMode: 'per_variant' });
+    });
+
     it('has nothing for a line without a variant nor for one with no stock, as the shop shows, and everything again once the stock is shared', async () => {
       const { warehouse, shirt } = await shelf(5);
       await setStock(shirt, warehouse.id, shirt.red, 0);
@@ -616,16 +704,282 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect((await upload(csv)).body).not.toContain('stock_counted_per_variant');
     });
 
-    it('exports only the quantities that count, so the file read back changes nothing', async () => {
+    /** The export's header and the rows of `shirts`: the file an operator keeps for these products. */
+    async function exported(...shirts: Shirt[]): Promise<string[]> {
+      const file = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/stock.csv', cookies: ADMIN });
+      expect(file.statusCode, file.body).toBe(200);
+      const [header, ...rows] = file.body.split(/\r?\n/);
+      return [header!, ...rows.filter((row) => shirts.some((shirt) => row.startsWith(`${shirt.sku},`)))];
+    }
+    const fileImports = async (): Promise<number> =>
+      (await sql<{ n: number }>(`select count(*)::int as n from audit_log_entries where action = 'inventory.stock_levels.import'`))[0]!.n;
+    const defaultCode = async (): Promise<string> =>
+      (await sql<{ code: string }>(`select code from warehouses where id = ?`, [DEFAULT_WAREHOUSE_ID]))[0]!.code;
+    const everyLevel = (shirt: Shirt) =>
+      sql(`select warehouse_id, variant_id, on_hand, reserved from stock_levels where product_id = ? order by warehouse_id, variant_id nulls first`, [shirt.id]);
+
+    /**
+     * Issue #3792 — the file read back. It used to name no warehouse, so every row went to the default
+     * one and a later row for the same level replaced an earlier one.
+     */
+    it('reads its own export back and changes nothing: no quantity, no message, no entry in the audit log', async () => {
+      vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+      try {
+        // A product in one warehouse that is not the default one.
+        const { warehouse: west, shirt: shared } = await shelf(5);
+        // A product counted per variant over the default warehouse and another one.
+        const { warehouse: north, shirt: split } = await shelf(0);
+        await setStock(split, DEFAULT_WAREHOUSE_ID, split.red, 7);
+        await setStock(split, north.id, split.red, 1);
+        await setStock(split, DEFAULT_WAREHOUSE_ID, split.blue, 3);
+        // A switched-off warehouse is in the file too, and its row is read back as it stands.
+        await sql(`update warehouses set active = false where id = ?`, [north.id]);
+        await sql(`update products set manage_stock = true, low_stock_threshold = 5 where id in (?, ?)`, [shared.id, split.id]);
+        const waiting = `waits-${randomUUID()}@example.test`;
+        await sql(
+          `insert into availability_notifications (id, product_id, variant_id, email, status, requested_at) values (gen_random_uuid(), ?, ?, ?, 'queued', now())`,
+          [split.id, split.blue, waiting],
+        );
+        const before = { shared: await everyLevel(shared), split: await everyLevel(split), imports: await fileImports() };
+
+        const file = await exported(shared, split);
+        const report = await upload(`${file.join('\n')}\n`);
+        expect(report.statusCode, report.body).toBeLessThan(300);
+        await (h.container.cradle as never as { stockImportNotifier: { settled(): Promise<void> } }).stockImportNotifier.settled();
+
+        expect(await everyLevel(shared)).toEqual(before.shared);
+        expect(await everyLevel(split)).toEqual(before.split);
+        expect(await fileImports()).toBe(before.imports);
+        expect(await sql(`select 1 from email_deliveries where recipient in (?, ?)`, [process.env['INVENTORY_LOW_STOCK_RECIPIENT'], waiting])).toEqual([]);
+        expect((report.json() as { data: unknown }).data).toEqual({ imported: 4, errors: [] });
+        const DEFAULT_WAREHOUSE_CODE = await defaultCode();
+        expect(file[0]!.replace(/^\uFEFF/, '')).toBe('product_sku,variant_id,on_hand,reserved,warehouse_code');
+        expect(file.slice(1).sort()).toEqual(
+          [
+            `${shared.sku},,5,0,${west.code}`,
+            `${split.sku},${split.red},7,0,${DEFAULT_WAREHOUSE_CODE}`,
+            `${split.sku},${split.red},1,0,${north.code}`,
+            `${split.sku},${split.blue},3,0,${DEFAULT_WAREHOUSE_CODE}`,
+          ].sort(),
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('exports only the quantities that count, and the file read back changes nothing', async () => {
       const { warehouse, shirt } = await shelf(5);
-      const rows = async (): Promise<string[]> => {
-        const file = await h.app.inject({ method: 'GET', url: '/api/v1/admin/export/stock.csv', cookies: ADMIN });
-        expect(file.statusCode, file.body).toBe(200);
-        return file.body.split(/\r?\n/).filter((row) => row.includes(shirt.sku));
-      };
-      expect(await rows()).toEqual([`${shirt.sku},,5,0`]);
+      expect((await exported(shirt)).slice(1)).toEqual([`${shirt.sku},,5,0,${warehouse.code}`]);
       await setStock(shirt, warehouse.id, shirt.red, 3);
-      expect(await rows()).toEqual([`${shirt.sku},${shirt.red},3,0`]);
+      const file = await exported(shirt);
+      expect(file.slice(1)).toEqual([`${shirt.sku},${shirt.red},3,0,${warehouse.code}`]);
+      const before = await everyLevel(shirt);
+      const report = await upload(`${file.join('\n')}\n`);
+      expect((report.json() as { data: unknown }).data).toEqual({ imported: 1, errors: [] });
+      expect(await everyLevel(shirt)).toEqual(before);
+      expect(await roster(shirt)).toMatchObject({ cumulativeOnHand: 3, stockMode: 'per_variant' });
+    });
+
+    /** A switched-off warehouse that holds 4 of `shirt` and nothing of `other`. */
+    async function switchedOff(): Promise<{ warehouse: { id: string; code: string }; shirt: Shirt; other: Shirt; off: { id: string; code: string } }> {
+      const { warehouse, shirt } = await shelf(5);
+      const other = await createShirt();
+      const off = await createWarehouse();
+      await setStock(shirt, off.id, null, 4);
+      await sql(`update warehouses set active = false where id = ?`, [off.id]);
+      return { warehouse, shirt, other, off };
+    }
+
+    it('accepts a row for a switched-off warehouse that repeats what it holds, and changes nothing', async () => {
+      vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+      try {
+        const { shirt, other, off } = await switchedOff();
+        await sql(`update products set manage_stock = true, low_stock_threshold = 10 where id in (?, ?)`, [shirt.id, other.id]);
+        const before = { shirt: await everyLevel(shirt), other: await everyLevel(other), imports: await fileImports() };
+        // Equal to what is stored, and 0 where no stock is stored.
+        const report = await upload(`product_sku,variant_id,on_hand,warehouse_code\n${shirt.sku},,4,${off.code}\n${other.sku},,0,${off.code}\n`);
+        expect(report.statusCode, report.body).toBeLessThan(300);
+        await (h.container.cradle as never as { stockImportNotifier: { settled(): Promise<void> } }).stockImportNotifier.settled();
+        expect((report.json() as { data: unknown }).data).toEqual({ imported: 2, errors: [] });
+        expect(await everyLevel(shirt)).toEqual(before.shirt);
+        // No stock row is opened for the 0.
+        expect(await everyLevel(other)).toEqual(before.other);
+        expect(await levels(other, off.id)).toEqual([]);
+        expect(await fileImports()).toBe(before.imports);
+        expect(await sql(`select 1 from email_deliveries where recipient = ?`, [process.env['INVENTORY_LOW_STOCK_RECIPIENT']])).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('refuses a row naming an unknown warehouse, or another quantity than a switched-off one holds, by its row, and stores the others', async () => {
+      const { warehouse, shirt, other, off } = await switchedOff();
+      const report = await upload(
+        [
+          'product_sku,variant_id,on_hand,warehouse_code',
+          `${shirt.sku},${shirt.red},2,NOWHERE-${RUN}`,
+          `${shirt.sku},,6,${off.code}`,
+          `${other.sku},,3,${off.code}`,
+          `${shirt.sku},,6,${warehouse.code}`,
+          '',
+        ].join('\n'),
+      );
+      expect(report.statusCode, report.body).toBeLessThan(300);
+      expect((report.json() as { data: unknown }).data).toMatchObject({
+        imported: 1,
+        errors: [
+          { rowNumber: 2, code: 'unknown_warehouse', reason: `unknown warehouse_code: NOWHERE-${RUN}` },
+          { rowNumber: 3, code: 'inactive_warehouse', reason: `warehouse ${off.code} is switched off and holds 4: only that quantity is accepted` },
+          { rowNumber: 4, code: 'inactive_warehouse', reason: `warehouse ${off.code} is switched off and holds 0: only that quantity is accepted` },
+        ],
+      });
+      expect(await levels(shirt, off.id)).toEqual([{ variant: 'product', on_hand: 4, reserved: 0 }]);
+      expect(await levels(other, off.id)).toEqual([]);
+      expect(await levels(shirt, warehouse.id)).toEqual([{ variant: 'product', on_hand: 6, reserved: 0 }]);
+    });
+
+    it('refuses two rows for the same stock of a file without the warehouse column, and says that the column is missing', async () => {
+      const { shirt } = await shelf(5);
+      const report = await upload(
+        `product_sku,variant_id,on_hand\n${shirt.sku},${shirt.red},5\n${shirt.sku},${shirt.blue},1\n${shirt.sku},${shirt.red},7\n`,
+      );
+      expect(report.statusCode, report.body).toBeLessThan(300);
+      const data = (report.json() as { data: { imported: number; errors: Array<{ rowNumber: number; code?: string; reason: string }> } }).data;
+      expect(data.imported).toBe(1);
+      expect(data.errors.map((error) => [error.rowNumber, error.code])).toEqual([
+        [2, 'repeated_stock_row_no_warehouse'],
+        [4, 'repeated_stock_row_no_warehouse'],
+      ]);
+      expect(data.errors[0]!.reason).toContain('warehouse_code');
+      expect(await levels(shirt, DEFAULT_WAREHOUSE_ID)).toEqual([{ variant: 'blue', on_hand: 1, reserved: 0 }]);
+    });
+
+    it('refuses two rows for the same stock in the same warehouse of a file with the column', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      const DEFAULT_WAREHOUSE_CODE = await defaultCode();
+      const report = await upload(
+        `product_sku,variant_id,on_hand,warehouse_code\n${shirt.sku},,6,${warehouse.code}\n${shirt.sku},,7,${warehouse.code}\n${shirt.sku},,2,${DEFAULT_WAREHOUSE_CODE}\n`,
+      );
+      const data = (report.json() as { data: { imported: number; errors: Array<{ rowNumber: number; code?: string }> } }).data;
+      expect(data.imported).toBe(1);
+      expect(data.errors.map((error) => [error.rowNumber, error.code])).toEqual([
+        [2, 'repeated_stock_row'],
+        [3, 'repeated_stock_row'],
+      ]);
+      // Neither the 6 nor the 7: the 5 it held, and the third row's 2 in the default warehouse.
+      expect(await levels(shirt, warehouse.id)).toEqual([{ variant: 'product', on_hand: 5, reserved: 0 }]);
+      expect(await levels(shirt, DEFAULT_WAREHOUSE_ID)).toEqual([{ variant: 'product', on_hand: 2, reserved: 0 }]);
+    });
+
+    /** Issue #3792 — the product's own quantity counts nowhere once each variant has its own. */
+    it('refuses a row without a variant for a product that counts per variant, by its row', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      const { shirt: other } = await shelf(4);
+      const report = await upload(
+        `product_sku,variant_id,on_hand,warehouse_code\n${shirt.sku},,20,${warehouse.code}\n${other.sku},${other.red},2,${warehouse.code}\n${other.sku},,9,${warehouse.code}\n`,
+      );
+      expect(report.statusCode, report.body).toBeLessThan(300);
+      const data = (report.json() as { data: { imported: number; errors: Array<{ rowNumber: number; code?: string; reason: string }> } }).data;
+      expect(data.imported).toBe(1);
+      expect(data.errors.map((error) => [error.rowNumber, error.code])).toEqual([
+        [2, 'stock_kept_per_variant'],
+        [4, 'stock_kept_per_variant'],
+      ]);
+      expect(data.errors[0]!.reason).toContain(shirt.sku);
+      expect(await levels(shirt)).toEqual([
+        { variant: 'product', on_hand: 5, reserved: 0 },
+        { variant: 'red', on_hand: 3, reserved: 0 },
+      ]);
+      expect(await levels(other)).toEqual([
+        { variant: 'product', on_hand: 4, reserved: 0 },
+        { variant: 'red', on_hand: 2, reserved: 0 },
+      ]);
+    });
+
+    it('refuses a warehouse file row for a product that counts per variant, and in its dry run too', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      await setStock(shirt, warehouse.id, shirt.red, 3);
+      const { shirt: plain } = await shelf(1);
+      for (const dryRun of [true, false]) {
+        const response = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/inventory/import${dryRun ? '?dryRun=true' : ''}`,
+          cookies: ADMIN,
+          payload: { csv: `sku,onHand\n${shirt.sku},20\n${plain.sku},8\n`, warehouseId: warehouse.id },
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        expect((response.json() as { data: unknown }).data).toEqual({
+          rowsRead: 2,
+          rowsApplied: 1,
+          rowsSkipped: 1,
+          errors: [{ row: 2, sku: shirt.sku, reason: 'stock_kept_per_variant' }],
+        });
+      }
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 5, reserved: 0 },
+        { variant: 'red', on_hand: 3, reserved: 0 },
+      ]);
+      // Its 1 in its own warehouse, and the 8 the file stored once.
+      expect(await roster(plain)).toMatchObject({ cumulativeOnHand: 9 });
+    });
+
+    it('refuses the row of a variant whose stock row was retired while the file waited, and stores the others (issue #3793)', async () => {
+      const shirt = await createShirt();
+      await setStock(shirt, DEFAULT_WAREHOUSE_ID, shirt.red, 3);
+      await setStock(shirt, DEFAULT_WAREHOUSE_ID, shirt.blue, 1);
+      const letGo = await holdProduct(shirt);
+      const answer = upload(`product_sku,variant_id,on_hand\n${shirt.sku},${shirt.red},4\n${shirt.sku},${shirt.blue},2\n`);
+      await someoneWaits();
+      await deleteVariant(shirt, shirt.red);
+      const red = () =>
+        sql<{ on_hand: number; retired: boolean }>(
+          `select on_hand, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ? and warehouse_id = ?`,
+          [shirt.id, shirt.red, DEFAULT_WAREHOUSE_ID],
+        );
+      await vi.waitFor(async () => expect(await red()).toEqual([{ on_hand: 3, retired: true }]));
+      await letGo();
+      const response = await answer;
+      expect(response.statusCode, response.body).toBeLessThan(300);
+      expect(response.body).toContain(`unknown variant_id`);
+      expect(response.body).toContain(shirt.red);
+      expect(await red()).toEqual([{ on_hand: 3, retired: true }]);
+      const [blue] = await sql<{ on_hand: number }>(
+        `select on_hand from stock_levels where product_id = ? and variant_id = ? and warehouse_id = ?`,
+        [shirt.id, shirt.blue, DEFAULT_WAREHOUSE_ID],
+      );
+      expect(blue).toEqual({ on_hand: 2 });
+    });
+
+    it('leaves live the row of a variant created and ordered after the file read the variants (issue #3793)', async () => {
+      const { warehouse, shirt } = await shelf(5);
+      const original = CatalogProductReadService.prototype.listVariantsByProductIds;
+      let green: string | null = null;
+      // Right after the file asked for the variants, before its transaction: a new variant, and an order for it.
+      const reading = vi
+        .spyOn(CatalogProductReadService.prototype, 'listVariantsByProductIds')
+        .mockImplementation(async function (this: CatalogProductReadService, ...args: Parameters<typeof original>) {
+          const variants = await original.apply(this, args);
+          if (green === null && args[0].includes(shirt.id)) {
+            green = await createMinimumVariant(h.em(), shirt.id, `${shirt.sku}-G`);
+            await order(shirt, [{ variantId: green, quantity: 1 }]);
+          }
+          return variants;
+        });
+      try {
+        const stored = await upload(`product_sku,variant_id,on_hand\n${shirt.sku},${shirt.red},2\n${shirt.sku},${shirt.blue},1\n`);
+        expect(stored.statusCode, stored.body).toBeLessThan(300);
+      } finally {
+        reading.mockRestore();
+      }
+      expect(green).not.toBeNull();
+      const [row] = await sql<{ on_hand: number; reserved: number; retired: boolean }>(
+        `select on_hand, reserved, retired_at is not null as retired from stock_levels where product_id = ? and variant_id = ?`,
+        [shirt.id, green],
+      );
+      expect(row).toEqual({ on_hand: 0, reserved: 1, retired: false });
+      // Its quantity can be written: the variant is live.
+      expect((await putStock(shirt, warehouse.id, green, 2)).statusCode).toBe(200);
     });
 
     it('reports a wrong variant id and an unreadable quantity by their rows, and stores the others', async () => {
@@ -674,7 +1028,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         { productSku: one.sku, variantId: one.blue, onHand: 1 },
       ]);
       const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
-      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em), h.em);
       const announced = vi.fn();
       h.eventBus.on('inventory.adjusted.v1', announced);
       const run = bus.run.bind(bus);
@@ -715,7 +1069,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const { shirt } = await shelf(5);
       const bus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
       vi.spyOn(bus, 'run').mockRejectedValue(new Error('connection lost'));
-      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em));
+      const service = new InventoryStockImportService(bus, new CatalogProductReadService(h.em), h.em);
       await expect(service.importStockLevels([{ productSku: shirt.sku, variantId: shirt.red, onHand: 2 }])).rejects.toThrow('connection lost');
     });
 

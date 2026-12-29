@@ -145,7 +145,7 @@ function lineRow(name: string): HTMLElement {
   return row as HTMLElement;
 }
 const priceInput = (name: string): HTMLInputElement =>
-  screen.getByRole('spinbutton', { name: `${core('rfqCreate.field.agreedUnitPrice')} ${name}` }) as HTMLInputElement;
+  screen.getByRole('textbox', { name: `${core('rfqCreate.field.agreedUnitPrice')} ${name}` }) as HTMLInputElement;
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: quote('create.share') });
 const saveButton = (): HTMLElement => screen.getByRole('button', { name: core('rfqCreate.submit') });
 
@@ -235,7 +235,7 @@ describe('RfqCreatePage — the "no fixed price" marker (FR-043)', () => {
     const user = userEvent.setup();
     renderPage();
     await addByQuickSearch(user, 'Zero widget');
-    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue(0));
+    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue('0.00'));
     expect(within(lineRow('Zero widget')).getByText(MARKER.en)).toBeDefined();
   });
 
@@ -244,7 +244,7 @@ describe('RfqCreatePage — the "no fixed price" marker (FR-043)', () => {
     const user = userEvent.setup();
     renderPage();
     await addByQuickSearch(user, 'Zero widget');
-    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue(15));
+    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue('15.00'));
     expect(within(lineRow('Zero widget')).queryByText(MARKER.en)).toBeNull();
   });
 
@@ -254,12 +254,12 @@ describe('RfqCreatePage — the "no fixed price" marker (FR-043)', () => {
     const user = userEvent.setup();
     renderPage();
     await addByQuickSearch(user, 'Plain widget');
-    await waitFor(() => expect(priceInput('Plain widget')).toHaveValue(0));
+    await waitFor(() => expect(priceInput('Plain widget')).toHaveValue('0.00'));
     await waitFor(() => expect(shareButton()).toBeEnabled());
     const withoutMarker = { share: (shareButton() as HTMLButtonElement).disabled, save: (saveButton() as HTMLButtonElement).disabled };
 
     await addByQuickSearch(user, 'Zero widget');
-    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue(0));
+    await waitFor(() => expect(priceInput('Zero widget')).toHaveValue('0.00'));
     expect(within(lineRow('Zero widget')).getByText(MARKER.en)).toBeDefined();
     await waitFor(() => expect(shareButton()).toBeEnabled());
     expect({ share: (shareButton() as HTMLButtonElement).disabled, save: (saveButton() as HTMLButtonElement).disabled }).toEqual(withoutMarker);
