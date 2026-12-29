@@ -88,7 +88,7 @@ permission repairs each found in a module page.
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonymous | Which display mode the request's sales channel uses |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock with cumulative on-hand summed only over the caller's channel-bound warehouses (narrowed further by the caller's Organization warehouse allow-list when one is set); `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonymous | Per-product stock as an order can take it: on hand less reserved, in the warehouses an order on the caller's channel is placed against (narrowed further by the caller's Organization warehouse allow-list when one is set), and in `variants` the stock of each variant when every variant has its own; `404` for a product the caller may not see, judged at the request's channel and language (the `Accept-Language` tags heaviest `q` first, each matched against the channel's languages, else its default) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonymous or signed-in | Subscribe an e-mail address (in the body) to a back-in-stock signal |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | signed-in customer | Subscribe the customer's own e-mail address to a back-in-stock signal |
 
@@ -183,8 +183,9 @@ Five new fields live on `products` and ride through `PATCH /api/v1/admin/catalog
 `(product, category[], global)` triple lookup runs per-key (high / medium / low) so a product can override only `low` while inheriting `high` and `medium` from the global default. The resolver lives at
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` and is a pure function with full unit-test coverage.
 
-The display-band resolver in
-`packages/modules/inventory/src/backend/services/display-band-resolver.ts` then maps cumulative on-hand to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+The display-band resolver then maps a number of pieces to one of `high | medium | low | out_of_stock | available` (`available` is the special bucket for `manageStock = false`).
+
+The shop's stock answer, `GET /api/v1/storefront/inventory/stock/:id`, goes by the pieces an order can still take: in each warehouse on hand less reserved, by the rule of order placement. A product with 7 pieces on hand that are all reserved is sold out there, and *Notify me* is offered. The admin panel shows on-hand and reserved quantities apart. The number is the total over those warehouses, so with a fulfilment strategy that takes a line from one warehouse only (every strategy except `default_first`), an order can be refused although the total covers it.
 
 ## Fulfilment strategies
 
@@ -201,6 +202,17 @@ Five strategies live in `fulfilment-strategy-resolver.ts`:
 When `backorderEnabled = true` (and `inventory.allow_negative_stock` is on), all five strategies allow the line to go through with the residual flagged as a backorder against the first-choice warehouse.
 
 The order-placement path writes one `stock_allocations` row per order item. Cancelling the order gives that stock back: the release decrements `stock_levels.reserved` per allocation and stamps `released_at`. What starts it, and what happens when it cannot complete, is the next section.
+
+## Which warehouses an order takes stock from
+
+One question, answered in one place: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. The active warehouses bound to the order's sales channel, or the Default warehouse when the channel has none.
+2. Of those, the ones assigned to the Organization the order is for, when it has any assigned.
+
+Nothing left after step 2 means that nothing which tracks stock can be ordered: placement answers `409 STOCK_UNAVAILABLE` and names the product. To an administrator who places the order, `error.details.code` is `no_warehouse_for_organization` and the message says that the assigned warehouses are the reason; the buyer reads the message of any product out of stock.
+
+Order placement and the shop's stock answer ask this method. A module that tells a buyer what an order can take asks it as well, and reads the empty answer as *nothing*, never as *no limit*. `listChannelWarehouses` answers step 1 alone.
 
 ## Reserve / release contract
 

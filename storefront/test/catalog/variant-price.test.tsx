@@ -68,8 +68,8 @@ describe('VariantPicker — resolved variant prices (FR-031)', () => {
         productSlug="widget"
         locale="pl-PL"
         variants={[
-          { id: 'r', sku: 'W-RED', variantAttributeValues: { color: 'red' }, price: { amount: '88.0000', currency: 'PLN' } },
-          { id: 'b', sku: 'W-BLUE', variantAttributeValues: { color: 'blue' }, price: null },
+          { id: 'r', sku: 'W-RED', values: { color: 'red' }, price: { amount: '88.0000', currency: 'PLN' } },
+          { id: 'b', sku: 'W-BLUE', values: { color: 'blue' }, price: null },
         ]}
         labels={labels}
       />,

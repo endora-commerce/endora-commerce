@@ -334,7 +334,7 @@ export const manifest = defineModuleManifest({
     { code: 'STOCK_SYNC_NOT_OPEN' },
     { code: 'STOCK_SYNC_SNAPSHOT_INVALID' },
     { code: 'STOCK_VARIANTS_CHANGED' },
-    { code: 'STOCK_UNAVAILABLE' },
+    { code: 'STOCK_UNAVAILABLE', tokens: ['no_warehouse_for_organization'] },
     { code: 'THRESHOLDS_INVALID' },
     { code: 'WAREHOUSE_CANNOT_DELETE_DEFAULT' },
     { code: 'WAREHOUSE_CODE_TAKEN' },

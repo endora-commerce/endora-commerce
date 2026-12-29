@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { ProductVariantAxis } from '@endora-commerce/contracts';
 import { SetNotForSale, cannotBeOrdered, setMemberVariantName, type SetMemberVariant } from './set-member-variants';
 
 /**
@@ -32,6 +33,7 @@ export interface BundleConfiguratorSlot {
       price: { amount: number; currency: string } | null;
       /** On a product sold in variants: the ones to choose from. */
       variants?: SetMemberVariant[] | undefined;
+      variantAxes?: ProductVariantAxis[] | undefined;
     };
   }>;
 }
@@ -100,7 +102,7 @@ export function BundleConfigurator(props: {
                     <optgroup key={opt.id} label={opt.product.name}>
                       {opt.product.variants.map((variant) => (
                         <option key={variant.id} value={`${opt.product.id}:${variant.id}`}>
-                          {`${opt.product.name} — ${setMemberVariantName(variant)}`}
+                          {`${opt.product.name} — ${setMemberVariantName(variant, opt.product.variantAxes, props.locale)}`}
                         </option>
                       ))}
                     </optgroup>

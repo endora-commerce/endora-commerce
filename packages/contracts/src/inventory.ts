@@ -384,10 +384,27 @@ export const storefrontProductStockSchema = z.object({
   manageStock: z.boolean(),
   backorderEnabled: z.boolean(),
   displayMode: inventoryDisplayModeSchema,
+  /** This and the fields below go by the pieces an order can still take: on hand less reserved, in the channel's warehouses. */
   displayBand: stockDisplayBandSchema,
+  /** The number of those pieces, in the display mode `exact` only. */
   exactOnHand: z.number().int().nullable(),
   isOutOfStock: z.boolean(),
   showNotifyButton: z.boolean(),
+  /**
+   * Issue #377 — the stock of each variant, when every variant has its own. Absent while they share
+   * the product's stock: the fields above then hold for each of them.
+   */
+  variants: z
+    .array(
+      z.object({
+        variantId: uuidSchema,
+        displayBand: stockDisplayBandSchema,
+        exactOnHand: z.number().int().nullable(),
+        isOutOfStock: z.boolean(),
+        showNotifyButton: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type StorefrontProductStock = z.infer<typeof storefrontProductStockSchema>;
 
@@ -807,6 +824,19 @@ export interface InventoryStockReadPort {
    * stock rows itself, on its own transaction.
    */
   listChannelWarehouses(salesChannelId: string): Promise<ChannelWarehouse[]>;
+  /**
+   * The warehouses an order of `organizationId` on this channel may take stock from (issue #3840):
+   * {@link listChannelWarehouses}, in its order, narrowed to the warehouses assigned to the
+   * organization. An organization with none assigned, and `null` for a visitor who belongs to none,
+   * leaves the channel's as they are.
+   *
+   * **The empty answer means that nothing which tracks stock can be ordered**, not "no limit": the
+   * organization's list names none of the channel's warehouses.
+   *
+   * Ask this, and not {@link listChannelWarehouses}, wherever a buyer is told what an order can
+   * take, so that the product page, the basket and the placement agree.
+   */
+  listOrderWarehouses(salesChannelId: string, organizationId: string | null): Promise<ChannelWarehouse[]>;
   /**
    * Candidate warehouses for one product line on one channel, ordered by
    * warehouse code, with `available = onHand - reserved`. An empty answer

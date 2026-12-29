@@ -1,3 +1,4 @@
+import { makeColorAnAxis } from '../../helpers/variant-axis.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { ProductDetail } from '@endora-commerce/contracts';
@@ -112,6 +113,7 @@ describe('productDetail composite eager-load (T132)', () => {
   });
 
   it('names the variants of a member sold in variants, in a grouped product and in a bundle (#3558)', async () => {
+    await makeColorAnAxis(h.em());
     const shirt = await createProduct('SET-SHIRT', 'configurable');
     const empty = await createProduct('SET-EMPTY', 'configurable');
     const mug = await createProduct('SET-MUG');
@@ -138,6 +140,12 @@ describe('productDetail composite eager-load (T132)', () => {
     const members = (products: ReadonlyArray<{ id: string; variants?: Array<{ id: string; sku: string }> | undefined }>) =>
       products.map(({ id, variants }) => ({ id, variants: variants?.map((variant) => [variant.id, variant.sku]) }));
     expect(members((await detail(grouped.slug)).groupedItems!.map((item) => item.product))).toEqual(expected);
+    // Issue #377 — with what names their values.
+    const [child] = (await detail(grouped.slug)).groupedItems!.map((item) => item.product);
+    expect(child!.variantAxes!.length).toBeGreaterThan(0);
+    for (const axis of child!.variantAxes!) {
+      expect(axis.options.map(({ value }) => value).sort()).toEqual([...new Set(child!.variants!.map(({ values }) => values![axis.key]!))].sort());
+    }
     expect(members((await detail(bundle.slug)).bundleSlots![0]!.options.map((option) => option.product))).toEqual(expected);
   });
 

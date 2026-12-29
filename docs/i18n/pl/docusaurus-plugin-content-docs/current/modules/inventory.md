@@ -85,7 +85,7 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 | Metoda i ścieżka | Odbiorca | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonimowy | Jak kanał sprzedaży żądania pokazuje stan |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu z łącznym stanem liczonym tylko z magazynów przypisanych do kanału wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona); `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu, jaki może objąć zamówienie: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia w kanale wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona), a w `variants` stan każdego wariantu, gdy każdy ma własny; `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonimowy lub zalogowany | Zapisuje adres e-mail podany w treści żądania na powiadomienie o ponownej dostępności |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | zalogowany klient | Zapisuje adres e-mail konta klienta na powiadomienie o ponownej dostępności |
 
@@ -183,9 +183,16 @@ wartości globalnych. Mechanizm znajduje się w
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` i jest czystą funkcją w pełni
 pokrytą testami jednostkowymi.
 
-Mechanizm w `packages/modules/inventory/src/backend/services/display-band-resolver.ts` przypisuje
-łącznemu stanowi jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
+Osobny mechanizm przypisuje
+liczbie sztuk jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
 osobna kategoria dla `manageStock = false`).
+
+Odpowiedź o stanie dla sklepu, `GET /api/v1/storefront/inventory/stock/:id`, liczy sztuki, które zamówienie
+może jeszcze objąć: w każdym magazynie ilość na stanie pomniejszoną o rezerwacje, według reguły składania
+zamówienia. Produkt z 7 sztukami na stanie, z których wszystkie są zarezerwowane, jest tam niedostępny, a sklep
+proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stanie i ilość zarezerwowaną.
+Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
+(każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
 
 ## Strategie realizacji
 
@@ -206,6 +213,22 @@ Składanie zamówienia zapisuje jeden wiersz `stock_allocations` dla każdej poz
 zamówienia oddaje ten stan: zwolnienie dla każdej alokacji zmniejsza `stock_levels.reserved`
 i zapisuje `released_at`. Co je uruchamia i co się dzieje, gdy nie może się zakończyć, opisuje
 następna sekcja.
+
+## Z których magazynów zamówienie bierze towar
+
+Jedno pytanie, na które odpowiada jedno miejsce: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. Aktywne magazyny przypisane do kanału sprzedaży zamówienia albo magazyn domyślny, gdy kanał nie ma żadnego.
+2. Z nich te, które są przypisane do organizacji zamówienia, jeśli ma ona jakieś przypisane.
+
+Gdy po kroku 2 nic nie zostaje, nie da się zamówić niczego, co ma stan magazynowy: składanie zamówienia
+odpowiada `409 STOCK_UNAVAILABLE` i podaje produkt. Administrator, który składa zamówienie, dostaje w
+`error.details.code` wartość `no_warehouse_for_organization` i komunikat, że powodem są przypisane magazyny;
+kupujący czyta komunikat taki, jak przy każdym braku towaru.
+
+O tę metodę pytają składanie zamówienia i odpowiedź o stanie dla sklepu. Moduł, który mówi kupującemu, ile może
+objąć zamówienie, też o nią pyta, a pustą odpowiedź czyta jako *nic*, nigdy jako *bez ograniczeń*.
+`listChannelWarehouses` odpowiada tylko na krok 1.
 
 ## Rezerwacja i zwolnienie
 

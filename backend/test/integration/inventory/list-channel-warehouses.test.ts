@@ -26,7 +26,7 @@ describe('listChannelWarehouses (D-94.4)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
-    port = new InventoryStockReadService(h.em);
+    port = new InventoryStockReadService(h.em, h.organizations.restrictionService);
   });
   afterAll(async () => {
     await teardownBackendServer(h);
