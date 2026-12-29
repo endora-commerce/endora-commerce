@@ -20,6 +20,7 @@ import {
   resetReturnGraph,
   seedReturnableOrder,
 } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * `specs/215-product-reviews/` FR-012, ruling OQ-7 — a complaint settled with money keeps the
@@ -126,7 +127,7 @@ describe('product_reviews — the mark after money went back, by payment method'
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: items[0]!.id, approvedRefundAmount: amount }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);

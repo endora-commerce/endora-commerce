@@ -776,6 +776,7 @@ export const account = defineMessages({
     'returns.case.received': 'We’ve received your {kind} {reference}.',
     'returns.case.alreadyReceived':
       'We already had your {kind} {reference}, so we didn’t file it a second time. Below is what you sent the first time. If you changed something since, add it in a comment.',
+    'returns.case.nothingToSendBack': 'You have nothing to send back, unless the goods have reached you or still do.',
     'returns.case.confirmationOnItsWay': 'A confirmation is on its way to {email}.',
     'returns.case.viewAll': 'View your returns and complaints',
     'returns.case.kind.complaint': 'complaint',
@@ -1846,6 +1847,7 @@ export const account = defineMessages({
     'returns.case.received': 'Otrzymaliśmy Twoje zgłoszenie ({kind}) {reference}.',
     'returns.case.alreadyReceived':
       'Zgłoszenie ({kind}) {reference} już mamy, więc nie zapisaliśmy go drugi raz. Poniżej widać to, co przyszło za pierwszym razem. Jeśli od tamtej pory coś zmieniono w formularzu, dopisz to w komentarzu.',
+    'returns.case.nothingToSendBack': 'Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze.',
     'returns.case.confirmationOnItsWay': 'Potwierdzenie wysłaliśmy na adres {email}.',
     'returns.case.viewAll': 'Zobacz swoje zwroty i reklamacje',
     'returns.case.kind.complaint': 'reklamacja',

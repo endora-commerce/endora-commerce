@@ -17,8 +17,16 @@ import {
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
 import { CheckoutReview, type CheckoutPreview, type PreviewSelection, type RefusedTotal } from '../../../components/checkout/CheckoutReview';
-import { ReviewRequestConsentField } from '../../../components/reviews/ReviewRequestConsentField';
-import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
+import { checkoutSections, sectionModule } from '../../../lib/checkout/sections/compose';
+import {
+  CheckoutSectionsMount,
+  placementErrors,
+  placeWithSectionInputs,
+  presentSections,
+  readCheckoutSections,
+  runAfterPlaced,
+  sectionExtensions,
+} from '../../../lib/checkout/sections/host';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
 import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
@@ -126,7 +134,7 @@ export default async function CheckoutPage({ searchParams }: {
     Awaited<ReturnType<typeof getMe>> | null,
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
-    Awaited<ReturnType<typeof readCheckoutConsent>>,
+    Awaited<ReturnType<typeof readCheckoutSections>>,
     Awaited<ReturnType<typeof readCheckoutDraft>>,
   ];
   try {
@@ -145,8 +153,9 @@ export default async function CheckoutPage({ searchParams }: {
       getResolvedQuickOrderDefaults(session).catch(() => null),
       // Feature 049 — active countries for the address country picker.
       listCountries({ locale }).catch(() => []),
-      // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
-      readCheckoutConsent({ session, ctx, modules }),
+      // Issue #2681 — the checkout's sections (`lib/checkout/sections/`), the review-request consent
+      // among them: never rejects, and holds the page for half a second at most.
+      readCheckoutSections(checkoutSections(), { session, ctx, modules, locale }),
       // Issue #3642 — what the buyer chose before a refused placement; none when it cannot be read.
       settledWithin(DRAFT_WAIT_MS, readCheckoutDraft(session), null),
     ]);
@@ -169,7 +178,7 @@ export default async function CheckoutPage({ searchParams }: {
     me,
     defaults,
     countries,
-    offeredConsent,
+    sections,
     draft,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
@@ -254,9 +263,9 @@ export default async function CheckoutPage({ searchParams }: {
     return await localeRedirect('/cart');
   }
 
-  // `specs/215-product-reviews/` FR-064 — a consent is the customer's own to give, so an administrator
-  // acting for them is not asked.
-  const reviewConsent = me && me.impersonation === null ? offeredConsent : null;
+  // `specs/215-product-reviews/` FR-064 — a buyer-only section (the review-request consent) is the
+  // customer's own: not shown to an administrator acting for them, nor when the account is unread.
+  const actingForThemselves = me !== null && me.impersonation === null;
 
   // Feature 036 (US2) — the buyer may pick a saved address or enter a new one,
   // so an empty saved-address book no longer blocks checkout.
@@ -465,7 +474,8 @@ export default async function CheckoutPage({ searchParams }: {
             />
           </div>
 
-          {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
+          {/* Issue #2681 — the one mount point of the checkout's sections, in `order`, then `id`. */}
+          <CheckoutSectionsMount sections={sections} buyer={actingForThemselves} t={tr} locale={locale} />
 
           <CheckoutReview
             action={checkoutPreviewAction}
@@ -682,12 +692,21 @@ async function submitAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/checkout');
 
   const { ctx, modules, locale } = await getServerContext();
+  // Issue #2681 — the sections whose module is present: only they hand input, word a refusal or
+  // run after the order. What their fields held is not kept in the draft below.
+  const sections = presentSections(checkoutSections(), modules);
   let order;
+  let dropped: ReadonlySet<string> = new Set();
   const resolved: ResolvedCheckoutAddresses = {};
   try {
     // The action's own request carries the channel the buyer is shopping, and
     // the placement has to be told: see `placeOrder`.
-    order = await placeOrder(session, await buildPlaceOrderPayload(session, formData, resolved), ctx);
+    const payload = await buildPlaceOrderPayload(session, formData, resolved);
+    ({ order, dropped } = await placeWithSectionInputs(
+      (body) => placeOrder(session, body, ctx),
+      payload,
+      sectionExtensions(sections, formData),
+    ));
   } catch (err) {
     // Issue #3642 — first, before any refusal is told apart, so every refusal passes here: keep
     // what the buyer chose, so that "Try again" reopens checkout as they left it. Never in the URL.
@@ -718,14 +737,23 @@ async function submitAction(formData: FormData): Promise<void> {
     if (err instanceof StorefrontApiError && err.code === 'ORDER_TOTAL_INCREASED') {
       return await localeRedirect(`/checkout?error=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`);
     }
+    // Issue #2681 — a present section words its own module's refusal codes.
+    const placement = placementErrors(sections);
     return await localeRedirect(
-      `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
+      `/checkout/failure?reason=${placement.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
   }
   // Issue #3642 — the order exists, so what a refusal kept is done with. Best effort: a draft left
   // behind belongs to a cart that is gone, which checkout ignores, and expires within the hour.
   await settledWithin(DRAFT_WAIT_MS, clearCheckoutDraft(session), undefined);
-  await recordCheckoutConsent(formData, order.id, { session, ctx, modules });
+  // Issue #2681 — every section's work after the order, three seconds at most together, before the
+  // buyer leaves for a gateway. It cannot refuse: the order stands.
+  await runAfterPlaced(
+    sections.filter((section) => !dropped.has(sectionModule(section))),
+    formData,
+    order.id,
+    { session, ctx, modules, locale },
+  );
   // Feature 036 — a gateway method returns a redirect next-action; send the
   // buyer to the gateway. Otherwise land on the Success Page, which shows the
   // customer-facing business Order ID.

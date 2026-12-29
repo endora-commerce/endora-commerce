@@ -49,11 +49,11 @@ export function ReimbursementCard(props: {
   onChanged: () => Promise<void>;
 }): ReactNode {
   const { caseId, submittedAt, marked, reimbursement, canWrite, onChanged } = props;
-  const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, excluded } = reimbursement;
+  const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, goodsStatement, excluded } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
-  const [dialog, setDialog] = useState<'received' | 'exclude' | null>(null);
+  const [dialog, setDialog] = useState<'received' | 'exclude' | 'noGoods' | null>(null);
   const [busy, setBusy] = useState(false);
   const status = useInlineStatus();
   if (!excluded && (state === null || state === 'reimbursed')) return null;
@@ -63,13 +63,18 @@ export function ReimbursementCard(props: {
     await onChanged();
     status.show(tr(message));
   };
-  const putBack = async (): Promise<void> => {
+  const awaitingGoods = state === 'awaiting_goods';
+  // What an operator said, unless goods came since and it no longer holds.
+  const said =
+    goodsStatement && goodsStatement.notExpected === goodsNotExpected && (awaitingGoods || goodsNotExpected) ? goodsStatement : null;
+  /** Take back what was stated; no reason is asked. */
+  const undo = async (write: () => Promise<unknown>, message: string): Promise<void> => {
     if (busy) return;
     setBusy(true);
     status.clear();
     try {
-      await returnsClient.setReimbursementExclusion(caseId, null);
-      await saved('reimbursement.putBackInfo');
+      await write();
+      await saved(message);
     } catch (err) {
       status.show(err instanceof ApiError ? err.envelope.error.message : tc('returns.detail.actionFailed'), 'error');
     } finally {
@@ -102,7 +107,18 @@ export function ReimbursementCard(props: {
                   {NOTED.has(state) ? ` ${tr(`reimbursement.note.${state}`)}` : ''}
                 </AlertDescription>
               </Alert>
-              {goodsNotExpected && UNPAID.has(state) && <p>{tr('reimbursement.note.goodsNotExpected')}</p>}
+              {goodsNotExpected && !said && UNPAID.has(state) && <p>{tr('reimbursement.note.goodsNotExpected')}</p>}
+              {said && (awaitingGoods || UNPAID.has(state)) && (
+                <>
+                  <p>
+                    {tr(`reimbursement.goods.${said.notExpected ? 'notExpected' : 'expected'}${said.by ? 'By' : ''}`, {
+                      at: formatDateTime(said.at, language),
+                      by: said.by ?? '',
+                    })}
+                  </p>
+                  {said.reason && <p className="whitespace-pre-line break-words text-muted-foreground">{said.reason}</p>}
+                </>
+              )}
               {!marked && receivedAt && (
                 <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language) })}</p>
               )}
@@ -113,11 +129,35 @@ export function ReimbursementCard(props: {
         {canWrite && (
           <div className="flex flex-wrap items-center gap-2">
             {excluded ? (
-              <Button size="sm" variant="outline" disabled={busy} aria-busy={busy} onClick={() => void putBack()}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() =>
+                  void undo(() => returnsClient.setReimbursementExclusion(caseId, null), 'reimbursement.putBackInfo')
+                }
+              >
                 {tr('reimbursement.putBack')}
               </Button>
             ) : (
               <>
+                {awaitingGoods && (
+                  <Button size="sm" variant="outline" onClick={() => setDialog('noGoods')}>
+                    {tr('reimbursement.noGoods')}
+                  </Button>
+                )}
+                {goodsNotExpected && state && UNPAID.has(state) && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    aria-busy={busy}
+                    onClick={() => void undo(() => returnsClient.setGoodsNotExpected(caseId, null), 'reimbursement.goodsComeInfo')}
+                  >
+                    {tr('reimbursement.goodsCome')}
+                  </Button>
+                )}
                 {!marked && (
                   <Button size="sm" variant="outline" onClick={() => setDialog('received')}>
                     {tr('reimbursement.setReceived')}
@@ -142,6 +182,17 @@ export function ReimbursementCard(props: {
             }}
           />
         )}
+        {dialog === 'noGoods' && (
+          <StatementDialog
+            text="noGoods"
+            warning={Date.parse(dueAt) < Date.now() ? tr('reimbursement.dialog.noGoods.overdue', { due: formatDateTime(dueAt, language) }) : null}
+            onClose={() => setDialog(null)}
+            onSave={async (reason) => {
+              await returnsClient.setGoodsNotExpected(caseId, reason);
+              await saved('reimbursement.noGoodsInfo');
+            }}
+          />
+        )}
         {dialog === 'exclude' && (
           <StatementDialog
             text="exclude"
@@ -160,12 +211,14 @@ export function ReimbursementCard(props: {
 /** What the operator states, with the reason, and with a date no later than the filing when it is about one. */
 function StatementDialog(props: {
   /** `reimbursement.dialog.<text>.*` */
-  text: 'received' | 'exclude';
+  text: 'received' | 'exclude' | 'noGoods';
+  /** What saving it brings at once. */
+  warning?: string | null;
   date?: { initial: string; latest: string };
   onClose: () => void;
   onSave: (note: string, at: string) => Promise<void>;
 }): ReactNode {
-  const { text, date, onClose, onSave } = props;
+  const { text, warning, date, onClose, onSave } = props;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
   const latest = date ? localDateTimeValue(new Date(date.latest)) : '';
@@ -235,6 +288,11 @@ function StatementDialog(props: {
         <p id={`${id}-intro`} className="text-muted-foreground">
           {t('intro')}
         </p>
+        {warning && (
+          <Alert variant="warning">
+            <AlertDescription>{warning}</AlertDescription>
+          </Alert>
+        )}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

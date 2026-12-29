@@ -17,6 +17,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ADAPTER = 'without_correction_gateway';
 const REFUSAL = 'INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING';
@@ -99,7 +100,7 @@ describe('returns — a settlement finished without its corrective invoice (#341
     return { id, itemId: items[0]!.id };
   }
 
-  const refundPaymentMethodId = randomUUID();
+  const refundPaymentMethodId = SEED_PAYMENT_METHOD_ID;
   const settle = ({ id, itemId }: { id: string; itemId: string }, more: object = {}) =>
     admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
       resolutionType: 'refund',

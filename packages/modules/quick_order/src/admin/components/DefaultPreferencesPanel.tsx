@@ -9,16 +9,7 @@ import {
   type ParticipantIssues,
   type SaveParticipantHandlers,
 } from '@endora-commerce/admin-kit/lib';
-import {
-  Alert,
-  AlertDescription,
-  Button,
-  EditorSection,
-  InlineStatus,
-  Label,
-  Select,
-  useInlineStatus,
-} from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Button, EditorSection, InlineStatus, Label, Select, useInlineStatus, EditorSectionWork } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 /**
@@ -348,6 +339,11 @@ export function DefaultPreferencesPanel(props: DefaultPreferencesPanelProps): Re
 
   return (
     <EditorSection title={t('defaultPreferences.title')} className="mb-4" contentClassName="space-y-4">
+      {/* Reported from inside the section: the participant above is out of a folding section's reach. */}
+      <EditorSectionWork
+        dirty={inSession && (participant.status === 'dirty' || participant.status === 'saving')}
+        invalid={inSession && (participant.status === 'invalid' || participant.status === 'failed')}
+      />
       {shownError ? (
         <Alert variant="destructive">
           <AlertDescription>{shownError}</AlertDescription>

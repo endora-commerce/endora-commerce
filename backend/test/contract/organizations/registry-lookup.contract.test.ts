@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { registryLookupResponseSchema } from '@endora-commerce/contracts';
-import { Organization } from '../../helpers/package-entities.js';
+import { adminRegistryLookupResponseSchema, registryLookupResponseSchema } from '@endora-commerce/contracts';
+import { AdminRole, AdminUser, Organization } from '../../helpers/package-entities.js';
+import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -279,6 +280,104 @@ describe('registry lookup (feature 173)', () => {
       registryFakes(h).mfPl.force('unavailable');
       expect((await found(nip())).status).toBe('unavailable');
       expect(registryFakes(h).gusPl.calls).toHaveLength(0);
+    });
+  });
+
+  describe('admin — Fetch company data on the New organization form', () => {
+    const ADMIN_LOOKUP_URL = '/api/v1/admin/organizations/registry-lookup';
+    const stamp = Date.now().toString().slice(-8);
+    const READER = `stub-orglookup-reader-${stamp}`;
+    const MANAGER = `stub-orglookup-manager-${stamp}`;
+
+    async function adminWith(label: string, permissions: readonly string[]): Promise<string> {
+      const em = h.em();
+      const role = em.create(AdminRole, { code: `orglookup_${label}_${stamp}`, name: `orglookup ${label}`, permissions: [...permissions] });
+      await em.persist(role).flush();
+      const account = em.create(AdminUser, {
+        email: `orglookup-${label}-${stamp}@example.test`,
+        passwordHash: 'x'.repeat(60),
+        firstName: 'Org',
+        lastName: label,
+        adminRoleId: role.id,
+      });
+      await em.persist(account).flush();
+      return account.id;
+    }
+
+    function adminLookup(taxId: string, country: string, session?: string) {
+      return h.app.inject({
+        method: 'POST',
+        url: ADMIN_LOOKUP_URL,
+        ...(session ? { cookies: { b2b_session: session } } : {}),
+        payload: { taxId, country },
+      });
+    }
+
+    beforeAll(async () => {
+      ADMIN_COOKIES[READER] = { adminUserId: await adminWith('reader', ['customers:read']) };
+      ADMIN_COOKIES[MANAGER] = { adminUserId: await adminWith('manager', ['customers:manage']) };
+    });
+
+    afterAll(() => {
+      delete ADMIN_COOKIES[READER];
+      delete ADMIN_COOKIES[MANAGER];
+    });
+
+    it('is refused without customers:manage and anonymously, asking no registry', async () => {
+      expect((await adminLookup(nip(), 'PL', READER)).statusCode).toBe(403);
+      expect((await adminLookup(nip(), 'PL')).statusCode).toBe(401);
+      expect(registryFakes(h).totalCalls()).toBe(0);
+      // The same request with the code reaches the registries.
+      expect((await adminLookup(nip(), 'PL', MANAGER)).statusCode).toBe(200);
+      expect(registryFakes(h).totalCalls()).toBeGreaterThan(0);
+    });
+
+    it('answers the company in the form fields while the storefront lookup is switched off', async () => {
+      await setRegistrySetting(h, REGISTRY_LOOKUP_SETTINGS.enabled, false);
+      const taxId = nip();
+      const res = await adminLookup(taxId, 'PL', MANAGER);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+      // Exactly the form's fields: no `lookupId`, no REGON, no fetch time.
+      expect(res.json()).toEqual({
+        data: {
+          status: 'found',
+          normalizedTaxId: taxId,
+          country: 'PL',
+          source: 'gus',
+          company: {
+            name: `GUS REGISTERED COMPANY ${taxId} SPÓŁKA Z OGRANICZONĄ ODPOWIEDZIALNOŚCIĄ`,
+            street: 'ul. Rejestrowa 12/3',
+            postalCode: '00-950',
+            city: 'Warszawa',
+            country: 'PL',
+            vatStatus: 'active',
+            activityStatus: 'active',
+          },
+        },
+      });
+      expect(adminRegistryLookupResponseSchema.safeParse(res.json()).success).toBe(true);
+    });
+
+    it('answers not_found with no company', async () => {
+      const res = await adminLookup(nip('9'), 'PL', MANAGER);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(adminRegistryLookupResponseSchema.parse(res.json()).data).toMatchObject({ status: 'not_found', company: null, source: null });
+    });
+
+    it('answers unavailable when no registry is set up for a Polish NIP (GUS only, no credential)', async () => {
+      await setRegistrySetting(h, REGISTRY_LOOKUP_SETTINGS.plSources, 'gus');
+      await clearGusCredential(h);
+      const res = await adminLookup(nip(), 'PL', MANAGER);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(adminRegistryLookupResponseSchema.parse(res.json()).data).toMatchObject({ status: 'unavailable', company: null });
+      expect(registryFakes(h).totalCalls()).toBe(0);
+    });
+
+    it('refuses a malformed body with the platform\'s validation code', async () => {
+      const res = await h.app.inject({ method: 'POST', url: ADMIN_LOOKUP_URL, cookies: { b2b_session: MANAGER }, payload: { taxId: '' } });
+      expect(res.statusCode).toBe(400);
+      expect((res.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
     });
   });
 });

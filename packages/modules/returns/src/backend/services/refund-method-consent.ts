@@ -1,0 +1,59 @@
+import {
+  ERROR_CODES,
+  type OrderReturnContext,
+  type PaymentMethodReadPort,
+  type PaymentRefundRouteReadPort,
+} from '@endora-commerce/contracts';
+import { HttpError } from '@endora-commerce/platform/http';
+import type { ReturnCase } from '../entities/return-case.entity.js';
+
+/**
+ * By which payment method a consumer withdrawal may be refunded (issue #905): the means the order
+ * was paid with, unless the customer expressly agreed to another (Directive 2011/83 art. 13(1)).
+ * The consent is the one given with the withdrawal in the store, or recorded by an operator with
+ * its date and source. Two bank transfers are the same means, whatever methods they are set up as.
+ */
+export class RefundMethodConsent {
+  constructor(
+    private readonly deps: {
+      readonly isPresent: (moduleId: string) => boolean;
+      readonly methods: PaymentMethodReadPort;
+      readonly routes: PaymentRefundRouteReadPort;
+    },
+  ) {}
+
+  /** The methods that need no consent, or `null` where none does. */
+  async methodsWithoutConsent(rc: ReturnCase, order: OrderReturnContext): Promise<string[] | null> {
+    if (!needsConsent(rc)) return null;
+    const own = order.paymentMethodId ? [order.paymentMethodId] : [];
+    // Without either owner no refund can be settled; the form still opens.
+    if (!this.deps.isPresent('payments') || !this.deps.isPresent('payment_methods')) return own;
+    if ((await this.deps.routes.findByOrderId(rc.orderId!)) !== 'bank_transfer') return own;
+    const transfers = (await this.deps.methods.listAll()).filter((method) => method.kind === 'bank_transfer');
+    return [...new Set([...own, ...transfers.map((method) => method.id)])];
+  }
+
+  /**
+   * Refuses a method that does not exist, and one that needs a consent nobody recorded. The order's
+   * own method is accepted also after it was deleted. `paysOut`: money goes to the customer by it.
+   */
+  async assertAllowed(rc: ReturnCase, order: OrderReturnContext, methodId: string, paysOut: boolean): Promise<void> {
+    if (methodId === order.paymentMethodId) return;
+    if (!(await this.deps.methods.findById(methodId))) {
+      throw new HttpError(422, ERROR_CODES.RETURN_REFUND_METHOD_UNKNOWN, 'The payment method chosen for the refund does not exist.');
+    }
+    if (!paysOut) return;
+    const allowed = await this.methodsWithoutConsent(rc, order);
+    if (allowed && !allowed.includes(methodId)) {
+      throw new HttpError(
+        422,
+        ERROR_CODES.RETURN_REFUND_METHOD_CONSENT_REQUIRED,
+        "A consumer withdrawal is refunded the way the order was paid unless the customer has agreed to another. Record the customer's consent first.",
+      );
+    }
+  }
+}
+
+function needsConsent(rc: Pick<ReturnCase, 'consumerWithdrawal' | 'refundMethodConsentAt'>): boolean {
+  return rc.consumerWithdrawal === true && !rc.refundMethodConsentAt;
+}

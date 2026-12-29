@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PaymentRefundInput, PaymentRefundResult, ReceivePaymentPort } from '@endora-commerce/contracts';
 import {
@@ -14,6 +13,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'settlement_retry_gateway';
@@ -99,7 +99,7 @@ describe('returns — a settlement retried after its gateway refund (#1630)', ()
   }
 
   /** One method for both attempts: another one would be another decision (#2903). */
-  const refundPaymentMethodId = randomUUID();
+  const refundPaymentMethodId = SEED_PAYMENT_METHOD_ID;
   const settle = (id: string, itemId: string) =>
     h.app.inject({
       method: 'POST',
