@@ -11,6 +11,13 @@ import { callProjects, createProject, deleteProjects } from './helpers.js';
 import { tapStatements } from '../../helpers/statement-tap.js';
 
 /**
+ * The caches of the translated texts and of the enabled languages. In the test server nothing
+ * announces a change to them, so they are read again on a timer, by whichever request comes next.
+ * That is no read of the links.
+ */
+const TEXT_CACHE_READ = /from "(translation_bundles|translation_override_revision|languages)"/;
+
+/**
  * Issue #457 — a Project's links read their Quote Requests (with what they are
  * worth) and their Opportunities in one batch per kind, through the owners'
  * `findByIds`, so `GET /projects/:id/links` costs the same number of
@@ -24,10 +31,9 @@ describe('projects — linked records are read in batches (issue #457) [integrat
 
   async function statements<T>(run: () => Promise<T>): Promise<{ result: T; queries: number }> {
     let queries = 0;
-    const onQuery = (): void => {
-      queries += 1;
-    };
-    const untap = tapStatements(h.em(), onQuery);
+    const untap = tapStatements(h.em(), ({ sql }) => {
+      if (!TEXT_CACHE_READ.test(sql)) queries += 1;
+    });
     try {
       return { result: await run(), queries };
     } finally {
