@@ -3,6 +3,7 @@ import {
   OrganizationCannotTransactError,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type OrderAmountDue,
   type OrderReadPort,
   type OrderRecord,
   type PaymentAdapter,
@@ -106,6 +107,8 @@ function build(over: {
   openRetry?: PaymentService['openRetry'];
   failAttempt?: PaymentService['failAttempt'];
   adapter?: PaymentAdapter | undefined;
+  /** Issue #3757 — what settled returns left to pay. */
+  amountDue?: OrderAmountDue;
   assertCanTransact?: (organizationId: string) => Promise<void>;
   /** What the configured graph says about the order's status (feature 085 D). */
   terminal?: boolean | null;
@@ -123,6 +126,7 @@ function build(over: {
       findById: async () => ('order' in over ? over.order : orderRecord()) ?? null,
       isTerminal: async () => ('terminal' in over ? (over.terminal ?? null) : false),
     } as unknown as OrderReadPort,
+    orderAmountDue: { findByOrderId: async () => over.amountDue ?? null },
     customerAccountRead: buyerRead,
     paymentService,
     paymentAdapterRegistry: () =>
@@ -138,6 +142,16 @@ describe('customer payment retry (#264)', () => {
     await expect(
       service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER }),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('opens no attempt of the full total once a return lowered what is left to pay (#3757)', async () => {
+    const openRetry = vi.fn();
+    const { service } = build({ amountDue: { lowered: 100, due: 200 }, openRetry });
+    await expect(service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER })).rejects.toMatchObject({
+      statusCode: 409,
+      code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    });
+    expect(openRetry).not.toHaveBeenCalled();
   });
 
   it('answers 404 for an order that does not exist, without disclosing more', async () => {

@@ -206,6 +206,8 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
     const mark = `000 tree ${randomUUID().slice(0, 8)}`;
     /** own head → another representative's branch → own shop; and head → own office. */
     const tree = { head: '', branch: '', shop: '', office: '' };
+    /** another representative's top → own part → own room; and top → another representative's sister. */
+    const line = { top: '', part: '', room: '', sister: '' };
 
     beforeAll(async () => {
       await withSystemScope('a tree two representatives share', async () => {
@@ -232,6 +234,11 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
         const shop = await add('shop', branch, repId);
         const office = await add('office', head);
         Object.assign(tree, { head: head.id, branch: branch.id, shop: shop.id, office: office.id });
+        const top = await add('top', undefined, OTHER_REP_ID.value);
+        const part = await add('part', top, repId);
+        const room = await add('room', part, repId);
+        const sister = await add('sister', top, OTHER_REP_ID.value);
+        Object.assign(line, { top: top.id, part: part.id, room: room.id, sister: sister.id });
       });
     });
 
@@ -259,6 +266,61 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
       });
     });
 
+    const items = async (id: string, suffix: 'ancestors' | 'subtree', session: string): Promise<unknown[]> => {
+      const res = await get(`${base(id)}/${suffix}`, session);
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { items: unknown[] }).items;
+    };
+    const node = (label: string, id: string, parentId: string | null, depth: number) => ({
+      id,
+      name: `${mark} ${label}`,
+      parentId,
+      depth,
+      status: 'active',
+    });
+    const nameOnly = (label: string) => ({ name: `${mark} ${label}`, outOfReach: true });
+
+    it('GET /:id/ancestors gives an Organization above that is out of reach by its name alone', async () => {
+      expect(await items(line.part, 'ancestors', REP)).toEqual([nameOnly('top')]);
+      expect(await items(line.room, 'ancestors', REP)).toEqual([
+        { ...node('part', line.part, null, 1), parentOutOfReach: true },
+        nameOnly('top'),
+      ]);
+      // Between two in reach it keeps its place in the chain.
+      expect(await items(tree.shop, 'ancestors', REP)).toEqual([nameOnly('branch'), node('head', tree.head, null, 0)]);
+    });
+
+    it('GET /:id/ancestors gives every node to a representative of the whole tree and to a platform administrator', async () => {
+      expect(await items(tree.office, 'ancestors', REP)).toEqual([node('head', tree.head, null, 0)]);
+      expect(await items(line.room, 'ancestors', PLATFORM)).toEqual([
+        node('part', line.part, line.top, 1),
+        node('top', line.top, null, 0),
+      ]);
+    });
+
+    it('GET /:id/subtree marks a parent out of reach and does not give its id', async () => {
+      expect(await items(line.part, 'subtree', REP)).toEqual([
+        { ...node('part', line.part, null, 1), parentOutOfReach: true },
+        node('room', line.room, line.part, 2),
+      ]);
+      expect(await items(line.room, 'subtree', REP)).toEqual([node('room', line.room, line.part, 2)]);
+      expect(await items(line.part, 'subtree', PLATFORM)).toEqual([
+        node('part', line.part, line.top, 1),
+        node('room', line.room, line.part, 2),
+      ]);
+    });
+
+    it('neither names an Organization out of reach that is not above the one asked about', async () => {
+      for (const id of [line.part, line.room]) {
+        for (const suffix of ['ancestors', 'subtree'] as const) {
+          const body = JSON.stringify(await items(id, suffix, REP));
+          expect(body).not.toContain(`${mark} sister`);
+          expect(body).not.toContain(line.sister);
+          expect(body).not.toContain(line.top);
+        }
+      }
+    });
+
     it.each([
       ['promotions', '/api/v1/admin/promotions/rule-targets/organizations'],
       ['pwa', `/api/v1/admin/pwa/rule-targets/organizations?search=${encodeURIComponent(mark)}`],
@@ -271,6 +333,23 @@ describe('admin Organization routes — the administrator’s reach (#698)', () 
       };
       expect(await inTree(REP)).toEqual([tree.head, tree.office, tree.shop]);
       expect(await inTree(PLATFORM)).toEqual([tree.branch, tree.head, tree.office, tree.shop]);
+    });
+
+    it.each(['promotions', 'pwa'])('the %s picker finds and names only the Organizations the administrator reaches', async (module) => {
+      const asked = async (session: string, query: string): Promise<string[]> => {
+        const res = await get(`/api/v1/admin/${module}/rule-targets/organizations?${query}`, session);
+        expect(res.statusCode, res.body).toBe(200);
+        const { items } = (res.json() as { data: { items: Array<{ id: string }> } }).data;
+        return items.map((item) => item.id).sort();
+      };
+      const everyId = `ids=${Object.values(tree).join(',')},${randomUUID()},typed-by-hand`;
+      const search = `search=${encodeURIComponent(mark)}`;
+      const reached = [tree.head, tree.office, tree.shop].sort();
+      for (const query of [everyId, search]) {
+        expect(await asked(REP, query)).toEqual(reached);
+        expect(await asked(PLATFORM, query)).toEqual(Object.values(tree).sort());
+      }
+      expect((await get(`/api/v1/admin/${module}/rule-targets/organizations?${everyId}&${search}`, PLATFORM)).statusCode).toBe(400);
     });
   });
 

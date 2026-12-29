@@ -70,6 +70,7 @@ status is unchanged.
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
 
@@ -130,6 +131,10 @@ attempt was owed. A gateway reports both with the settlement (`amount` and
 amount and currency. The amount is compared exactly and **never rounded**: a
 reported `100.004` does not match `100.00`, while `100` and `100.00` are the same
 amount. The currency code is compared without regard to case.
+
+When returns lowered the [amount to pay](orders.md#the-amount-to-pay-after-a-return), a settlement of that
+amount matches too, and the attempt then holds it, so no more than that can be refunded. A settlement of the attempt's first amount is
+still applied, because a payment opened before the return takes it.
 
 A settlement whose amount or currency differs is not applied. The payment stays
 pending, the order keeps its payment status and its status, no

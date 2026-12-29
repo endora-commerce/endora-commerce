@@ -48,6 +48,13 @@ describe('offersPaymentRetry', () => {
     ).toBe(true);
   });
 
+  // Issue #3757 — a new attempt would take the full total.
+  it('offers nothing once a return lowered what is left to pay', () => {
+    expect(
+      offersPaymentRetry({ paymentStatus: 'failed', paymentMethod: { kind: 'gateway' }, amountDue: { lowered: 100 } }),
+    ).toBe(false);
+  });
+
   it('offers nothing once the order is paid', () => {
     expect(
       offersPaymentRetry({ paymentStatus: 'paid', paymentMethod: { kind: 'gateway' } }),

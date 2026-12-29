@@ -19,6 +19,7 @@ import {
 } from './line-groups.js';
 import { customFieldCarrySkipSchema, customFieldValuesSchema } from './custom-fields.js';
 import { fourDecimalUnitPrice } from './money-input.js';
+import { organizationOutOfReachSchema } from './organizations.js';
 import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -1491,7 +1492,8 @@ export const adminQuoteRequestBranchSearchResponseSchema = z.object({
       /** Absolute depth in the tree; the root is `0`. */
       depth: z.number().int().nonnegative(),
       isRoot: z.boolean(),
-      root: partyOrganizationRefSchema,
+      /** The head office; its name alone when the operator does not reach it. */
+      root: z.union([partyOrganizationRefSchema, organizationOutOfReachSchema]),
     }),
   ),
 });

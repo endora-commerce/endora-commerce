@@ -79,6 +79,40 @@ describe('transactional emails — blocks/templates CRUD + audit (US3)', () => {
     expect(del.statusCode).toBe(204);
   });
 
+  // Issue #3776 — the server picks a new block's languages from the sales channels, offers them
+  // on the detail, and refuses a save in a language it neither holds nor may be written in.
+  it.each(['blocks', 'templates'])('starts new %s in the channels’ languages and refuses an unoffered one', async (kind) => {
+    const created = await h.app.inject({
+      method: 'POST',
+      url: `${BASE}/${kind}`,
+      cookies: ADMIN_COOKIE,
+      payload: { code: `langs_3776_${kind}`, name: 'Languages' },
+    });
+    expect(created.statusCode).toBe(200);
+    const detail = (created.json() as { data: { id: string; version: number; languages: string[]; editableLanguages: string[] } }).data;
+    expect(detail.languages.length).toBeGreaterThan(0);
+    for (const tag of detail.languages) expect(detail.editableLanguages).toContain(tag);
+
+    const refused = await h.app.inject({
+      method: 'PUT',
+      url: `${BASE}/${kind}/${detail.id}/content/xx-XX`,
+      cookies: ADMIN_COOKIE,
+      payload: { content: tree('Nope'), expectedVersion: detail.version },
+    });
+    expect(refused.statusCode).toBe(422);
+    expect((refused.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
+
+    const del = await h.app.inject({ method: 'DELETE', url: `${BASE}/${kind}/${detail.id}`, cookies: ADMIN_COOKIE });
+    expect(del.statusCode).toBe(204);
+  });
+
+  it('answers the embeds a preview draws, each with the language it is drawn in (#3776)', async () => {
+    const res = await h.app.inject({ method: 'GET', url: `${BASE}/embeds?language=de-DE&fallbackLanguage=en-US`, cookies: ADMIN_COOKIE });
+    expect(res.statusCode).toBe(200);
+    const footer = (res.json() as { data: { blocks: Record<string, { language: string }> } }).data.blocks['default_email_footer'];
+    expect(typeof footer?.language).toBe('string');
+  });
+
   it('records an audit entry when email content is saved (FR-032)', async () => {
     await h.app.inject({
       method: 'PUT',

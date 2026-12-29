@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { CmsFooterPageChoice, CmsFooterPagesAdminRead, PutCmsFooterPagesRequest } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
@@ -82,6 +82,9 @@ async function mount(permissions: readonly string[] = ['cms.read', 'cms.write'])
   );
   await chooseChannel(/Web store/);
   await screen.findByText(copy('footerPages.legal.fixed'));
+  // StrictMode runs the effects of what just appeared twice, and the page picker's cleanup drops a
+  // pending search. A click before that would open a picker that never loads, so let them run first.
+  await act(async () => {});
 }
 
 async function chooseChannel(name: RegExp): Promise<void> {

@@ -14,6 +14,8 @@ import {
   LANGUAGE_FALLBACK,
   type AdminI18nTranslatePort,
   type EmailVariableDescriptor,
+  type EmailEmbedPreview,
+  type EmailEmbedPreviewQuery,
   type PreviewEmailResponse,
   type TranslationLanguage,
   type ResolvedEmailContent,
@@ -446,7 +448,7 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     return {
       name: await this.declaredText(email, 'name', email.name, reader),
       description:
-        email.description === null ? null : await this.declaredText(email, 'description', email.description, reader),
+        email.description == null ? null : await this.declaredText(email, 'description', email.description, reader),
       deactivatable: protection.deactivatable,
       nonDeactivatableReason:
         protection.nonDeactivatableReason === null
@@ -677,12 +679,26 @@ export class TransactionalEmailService implements TransactionalEmailSender {
     const branding = await this.branding.resolve(input.salesChannelId);
     // Sample data drives the preview (FR-024).
     const variables = this.sampleVariables(await this.localizedVariables(email, lang));
+    // Issue #3776 — the embeds in the language of the body that answered, as the send has them.
     const rendered = await this.renderWith(em, resolved, branding, variables, {
       salesChannelId: input.salesChannelId,
-      language: lang,
+      language: resolved.language,
       ...(fallbackLanguage ? { fallbackLanguage } : {}),
     });
     return { subject: rendered.subject, html: rendered.html, text: rendered.text };
+  }
+
+  /**
+   * Issue #3776 — every block and template as a send on `salesChannelId` in `language` would draw
+   * it, with the language each is drawn in: what the editor's preview shows, so it shows what the
+   * send renders. `fallbackLanguage` is the e-mail's first language, the send's safety net.
+   */
+  async previewEmbeds(input: EmailEmbedPreviewQuery): Promise<EmailEmbedPreview> {
+    return this.embeds.resolveAll(this.emFactory(), {
+      salesChannelId: input.salesChannelId ?? null,
+      language: input.language,
+      ...(input.fallbackLanguage ? { fallbackLanguage: input.fallbackLanguage } : {}),
+    });
   }
 
   /**

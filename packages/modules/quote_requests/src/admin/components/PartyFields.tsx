@@ -57,7 +57,7 @@ export function branchOptionLabel(
   items: readonly BranchSearchItem[] = [item],
 ): ComboboxOption<string> {
   const label = item.isRoot ? item.name : t('parties.branch.option', { name: item.name, root: item.root.name });
-  const hasTree = items.some((other) => other.organizationId !== item.organizationId && other.root.organizationId === item.organizationId);
+  const hasTree = items.some((other) => other.organizationId !== item.organizationId && 'organizationId' in other.root && other.root.organizationId === item.organizationId);
   const role = item.isRoot ? (hasTree ? t('parties.branch.headOffice') : t('parties.branch.standalone')) : null;
   const description = joinParts(t, [role, item.taxId ? t('parties.taxIdValue', { taxId: item.taxId }) : null]);
   return { value: item.organizationId, label, ...(description !== null ? { description } : {}) };

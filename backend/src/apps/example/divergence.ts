@@ -79,6 +79,15 @@ export const divergence: DeploymentDivergenceDeclaration = {
   // policy point of this deployment.
   policyParticipantGrants: {},
   reasons: {
+    // `checkout_section_fixture` — issue #2681. The hook module the buyer
+    // placement route's `extensions` contract test composes.
+    'command-hook:checkout_section_fixture:order.place#take-delivery-note':
+      'Core places an order in one audited Command. This fixture takes part in that placement only ' +
+      'when the request hands it a slice of its own, as a shop’s checkout section does: it parses ' +
+      'the slice, records an audit entry of its own naming who placed the order and what it was ' +
+      'handed, never the value, and refuses the order with its own code when the slice is malformed ' +
+      'or carries its veto word, so the whole placement rolls back. A placement without its slice ' +
+      'passes through untouched.',
     // `command_hook_fixture` — 176 P2. Two entries, one per hook, because a
     // command hook is keyed by its id: one module may register several on one
     // action and each is its own divergence.

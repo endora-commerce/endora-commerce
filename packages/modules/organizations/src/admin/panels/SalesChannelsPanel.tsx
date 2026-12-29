@@ -147,6 +147,8 @@ export function SalesChannelsPanel({ organizationId }: SalesChannelsPanelProps):
         </>
       }
       description={t('salesChannels.description')}
+      // Open on a folding Commerce tab: it decides whether the members can sign in at all.
+      defaultOpen
       contentClassName="grid gap-3"
     >
         {loadError ? (

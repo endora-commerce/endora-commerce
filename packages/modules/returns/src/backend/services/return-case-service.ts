@@ -23,6 +23,7 @@ import type {
   ShownClause,
   OrderReadPort,
   OrderReturnContext,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
@@ -52,6 +53,7 @@ import { creditDebtOf } from '../domain/credit-debt.js';
 import { RETURN_STATUS_CANCELLED, resolveReturnStatusName, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
 import { caseReference } from '../domain/case-reference.js';
+import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
@@ -104,12 +106,12 @@ export interface ReturnCaseServiceDeps {
    * `organizations`' record reader (issue #905, design §2): whether the case's
    * Organization is personal decides whether a return is a consumer withdrawal.
    */
-  organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
+  organizationDetails: Pick<OrganizationDetailsPort, 'findById' | 'findByIds'>;
   /**
    * `customer_accounts`' reader (issue #905): the name and the address the withdrawal form
    * starts with, and the ones of a statement made through the returns form.
    */
-  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  customers: Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /** What the withdrawal form asks about the refund (issue #905), from how the order was paid. */
   refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** Free-return window in days for a sales channel (0 = no free-return option). */
@@ -126,6 +128,8 @@ export interface ReturnCaseServiceDeps {
    * knows — the resolver falls back to the manifest default.
    */
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
+  /** Issue #3757 — whether the customer paid more than returns left to pay. Absent: the case does not say. */
+  orderAmountDue?: OrderAmountDueReadPort;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
@@ -1296,7 +1300,11 @@ export class ReturnCaseService {
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const rc = await em.findOne(ReturnCase, { id });
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    const detail = await this.mapDetail(em, rc.id, { customerView: false });
+    const parties = await resolveCaseParties(
+      { customers: this.deps.customers, organizations: this.deps.organizationDetails },
+      [rc],
+    );
+    const detail = { ...(await this.mapDetail(em, rc.id, { customerView: false })), ...parties.get(rc.id)! };
     if (rc.consumerWithdrawal !== true || !rc.orderId) return detail;
     const order = await this.deps.orderContext.getReturnContext(rc.orderId);
     return { ...detail, buyerTaxId: order?.buyerAtPlacement?.taxId ?? null };
@@ -1386,6 +1394,12 @@ export class ReturnCaseService {
     const legacy = outcome === 'not_requested' || (outcome === 'not_due' && rc.kind === 'return');
     if (!legacy || rc.orderId == null || !this.deps.awaitingFirstInvoice) return outcome;
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
+  }
+
+  /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
+  private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
+    const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
+    return amountDue?.overpaid ? { owedAfterPayment: amountDue.overpaid } : {};
   }
 
   private async mapDetail(
@@ -1509,6 +1523,12 @@ export class ReturnCaseService {
               rest: Number(creditDebt.rest),
               ...(creditDebt.outstanding ? { restOutstanding: true as const } : {}),
             },
+          }
+        : {}),
+      ...(refund?.amountDueLowered != null
+        ? {
+            amountDueLowered: Number(refund.amountDueLowered),
+            ...(opts.customerView ? {} : await this.owedAfterPayment(rc)),
           }
         : {}),
       // Issue #876 — what the case refunds of the order's delivery and surcharge.

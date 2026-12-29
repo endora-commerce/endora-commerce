@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { z } from 'zod';
 import type {
@@ -11,6 +12,7 @@ import type {
   TransactionalEmailStatePort,
   CreditTopupPort,
   OrderReadPort,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -29,6 +31,7 @@ import { ReturnStatusGraphService } from './services/return-status-graph-service
 import { ReturnTransitionService } from './services/return-transition-service.js';
 import { placedByConsumer } from './domain/consumer-order.js';
 import { ReturnCaseService } from './services/return-case-service.js';
+import { withdrawalReadiness, type WithdrawalReadinessDeps } from './services/withdrawal-readiness.js';
 import { createFreeReturnDaysResolver } from './services/withdrawal-classifier.js';
 import { ReturnCaseScope } from './services/return-case-scope.js';
 import type { VatInvoiceIssuer } from './services/order-invoiced.js';
@@ -79,6 +82,9 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  orderPaymentLock: OrderPaymentStatusLockPort;
+  /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
+  orderAmountDue: OrderAmountDueReadPort;
   /**
    * `orders`' customer-scoped order reader: the order a buyer starts a return
    * from must be one they may read (`specs/170-organization-roles/` FR-054).
@@ -96,7 +102,7 @@ export interface ReturnsModuleOptions {
    * personal (issue #905), and so does whether a withdrawal refunds the
    * delivery and the surcharge (issue #876).
    */
-  organizationDetails: Pick<OrganizationDetailsPort, 'findById'>;
+  organizationDetails: Pick<OrganizationDetailsPort, 'findById' | 'findByIds'>;
   /**
    * The Command Bus every write runs through (Principle XIII): the consent writes
    * (issue #905), and since issue #2474 the workflow configuration, a status
@@ -137,6 +143,8 @@ export interface ReturnsModuleOptions {
    */
   debitNote: DebitNotePort;
   debitNoteAvailable: () => boolean;
+  /** Issue #905 — what says that private customers have nothing they could withdraw from. */
+  withdrawalReadiness: Pick<WithdrawalReadinessDeps, 'returnable' | 'personalOrganizations'>;
   /** Best-effort customer notifications on authorize/reject. */
   notifier?: ReturnNotifier;
   /**
@@ -152,7 +160,7 @@ export interface ReturnsModuleOptions {
    */
   adminUsers: Pick<AdminUserReadPort, 'findByIds'>;
   /** `customer_accounts`' reader: the name and address a withdrawal statement starts with (issue #905). */
-  customers: Pick<CustomerAccountReadPort, 'findById'>;
+  customers: Pick<CustomerAccountReadPort, 'findById' | 'findByIds'>;
   /** Issue #905 — what the withdrawal form asks about the refund. */
   refundDetails: (orderId: string) => Promise<RefundDetailsAsked>;
   /** A sentence of this module's bundle in a language (the CSV export, 180 FR-A41). */
@@ -266,6 +274,7 @@ export function returnsModule(
 
   const caseService = new ReturnCaseService({
     emFactory,
+    orderAmountDue: options.orderAmountDue,
     graphService,
     transitions,
     orderContext,
@@ -306,7 +315,13 @@ export function returnsModule(
     commandBus: options.commandBus,
   });
   const reasonService = new ReturnReasonService(emFactory, options.commandBus);
-  const listService = new ReturnListService({ emFactory, graphService, transitions, adminUsers: options.adminUsers });
+  const listService = new ReturnListService({
+    emFactory,
+    graphService,
+    transitions,
+    adminUsers: options.adminUsers,
+    parties: { customers: options.customers, organizations: options.organizationDetails },
+  });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);
 
@@ -336,6 +351,7 @@ export function returnsModule(
     awaitingFirstInvoice: options.awaitingFirstInvoice,
     vatInvoiceIssuer: options.vatInvoiceIssuer,
     orderContext,
+    orderPaymentLock: options.orderPaymentLock,
     isConsumersOrder,
     resolveTimeZone,
     commandBus: options.commandBus,
@@ -497,6 +513,7 @@ export function returnsModule(
         emFactory,
         recipients: createNewCaseRecipientResolver({ settings: settingsService }),
       }),
+    withdrawalReadiness: () => withdrawalReadiness({ emFactory, settings: settingsService, ...options.withdrawalReadiness }),
     requireAdmin: options.requireAdmin,
     resolveAdminUserId: options.resolveAdminUserId,
   });

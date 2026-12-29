@@ -26,7 +26,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Return approved', 'Complaint approved'),
         text: [
           `${byKind('Your return request', 'Your complaint')} has been approved. Your RMA number is {{var rmaNumber}}.`,
-          'Please write this RMA number on the package or the return label before sending the goods back.',
+          '{{if goodsExpected}}Please write this RMA number on the package or the return label before sending the goods back.{{/if}}{{if goodsNotExpected}}You have nothing to send back unless the goods have reached you or still do. In that case, write this RMA number on the package.{{/if}}',
           'You can track the case from your account under Returns.',
         ].join('\n'),
       }),
@@ -35,7 +35,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Zwrot zaakceptowany', 'Reklamacja zaakceptowana'),
         text: [
           `${byKind('Twój wniosek o zwrot został zaakceptowany', 'Twoja reklamacja została zaakceptowana')}. Numer RMA to {{var rmaNumber}}.`,
-          'Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.',
+          '{{if goodsExpected}}Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.{{/if}}{{if goodsNotExpected}}Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze. Wtedy umieść ten numer RMA na paczce.{{/if}}',
           'Status sprawy możesz śledzić w swoim koncie w sekcji Zwroty.',
         ].join('\n'),
       }),
@@ -188,7 +188,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Case: {{var caseReference}}',
           '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
           'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
-          '{{if caseUrl}}How to send the goods back and what happens next is on the page of the case.{{/if}}',
+          '{{if caseUrl}}You can follow the case and write to us on its page.{{/if}}',
           '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
         ].join('\n'),
         ctaLabel: 'View the case',
@@ -207,7 +207,7 @@ export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
           'Sprawa: {{var caseReference}}',
           '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
           'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
-          '{{if caseUrl}}Jak odesłać towar i co dalej, znajdziesz na stronie sprawy.{{/if}}',
+          '{{if caseUrl}}Na stronie sprawy sprawdzisz jej stan i napiszesz do nas.{{/if}}',
           '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
         ].join('\n'),
         ctaLabel: 'Zobacz sprawę',
@@ -645,6 +645,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Your refund: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Your credit for future orders: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}What you have to pay for the order is lower by {{var amountDueLowered}}. Nothing is paid out, because we have no payment for the order. {{/if}}',
             '{{if debtLowered}}What you owe for the order on your credit limit is lower by {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}To be paid out to you: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Your credit for future orders: {{var remainingCredit}}. {{/if}}',
@@ -662,6 +663,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Zwrot pieniędzy: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Kredyt na przyszłe zamówienia: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}Kwota do zapłaty za zamówienie jest niższa o {{var amountDueLowered}}. Nic nie wypłacamy, bo nie mamy wpłaty za to zamówienie. {{/if}}',
             '{{if debtLowered}}Kwota do zapłaty za zamówienie na limicie kredytowym jest niższa o {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}Do wypłaty: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Kredyt na przyszłe zamówienia: {{var remainingCredit}}. {{/if}}',

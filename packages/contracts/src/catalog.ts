@@ -33,6 +33,7 @@ import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-port
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
 import { EntityExtensionsInputSchema } from './schema-extensions.js';
+import { utf8ByteLength } from './utf8-length.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -1734,29 +1735,6 @@ export const PAGE_BUILDER_CONTENT_MAX_BYTES = 1_048_576;
 export const CATEGORY_CONTENT_MAX_BYTES = PAGE_BUILDER_CONTENT_MAX_BYTES;
 
 /**
- * The UTF-8 length of a string, counted rather than encoded: this package
- * compiles for the admin, the storefront and the backend alike and declares
- * neither `TextEncoder` nor `Buffer`. A lone surrogate counts three bytes,
- * which is what an encoder writes for it.
- */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 3;
-    } else bytes += 3;
-  }
-  return bytes;
-}
-
-/**
  * The content an operator authors for a category's storefront page: one Page
  * Builder document per language, keyed like the category's `name`.
  *
@@ -1898,6 +1876,10 @@ export type AdminAttributeUsage = z.infer<typeof adminAttributeUsageSchema>;
  * **viewer's own** resolved unit price at quantity 1 — the figure the card
  * renders — never a stored base price, a channel price or anything a search
  * index carries.
+ *
+ * `-rating` (issue #2678) is best rated first, products without a rating last and newest first. It is
+ * offered where a listing's `capabilities.ratingOrdering` is `true`; anywhere else the listing is
+ * answered in its default order. There is no ascending member.
  */
 export const productListSortSchema = z.enum([
   'relevance',
@@ -1906,8 +1888,39 @@ export const productListSortSchema = z.enum([
   '-name',
   'price',
   '-price',
+  '-rating',
 ]);
 export type ProductListSort = z.infer<typeof productListSortSchema>;
+
+/**
+ * Issue #2678 — the rated products of one channel, as a statement for a `from (…)`: one row per
+ * product with at least one counted rating, columns `product_id` (uuid) and `score` (bigint, not
+ * negative, higher is better). `?` in `sql` binds `params` in order.
+ */
+export interface ListingRatedProducts {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * Issue #2678 — where a listing's `-rating` order comes from. The contributor decides which ratings
+ * count and how a product with few of them is scored. It says nothing of who may see a product: the
+ * listing's own statement narrows the rows.
+ */
+export interface ListingRatingSource {
+  /** Asked at every read: a contributor that is off offers no rating order. */
+  readonly contributorModuleId: string;
+  /** Whether listings of this channel may be ordered by rating. */
+  offered(channelId: string): Promise<boolean>;
+  /** The rated products as this channel shows them in this language; `null` where the order is not offered. */
+  ratedProducts(input: { readonly channelId: string; readonly languageCode: string }): Promise<ListingRatedProducts | null>;
+}
+
+/** Container name: `catalogListingRatingSourceRegistry`. Owner: `catalog`. Contribution-only: push at boot. */
+export interface CatalogListingRatingSourceRegistryPort {
+  /** One source: a second one is refused with a logged error and without throwing. */
+  register(source: ListingRatingSource): void;
+}
 
 /** The two orderings feature 086 added, as a narrowing a consumer can reuse. */
 export function isPriceSort(sort: ProductListSort | undefined): sort is 'price' | '-price' {
@@ -2110,6 +2123,11 @@ export const productListCapabilitiesSchema = z.object({
    * can label its fields. Absent from an older backend, which compares net ones.
    */
   priceRangeBasis: z.enum(['net', 'gross']).optional(),
+  /**
+   * Issue #2678 — may this page be ordered by rating (`sort=-rating`)? Absent from an older backend,
+   * which cannot.
+   */
+  ratingOrdering: z.boolean().optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -5059,3 +5077,15 @@ export const CATALOG_WEBHOOK_EVENT_SCHEMAS = {
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_UPDATED]: ProductUpdatedEventV1Schema,
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_ARCHIVED]: ProductArchivedEventV1Schema,
 } as const;
+
+/**
+ * Container name: `catalogReturnableReadPort`. Owner: `catalog`.
+ *
+ * Whether any product of the shop may be returned (issue #905): one marked returnable itself or on
+ * a sales channel, neither deleted nor archived. No product is until somebody marks it.
+ *
+ * **Owner off:** the seam fails closed.
+ */
+export interface CatalogReturnableReadPort {
+  anyReturnable(): Promise<boolean>;
+}

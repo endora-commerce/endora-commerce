@@ -64,4 +64,4 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run cli credentials reencrypt-secrets` | Re-encrypt every stored secret credential field under the current key. |
+| `pnpm run cli credentials reencrypt-secrets` | The former name of `settings reencrypt-secrets`, which covers the secret credential fields too. |

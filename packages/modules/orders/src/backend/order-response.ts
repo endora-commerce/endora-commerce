@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomFieldValuePort,
   Order as OrderResponse,
+  OrderAmountDue,
   OrderComment as OrderCommentView,
 } from '@endora-commerce/contracts';
 import type { OrderComment } from './entities/order-comment.entity.js';
@@ -64,6 +65,7 @@ export async function serializeOrderForCustomer(
   order: Order,
   customFields: CustomerCustomFieldProjection | undefined,
   capabilities?: { customerCancellable: boolean },
+  amountDue?: OrderAmountDue | null,
 ): Promise<OrderResponse> {
   return {
     ...(await serializeShared(em, order)),
@@ -71,6 +73,8 @@ export async function serializeOrderForCustomer(
       ? await customFields.projectForCustomer('order', order.customFieldValues ?? {})
       : {},
     ...(capabilities ? { customerCancellable: capabilities.customerCancellable } : {}),
+    // Issue #3757 — an overpayment is the operator's to act on, so the buyer's reply leaves it out.
+    ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
   };
 }
 

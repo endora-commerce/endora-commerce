@@ -9,10 +9,6 @@ import {
   RESERVED_DEFINITION_KEY,
   RESERVED_KEY_ENTITY_TYPES,
 } from './custom-field-definition.service.js';
-import {
-  RESERVED_DEFINITION_KEY as ADMIN_RESERVED_DEFINITION_KEY,
-  RESERVED_KEY_ENTITY_TYPES as ADMIN_RESERVED_KEY_ENTITY_TYPES,
-} from '../../admin/lib/definition-draft.js';
 import type { CustomFieldDefinitionsCache } from './custom-field-definitions-cache.js';
 import type { CustomFieldDefinitionApplyCreateInput } from '../../ports/index.js';
 
@@ -89,14 +85,16 @@ async function outcome(run: Promise<unknown>): Promise<unknown> {
 const RESERVING: readonly SupportedEntityType[] = ['customer', 'order'];
 
 describe('a new customer or order definition keyed extensions (D-300.56, T137 (a))', () => {
-  it('is the one word, on the server and in the admin form’s pre-send check', () => {
+  // The admin form's pre-send check keeps its own copy of the word and the
+  // entities, pinned to the same literals by `src/admin/lib/definition-draft.test.ts`:
+  // a backend test importing admin code would put the browser layer into the
+  // backend program (`module-composition.md` § *Backend, admin and the neutral layers*).
+  it('is the one word on the server', () => {
     expect(RESERVED_DEFINITION_KEY).toBe(RESERVED);
-    expect(ADMIN_RESERVED_DEFINITION_KEY).toBe(RESERVED);
   });
 
-  it('is reserved on the same entities, on the server and in the admin form’s pre-send check', () => {
+  it('is reserved on customer and order on the server', () => {
     expect([...RESERVED_KEY_ENTITY_TYPES].sort()).toEqual([...RESERVING]);
-    expect([...ADMIN_RESERVED_KEY_ENTITY_TYPES].sort()).toEqual([...RESERVING]);
   });
 
   it('is said in English and Polish, by the server’s refusal and by the form’s pre-send check', () => {

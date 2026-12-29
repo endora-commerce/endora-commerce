@@ -16,7 +16,8 @@ import { rootIdOf } from './party-candidates-service.js';
  * Organizations are matched by tax ID, then by name. The matched Organizations come first, each
  * with its root; the rest of their trees then fill up to `limit`, and only the Organizations the
  * operator reaches are kept. A match on an out-of-scope head office therefore finds the in-scope
- * branches below it, and a match on the 25th branch of a large tree is not crowded out by its
+ * branches below it. A match on any other Organization out of reach adds only what is below it, so
+ * it is not told by the branches beside it. A root out of reach is given by its name alone. A match on the 25th branch of a large tree is not crowded out by its
  * siblings. Reads run under a system scope; only the contract's fields leave here.
  *
  * Follow-up to #2291 (PR B): a matched Organization is listed from its own record, never looked
@@ -45,7 +46,7 @@ export const BRANCH_SEARCH_MAX_NODES = 500;
 const NAME_MATCHES = 50;
 
 type Item = AdminQuoteRequestBranchSearchResponse['items'][number];
-type Ref = Item['root'];
+type Ref = Exclude<Item['root'], { outOfReach: true }>;
 
 interface Scanned {
   /** The matched Organizations, in match order, each as a node of its tree, with its root id. */
@@ -63,6 +64,10 @@ export async function searchBranches(
   const scanned = await deps.systemScope('quote_requests: branch search across trees (199 PQ-3)', () => scan(deps, query));
   const reaches = await deps.reach();
 
+  const rootFor = (rootId: string): Item['root'] => {
+    const root = scanned.roots.get(rootId)!;
+    return reaches(rootId) ? root : { name: root.name, outOfReach: true };
+  };
   const items: Item[] = [];
   const seen = new Set<string>();
   /** Lists the node when the operator reaches it; `false` once `limit` is filled. */
@@ -77,7 +82,7 @@ export async function searchBranches(
       taxId: node.taxId,
       depth: node.depth,
       isRoot: node.id === rootId,
-      root: scanned.roots.get(rootId)!,
+      root: rootFor(rootId),
     });
     return true;
   };
@@ -86,11 +91,32 @@ export async function searchBranches(
     if (!offer(match.node, match.rootId)) return { items };
   }
   for (const [rootId, nodes] of scanned.trees) {
-    for (const node of nodes) {
+    for (const node of filling(scanned, rootId, nodes, reaches)) {
       if (!offer(node, rootId)) return { items };
     }
   }
   return { items };
+}
+
+/**
+ * The nodes that fill the answer after the matches: the whole tree when a match in it is in reach,
+ * else only what lies below the matches.
+ */
+function filling(
+  scanned: Scanned,
+  rootId: string,
+  nodes: readonly OrganizationTreeListNode[],
+  reaches: (organizationId: string) => boolean,
+): readonly OrganizationTreeListNode[] {
+  const matched = scanned.matches.filter((match) => match.rootId === rootId).map((match) => match.node.id);
+  if (matched.some((id) => id === rootId || reaches(id))) return nodes;
+  // Pre-order: a parent is seen before its children.
+  const below = new Set(matched);
+  return nodes.filter((node) => {
+    if (node.parentId === null || !below.has(node.parentId)) return below.has(node.id);
+    below.add(node.id);
+    return true;
+  });
 }
 
 async function scan(deps: BranchSearchDeps, query: AdminQuoteRequestBranchSearchQuery): Promise<Scanned> {

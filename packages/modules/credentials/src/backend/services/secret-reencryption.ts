@@ -1,5 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { SecretReencryptionStore } from '@endora-commerce/contracts';
 import {
+  parseEncryptionKeyList,
   reencryptInBatches,
   type ReencryptionCounts,
   type ReencryptionVerdict,
@@ -10,8 +12,8 @@ import { credentialsSecretKeyRing, reencryptSecretValue } from './secret-value-c
 /**
  * Re-encrypt every secret field of every stored credential configuration under
  * the current `SETTINGS_SECRET_ENCRYPTION_KEY`, reading fields written under a
- * key in `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. The body of
- * `credentials reencrypt-secrets`.
+ * key in `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. What `settings
+ * reencrypt-secrets` runs for this module.
  *
  * A secret field is recognised by its stored shape — an envelope — so the
  * walk needs no type registry and reaches configurations whose type is not
@@ -82,4 +84,19 @@ export async function reencryptCredentialSecrets(
     },
   });
   return { keyId: ring.currentKeyId, counts, unreadable };
+}
+
+/** The secret fields of credential configurations, for `settings reencrypt-secrets` (issue #3721). */
+export function createCredentialReencryptionStore(emFactory: () => EntityManager): SecretReencryptionStore {
+  return {
+    contributorModuleId: 'credentials',
+    subject: 'secret credential fields',
+    reencrypt: ({ dryRun, batchSize }) =>
+      reencryptCredentialSecrets(emFactory(), {
+        secretEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'],
+        previousSecretEncryptionKeys: parseEncryptionKeyList(process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS']),
+        dryRun,
+        batchSize,
+      }),
+  };
 }
