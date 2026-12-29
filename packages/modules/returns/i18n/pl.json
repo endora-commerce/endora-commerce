@@ -641,7 +641,7 @@
   "detail.acknowledgement.sentNow": "Potwierdzenie zostało wysłane.",
   "detail.acknowledgement.notSentNow": "Nie udało się wysłać potwierdzenia. {reason}",
   "detail.acknowledgement.showText": "Pokaż treść do samodzielnego wysłania",
-  "detail.acknowledgement.textHint": "Wyślij klientowi tę treść samodzielnie, e-mailem lub pocztą. To potwierdzenie w brzmieniu e-maila, w języku klienta, z datą i godziną otrzymania oświadczenia.",
+  "detail.acknowledgement.textHint": "Wyślij klientowi tę treść samodzielnie, e-mailem lub pocztą.",
   "detail.acknowledgement.textLabel": "Treść potwierdzenia",
   "detail.acknowledgement.textFailed": "Nie udało się wczytać treści.",
   "detail.acknowledgement.copy": "Kopiuj treść",

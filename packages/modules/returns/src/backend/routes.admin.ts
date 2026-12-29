@@ -105,9 +105,9 @@ export interface ReturnsAdminRoutesDeps {
   /** `specs/181-guest-complaints/` A3 — Command `return_case.tracking_link.reissue`. */
   reissueTrackingLink: (caseId: string) => Promise<{ trackingVersion: number }>;
   /** Issue #905 — Command `return_case.withdrawal_acknowledgement.send`: the operator's *Send the confirmation again*. */
-  sendWithdrawalAcknowledgement: (caseId: string) => Promise<WithdrawalAcknowledgementSendResult>;
+  sendAcknowledgementAgain: (caseId: string) => Promise<WithdrawalAcknowledgementSendResult>;
   /** Issue #905 — the acknowledgement as text, for the shop to send or print itself. */
-  withdrawalAcknowledgementText: (caseId: string) => Promise<WithdrawalAcknowledgementText>;
+  acknowledgementTextOf: (caseId: string) => Promise<WithdrawalAcknowledgementText>;
   /** `specs/181-guest-complaints/` A5 — Command `return_case.guest_data.erase` (trigger `request`). */
   eraseGuestData: (caseId: string) => Promise<AdminEraseGuestDataResult>;
   requireAdmin: RequireAdmin;
@@ -406,12 +406,12 @@ export async function registerReturnsAdminRoutes(
   app.post<{ Params: { id: string } }>(
     '/api/v1/admin/returns/:id/withdrawal-acknowledgement/send',
     { preHandler: requireAdmin('returns:write') },
-    async (request) => ({ data: await deps.sendWithdrawalAcknowledgement(request.params.id) }),
+    async (request) => ({ data: await deps.sendAcknowledgementAgain(request.params.id) }),
   );
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/returns/:id/withdrawal-acknowledgement/text',
     { preHandler: requireAdmin('returns:read') },
-    async (request) => ({ data: await deps.withdrawalAcknowledgementText(request.params.id) }),
+    async (request) => ({ data: await deps.acknowledgementTextOf(request.params.id) }),
   );
 
   // --- A guest's case (`specs/181-guest-complaints/` admin-api.md A3) ----------

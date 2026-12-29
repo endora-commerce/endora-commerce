@@ -18,10 +18,12 @@ import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
 } from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
+// The package's `dist`, not its `src`: the service loads `ReturnCase`, a tenant-chain parent the composed
+// platform already holds from `dist`; a second class of that name fails the ORM's init (check:singleton-identity).
 import {
   WithdrawalAcknowledgementService,
   type AcknowledgementOutcome,
-} from '../../../../packages/modules/returns/src/backend/services/withdrawal-acknowledgement-service.js';
+} from '../../../../packages/modules/returns/dist/backend/services/withdrawal-acknowledgement-service.js';
 import { formatReceivedAt } from '../../../../packages/modules/returns/src/backend/services/notifications/messages.js';
 import { UNSENT_ACKNOWLEDGEMENT_BELL_KIND } from '../../../../packages/modules/returns/src/backend/services/notifications/admin-bell.js';
 import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';

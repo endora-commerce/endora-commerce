@@ -16,7 +16,9 @@ import {
   ReturnCase,
   ReturnWithdrawalStatement,
 } from '../../helpers/package-entities.js';
-import { ReturnRefundAccountService } from '../../../../packages/modules/returns/src/backend/services/return-refund-account-service.js';
+// The package's `dist`, not its `src`: the service loads `ReturnCase`, a tenant-chain parent the composed
+// platform already holds from `dist`; a second class of that name fails the ORM's init (check:singleton-identity).
+import { ReturnRefundAccountService } from '../../../../packages/modules/returns/dist/backend/services/return-refund-account-service.js';
 import type { AdminBell } from '../../../../packages/modules/returns/src/backend/services/notifications/admin-bell.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';

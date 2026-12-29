@@ -508,12 +508,12 @@ export function returnsModule(
         caseId,
       ),
     // Issue #905 — the operator's side of a withdrawal's acknowledgement.
-    sendWithdrawalAcknowledgement: (caseId) =>
+    sendAcknowledgementAgain: (caseId) =>
       sendAcknowledgementByOperator(
         { commandBus: options.commandBus, acknowledge: options.acknowledgements?.sendNow ?? (async () => ({ sent: false, reason: 'gone' })) },
         caseId,
       ),
-    withdrawalAcknowledgementText: (caseId) =>
+    acknowledgementTextOf: (caseId) =>
       acknowledgementTextForOperator({ emFactory, text: options.acknowledgements?.text ?? (async () => null) }, caseId),
     // 181 A5 — without the guest wiring no guest case can exist, so there is nothing to find.
     eraseGuestData: (caseId) =>

@@ -639,7 +639,7 @@
   "detail.acknowledgement.sentNow": "The confirmation was sent.",
   "detail.acknowledgement.notSentNow": "The confirmation could not be sent. {reason}",
   "detail.acknowledgement.showText": "Show the text to send yourself",
-  "detail.acknowledgement.textHint": "Send the customer this text yourself, by e-mail or by post. It is the confirmation as the e-mail would state it, in the customer's language, with the date and time the statement was received.",
+  "detail.acknowledgement.textHint": "Send the customer this text yourself, by e-mail or post.",
   "detail.acknowledgement.textLabel": "Text of the confirmation",
   "detail.acknowledgement.textFailed": "The text could not be loaded.",
   "detail.acknowledgement.copy": "Copy the text",
