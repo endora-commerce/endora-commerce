@@ -17,8 +17,10 @@ and surfaces the result in the cart and on the placed order.
   fields (cart total, payment method, delivery method, delivery country,
   delivery postal code, organization, customer group, product category) and
   promo-eligible product attributes. Conditions carry an operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/
-  `startsWith`) and values; groups combine children with `AND`/`OR` (max depth
+  (*is*, *is not*, *more than*, *from*, *less than*, *up to*, *between*, *is one
+  of*, *is none of*, *contains*, *starts with*; *from*, *up to* and *between*
+  include the values you enter; stored as `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/
+  `between`/`in`/`notIn`/`contains`/`startsWith`) and values; groups combine children with `AND`/`OR` (max depth
   5). A rule may be authored inline or referenced from the **named-rule**
   library (`promotion_rules`). A stored value that a picker does not list, such
   as an organization you have no access to or one that no longer exists, is shown

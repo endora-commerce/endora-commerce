@@ -65,4 +65,4 @@ polecenia mają postać `pnpm --filter backend run cli -- credentials <command>`
 
 | Polecenie | Działanie |
 | --- | --- |
-| `pnpm run cli credentials reencrypt-secrets` | Ponownie szyfruje bieżącym kluczem każde zapisane pole sekretne poświadczeń. |
+| `pnpm run cli credentials reencrypt-secrets` | Dawna nazwa polecenia `settings reencrypt-secrets`, które obejmuje też sekretne pola poświadczeń. |

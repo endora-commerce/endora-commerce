@@ -16,7 +16,10 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   (wartość koszyka, metoda płatności, metoda dostawy, kraj dostawy, kod pocztowy dostawy,
   organizacja, grupa klientów, kategoria produktu) oraz atrybutach produktów, które mogą być
   używane w promocjach. Warunki mają operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`) i wartości;
+  (*jest równe*, *jest różne od*, *więcej niż*, *od*, *mniej niż*, *do*, *pomiędzy*, *jest jednym z*,
+  *nie jest żadnym z*, *zawiera*, *zaczyna się od*; *od*, *do* i *pomiędzy* obejmują podane wartości;
+  zapisywane jako `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`)
+  i wartości;
   grupy łączą elementy podrzędne przez `AND`/`OR` (najwyżej 5 poziomów). Regułę można zapisać
   bezpośrednio w promocji albo odwołać się do biblioteki **nazwanych reguł** (`promotion_rules`).
   Zapisana wartość, której nie ma na liście wyboru, na przykład organizacja, do której nie masz
