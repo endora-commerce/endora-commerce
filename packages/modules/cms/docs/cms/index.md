@@ -404,6 +404,19 @@ storefront's breadcrumb links, canonical link, `og:url` and sitemap use the
 path, and a Page Builder link to a page is rendered at the page's path in the
 request's channel.
 
+### The canvas per language
+
+A page, a block and a template hold one canvas per language, switched by the
+language tabs above it. Changes belong to the language they were made in.
+**Save** stores every changed language that is ticked in *Languages*. If you
+untick a language with unsaved changes, they are not saved and not moved to
+another language. They wait until you leave the editor, and are there again
+if you tick the language back.
+
+Until the page, block or template has been read, the canvas shows that it
+loads, and nothing can be edited or saved. If reading fails, the reason is
+shown, with **Retry** in place of the canvas.
+
 ### Name, slug and description per language
 
 The *Page metadata* card edits the language the canvas shows, switched by
