@@ -5,13 +5,16 @@ import { getSessionCookie } from '../../../lib/session';
 import { getQuoteRequestNegotiation } from '../../../lib/api/rfq';
 import { getCommerceAbilitiesAction } from '../../../lib/actions/cart';
 import type { Metadata } from 'next';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.rfqDraft.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Quote-request draft page (`/quote-request`) — the cart-modelled "review &

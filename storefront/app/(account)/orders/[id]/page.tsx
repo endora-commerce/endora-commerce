@@ -44,13 +44,22 @@ import { format } from '../../../../lib/i18n/format';
 import { codeLabel, richText } from '../../../../lib/account/labels';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../lib/i18n/moment';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const session = await getSessionCookie();
+    if (!session || !isRecordId(id)) return null;
+    return ['account.paidOrders.heading.detail', { number: (await getMyOrder(session, id)).businessId }];
+  }, 'account.orders.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /**
  * A buyer's order (T158): the one just placed, which the page thanks for, or any

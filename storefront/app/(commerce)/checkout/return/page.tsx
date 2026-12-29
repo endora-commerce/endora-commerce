@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { getSessionCookie } from '../../../../lib/session';
@@ -12,6 +13,7 @@ import {
   postPaymentDestination,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Post-payment landing (issue #287) — the one page every gateway hands the
@@ -31,7 +33,9 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
  *
  * Authenticated, transactional → noindex.
  */
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('checkout.paymentPending.title'), robots: { index: false, follow: false } };
+}
 
 export default async function CheckoutReturnPage({
   searchParams,

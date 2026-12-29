@@ -43,13 +43,22 @@ import {
 import { FOLDED_WHEN_NARROW, FoldingTable, SHOWN_WHEN_FOLDED } from '../../../../components/account/FoldingTable';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../lib/i18n/moment';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const session = await getSessionCookie();
+    if (!session || !isRecordId(id)) return null;
+    return ['account.quoteRequest.heading', { number: (await getRfqById(session, id)).businessId }];
+  }, 'account.quoteRequests.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /** A cell that stays when the table is narrow: less padding, so that the amounts fit on the smallest phone. */
 const CELL = '@max-[600px]:px-2 @max-[600px]:text-[12px]';
