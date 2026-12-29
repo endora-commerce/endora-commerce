@@ -444,6 +444,7 @@ import { Migration20260925T115728PaymentsRefundedAmount } from '@endora-commerce
 import { Migration20261114T001851PaymentsProcessColumns } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261213T153842PaymentsRefundRecords } from '@endora-commerce/mod-payments/migrations';
 import { Migration20261226T104239PaymentsRefundRecordWithoutPayment } from '@endora-commerce/mod-payments/migrations';
+import { Migration20261229T102942PaymentsAttemptGatewayUrl } from '@endora-commerce/mod-payments/migrations';
 
 // ── pim_connector ───────────────────────────────────────────────────────────
 import { Migration20260826T153500PimConnectorInit } from '@endora-commerce/mod-pim-connector/migrations';
@@ -1041,6 +1042,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('payments', Migration20261114T001851PaymentsProcessColumns),
   migration('payments', Migration20261213T153842PaymentsRefundRecords),
   migration('payments', Migration20261226T104239PaymentsRefundRecordWithoutPayment),
+  migration('payments', Migration20261229T102942PaymentsAttemptGatewayUrl),
 
   // ── pim_connector ───────────────────────────────────────────────────────────
   migration('pim_connector', Migration20260826T153500PimConnectorInit),

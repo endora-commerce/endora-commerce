@@ -7,13 +7,16 @@ import { RESET_REQUEST_ERRORS } from '../../../../lib/auth/auth-errors';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { getServerContext } from '../../../../lib/server-context';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.passwordReset.request.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Password-reset request page (T152). Backend always replies 202 to defend

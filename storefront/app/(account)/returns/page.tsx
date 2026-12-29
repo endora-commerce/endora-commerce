@@ -15,14 +15,18 @@ import { filedByColleague, mayStartReturn } from '../../../lib/returns/returnFor
 import { signedOutReturnsTarget } from '../../../lib/returns/guest';
 import { getGuestAvailability } from '../../../lib/api/returns-guest';
 import { TableScroll } from '../../../components/TableScroll';
+import { NoAmount } from '../../../components/returns/NoAmount';
 import { formatDay } from '../../../lib/i18n/moment';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.returns.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Returns / RMA history (feature 046, US1). The backend decides the reach: the
@@ -96,11 +100,12 @@ export default async function ReturnsListPage(): Promise<ReactNode> {
                   <td>{c.statusLabel}</td>
                   <td className="text-right">
                     {c.offPlatform ? (
-                      // No order, no money (FR-B36): a dash for the eye, the words for a screen reader.
-                      <>
-                        <span aria-hidden="true">—</span>
-                        <span className="sr-only">{t('returns.list.notApplicable')}</span>
-                      </>
+                      // No order, no money (FR-B36).
+                      <NoAmount words={t('returns.list.notApplicable')} />
+                    ) : c.expectedRefundAmount !== undefined ? (
+                      format(t('returns.list.expected'), { amount: formatMoney(c.expectedRefundAmount, c.currency, locale) })
+                    ) : c.resolutionType === null ? (
+                      <NoAmount words={t('returns.list.noAmount')} />
                     ) : (
                       formatMoney(c.totalRefundAmount, c.currency, locale)
                     )}

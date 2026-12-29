@@ -8,11 +8,11 @@ import { LocalizedLink } from '../../../../lib/i18n/localized-link';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { getServerContext } from '../../../../lib/server-context';
 import { getSessionCookie } from '../../../../lib/session';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed: the end of a link that does not work. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('communicationConsents.withdrawInvalid.title'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('communicationConsents.withdrawInvalid.title'), robots: { index: false, follow: false } };
 }
 
 /**

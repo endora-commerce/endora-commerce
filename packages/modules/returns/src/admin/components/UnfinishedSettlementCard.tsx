@@ -22,6 +22,9 @@ import { StatementForm } from './ClosedCaseRefundCard.js';
 import { FinishWithoutCorrection } from './CorrectionReplacement.js';
 import { NO_REFUND_MADE, NotMadeRefused, OtherPaymentsReported, OtherStatedMadeWarning, RefundMadeFields, completeRefundMade, type RefundMade } from './RefundStatements.js';
 
+/** Takes the focus when the operator comes back to it from the form. */
+export const UNFINISHED_SETTLEMENT_CARD_ID = 'unfinished-settlement';
+
 /**
  * A settlement that was started and not finished (issue #2903). What it
  * decided is shown, not offered for change — the money may have moved and its
@@ -108,7 +111,7 @@ export function UnfinishedSettlementCard({
   ] as const;
 
   return (
-    <Card>
+    <Card id={UNFINISHED_SETTLEMENT_CARD_ID} tabIndex={-1} className="focus:outline-none">
       <CardHeader>
         <CardTitle>{t('returns.detail.settlement.title')}</CardTitle>
       </CardHeader>

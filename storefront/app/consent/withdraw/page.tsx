@@ -1,14 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { ConsentWithdrawForm } from '../../../components/consent/ConsentWithdrawForm';
-import { tForLocale } from '../../../lib/i18n/messages';
 import { getServerContext } from '../../../lib/server-context';
 import { withdrawConsentAction } from './actions';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /** Not indexed: a step of one customer's own withdrawal. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('communicationConsents.withdraw.title'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('communicationConsents.withdraw.title'), robots: { index: false, follow: false } };
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { ProductSelectionRule } from '@endora-commerce/contracts';
 import {
   Button,
@@ -11,7 +11,7 @@ import {
   Select,
 } from '@endora-commerce/admin-kit/ui';
 import { StickyFormActions } from '@endora-commerce/admin-kit/components';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { productFeedsClient, type ProductFeedDto } from '../api.js';
 import { FeedCriteriaPanel } from './FeedCriteriaPanel.js';
@@ -68,9 +68,22 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** Issue #3808 — a condition holds values that must not be saved. */
+  const ruleInvalid = useRef(false);
+  const { containerRef, refuse } = useFocusFirstInvalid<HTMLDivElement>();
+  const tCore = useTranslation('core');
+
   const grossWithoutCountry = presentation === 'gross' && taxCountry.trim() === '';
 
   const save = async (): Promise<void> => {
+    const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
+    // The rest of a feed can be saved around a stored rule that needs a decision; switching the feed on cannot.
+    if (ruleInvalid.current && (ruleChanged || (enabled && !feed.enabled))) {
+      setSavedMessage(null);
+      setError(tCore('ruleBuilder.values.invalid'));
+      refuse();
+      return;
+    }
     setBusy(true);
     setError(null);
     setScheduleError(null);
@@ -83,7 +96,6 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
     const pricesChanged =
       presentation !== feed.pricePresentation ||
       (presentation === 'gross' && nextTaxCountry !== (feed.taxCountry ?? null));
-    const ruleChanged = JSON.stringify(selectionRule) !== JSON.stringify(feed.selectionRule ?? { kind: 'all' });
     const scheduleChanged = JSON.stringify(schedule) !== JSON.stringify(feed.schedule);
     try {
       const result = await productFeedsClient.update(feed.id, {
@@ -111,7 +123,7 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={containerRef} className="flex flex-col gap-4">
       <Card>
         <CardContent className="space-y-(--section-gap)">
           <EditorSection title={t('feeds.settings.binding')} contentClassName="flex flex-col gap-4">
@@ -205,6 +217,9 @@ export function FeedSettingsForm(props: FeedSettingsFormProps): ReactNode {
               salesChannelId={feed.salesChannelId}
               value={selectionRule}
               onChange={setSelectionRule}
+              onInvalidChange={(invalid) => {
+                ruleInvalid.current = invalid;
+              }}
               disabled={!canWrite}
               disabledTitle={writeTitle}
             />
