@@ -23,13 +23,24 @@ import { settlementDocuments } from '../../../../lib/returns/settlementDocuments
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDay } from '../../../../lib/i18n/moment';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const session = await getSessionCookie();
+    if (!session || !isRecordId(id)) return null;
+    const { kind, rmaNumber, reference } = await getMyReturn(session, id, (await getServerContext()).ctx);
+    const number = rmaNumber ?? reference;
+    return number ? [`returns.case.title.${kind}`, { reference: number }] : null;
+  }, 'account.returns.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /**
  * Return / RMA case detail + conversation (feature 046, US1/US4).

@@ -11,9 +11,12 @@ import { getServerContext } from '../../../lib/server-context';
 import { getSessionCookie } from '../../../lib/session';
 import { GuestLinkRequestForm } from '../../../components/returns/GuestLinkRequestForm';
 import { GuestDisabledNotice } from '../../../components/returns/GuestNotices';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /** Not indexed (FR-011): a transactional page, of no use to a crawler. */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.guest.entry.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The guest complaint entry, `/returns/guest` (`specs/181-guest-complaints/` FR-010, FR-011;

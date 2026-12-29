@@ -28,7 +28,7 @@ export const chrome = defineMessages({
     'chrome.shared.productCount.many': '{count} products',
     'chrome.shared.productCount.other': '{count} products',
 
-    'chrome.layout.title': 'B2B Platform',
+    'chrome.layout.title': '{shop}',
     'chrome.layout.description':
       'A B2B commerce platform supporting Quote Requests and direct purchase for business customers.',
 
@@ -183,7 +183,7 @@ export const chrome = defineMessages({
     'chrome.shared.productCount.many': '{count} produktów',
     'chrome.shared.productCount.other': '{count} produktu',
 
-    'chrome.layout.title': 'B2B Platform',
+    'chrome.layout.title': '{shop}',
     'chrome.layout.description':
       'Platforma handlowa B2B obsługująca zapytania ofertowe i bezpośrednie zakupy klientów biznesowych.',
 

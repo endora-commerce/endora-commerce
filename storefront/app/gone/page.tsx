@@ -7,6 +7,7 @@ import { tForLocale } from '../../lib/i18n/messages';
 import { LANGUAGE_PREFIX_REQUEST_HEADER } from '../../lib/i18n/locale-path';
 import { rewrittenPageLocale } from '../../lib/i18n/rewritten-page-locale';
 import { GONE_REQUEST_HEADER } from '../../lib/redirects/internal-headers';
+import { titledWithShop } from '../../lib/seo/page-title';
 
 /**
  * The page a URL redirect rule answering `410` renders
@@ -27,7 +28,7 @@ export const dynamic = 'force-dynamic';
 /** Not indexed: the address is gone, and the `410` says so to a crawler too. */
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await goneCopy();
-  return { title: t('content.gone.documentTitle'), robots: { index: false, follow: false } };
+  return { title: await titledWithShop(t('content.gone.documentTitle')), robots: { index: false, follow: false } };
 }
 
 async function goneCopy() {
