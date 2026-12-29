@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '../lib/utils.js';
 import { useSelectedTabInView } from './selected-tab-in-view.js';
@@ -64,34 +64,9 @@ export function RouteTabStrip({
   );
 }
 
-/**
- * Brings the selected tab into view inside its strip: a strip wider than the
- * screen — four tabs at 320 px — scrolls sideways, so without this the tab of
- * the page being shown could sit past the edge, selected and unseen. Only the
- * strip moves: never the page, never the focus; and it jumps rather than
- * glides for somebody who asks for reduced motion (WCAG 2.3.3).
- */
-function useActiveTabInView(selected: RefObject<HTMLElement | null>, active: string | null): void {
-  useEffect(() => {
-    const tab = selected.current;
-    const strip = tab?.closest<HTMLElement>('.b2b-tabs-scroll');
-    if (!tab || !strip) return;
-    const view = strip.getBoundingClientRect();
-    const box = tab.getBoundingClientRect();
-    const by = box.left < view.left ? box.left - view.left : box.right > view.right ? box.right - view.right : 0;
-    if (by === 0) return;
-    const reduced = strip.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    const left = strip.scrollLeft + by;
-    if (typeof strip.scrollTo === 'function') strip.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
-    else strip.scrollLeft = left;
-  }, [selected, active]);
-}
-
 export function RouteTabs({ tabs, className }: RouteTabsProps): ReactNode {
   const { pathname } = useLocation();
   const active = activeTabPath(tabs, pathname);
-  const selected = useRef<HTMLAnchorElement | null>(null);
-  useActiveTabInView(selected, active);
 
   return (
     <RouteTabStrip className={className}>
@@ -100,7 +75,6 @@ export function RouteTabs({ tabs, className }: RouteTabsProps): ReactNode {
         return (
           <NavLink
             key={tab.to}
-            ref={isActive ? selected : undefined}
             to={tab.to}
             role="tab"
             aria-selected={isActive}
