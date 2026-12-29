@@ -20,6 +20,7 @@ import {
   closedCaseRefundStatementRequestSchema,
   refundPayoutRequestSchema,
   markConsumerWithdrawalRequestSchema,
+  goodsNotExpectedRequestSchema,
   reimbursementExclusionRequestSchema,
   withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
@@ -545,6 +546,15 @@ export async function registerReturnsAdminRoutes(
     { preHandler: requireAdmin('returns:write'), schema: { body: reimbursementExclusionRequestSchema } },
     async (request) => {
       await deps.reimbursementService.setExclusion(request.params.id, reimbursementExclusionRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/goods-not-expected',
+    { preHandler: requireAdmin('returns:write'), schema: { body: goodsNotExpectedRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setGoodsNotExpected(request.params.id, goodsNotExpectedRequestSchema.parse(request.body).reason);
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
   );

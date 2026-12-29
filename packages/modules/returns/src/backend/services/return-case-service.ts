@@ -32,6 +32,7 @@ import type {
   RefundDetailsAsked,
   SubmitWithdrawalRequest,
   SubmitWithdrawalResult,
+  SentWithdrawal,
   WithdrawalAvailability,
   WithdrawalChannel,
   WithdrawalScope,
@@ -56,7 +57,8 @@ import { caseReference } from '../domain/case-reference.js';
 import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
-import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
@@ -94,6 +96,8 @@ export interface ReturnCaseServiceDeps {
   graphService: ReturnStatusGraphService;
   transitions: ReturnTransitionService;
   orderContext: OrderReturnContextPort;
+  /** Whether the goods of a withdrawal never left the shop (issue #905). */
+  goods: GoodsExpectationDeps;
   /**
    * `orders`' customer-scoped order reader (`specs/170-organization-roles/`
    * FR-054, Q-R1 = A): whether the buyer may start a return from an order is
@@ -361,8 +365,31 @@ export class ReturnCaseService {
   }
 
   /** `GET /api/v1/orders/:orderId/withdrawal` (issue #905, design §5.2). */
-  async withdrawalAvailability(orderId: string, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
-    return this.asPlacer(orderId, customer, (placed) => this.availabilityOf(placed, customer));
+  async withdrawalAvailability(orderId: string, customer: ReturnCustomerContext, language?: string): Promise<WithdrawalAvailability> {
+    return this.asPlacer(orderId, customer, async (placed) => ({
+      ...(await this.availabilityOf(placed, customer)),
+      sent: await this.sentWithdrawals(orderId, customer.customerAccountId, language),
+    }));
+  }
+
+  /** The withdrawals the account itself sent for the order. One an operator marked is not among them: the buyer is not told. */
+  private async sentWithdrawals(orderId: string, customerAccountId: string, language?: string): Promise<SentWithdrawal[]> {
+    const em = this.deps.emFactory();
+    const statements = await em.find(ReturnWithdrawalStatement, { orderId, customerAccountId }, { orderBy: { submittedAt: 'desc' } });
+    if (statements.length === 0) return [];
+    const cases = await em.find(ReturnCase, { id: { $in: statements.map((s) => s.returnCaseId) } });
+    const byId = new Map(cases.map((rc) => [rc.id, rc]));
+    const graph = await this.deps.graphService.loadGraph();
+    return statements.flatMap((statement) => {
+      const rc = byId.get(statement.returnCaseId);
+      if (!rc) return [];
+      return [{
+        returnCaseId: rc.id,
+        reference: caseReference(rc),
+        statusLabel: labelOf(graph, rc.statusCode, language),
+        submittedAt: statement.submittedAt.toISOString(),
+      }];
+    });
   }
 
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
@@ -748,7 +775,7 @@ export class ReturnCaseService {
           consumerWithdrawal,
           // The trader received the statement when the case was filed (design D2).
           withdrawalReceivedAt: consumerWithdrawal ? now : null,
-          withdrawnBeforeCompletion: consumerWithdrawal && ctx.completingStatusEnteredAt === null,
+          goodsNotExpected: consumerWithdrawal && (await goodsNeverSent(this.deps.goods, input.orderId, ctx)),
           reimbursementDueAt: consumerWithdrawal ? reimbursementDueAt(now, await this.deps.resolveTimeZone(ctx.salesChannelId)) : null,
           acceptedClauses: shownClauses,
           clausesAcceptedAt: shownClauses.length > 0 ? now : null,
@@ -1541,6 +1568,10 @@ export class ReturnCaseService {
         surcharge: Number(rc.approvedSurchargeRefund),
       },
       consumerWithdrawal: rc.consumerWithdrawal ?? null,
+      // Issue #905 — the same fact the operator's deadline goes by, also after they changed it.
+      ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
+        ? { nothingToSendBack: true as const }
+        : {}),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.

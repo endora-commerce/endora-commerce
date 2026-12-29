@@ -2,7 +2,7 @@ import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminNotificationRecordPort, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { caseReference } from '../domain/case-reference.js';
-import { dueSoonUntil, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
+import { dueSoonUntil, goodsUnknownUntil, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { bellRecipients, type AdminBellDeps } from './notifications/admin-bell.js';
 import { forEachCase, OPEN_CASE, reimbursementAlertOf, type CaseSweepLog } from './reimbursement-sweep.js';
@@ -22,7 +22,8 @@ export interface ReimbursementBellDeps extends Pick<AdminBellDeps, 'isPresent' |
 
 /**
  * Issue #905 — the bell of every administrator who may read returns: once when
- * a consumer's refund is due soon, once when its due date has passed. The
+ * a consumer's refund is due soon, once when its due date has passed, and once
+ * near that date when nobody has said whether the goods come back. The
  * entries and what the case was told commit together, so a tick that is
  * repeated tells nobody twice. The entry names the case and the date, and no
  * customer, as `admin-bell.ts` explains.
@@ -46,9 +47,9 @@ export class ReimbursementBell {
    * and never told would be asked about every hour.
    */
   #rows(now: Date): WorkRows {
-    const waits =
-      `c."resolution_type" is null and c."settlement_decided_at" is null and ${OPEN_CASE}` +
-      ` and (c."goods_received_at" is not null or c."return_proof_at" is not null or c."withdrawn_before_completion")`;
+    const unsettled = `c."resolution_type" is null and c."settlement_decided_at" is null and ${OPEN_CASE}`;
+    const goodsIn = `(c."goods_received_at" is not null or c."return_proof_at" is not null or c."goods_not_expected")`;
+    const waits = `${unsettled} and ${goodsIn}`;
     const unfinished = `c."resolution_type" is null and c."settlement_decided_at" is not null`;
     const payout =
       `c."resolution_type" is not null and exists (select 1 from "refunds" r` +
@@ -58,8 +59,10 @@ export class ReimbursementBell {
         `from "return_cases" c where c."consumer_withdrawal" and c."reimbursement_excluded_at" is null and (` +
         `(c."reimbursement_due_at" < ? and c."reimbursement_notified_state" is distinct from 'overdue'` +
         ` and ((${waits}) or (${unfinished}) or (${payout})))` +
-        ` or (c."reimbursement_due_at" >= ? and c."reimbursement_due_at" <= ? and c."reimbursement_notified_state" is null and ${waits}))`,
-      params: [now, now, dueSoonUntil(now)],
+        ` or (c."reimbursement_due_at" >= ? and c."reimbursement_due_at" <= ? and coalesce(c."reimbursement_notified_state", 'goods_unknown') = 'goods_unknown' and ${waits})` +
+        ` or (c."reimbursement_due_at" <= ? and c."reimbursement_notified_state" is null and c."goods_stated_at" is null` +
+        ` and ${unsettled} and not ${goodsIn}))`,
+      params: [now, now, dueSoonUntil(now), goodsUnknownUntil(now)],
     };
   }
 
@@ -76,6 +79,8 @@ export class ReimbursementBell {
       const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
       const alert = rc && (await reimbursementAlertOf(em, rc, closed, now));
       if (!rc || !alert || alert === rc.reimbursementNotifiedState) return false;
+      // Asked at most once, and before anything else was said.
+      if (alert === 'goods_unknown' && rc.reimbursementNotifiedState) return false;
       const date = dayIn(rc.reimbursementDueAt!, await this.deps.resolveTimeZone(rc.salesChannelId));
       for (const adminUserId of recipients) this.deps.notifications.recordWithin(em, bellEntry(rc, alert, date, adminUserId));
       // command-coverage-ignore: what the bell last said, bookkeeping of the entries written beside it
@@ -90,6 +95,16 @@ export class ReimbursementBell {
 const dayIn = (at: Date, timeZone: string): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 
+/** The English of each entry; the reader's language comes from the keys beside it. */
+const BELL_TEXT: Record<ReimbursementAlert, (at: { reference: string; date: string }) => { title: string; body: string }> = {
+  goods_unknown: ({ reference, date }) => ({
+    title: `Are goods coming back? Return ${reference}`,
+    body: `No goods are recorded as received. If none are coming back, say so in the case. The 14 days to refund end on ${date}.`,
+  }),
+  due_soon: ({ reference, date }) => ({ title: `Refund due soon: return ${reference}`, body: `The consumer has to be refunded by ${date}.` }),
+  overdue: ({ reference, date }) => ({ title: `Refund overdue: return ${reference}`, body: `The consumer had to be refunded by ${date}.` }),
+};
+
 function bellEntry(rc: ReturnCase, alert: ReimbursementAlert, date: string, adminUserId: string): RecordAdminNotificationInput {
   const reference = caseReference(rc);
   return {
@@ -99,8 +114,7 @@ function bellEntry(rc: ReturnCase, alert: ReimbursementAlert, date: string, admi
     subjectType: 'return_case',
     subjectId: rc.id,
     sourceModuleId: 'returns',
-    title: alert === 'overdue' ? `Refund overdue: return ${reference}` : `Refund due soon: return ${reference}`,
-    body: alert === 'overdue' ? `The consumer had to be refunded by ${date}.` : `The consumer has to be refunded by ${date}.`,
+    ...BELL_TEXT[alert]({ reference, date }),
     linkPath: `/returns/${rc.id}`,
     titleMessage: { scope: 'returns', key: `notifications.reimbursement.title.${alert}`, params: { reference } },
     bodyMessage: { scope: 'returns', key: `notifications.reimbursement.body.${alert}`, params: { date } },

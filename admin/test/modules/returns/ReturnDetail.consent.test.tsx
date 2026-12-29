@@ -82,6 +82,7 @@ const PREFILL = {
   defaultResolution: 'refund',
   consentRequiredFor: ['credit', 'replacement', 'repair'],
   defaultRefundPaymentMethodId: ORDER_METHOD,
+  refundMethodsWithoutConsent: [ORDER_METHOD],
   items: [
     { returnCaseItemId: 'it1', productName: 'Widget', quantity: 1, defaultRefundAmount: 50, approvedRefundAmount: 50 },
   ],
@@ -148,7 +149,14 @@ const BUNDLE = {
     'consent.error.givenAtFuture',
     'consent.error.givenAtBeforeFiled',
     'consent.error.note',
-    'settlement.refundMethodDiffers',
+    'settlement.refundMethodNeedsConsent',
+    'settlement.refundMethodConsented',
+    'settlement.refundInCash',
+    'errors.RETURN_REFUND_METHOD_CONSENT_REQUIRED',
+    'refundAccount.title',
+    'refundAccount.none',
+    'refundAccount.noConsent',
+    'refundAccount.record',
     'settlement.orderMethod',
     'settlement.orderMethodUnnamed',
     'settlement.chooseMethod',
@@ -211,7 +219,7 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
     expect((screen.getByLabelText('returns.detail.settlement.paymentMethodId') as HTMLInputElement).value).toBe(
       ORDER_METHOD,
     );
-    expect(screen.queryByText('settlement.refundMethodDiffers')).not.toBeInTheDocument();
+    expect(screen.queryByText('settlement.refundMethodNeedsConsent')).not.toBeInTheDocument();
   });
 
   it('keeps credit, replacement and repair closed, and says why beside each and below', async () => {
@@ -256,9 +264,9 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
     expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual([ORDER_METHOD, OTHER_METHOD]);
     expect(options[1]).toHaveTextContent('Bank transfer');
     expect(select.value).toBe(ORDER_METHOD);
-    expect(screen.queryByText('settlement.refundMethodDiffers')).not.toBeInTheDocument();
+    expect(screen.queryByText('settlement.refundMethodNeedsConsent')).not.toBeInTheDocument();
     await userEvent.selectOptions(select, OTHER_METHOD);
-    const warning = screen.getByText('settlement.refundMethodDiffers');
+    const warning = screen.getByText('settlement.refundMethodNeedsConsent');
     expect(select.getAttribute('aria-describedby')).toBe(warning.closest('[role="status"]')?.id);
   });
 
@@ -273,16 +281,32 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
     renderDetail();
     const input = (await screen.findByLabelText('returns.detail.settlement.paymentMethodId')) as HTMLInputElement;
     await userEvent.clear(input);
-    expect(screen.queryByText('settlement.refundMethodDiffers')).not.toBeInTheDocument();
+    expect(screen.queryByText('settlement.refundMethodNeedsConsent')).not.toBeInTheDocument();
   });
 
-  it('warns when the refund goes to another payment method, and still settles', async () => {
+  it('does not settle to another payment method while the consent is missing, and offers to record it there', async () => {
+    renderDetail();
+    const input = (await screen.findByLabelText('returns.detail.settlement.paymentMethodId')) as HTMLInputElement;
+    const before = screen.getAllByText('refundAccount.title').length;
+    await userEvent.clear(input);
+    await userEvent.type(input, OTHER_METHOD);
+    expect(screen.getByText('settlement.refundMethodNeedsConsent')).toBeInTheDocument();
+    expect(screen.getAllByText('refundAccount.title')).toHaveLength(before + 1);
+    await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
+    expect(await screen.findByText('errors.RETURN_REFUND_METHOD_CONSENT_REQUIRED')).toBeInTheDocument();
+    expect(input).toHaveFocus();
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('settles to another payment method once the consent is on record', async () => {
+    const { refundMethodsWithoutConsent: _none, ...consented } = PREFILL;
+    currentPrefill = consented;
     postSpy.mockResolvedValue({ data: { totalRefundAmount: 50 } });
     renderDetail();
     const input = (await screen.findByLabelText('returns.detail.settlement.paymentMethodId')) as HTMLInputElement;
     await userEvent.clear(input);
     await userEvent.type(input, OTHER_METHOD);
-    expect(screen.getByText('settlement.refundMethodDiffers')).toBeInTheDocument();
+    expect(screen.getByText('settlement.refundMethodConsented')).toBeInTheDocument();
     await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(
@@ -290,6 +314,12 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
         expect.objectContaining({ resolutionType: 'refund', refundPaymentMethodId: OTHER_METHOD }),
       ),
     );
+  });
+
+  it('says that the method of an order paid in cash means cash handed back', async () => {
+    paymentMethods = PAYMENT_METHODS.map((method) => (method.id === ORDER_METHOD ? { ...method, kind: 'pickup' } : method));
+    renderDetail();
+    expect(await screen.findByText('settlement.refundInCash')).toBeInTheDocument();
   });
 
   it('marks the case with a warning badge', async () => {

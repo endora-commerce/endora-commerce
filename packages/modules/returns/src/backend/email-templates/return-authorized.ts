@@ -9,7 +9,7 @@ export function buildReturnAuthorizedEmail(params: {
   rmaNumber: string;
   returnCaseId: string;
   kind: 'return' | 'complaint';
-  /** Withdrawn from before the order was completed, and no goods are on their way back (issue #905). */
+  /** No goods of the withdrawal come back, and none are on their way (issue #905). */
   goodsNotExpected?: boolean;
 }): EmailMailerSendInput {
   const complaint = params.kind === 'complaint';

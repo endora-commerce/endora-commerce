@@ -9,6 +9,7 @@ import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #3377 — a return of an order bought on a credit limit first lowers what
@@ -234,7 +235,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   });
 
   // Issue #3395 — the same for every way of refunding.
-  const transfer = refundTo(crypto.randomUUID());
+  const transfer = refundTo(SEED_PAYMENT_METHOD_ID);
   const owe = (orderId: string, amount: string) =>
     inScope(() => h.em().fork().nativeUpdate(CreditLimitReservation, { orderId }, { amount }));
   const payouts = () => vi.spyOn(h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort'), 'refund');

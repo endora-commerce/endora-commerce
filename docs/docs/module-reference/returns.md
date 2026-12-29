@@ -47,9 +47,11 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `invoices` | no | degrades-without `debitNotePort` — damages withheld on a return are settled without their debit note, which the case records as not issued and an operator issues once invoices is back; a fee, and every other resolution, is unaffected |
 | `invoices` | no | degrades-without `invoiceReadPort` — a complaint settled with money before the order’s first VAT invoice may skip its corrective invoice like any other case; nothing else about the settlement changes |
 | `invoices` | no | degrades-without `issuedCorrectionReadPort` — a case whose settlement an older version left unfinished is not recognised by its corrective invoice; nothing else about the settlement changes |
+| `payment_methods` | no | refuses-without `paymentMethodReadPort` — a return cannot be settled as a refund by another payment method than the order’s own; every other resolution, and the rest of the returns flow, is unaffected |
 | `payments` | no | refuses-without `paymentRefundPort` — a return cannot be settled as a refund — the money-back resolution refuses and the case stays where it was, retryable; every other resolution, and the rest of the returns flow, is unaffected |
 | `payments` | no | degrades-without `paymentRefundRecordReadPort` — the case of an unfinished settlement cannot say whether its refund went out; settling as a refund refuses while payments is off, and every other resolution is unaffected |
 | `payments` | no | degrades-without `paymentRefundRouteReadPort` — the withdrawal form asks every consumer for a bank account number and for the consent to a refund by transfer; both are optional, and the withdrawal goes through without them |
+| `shipments` | no | degrades-without `shipmentReadPort` — whether the goods of a consumer’s withdrawal had left the shop is judged by the order’s status alone; an operator can correct it on the case |
 
 ## Permissions
 
