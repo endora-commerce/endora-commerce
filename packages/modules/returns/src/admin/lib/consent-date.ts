@@ -1,3 +1,5 @@
+import type { ReturnCaseDetail } from '@endora-commerce/contracts';
+
 /** `YYYY-MM-DDTHH:mm` in the browser's zone, the value a `datetime-local` input holds. */
 export function localDateTimeValue(at: Date): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
@@ -7,6 +9,11 @@ export function localDateTimeValue(at: Date): string {
 /** The browser's IANA zone, the one a `datetime-local` value is read in. */
 export function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** When the consumer withdrew: by filing the return, or on the day an operator stated (issue #3722). */
+export function withdrawalStatedAt(rc: Pick<ReturnCaseDetail, 'submittedAt' | 'reimbursement' | 'withdrawalMark'>): string {
+  return (rc.withdrawalMark && rc.reimbursement?.receivedAt) || rc.submittedAt;
 }
 
 export type ConsentDateError = 'givenAtMissing' | 'givenAtFuture' | 'givenAtBeforeFiled';

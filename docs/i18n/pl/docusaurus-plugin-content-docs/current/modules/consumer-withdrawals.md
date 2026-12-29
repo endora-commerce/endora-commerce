@@ -46,14 +46,21 @@ samodzielnie.
 Aby daty były bliskie prawdy, oznaczaj zamówienie jako zrealizowane, gdy towar został doręczony, a nie gdy został
 wysłany.
 
-### Obsługuje ręcznie jednoosobowe firmy {#sole-trader}
+### Oznacza odstąpienie, które przyszło e-mailem lub listem {#withdrawal-mark}
 
-W niektórych krajach osoba prowadząca jednoosobową działalność może mieć prawo konsumenta do odstąpienia od umowy. W
-Polsce mówi o tym art. 38a ustawy o prawach konsumenta: chodzi o zakup, który nie ma dla niej charakteru zawodowego.
-Formularz nie jest dostępny dla kont firmowych, więc oświadczenie takiej osoby przyjdzie e-mailem lub listem.
+Formularz nie jest dostępny dla kont firmowych, więc oświadczenie w sprawie zamówienia firmy przyjdzie e-mailem lub
+listem. To, czy klient ma prawo konsumenta do odstąpienia od umowy, oceniasz samodzielnie. Gdy traktujesz oświadczenie
+jako odstąpienie konsumenta:
 
-**Platforma nie liczy terminu zwrotu pieniędzy dla takiego zwrotu i nikogo nie powiadamia.** Zapisz dzień, w którym
-sklep otrzymał oświadczenie, i sam pilnuj 14 dni.
+1. Otwórz zwrot. Jeśli jeszcze go nie ma, trzeba go najpierw zgłosić.
+2. Na karcie **Zgłoszenie** wybierz **Oznacz jako odstąpienie konsumenta**.
+3. Podaj dzień, w którym sklep otrzymał oświadczenie, i powód: dlaczego i gdzie jest oświadczenie.
+
+Sprawa ma od tej chwili termin zwrotu pieniędzy liczony od tego dnia i powiadomienia przed jego upływem. Rozwiązanie inne
+niż zwrot pieniędzy wymaga zgody konsumenta. Klient nie dostaje e-maila o oznaczeniu.
+
+Dzień i powód możesz zmienić, a oznaczenie cofnąć, dopóki sprawa nie jest rozliczona ani nie zwrócono pieniędzy.
+Cofnięcie usuwa też zgody i numer rachunku zapisane do zwrotu.
 
 ### Zwraca pieniądze w terminie {#refund-in-time}
 

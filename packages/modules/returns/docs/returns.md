@@ -53,6 +53,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | admin (`returns:write`) | Enter, or correct, the number and date of the document that replaces a corrective invoice still to be issued (see *A settlement started and not finished*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | admin (`returns:write`) | Confirm that a refund sent by hand was paid out (`paidOut: true`), or take that back (`false`; see *A refund that a person pays out*) |
 | `POST /api/v1/admin/returns/:id/debit-note` | admin (`returns:write`) | Issue the debit note of a settled case's damages that failed or waited for `invoices` (see *Fee or damages withheld on a return line*) |
+| `PUT\|DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark` | admin (`returns:write`) | Mark a return as a consumer's withdrawal, or correct the mark / undo it (see *Mark a return as a consumer's withdrawal*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | admin (`returns:write`) | Read the whole number of the account a consumer's refund goes to / record it, with or without the consent to a transfer / delete both (see *The account of the refund*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
@@ -487,7 +488,8 @@ When a customer account is anonymised, its cases keep their lines, purchase data
 and comments, and lose the contact details, the return address, the account number of a refund, every file, the
 reason an operator gave for an amount withheld on a line, the notes an operator wrote
 about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
-evidence of the consumer's consent; the dates, who and what was agreed stay), and the reason given when
+evidence of the consumer's consent; the dates, who and what was agreed stay), the reason and the day
+of a return marked as a consumer's withdrawal, and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
 is switched off at that moment, the daily `returns-maintenance` pass clears the reason
 once it is back on, and does the same for one stated after the erasure. The audit log
@@ -1272,7 +1274,7 @@ settles it accordingly.
   **personal** Organization (the one every consumer gets at checkout; never a
   company), filed while the withdrawal is still possible for the order: the
   statutory 14 days, the channel's longer free-return window, and the 7-day grace
-  after both (see *Counting the windows*). The answer is fixed when the case is filed and the
+  after both (see *Counting the windows*). The answer is stored when the case is filed and the
   case detail reports it as `consumerWithdrawal`; the admin case view marks the
   case **Consumer withdrawal**. A personal Organization's return filed after the
   grace is a commercial return under the shop's own policy, and nothing below
@@ -1282,9 +1284,9 @@ settles it accordingly.
   placed; an order placed before it did goes by the Organization and the time of its
   conversion. A personal account that gave a tax ID at checkout may withdraw as well:
   the **Consumer withdrawal** panel shows the tax ID, because the purchase may have
-  been made for a business, and the operator decides. A sole trader buying through a company Organization may have
-  the same right under Polish law (art. 38a); the platform cannot tell, so an
-  operator handles such a case by hand.
+  been made for a business, and the operator decides. For a statement
+  that reached the shop another way, for example about a company's order, an
+  operator marks the return (see *Mark a return as a consumer's withdrawal*).
 - **Cases filed before this release** carry no answer (`consumerWithdrawal:
   null`) and are treated as ordinary returns. Classifying them needs the
   Organization, which a migration may not read, so the hourly background
@@ -1327,6 +1329,36 @@ settles it accordingly.
   time zone, which is named beside it. A case that is
   not a consumer withdrawal answers `422` (`details.code:
   'not_consumer_withdrawal'`).
+
+### Mark a return as a consumer's withdrawal {#withdrawal-mark}
+
+The withdrawal function is not offered to a company account, and a statement can also come by
+e-mail or letter. The platform cannot know of it, so an operator with `returns:write` says it on
+the case: **Mark as a consumer withdrawal** on the case card asks for the day the statement was
+received and a reason (up to 2000 characters). Whether the customer has the right to withdraw is
+the shop's to judge.
+
+- **From then on the case is a consumer's withdrawal** (`consumerWithdrawal: true`), as if the
+  withdrawal function had filed it: it has the refund deadline, it is listed under *Refunds due to
+  consumers*, the bell rings for it, and a credit, a replacement or a repair needs the consumer's
+  consent. A withdrawal from the whole order refunds the delivery and the payment surcharge by
+  default when the statement came within the withdrawal window.
+- **The day** is counted in `returns.time_zone` and may be after the return was filed. It is refused
+  in the future and before the order was placed (`422`, `details.code` `received_in_future`,
+  `received_before_order`). The deadline counts from it. When it is before the day the order was
+  completed, the case does not wait for goods, as with the withdrawal function. *Set an earlier date
+  received* is not offered: the day changes with the mark (`withdrawal_marked`).
+- **Change the day or reason** corrects the mark. **Undo the mark** makes the case an ordinary
+  return again and deletes the reason, the day, the consents and the account number of the refund.
+- **Which cases.** Not a complaint (`422`, `mark_not_a_return`) and not a case that already is a
+  consumer's withdrawal (`422`, `already_consumer_withdrawal`). Once the case is settled or money has
+  moved for it the mark can no longer change (`409`, `mark_frozen`, or `RETURN_SETTLEMENT_UNFINISHED`
+  while a settlement is not finished), nor on a closed case (`409`, `case_closed`).
+- **No e-mail is sent** because of the mark, and the buyer does not see who made it or why.
+- **The case** reports it as `withdrawalMark`. Anonymising the customer's account clears the reason
+  and the day; the date by which to refund stays, and nothing more can be marked on such a case
+  (`409`, `personal_data_erased`).
+
 ### The withdrawal function
 
 A consumer can withdraw from the contract on their own, without an operator
@@ -1517,7 +1549,9 @@ and after, and the refund's id;
 after, never the note, and `return_case.reimbursement_exclusion.set` whether the case is
 outside the refund deadline, never the reason;
 `return_case.consumer_withdrawal.classify` records whether an earlier return was found to be a
-consumer's withdrawal. The
+consumer's withdrawal, `return_case.consumer_withdrawal.mark` that an operator marked one, that a
+reason was given and whether the day changed, never either of them, and `.unmark` that the mark was
+undone and the names of the fields cleared with it. The
 amounts are on the case and its refund. A reason given with a status change is
 passed to the status events that change emits and
 is not recorded anywhere else. Marking a parcel
@@ -1734,6 +1768,11 @@ Migration `20261227T193000_returns_reimbursement_deadline.ts` adds
 every existing case, and fills when the goods and the proof of sending arrived for the
 returns still open, from their shipments (see *The deadline to refund a consumer*). Rolling it
 back drops the four columns, with the reasons.
+
+Migration `20261229T001718_returns_withdrawal_mark.ts` adds `return_cases.withdrawal_marked_at`,
+`withdrawal_mark_reason` and `withdrawal_marked_by_admin_user_id`, `null` for every existing case (see
+*Mark a return as a consumer's withdrawal*). Rolling it back drops them: a case marked since stays a
+consumer's withdrawal, and the mark can no longer be undone.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

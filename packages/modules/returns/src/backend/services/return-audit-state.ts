@@ -34,8 +34,11 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'lineCount',
   'attachmentCount',
   'clauseCount',
-  // Also `return_case.consumer_withdrawal.classify` (issue #905): a boolean before and after.
+  // Also `return_case.consumer_withdrawal.classify` (issue #905), `.mark` and `.unmark` (issue #3722):
+  // a boolean before and after.
   'consumerWithdrawal',
+  // `.mark`: whether it states another day than before — never the day, which goes with the customer's data.
+  'receivedOnChanged',
   // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
   // and whether it came within the statutory period — never the name, the address or a product.
   'withdrawalStatementId',
@@ -52,7 +55,7 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // `'customer'` when they filed in a system scope (issue #905).
   'by',
   'guestSessionId',
-  // `return.status_changed`: that a reason was given, never the reason.
+  // `return.status_changed`, `return_case.consumer_withdrawal.mark`: that a reason was given, never the reason.
   'hasReason',
   // `return.settled`: codes, booleans and line ids — never an amount or the note.
   'resolutionType',
@@ -101,7 +104,7 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // `return_case.delivery_refused.set` (issue #2787): the refused-parcel mark, a boolean.
   'deliveryRefused',
   // `return_case.erase_personal_data` / `.guest_data.erase`: counts, the trigger code and the
-  // names of the fields cleared.
+  // names of the fields cleared; those also of `return_case.consumer_withdrawal.unmark`.
   'caseCount',
   'trigger',
   'fields',

@@ -46,14 +46,21 @@ compare the dates yourself.
 
 To keep the dates close to the truth, complete an order when the goods have been delivered, not when they are sent.
 
-### Handle a sole trader by hand {#sole-trader}
+### Mark a withdrawal that came by e-mail or letter {#withdrawal-mark}
 
-In some countries a sole trader can have a consumer's right to withdraw. In Poland this is art. 38a of the consumer
-rights act, for a purchase that is not of a professional nature for them. The form is not offered to company
-accounts, so their statement reaches you by e-mail or letter.
+The form is not offered to company accounts, so a statement about a company's order reaches you by e-mail or letter.
+Whether the customer has a consumer's right to withdraw is yours to judge. When you treat the statement as a consumer's
+withdrawal:
 
-**The platform does not count the refund deadline for such a return, and nobody is notified.** Note the day you
-received the statement and watch the 14 days yourself.
+1. Open the return. If there is none yet, it has to be filed first.
+2. In the card **Case**, choose **Mark as a consumer withdrawal**.
+3. Enter the day you received the statement, and the reason: why, and where the statement is kept.
+
+The case then has the refund deadline, counted from that day, and the notifications before it ends. Another resolution
+than a refund needs the consumer's consent. The customer gets no e-mail about the mark.
+
+You can change the day or the reason, or undo the mark, until the case is settled or money has moved for it. Undoing it
+also deletes the consents and the account number recorded for the refund.
 
 ### Refund in time {#refund-in-time}
 

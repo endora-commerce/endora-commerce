@@ -12,6 +12,6 @@ export function lateWithdrawal(
   const statement = rc.withdrawalStatement;
   if (rc.consumerWithdrawal !== true || !statement || statement.withinStatutoryPeriod || statement.periodEndsAt === null) return null;
   const receivedAt = rc.reimbursement?.receivedAt;
-  if (receivedAt !== undefined && Date.parse(receivedAt) <= Date.parse(statement.periodEndsAt)) return null;
+  if (receivedAt && Date.parse(receivedAt) <= Date.parse(statement.periodEndsAt)) return null;
   return { endedAt: statement.periodEndsAt, inShopPeriod: rc.freeReturnEligible };
 }
