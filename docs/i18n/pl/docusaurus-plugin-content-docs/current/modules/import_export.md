@@ -71,8 +71,12 @@ Import wymaga kolumn `product_sku`, `variant_id` i `on_hand`; `reserved` jest po
 wiersz jest sprawdzany osobno, a te, które przejdą, są zapisywane:
 
 - `warehouse_code` wskazuje magazyn wiersza. Kod, którego nie ma żaden magazyn, jest odrzucany
-  (`unknown_warehouse`), tak samo jak wyłączony magazyn (`inactive_warehouse`). Pusta komórka
-  oznacza magazyn domyślny.
+  (`unknown_warehouse`). Pusta komórka oznacza magazyn domyślny.
+- Wiersz dla wyłączonego magazynu jest przyjmowany, gdy jego ilość jest równa ilości zapisanej w
+  tym magazynie, i niczego nie zmienia; każda inna ilość jest odrzucana (`inactive_warehouse`).
+  Gdy magazyn nie ma stanu danego produktu lub wariantu, przyjmowane jest 0 i żaden stan nie
+  zostaje dodany; każda inna ilość jest odrzucana. Aby zmienić stan wyłączonego magazynu, najpierw
+  go włącz.
 - Plik **bez** kolumny `warehouse_code` zachowuje dotychczasowe znaczenie: każdy wiersz trafia do
   magazynu domyślnego.
 - Dwa wiersze dla tego samego produktu, wariantu i magazynu są oba odrzucane, bo tylko autor pliku

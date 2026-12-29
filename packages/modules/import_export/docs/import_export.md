@@ -71,8 +71,11 @@ The import requires `product_sku`, `variant_id` and `on_hand`; `reserved` is ign
 checked on its own and the rows that pass are stored:
 
 - `warehouse_code` names the row's warehouse. A code no warehouse has is refused
-  (`unknown_warehouse`), and so is a switched-off warehouse (`inactive_warehouse`). An empty
-  cell means the default warehouse.
+  (`unknown_warehouse`). An empty cell means the default warehouse.
+- A row for a switched-off warehouse is accepted when its quantity is the one stored there, and
+  changes nothing; any other quantity is refused (`inactive_warehouse`). Where the warehouse holds
+  no stock of the product or variant, 0 is accepted and no stock is added; any other quantity is
+  refused. To change the stock of a switched-off warehouse, switch it on first.
 - A file **without** the `warehouse_code` column keeps the meaning it always had: every row goes
   to the default warehouse.
 - Two rows for the same product, variant and warehouse are both refused, since only the file's

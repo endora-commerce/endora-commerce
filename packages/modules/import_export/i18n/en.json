@@ -262,7 +262,7 @@
   "report.warning.keyDiffers": "Row {row}: the key names another page than the id. The id was used.",
   "rowError.code.missing_identity": "The row has neither an id nor a key, so it names no page.",
   "rowError.code.unknown_warehouse": "No warehouse has the code in warehouse_code.",
-  "rowError.code.inactive_warehouse": "The warehouse in warehouse_code is switched off; switch it on or move the row to another warehouse.",
+  "rowError.code.inactive_warehouse": "The warehouse in warehouse_code is switched off, and this quantity is not the one it holds; give the quantity it holds, or switch the warehouse on.",
   "rowError.code.repeated_stock_row": "Another row of the file sets the same product and variant in the same warehouse, so neither is stored; keep one.",
   "rowError.code.repeated_stock_row_no_warehouse": "Another row of the file sets the same product and variant, and the file has no warehouse_code column, so neither is stored. Add the column with each row's warehouse, or keep one row.",
   "rowError.code.stock_kept_per_variant": "The product counts stock per variant, so a row without variant_id counts nowhere; give each variant's quantity instead.",

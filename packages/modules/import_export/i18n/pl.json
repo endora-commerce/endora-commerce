@@ -266,7 +266,7 @@
   "report.warning.keyDiffers": "Wiersz {row}: klucz wskazuje inną stronę niż id. Użyto id.",
   "rowError.code.missing_identity": "Wiersz nie ma ani identyfikatora, ani klucza, więc nie wskazuje żadnej strony.",
   "rowError.code.unknown_warehouse": "Żaden magazyn nie ma kodu podanego w warehouse_code.",
-  "rowError.code.inactive_warehouse": "Magazyn podany w warehouse_code jest wyłączony; włącz go albo przenieś wiersz do innego magazynu.",
+  "rowError.code.inactive_warehouse": "Magazyn podany w warehouse_code jest wyłączony, a ta ilość różni się od tej, którą ma; podaj ilość, którą ma, albo włącz magazyn.",
   "rowError.code.repeated_stock_row": "Inny wiersz pliku ustawia ten sam produkt i wariant w tym samym magazynie, więc żaden z nich nie został zapisany; zostaw jeden.",
   "rowError.code.repeated_stock_row_no_warehouse": "Inny wiersz pliku ustawia ten sam produkt i wariant, a plik nie ma kolumny warehouse_code, więc żaden z nich nie został zapisany. Dodaj tę kolumnę z magazynem każdego wiersza albo zostaw jeden wiersz.",
   "rowError.code.stock_kept_per_variant": "Produkt liczy stan osobno dla każdego wariantu, więc wiersz bez variant_id nigdzie się nie liczy; podaj zamiast niego ilość każdego wariantu.",
