@@ -25,6 +25,7 @@ import {
   reportMoreText,
   shoppingListSkipLabel,
 } from '../../../../lib/batchReport';
+import { format } from '../../../../lib/i18n/format';
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { shoppingListDisplayName } from '../../../../lib/shopping-list-name';
 import { richText } from '../../../../lib/account/labels';
@@ -123,6 +124,15 @@ export default async function ShoppingListDetailPage({
     (id) => getProductBySlug(id, ctx),
   );
 
+  /** A skipped line as the table below names it: the product, and the variant that was saved. */
+  const skippedLineName = (skip: CarriedConversionSkip): string => {
+    const product = productsById.get(skip.productId);
+    if (!product) return t('cart.line.unknownProduct');
+    const variantId = list.items.find((it) => it.id === skip.itemId)?.variantId;
+    const variant = product.variants.find((candidate) => candidate.id === variantId);
+    return variant ? `${product.name} (${format(t('account.shoppingList.variant'), { sku: variant.sku })})` : product.name;
+  };
+
   const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
 
   return (
@@ -146,7 +156,7 @@ export default async function ShoppingListDetailPage({
         id="list-cart-skips"
         heading={t('shoppingList.skip.heading')}
         report={cartSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
       {sp.rfqAdded !== undefined && Number(sp.rfqAdded) > 0 ? (
@@ -176,7 +186,7 @@ export default async function ShoppingListDetailPage({
         id="list-rfq-skips"
         heading={t('shoppingList.skip.rfqHeading')}
         report={rfqSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
 
@@ -242,14 +252,14 @@ function ConversionSkipReport({
   id,
   heading,
   report,
-  productName,
+  lineName,
   locale,
 }: {
   id: string;
   /** The section's heading, in the page's language. */
   heading: string;
   report: CarriedReport<CarriedConversionSkip>;
-  productName: (productId: string) => string;
+  lineName: (skip: CarriedConversionSkip) => string;
   locale: string;
 }): ReactNode {
   if (report.lines.length === 0) return null;
@@ -264,7 +274,7 @@ function ConversionSkipReport({
       <ul className="m-0 pl-5 text-[13px]">
         {report.lines.map((skip) => (
           <li key={skip.itemId}>
-            <strong>{productName(skip.productId)}</strong>
+            <strong>{lineName(skip)}</strong>
             {' — '}
             {shoppingListSkipLabel(skip, locale)}
           </li>

@@ -99,6 +99,16 @@ describe('#168 — the cart read shows the price placement charges', () => {
         [randomUUID(), baseBook, variantProductId, variantId],
       );
     await seedBasePriceSql(h.em(), variantProductId, BASE_PRICE);
+    // Prices are the subject here, so the products are sold without stock.
+    await h
+      .em()
+      .getConnection()
+      .execute(`update products set manage_stock = false where id in (?, ?, ?, ?)`, [
+        agreedProductId,
+        hiddenProductId,
+        ownPriceProductId,
+        variantProductId,
+      ]);
     customer = {
       customerAccountId: TEST_CUSTOMER_EMPTY_ID,
       organizationId: TEST_ORGANIZATION_ID,

@@ -3063,6 +3063,8 @@ export class OrderService {
                 {
                   productId: item.productId,
                   sku: flags?.sku ?? '',
+                  // The line's own variant, so a client can name the line the buyer has to change.
+                  variantId,
                   productName: flags?.name || flags?.sku || item.productId,
                   requestedQuantity: item.quantity,
                   // Issue #3840 — an administrator learns that the Organization's warehouse

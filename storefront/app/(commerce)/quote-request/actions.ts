@@ -37,7 +37,7 @@ export async function submitQuoteRequest(input: {
     const rfq = await createRfq(session, {
       ...(input.headerNote ? { headerNote: input.headerNote } : {}),
       items: input.items,
-    });
+    }, (await getServerContext()).ctx);
     return { ok: true, id: rfq.id };
   } catch (err) {
     if (err instanceof StorefrontApiError) {

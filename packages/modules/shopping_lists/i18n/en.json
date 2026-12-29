@@ -14,5 +14,6 @@
   "conversionSkip.product_not_found": "Product no longer available",
   "conversionSkip.below_minimum": "Below the minimum ({minimum} pcs)",
   "conversionSkip.composite_product": "This product is a set — add it from its product page",
-  "conversionSkip.variant_required": "This product is sold in variants — choose one on its product page"
+  "conversionSkip.variant_required": "This product is sold in variants — choose one on its product page",
+  "conversionSkip.out_of_stock": "Out of stock"
 }
