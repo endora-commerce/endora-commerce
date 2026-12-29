@@ -150,6 +150,8 @@ export interface CartSummary {
   previousRejection?: CartPreviousRejection | null;
   /** Set while the cart awaits approval again because its coupon stopped applying after the approval. */
   approvalReturn?: CartApprovalReturn | null;
+  /** The Organization's approval limit, for a buyer whose role needs approval and a cart in none. */
+  approvalLimit?: { amount: number; currency: string } | null;
   /**
    * Issue #3375 — this basket replaced the one of an organization the buyer has left; `null` once
    * the buyer changes it.
@@ -657,6 +659,10 @@ export interface OrgCartDetail extends Omit<OrgCartSummary, 'ownerCustomerAccoun
   rejectedReason: string | null;
   /** As {@link CartSummary.approvalReturn}. */
   approvalReturn?: CartApprovalReturn | null;
+  /** Issue #3634 — as on {@link CartSummary}, for the prices stored on the lines; an older backend answers none. */
+  discount?: { code: string | null; amount: number; currency: string } | null;
+  grandTotal?: { amount: number; currency: string } | null;
+  vat?: CartVat | null;
   items: OrgCartDetailLine[];
 }
 

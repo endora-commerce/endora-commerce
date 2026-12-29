@@ -12,13 +12,15 @@ import type { EmailRenderEmbeds } from '@endora-commerce/email-components';
  */
 
 let lastEmbedTrees: EmailRenderEmbeds | null = null;
+let lastTemplateOptions: unknown;
 
 vi.mock('@endora-commerce/page-builder-admin/email', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/page-builder-admin/email')>(
     '@endora-commerce/page-builder-admin/email',
   );
-  function Probe({ embedTrees }: { embedTrees?: EmailRenderEmbeds }): ReactElement {
+  function Probe({ embedTrees, templateOptions }: { embedTrees?: EmailRenderEmbeds; templateOptions?: unknown }): ReactElement {
     lastEmbedTrees = embedTrees ?? null;
+    lastTemplateOptions = templateOptions;
     return <output data-testid="pane" />;
   }
   return { ...actual, EmailEditorPane: Probe, previewNode: (): null => null };
@@ -41,6 +43,8 @@ vi.mock('../../../../packages/modules/transactional_emails/src/admin/api/transac
         ? { id, code: 'footer', content: { 'pl-PL': PL, 'en-US': EN, 'de-DE': DE } }
         : { id, code: 'polish_only', content: { 'pl-PL': PL } },
     ),
+    listTemplates: vi.fn(async () => ({ items: [{ id: 't1', code: 'layout', name: 'Shop layout' }] })),
+    getTemplate: vi.fn(async (id: string) => ({ id, code: 'layout', content: { 'pl-PL': PL, 'en-US': EN } })),
   },
 }));
 
@@ -83,5 +87,11 @@ describe('the transactional e-mail editor embeds blocks in the edited language (
     const embedded = await embeddedIn(previewLanguage);
     expect(embedded.footer).toBe(expected);
     expect(embedded.polishOnly).toBe('pl');
+  });
+
+  it('offers the e-mail templates to embed, and previews one in the edited language (#3198)', async () => {
+    await embeddedIn('pl-PL');
+    expect(lastTemplateOptions).toEqual([{ label: 'Shop layout (layout)', value: 'layout' }]);
+    expect(markerOf(lastEmbedTrees!.templates['layout'])).toBe('pl');
   });
 });

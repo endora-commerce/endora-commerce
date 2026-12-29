@@ -513,7 +513,7 @@ describe('RequestsQueue (T077; UX audit DS-05/06/07/15)', () => {
     fireEvent.click(retry());
     await waitFor(() => expect(within(dialog).queryByRole('alert')).toBeNull());
     expect(field(dialog, 'salesChannel').value).toBe(CHANNEL.id);
-    expect(field(dialog, 'salesChannel')).toHaveFocus();
+    await waitFor(() => expect(field(dialog, 'salesChannel')).toHaveFocus());
     expect(field(dialog, 'name').value).toBe('Investor SA');
   });
 

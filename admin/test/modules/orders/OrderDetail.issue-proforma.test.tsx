@@ -160,6 +160,6 @@ describe('OrderDetail — Issue proforma (#3448)', () => {
     await user.click(item(menu)!);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: text('action') }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Proforma PRO 7 is already issued.');
+    await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent('Proforma PRO 7 is already issued.'));
   });
 });

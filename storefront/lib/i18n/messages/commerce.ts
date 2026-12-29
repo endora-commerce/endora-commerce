@@ -128,6 +128,7 @@ export const commerce = defineMessages({
     'commerce.cart.approval.rejectedWithReason':
       'Your cart was rejected by an approver in your organization. Reason: {reason}',
     'commerce.cart.approval.submissionRequired': 'Your role requires approval of this cart before checkout.',
+    'commerce.cart.approval.limit': 'Carts up to {amount} net need no approval.',
     'commerce.cart.approval.previousRejected':
       'Your previous cart was rejected by an approver in your organization.',
     'commerce.cart.approval.previousRejectedWithReason':
@@ -224,6 +225,10 @@ export const commerce = defineMessages({
     'commerce.rfqDraft.lockedPricingNote': 'Our sales team will set the prices for this request. Each line shows its catalogue price — you can still change quantities and add notes.',
     'commerce.rfqDraft.noteLabel': 'Notes for sales (optional)',
     'commerce.rfqDraft.notePlaceholder': 'E.g. preferred delivery date, technical requirements…',
+    'commerce.rfqDraft.noteLimit.one': 'Up to {count} character.',
+    'commerce.rfqDraft.noteLimit.few': 'Up to {count} characters.',
+    'commerce.rfqDraft.noteLimit.many': 'Up to {count} characters.',
+    'commerce.rfqDraft.noteLimit.other': 'Up to {count} characters.',
     'commerce.rfqDraft.submit': 'Submit quote request',
     'commerce.rfqDraft.submitNotAllowed': 'Your role does not allow sending quote requests.',
     'commerce.rfqDraft.submitting': 'Submitting…',
@@ -345,7 +350,9 @@ export const commerce = defineMessages({
     // (`lib/commerce-errors.ts`). The API's sentences carry figures and names;
     // a code cannot, so these say what went wrong without them.
     'commerce.error.CART_EMPTY': 'Your cart is empty.',
-    'commerce.error.CART_LINE_CAP_EXCEEDED': 'You have reached the maximum number of lines on this cart.',
+    // Issue #943 — what the buyer can still do: a basket seeded from a large quote refuses every new product.
+    'commerce.error.CART_LINE_CAP_EXCEEDED':
+      'This cart already holds as many different products as it can, so no new product can be added. Place the order first, then add the product to your next cart. You can still change the quantities already in it.',
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'This product is sold on request only, so it cannot be added to the cart. Ask for a quote instead.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'This product has no price, so it cannot be added to the cart.',
@@ -371,7 +378,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'The basket prices and delivery method must use one currency. Review the basket; if its prices match, choose a delivery method in that currency.',
     'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'The selected payment method no longer matches this shop’s currency. Go back to checkout and choose another available payment method.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
-      'Your role lets you place orders without approval, so this cart does not need to be sent for approval. Place the order directly.',
+      'This cart needs no approval, so it does not have to be sent. Place the order directly.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'This cart has already been sent for approval.',
     'commerce.error.PRODUCT_NOT_FOUND': 'This product is no longer available.',
     'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY':
@@ -471,6 +478,9 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'One-click buy needs your default addresses, delivery method and payment method. Set them in your account, or add the product to the cart and place the order from there.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Too many lines to build at once. Split the list and build it in parts.',
+    // Issue #943 — a quote request past its size limit (413).
+    'commerce.error.QUOTE_REQUEST_TOO_LARGE':
+      'This quote request is too large to send. Shorten the notes, or split it into several quote requests.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'The file is too large to import. Split the list into smaller files and import them one by one.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
       'The file is larger than the import accepts. Split the list into smaller files and import them one by one.',
@@ -588,6 +598,7 @@ export const commerce = defineMessages({
     'commerce.cart.approval.rejectedWithReason':
       'Twój koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji. Powód: {reason}',
     'commerce.cart.approval.submissionRequired': 'Twoja rola wymaga akceptacji koszyka przed realizacją zamówienia.',
+    'commerce.cart.approval.limit': 'Koszyki do {amount} netto nie wymagają akceptacji.',
     'commerce.cart.approval.previousRejected':
       'Twój poprzedni koszyk został odrzucony przez osobę zatwierdzającą w Twojej organizacji.',
     'commerce.cart.approval.previousRejectedWithReason':
@@ -681,6 +692,10 @@ export const commerce = defineMessages({
     'commerce.rfqDraft.lockedPricingNote': 'Ceny w tym zapytaniu ustali dział sprzedaży. Przy pozycjach widzisz cenę katalogową — możesz zmienić ilości i dodać uwagi.',
     'commerce.rfqDraft.noteLabel': 'Uwagi do zapytania (opcjonalnie)',
     'commerce.rfqDraft.notePlaceholder': 'Np. preferowany termin dostawy, wymagania techniczne…',
+    'commerce.rfqDraft.noteLimit.one': 'Maksymalnie {count} znak.',
+    'commerce.rfqDraft.noteLimit.few': 'Maksymalnie {count} znaki.',
+    'commerce.rfqDraft.noteLimit.many': 'Maksymalnie {count} znaków.',
+    'commerce.rfqDraft.noteLimit.other': 'Maksymalnie {count} znaku.',
     'commerce.rfqDraft.submit': 'Złóż zapytanie ofertowe',
     'commerce.rfqDraft.submitNotAllowed': 'Twoja rola nie pozwala wysyłać zapytań ofertowych.',
     'commerce.rfqDraft.submitting': 'Wysyłanie…',
@@ -799,7 +814,8 @@ export const commerce = defineMessages({
     'commerce.checkoutHeader.tagline': 'B2B · Komponenty przemysłowe',
     // ── issue #745
     'commerce.error.CART_EMPTY': 'Twój koszyk jest pusty.',
-    'commerce.error.CART_LINE_CAP_EXCEEDED': 'Osiągnięto maksymalną liczbę pozycji w koszyku.',
+    'commerce.error.CART_LINE_CAP_EXCEEDED':
+      'Ten koszyk zawiera już tyle różnych produktów, ile może pomieścić, więc nie można dodać nowego produktu. Najpierw złóż zamówienie, a potem dodaj produkt do następnego koszyka. Ilości produktów, które już są w koszyku, nadal można zmieniać.',
     'commerce.error.CART_PRODUCT_QUOTE_ONLY':
       'Ten produkt jest sprzedawany wyłącznie na zapytanie, dlatego nie można dodać go do koszyka. Wyślij zapytanie ofertowe.',
     'commerce.error.CART_PRODUCT_UNPRICED': 'Ten produkt nie ma ceny, dlatego nie można dodać go do koszyka.',
@@ -825,7 +841,7 @@ export const commerce = defineMessages({
     'commerce.error.ORDER_CURRENCY_MISMATCH': 'Ceny w koszyku i metoda dostawy muszą być w jednej walucie. Sprawdź koszyk; jeśli ceny są w jednej walucie, wybierz metodę dostawy w tej walucie.',
     'commerce.error.ORDER_CURRENCY_MISMATCH.payment_surcharge_currency_mismatch': 'Wybrana metoda płatności nie odpowiada już walucie sklepu. Wróć do kasy i wybierz inną dostępną metodę płatności.',
     'commerce.error.CART_APPROVAL_NOT_REQUIRED':
-      'Twoja rola pozwala składać zamówienia bez akceptacji, więc tego koszyka nie trzeba wysyłać do akceptacji. Złóż zamówienie bezpośrednio.',
+      'Ten koszyk nie wymaga akceptacji, więc nie trzeba go wysyłać. Złóż zamówienie bezpośrednio.',
     'commerce.error.CART_APPROVAL_ALREADY_SUBMITTED': 'Ten koszyk został już wysłany do akceptacji.',
     'commerce.error.PRODUCT_NOT_FOUND': 'Ten produkt nie jest już dostępny.',
     'commerce.error.PRODUCT_BELOW_MINIMUM_QUANTITY':
@@ -923,6 +939,8 @@ export const commerce = defineMessages({
     'commerce.error.ONE_CLICK_UNAVAILABLE.missing_defaults':
       'Zakup jednym kliknięciem wymaga domyślnych adresów, metody dostawy i metody płatności. Ustaw je na swoim koncie albo dodaj produkt do koszyka i złóż zamówienie z koszyka.',
     'commerce.error.VALIDATION_FAILED.too_many_items': 'Za dużo pozycji naraz. Podziel listę i utwórz ją w częściach.',
+    'commerce.error.QUOTE_REQUEST_TOO_LARGE':
+      'To zapytanie ofertowe jest za duże, aby je wysłać. Skróć uwagi albo podziel je na kilka zapytań ofertowych.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE': 'Plik jest za duży, aby go zaimportować. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',
     'commerce.error.QUICK_ORDER_IMPORT_TOO_LARGE.file_bytes':
       'Plik jest większy, niż przyjmuje import. Podziel listę na mniejsze pliki i zaimportuj je po kolei.',

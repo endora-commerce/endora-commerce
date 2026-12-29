@@ -696,6 +696,9 @@ export const manifest = defineModuleManifest({
     { code: 'QUOTE_LINE_VARIANT_MISSING' },
     { code: 'QUOTE_LINE_HAS_VARIANT' },
     { code: 'QUOTE_AWAITING_SELLER' },
+    // Issue #943 — a quote request write that carries lines past its body limit (413). Minted by
+    // this issue; owner and reason in `MINTED_ERROR_CODES`.
+    { code: 'QUOTE_REQUEST_TOO_LARGE' },
   ],
   /**
    * `rfqs:handle` is declared in the core `PERMISSION_CATALOGUE`, which carries

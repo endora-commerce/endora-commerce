@@ -48,6 +48,7 @@ const OWN_ACTIONS = [
 /** Other modules' actions recorded against an Organization, worded here: their own bundle may be off. */
 const FOREIGN_ACTIONS: Readonly<Record<string, string>> = {
   'audit.redacted': 'history.action.redacted',
+  'cart.approval_limit_set': 'history.action.cartApprovalLimit',
   'catalog.product.merge_reassign': 'history.action.mergeReassign',
   'crm.opportunity.merge_reassign': 'history.action.mergeReassign',
   'order.merge_reassign': 'history.action.mergeReassign',
@@ -88,6 +89,9 @@ const HISTORY_FIELDS: ReadonlySet<string> = new Set([
   'isPersonal',
   'changedFields',
   'changedCustomFields',
+  // The two fields of `cart.approval_limit_set`.
+  'amount',
+  'currency',
 ]);
 
 /** The translation key of a field's label, or `null` for one the history does not show. */

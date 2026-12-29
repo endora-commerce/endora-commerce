@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ERROR_CODES,
   QUICK_ORDER_BUILD_MAX_ITEMS,
+  QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS,
   type CartBatchLineOutcome,
   type CartWritePort,
   type OrganizationPermissionPort,
@@ -360,18 +361,27 @@ describe('QuickOrderBuildService — target quote_request', () => {
   });
 });
 
-describe('QuickOrderBuildService — the item bound (FR-038)', () => {
-  const tooMany = (): QuickOrderBuildLineInput[] =>
-    Array.from({ length: QUICK_ORDER_BUILD_MAX_ITEMS + 1 }, () => ({ productId: D, quantity: 1 }));
+describe('QuickOrderBuildService — the item bound (FR-038, issue #943)', () => {
+  const lines = (n: number): QuickOrderBuildLineInput[] => Array.from({ length: n }, () => ({ productId: D, quantity: 1 }));
+  /** Issue #943 — a build to the cart takes 200 items, a build to a quote request 1,000. */
+  const bounds = [
+    ['cart', QUICK_ORDER_BUILD_MAX_ITEMS],
+    ['quote_request', QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS],
+  ] as const;
 
-  it.each(['cart', 'quote_request'] as const)(
-    'refuses %s with more than 200 items, 422 too_many_items, before any port call',
-    async (target) => {
+  it('the cart keeps 200 items; a quote request takes 1,000', () => {
+    expect(QUICK_ORDER_BUILD_MAX_ITEMS).toBe(200);
+    expect(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS).toBe(1000);
+  });
+
+  it.each(bounds)(
+    'refuses %s with one item past its bound (%i), 422 too_many_items, before any port call',
+    async (target, maximum) => {
       const { service, addItems, addItem, getOrCreateForCustomer, createForCustomer } = doubles();
-      await expect(service.build(BUYER, { target, items: tooMany() })).rejects.toMatchObject({
+      await expect(service.build(BUYER, { target, items: lines(maximum + 1) })).rejects.toMatchObject({
         statusCode: 422,
         code: ERROR_CODES.VALIDATION_FAILED,
-        details: { code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS },
+        details: { code: 'too_many_items', maximum },
       });
       expect(addItems).not.toHaveBeenCalled();
       expect(addItem).not.toHaveBeenCalled();
@@ -380,11 +390,33 @@ describe('QuickOrderBuildService — the item bound (FR-038)', () => {
     },
   );
 
-  it('accepts exactly 200 items', async () => {
+  it('accepts exactly 200 items to the cart', async () => {
     const { service, addItems } = doubles();
-    const items = Array.from({ length: QUICK_ORDER_BUILD_MAX_ITEMS }, () => ({ productId: D, quantity: 1 }));
-    await service.build(BUYER, { target: 'cart', items });
+    await service.build(BUYER, { target: 'cart', items: lines(QUICK_ORDER_BUILD_MAX_ITEMS) });
     expect(addItems).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the buyer', undefined],
+    ['the operator', OPERATOR],
+  ])('for %s: a quote request of exactly 1,000 items is built in one request with every line', async (_who, operator) => {
+    const { service, createForCustomer } = doubles();
+    const result = await service.build(
+      BUYER,
+      { target: 'quote_request', items: lines(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS) },
+      operator ?? {},
+    );
+    expect(result).toMatchObject({ target: 'quote_request', quoteRequestId: 'rfq-1' });
+    expect(createForCustomer).toHaveBeenCalledTimes(1);
+    const call = createForCustomer.mock.calls[0] as unknown as [unknown, { items: unknown[] }];
+    expect(call[1].items).toHaveLength(QUICK_ORDER_QUOTE_REQUEST_BUILD_MAX_ITEMS);
+  });
+
+  it('a cart build of 201 items is still refused with the cart bound', async () => {
+    const { service } = doubles();
+    await expect(service.build(BUYER, { target: 'cart', items: lines(QUICK_ORDER_BUILD_MAX_ITEMS + 1) })).rejects.toMatchObject({
+      details: { code: 'too_many_items', maximum: QUICK_ORDER_BUILD_MAX_ITEMS },
+    });
   });
 });
 

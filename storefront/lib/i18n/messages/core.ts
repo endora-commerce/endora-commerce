@@ -93,6 +93,10 @@ export const core = defineMessages({
     'quickOrder.page.dropzone': 'Drag a CSV or Excel file here, or click to choose',
     'quickOrder.page.pasteLabel': '…or paste CSV',
     'quickOrder.page.preview': 'Preview',
+    'quickOrder.page.fileTooLarge':
+      'The file is larger than {limit} KB, the most this page can send. Split it into smaller files and import them one at a time.',
+    'quickOrder.page.pasteTooLarge':
+      'The pasted list is larger than {limit} KB, the most this page can send. Split it into smaller lists and import them one at a time.',
     'quickOrder.built.cart': 'Cart built from your import.',
     'quickOrder.built.goToCheckout': 'Go to checkout',
     'quickOrder.built.quote': 'Quote request created',
@@ -120,10 +124,13 @@ export const core = defineMessages({
     'quickOrder.preview.overflow':
       'Only the first {max} rows of the file were read. Rows left out: {count}. Split the file and import the rest separately.',
     'quickOrder.preview.overBuildLimit':
-      'This list has {count} lines that can be added. Up to {max} can be added to the cart or sent as a quote request at once. Remove lines, or split the file, to continue.',
+      'This list has {count} lines that can be added. Up to {max} can be added to the cart at once, and up to {quoteMax} sent as one quote request. Remove lines, or split the file, to continue.',
+    // Issue #943 — a member who may only request quotes, past the 1,000 lines one quote request takes.
+    'quickOrder.preview.overQuoteLimit':
+      'This list has {count} lines that can be added. A quote request takes up to {quoteMax} of them. Remove lines, or split the file, to continue.',
     // Issue #943 — past the build limit, a member who may build a cart adds the list in steps.
     'quickOrder.preview.overBuildLimitSteps': 'This list has {count} lines that can be added. Add them to the cart {max} at a time.',
-    'quickOrder.preview.overBuildLimitQuote': 'A quote request takes up to {max} lines: remove lines, or split the file, to send one.',
+    'quickOrder.preview.overBuildLimitQuote': 'A quote request takes up to {quoteMax} lines: remove lines, or split the file, to send one.',
     'quickOrder.preview.addNextStep': 'Add the next {count} to cart',
     'quickOrder.preview.addingStep': 'Adding…',
     'quickOrder.preview.merged': '{count} duplicate row(s) merged (quantities summed).',
@@ -299,6 +306,7 @@ export const core = defineMessages({
       'Something went wrong while placing your order. Your cart has been kept, so you can try again.',
     'checkout.failure.cartKept':
       'Your cart is unchanged — nothing was charged and no order was created.',
+    'checkout.failure.nothingOrdered': 'Nothing was charged and no order was created.',
     'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
     'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
@@ -736,6 +744,10 @@ export const core = defineMessages({
     'quickOrder.page.dropzone': 'Przeciągnij tutaj plik CSV lub Excel albo kliknij, aby go wybrać',
     'quickOrder.page.pasteLabel': '…albo wklej CSV',
     'quickOrder.page.preview': 'Pokaż podgląd',
+    'quickOrder.page.fileTooLarge':
+      'Plik jest większy niż {limit} KB, czyli więcej, niż ta strona może wysłać. Podziel go na mniejsze pliki i zaimportuj je po kolei.',
+    'quickOrder.page.pasteTooLarge':
+      'Wklejona lista jest większa niż {limit} KB, czyli więcej, niż ta strona może wysłać. Podziel ją na mniejsze listy i zaimportuj je po kolei.',
     'quickOrder.built.cart': 'Koszyk utworzony z importu.',
     'quickOrder.built.goToCheckout': 'Przejdź do kasy',
     'quickOrder.built.quote': 'Utworzono zapytanie ofertowe',
@@ -763,10 +775,12 @@ export const core = defineMessages({
     'quickOrder.preview.overflow':
       'Wczytano tylko pierwsze {max} wierszy pliku. Pominięte wiersze: {count}. Podziel plik i zaimportuj resztę osobno.',
     'quickOrder.preview.overBuildLimit':
-      'Ta lista zawiera pozycje do dodania: {count}. Do koszyka lub do zapytania ofertowego można dodać jednorazowo najwyżej {max}. Usuń część pozycji albo podziel plik, aby kontynuować.',
+      'Ta lista zawiera pozycje do dodania: {count}. Do koszyka można dodać jednorazowo najwyżej {max}, a w jednym zapytaniu ofertowym wysłać najwyżej {quoteMax}. Usuń część pozycji albo podziel plik, aby kontynuować.',
+    'quickOrder.preview.overQuoteLimit':
+      'Ta lista zawiera pozycje do dodania: {count}. Zapytanie ofertowe może zawierać najwyżej {quoteMax} z nich. Usuń część pozycji albo podziel plik, aby kontynuować.',
     'quickOrder.preview.overBuildLimitSteps': 'Ta lista zawiera pozycje do dodania: {count}. Dodawaj je do koszyka partiami po {max}.',
     'quickOrder.preview.overBuildLimitQuote':
-      'Zapytanie ofertowe może zawierać najwyżej {max} pozycji: usuń część pozycji albo podziel plik, aby je wysłać.',
+      'Zapytanie ofertowe może zawierać najwyżej {quoteMax} pozycji: usuń część pozycji albo podziel plik, aby je wysłać.',
     'quickOrder.preview.addNextStep': 'Dodaj kolejne pozycje do koszyka ({count})',
     'quickOrder.preview.addingStep': 'Dodawanie…',
     'quickOrder.preview.merged': 'Scalone powtórzone wiersze: {count} (ilości zsumowano).',
@@ -937,6 +951,7 @@ export const core = defineMessages({
       'Coś poszło nie tak przy składaniu zamówienia. Twój koszyk został zachowany, możesz spróbować ponownie.',
     'checkout.failure.cartKept':
       'Twój koszyk pozostał bez zmian — nic nie zostało obciążone, zamówienie nie zostało utworzone.',
+    'checkout.failure.nothingOrdered': 'Nic nie zostało pobrane, a zamówienie nie powstało.',
     'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
     'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',

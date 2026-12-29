@@ -126,7 +126,7 @@ describe('copy to other channels (feature 174, T116, FR-086)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await screen.findByText('Copied Name to 1 channel.')).toBeInTheDocument();
     // Focus goes back to the field's menu button, not to the body.
-    expect(screen.getByRole('button', { name: tr('productEditor.copy.menu', { field: NAME }) })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole('button', { name: tr('productEditor.copy.menu', { field: NAME }) })).toHaveFocus());
   });
 
   it('the next Save sends the version the copy answered (the copy bumps it, R7)', async () => {

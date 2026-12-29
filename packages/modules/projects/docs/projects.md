@@ -352,15 +352,20 @@ rules of *Who sees a project*. Being a member of a project, whatever the role,
 is one of the ways to *see* it, never a way to change it.
 
 **Roles** (`/projects/settings/roles`) lists every role with its name in each
-language of the Admin UI. *Sales Rep* and *Project Manager* are there from the
-start, marked **Built-in**.
+language enabled on the Languages screen. *Sales Rep* and *Project Manager* are
+there from the start, marked **Built-in**.
 
-- **Add role** asks for the name in each language. The English name is
-  required: it is the name shown in any language that has none of its own.
+- **Add role** asks for the name in each language enabled on the Languages
+  screen, one field per language. The English name is required: it is the name
+  shown in any language that has none of its own. Everyone reads a role in
+  their own language, then in a name stored for the same primary language
+  (*de* for *de-AT*), then in the English name.
   Two roles cannot have the same English name, whatever its case — archived
   roles included; restore an archived role rather than adding it again.
 - **Rename** changes the names; the role stays the same role everywhere it is
-  used. Built-in roles can be renamed too.
+  used. Built-in roles can be renamed too. A name stored in a language that is
+  no longer enabled is still shown, and saving keeps it; clearing a field
+  removes that language's name.
 - **Archive** takes a role out of the choices — for a member, a stage or a
   template — but leaves it on every project and template that uses it, marked
   as archived. **Restore** offers it again. Tick *Show archived roles* to see

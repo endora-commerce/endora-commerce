@@ -49,6 +49,8 @@ type CardAction = 'up' | 'down' | 'remove' | 'add';
 
 /** Where focus goes after an edit: the first enabled of `actions` on `field`'s controls. */
 interface FocusIntent {
+  /** The choice the edit made; until it is rendered, the controls are still the old ones. */
+  chosen: readonly string[];
   field: string;
   actions: readonly CardAction[];
 }
@@ -103,7 +105,7 @@ export function BoardCardFieldsEditor<F extends BoardCardFieldChoice>({
   // After the edit's render: the control the intent names, if it is there and enabled.
   useEffect(() => {
     const intent = focusIntent.current;
-    if (intent === null) return;
+    if (intent === null || intent.chosen !== chosen) return;
     focusIntent.current = null;
     const controls = [...(rootRef.current?.querySelectorAll<HTMLButtonElement>('button[data-card-field]') ?? [])];
     for (const action of intent.actions) {
@@ -175,26 +177,29 @@ export function BoardCardFieldsEditor<F extends BoardCardFieldChoice>({
     const [ref] = next.splice(index, 1);
     if (ref === undefined) return;
     next.splice(index + by, 0, ref);
-    focusIntent.current = { field: ref, actions: by < 0 ? ['up', 'down', 'remove'] : ['down', 'up', 'remove'] };
+    focusIntent.current = { chosen: next, field: ref, actions: by < 0 ? ['up', 'down', 'remove'] : ['down', 'up', 'remove'] };
     edit(next);
   };
   const remove = (ref: string): void => {
     const next = chosen.filter((candidate) => candidate !== ref);
     const index = chosen.indexOf(ref);
     const neighbour = next[index] ?? next[index - 1];
-    focusIntent.current = neighbour ? { field: neighbour, actions: ['remove'] } : { field: ref, actions: ['add'] };
+    focusIntent.current = neighbour
+      ? { chosen: next, field: neighbour, actions: ['remove'] }
+      : { chosen: next, field: ref, actions: ['add'] };
     edit(next);
   };
   const add = (field: F): void => {
     const offered = addable.filter((candidate) => candidate.source === field.source);
     const index = offered.findIndex((candidate) => candidate.ref === field.ref);
     const neighbour = offered[index + 1] ?? offered[index - 1];
+    const next = [...chosen, field.ref];
     // A full card disables every *Add*: the added row is then the only place left.
     focusIntent.current =
-      neighbour && chosen.length + 1 < config.maxFields
-        ? { field: neighbour.ref, actions: ['add'] }
-        : { field: field.ref, actions: ['up', 'down', 'remove'] };
-    edit([...chosen, field.ref]);
+      neighbour && next.length < config.maxFields
+        ? { chosen: next, field: neighbour.ref, actions: ['add'] }
+        : { chosen: next, field: field.ref, actions: ['up', 'down', 'remove'] };
+    edit(next);
   };
 
   const submit = async (): Promise<void> => {

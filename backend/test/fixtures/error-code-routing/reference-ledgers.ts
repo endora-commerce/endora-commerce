@@ -2830,6 +2830,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'complete the quote. `orders` raises it too, on a placement of a line the quote priced; the noun ' +
       'is the quote.',
   },
+  QUOTE_REQUEST_TOO_LARGE: {
+    to: 'quote_requests',
+    reason:
+      'Minted by issue #943 for a quote request write that carries lines past its body limit (4 MiB ' +
+      'the customer\'s, 8 MiB the operator\'s). It answers `413`, so `VALIDATION_FAILED` is not ' +
+      'reused, and the sentence has to say what to do: shorten the notes or split the quote. The noun ' +
+      'is the quote request, and the raise site is this module\'s `request-body-limits.ts`.',
+  },
   PRODUCT_VARIANT_REQUIRED: {
     to: 'catalog',
     reason:

@@ -115,7 +115,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     const id = await file();
     const shown = (await deadline(id))!;
     expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, receivedNote: null, excluded: null });
-    const days = (Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)) / DAY;
+    const days = (Date.parse(shown.dueAt) - Date.parse(shown.receivedAt!)) / DAY;
     // To the end of the 14th day, and over a weekend.
     expect(days).toBeGreaterThanOrEqual(14);
     expect(days).toBeLessThan(17.1);
@@ -146,7 +146,7 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
   it('counts the deadline of a case the withdrawal function files', async () => {
     const shown = (await deadline(await withdraw()))!;
     expect(shown).toMatchObject({ state: 'awaiting_goods', pastDue: false, goodsNotExpected: false });
-    expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt)).toBeGreaterThanOrEqual(14 * DAY);
+    expect(Date.parse(shown.dueAt) - Date.parse(shown.receivedAt!)).toBeGreaterThanOrEqual(14 * DAY);
   });
 
   it('does not wait for goods when the consumer withdrew before the order was completed', async () => {

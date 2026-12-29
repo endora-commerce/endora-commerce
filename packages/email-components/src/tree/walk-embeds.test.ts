@@ -26,10 +26,10 @@ describe('walk-embeds', () => {
     expect([...walkAssetIds(tree)]).toContain('asset-1');
   });
 
-  it('flags components not in the known set (legacy InsertTemplate is withdrawn)', () => {
+  it('flags components not in the known set', () => {
     const known = new Set<string>(EMAIL_SAFE_COMPONENT_NAMES);
     expect([...walkUnknownComponents(tree, known)].sort()).toEqual(
-      ['transactional_emails.EmailInsertTemplate', 'NotSafe'].sort(),
+      ['NotSafe'],
     );
   });
 
