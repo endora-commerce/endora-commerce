@@ -215,6 +215,7 @@ import { organizationsModule, type OrganizationsModuleOptions } from './plugin.j
 import { organizationBuyerSelfServiceGrants } from './buyer-self-service-grants.js';
 import { registerOrganizationsSalesRepRoutes } from './routes.sales-reps.js';
 import { registerRegistryLookupRoutes } from './routes.registry-lookup.js';
+import { registerAdminRegistryLookupRoutes } from './routes.admin-registry-lookup.js';
 import { registrationOptionsRevalidation } from './registry-lookup/registration-options-revalidation.js';
 import { StorefrontRevalidator } from '@endora-commerce/platform/http';
 import {
@@ -1789,6 +1790,12 @@ export function registerModule(ctx: ModuleContext): void {
       isEnabled: readRegistryLookupEnabled,
       lookupService: () => cradle().organizationsRegistryLookupService,
       joinRequestsOffered: () => composedJoinRequests().offered(),
+    });
+    // *Fetch company data* on the admin *New organization* form: the same
+    // lookup behind the create's own code, whatever the storefront switch says.
+    await registerAdminRegistryLookupRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      lookupService: () => cradle().organizationsRegistryLookupService,
     });
   });
 
