@@ -40,6 +40,9 @@ const { RolesPage } = await import('../../../../packages/modules/projects/src/ad
 const { LossReasonsPage } = await import('../../../../packages/modules/projects/src/admin/pages/LossReasonsPage');
 
 const API = '/api/v1/admin/projects';
+const LANGUAGES_API = '/api/v1/admin/i18n/languages';
+/** The languages enabled on the Languages screen, German among them. */
+const ENABLED = ['en', 'pl', 'de'];
 
 function row(overrides: Partial<ProjectRole> & Pick<ProjectRole, 'id' | 'code' | 'defaultName'>): ProjectRole {
   return {
@@ -78,6 +81,8 @@ beforeEach(() => {
   setMobileViewport(false);
   for (const spy of [getSpy, postSpy, patchSpy, deleteSpy]) spy.mockReset();
   getSpy.mockImplementation((path: string) => {
+    // The enabled translation languages the name fields follow (issue #2583).
+    if (path === LANGUAGES_API) return Promise.resolve({ data: ENABLED.map((code) => ({ code })) });
     if (path === `${API}/roles?active=true`) return Promise.resolve({ data: [SALES_REP, INSTALLER] });
     if (path === `${API}/roles`) return Promise.resolve({ data: [SALES_REP, INSTALLER, RETIRED] });
     if (path === `${API}/loss-reasons?active=true`) {
@@ -157,7 +162,7 @@ describe('RolesPage', () => {
     renderRoles();
     await pick('Sales Rep', en('dictionary.rename'));
     const dialog = await screen.findByRole('dialog', { name: en('dictionary.renameTitle', { name: 'Sales Rep' }) });
-    const english = within(dialog).getByLabelText(en('dictionary.field.name', { language: 'English' }));
+    const english = await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'English' }));
     const polish = within(dialog).getByLabelText(en('dictionary.field.name', { language: 'Polish' }));
     expect((english as HTMLInputElement).value).toBe('Sales Rep');
     expect((polish as HTMLInputElement).value).toBe('Handlowiec');
@@ -181,7 +186,7 @@ describe('RolesPage', () => {
     await screen.findByText('Installer');
     await userEvent.click(screen.getByRole('button', { name: en('roles.add') }));
     const dialog = await screen.findByRole('dialog', { name: en('roles.addTitle') });
-    await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'English' })), 'Installer');
+    await userEvent.type(await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'English' })), 'Installer');
     await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
     expect(await within(dialog).findByText('Another entry already has this name.')).toBeTruthy();
   });
@@ -218,6 +223,66 @@ describe('RolesPage', () => {
     deleteSpy.mockResolvedValueOnce(undefined);
     await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.delete') }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('RolesPage — a name in every enabled language (issue #2583)', () => {
+  it('lists a column per enabled translation language, German included', async () => {
+    getSpy.mockImplementation((path: string) => {
+      if (path === LANGUAGES_API) return Promise.resolve({ data: ENABLED.map((code) => ({ code })) });
+      return Promise.resolve({ data: [{ ...INSTALLER, name: { ...INSTALLER.name, de: 'Monteur' } }] });
+    });
+    renderRoles();
+    const table = await screen.findByRole('table');
+    expect(
+      await within(table).findByRole('columnheader', { name: en('dictionary.col.name', { language: 'German' }) }),
+    ).toBeTruthy();
+    const installer = within(table).getByText('Installer').closest('tr') as HTMLElement;
+    expect(within(installer).getByText('Monteur')).toBeTruthy();
+  });
+
+  it('adds a Role with a German name beside the English one', async () => {
+    postSpy.mockResolvedValue({ data: row({ id: '00000000-0000-4000-8000-0000000083aa', code: 'fitter', defaultName: 'Fitter' }) });
+    renderRoles();
+    await screen.findByText('Installer');
+    await userEvent.click(screen.getByRole('button', { name: en('roles.add') }));
+    const dialog = await screen.findByRole('dialog', { name: en('roles.addTitle') });
+    const german = await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'German' }));
+    await userEvent.type(german, ' Monteur ');
+
+    // German alone is not enough: the English name is the default name, and required.
+    await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
+    expect(await within(dialog).findByText(en('dictionary.field.required'))).toBeTruthy();
+    expect(postSpy).not.toHaveBeenCalled();
+
+    await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'English' })), 'Fitter');
+    await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
+    expect(postSpy).toHaveBeenCalledWith(`${API}/roles`, { defaultName: 'Fitter', name: { en: 'Fitter', de: 'Monteur' } });
+  });
+
+  it('keeps a name stored in a language no longer enabled, shown in the form and sent back on save', async () => {
+    const ARCHITECT = row({
+      id: '00000000-0000-4000-8000-0000000083ab',
+      code: 'architect',
+      defaultName: 'Architect',
+      name: { en: 'Architect', fr: 'Architecte' },
+    });
+    getSpy.mockImplementation((path: string) => {
+      if (path === LANGUAGES_API) return Promise.resolve({ data: ENABLED.map((code) => ({ code })) });
+      return Promise.resolve({ data: [ARCHITECT] });
+    });
+    patchSpy.mockResolvedValue({ data: ARCHITECT });
+    renderRoles();
+    await pick('Architect', en('dictionary.rename'));
+    const dialog = await screen.findByRole('dialog', { name: en('dictionary.renameTitle', { name: 'Architect' }) });
+    const french = await within(dialog).findByLabelText(en('dictionary.field.name', { language: 'French' }));
+    expect((french as HTMLInputElement).value).toBe('Architecte');
+    await userEvent.type(within(dialog).getByLabelText(en('dictionary.field.name', { language: 'German' })), 'Architekt');
+    await userEvent.click(within(dialog).getByRole('button', { name: en('dictionary.save') }));
+    expect(patchSpy).toHaveBeenCalledWith(`${API}/roles/${ARCHITECT.id}`, {
+      defaultName: 'Architect',
+      name: { en: 'Architect', fr: 'Architecte', de: 'Architekt' },
+    });
   });
 });
 
