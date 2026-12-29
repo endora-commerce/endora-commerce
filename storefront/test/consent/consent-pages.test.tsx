@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   consents: null as unknown,
   withdrawn: [] as unknown[],
   withdrawFails: false,
+  present: [] as string[],
 }));
 
 vi.mock('next/navigation', () => ({
@@ -38,8 +39,8 @@ vi.mock('../../lib/server-context', () => ({
   getServerContext: async () => ({
     locale: h.locale,
     ctx: { locale: h.locale, salesChannelCode: 'default' },
-    // Every module switched off: the pages belong to none of them.
-    modules: { isPresent: () => false, presentIds: [], absentIds: [] },
+    // Every module off unless a test names it: the pages belong to none of them.
+    modules: { isPresent: (id: string) => h.present.includes(id), presentIds: h.present, absentIds: [] },
     urlState: { languages: [], aliases: [], current: h.locale },
   }),
 }));
@@ -94,6 +95,7 @@ beforeEach(() => {
   h.consents = CONSENTS;
   h.withdrawn.length = 0;
   h.withdrawFails = false;
+  h.present = [];
   host = document.createElement('div');
   document.body.appendChild(host);
 });
@@ -163,6 +165,32 @@ describe('This link no longer works', () => {
     expect(await generateMetadata()).toEqual({ title: 'Ten link już nie działa', robots: { index: false, follow: false } });
     // The page takes no props, so no query, token or reason can reach what it renders.
     expect(InvalidPage).toHaveLength(0);
+  });
+});
+
+/** SC-013 — the consent register is not part of `product_reviews`, so its pages do not change with it. */
+describe('with `product_reviews` on and off', () => {
+  const pages: Array<[string, string | null, () => Promise<ReactNode>]> = [
+    ['This link no longer works, signed out', null, () => InvalidPage()],
+    ['This link no longer works, signed in', 'live', () => InvalidPage()],
+    ['the withdrawal page', null, () => WithdrawPage()],
+    ['E-mail consents', 'live', () => ListPage({ searchParams: Promise.resolve({}) })],
+  ];
+  it.each(pages)('%s is the same page', async (_, session, page) => {
+    h.session = session;
+    const off = (await html(page())).innerHTML;
+    h.present = ['product_reviews'];
+    expect((await html(page())).innerHTML).toBe(off);
+    expect(off).not.toBe('');
+  });
+
+  it.each([
+    [null, '/login?next=%2Faccount%2Fcommunication-consents%3Fat%3Dconsents'],
+    ['live', '/account/communication-consents#consents'],
+  ])('leads to the consents with the module on (session: %s)', async (session, href) => {
+    h.session = session;
+    h.present = ['product_reviews'];
+    expect(links(await html(InvalidPage()))[0]![1]).toBe(href);
   });
 });
 
