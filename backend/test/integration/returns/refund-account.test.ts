@@ -6,7 +6,20 @@ import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
-import { AdminRole, AdminUser, Order, Organization, Refund, ReturnCase, ReturnWithdrawalStatement } from '../../helpers/package-entities.js';
+import {
+  AdminNotification,
+  AdminRole,
+  AdminUser,
+  Order,
+  Organization,
+  Refund,
+  ReturnCase,
+  ReturnWithdrawalStatement,
+} from '../../helpers/package-entities.js';
+// The package's `dist`, not its `src`: the service loads `ReturnCase`, a tenant-chain parent the composed
+// platform already holds from `dist`; a second class of that name fails the ORM's init (check:singleton-identity).
+import { ReturnRefundAccountService } from '../../../../packages/modules/returns/dist/backend/services/return-refund-account-service.js';
+import type { AdminBell } from '../../../../packages/modules/returns/src/backend/services/notifications/admin-bell.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
@@ -300,6 +313,34 @@ describe('905 — the account of a consumer’s refund', () => {
       expect(cleared.map((e) => e.stateAfter!['trigger'])).toEqual(['retention']);
     }
     for (const id of kept) expect(await wholeNumber(id)).toBe(IBAN);
+  });
+
+  it('tells the administrators once when a number cannot be cleared, and not at every pass', async () => {
+    const { id } = await withdraw({ accountNumber: TYPED, transferConsent: true });
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { statusCode: 'resolved', closedAt: new Date(Date.now() - 31 * DAY_MS) }, { filters: false });
+    const failing = {
+      run: async (command: { objectId: string }) => {
+        if (command.objectId === id) throw new Error('could not serialize access');
+        return undefined;
+      },
+    } as unknown as Pick<CommandBus, 'run'>;
+    const service = new ReturnRefundAccountService({
+      emFactory: () => h.em().fork(),
+      commandBus: failing,
+      graphService: { loadGraph: async () => ({}) as never },
+      bell: h.container.resolve('returnsAdminBell') as AdminBell,
+    });
+    const warn = vi.fn();
+    const bells = () => h.em().fork().count(AdminNotification, { kind: 'returns.refund_account_not_cleared', subjectId: id }, { filters: false });
+    for (let pass = 0; pass < 3; pass += 1) {
+      await withSystemScope('test: the clearing pass', () => service.clearExpired(new Date(Date.now() + pass * 3_600_000), { warn }));
+    }
+    const told = await bells();
+    expect(told, 'every administrator who may read returns, once').toBeGreaterThan(0);
+    expect(told).toBe(await bells());
+    expect((await stored(id)).refundAccountClearFailureNotifiedAt).toBeInstanceOf(Date);
+    expect(warn).toHaveBeenCalledTimes(3);
+    expect(await wholeNumber(id), 'still there, for the next pass').toBe(IBAN);
   });
 
   it('waits for the payout a person makes, and counts its 30 days from the confirmation', async () => {

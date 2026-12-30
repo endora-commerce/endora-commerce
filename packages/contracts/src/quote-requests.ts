@@ -1129,6 +1129,8 @@ export const adminQuoteRequestListQuerySchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
   /** Only the quotes an operator created (`admin`), or only those raised the buyer's way (`customer`); absent = both. */
   source: quoteRequestSourceSchema.optional(),
+  /** The quote this order was placed from; at most one. */
+  convertedOrderId: uuidSchema.optional(),
   sort: z.enum(ADMIN_QUOTE_REQUEST_LIST_SORTS).default('updatedAt:desc'),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(ADMIN_QUOTE_REQUEST_LIST_PAGE_SIZE_MAX).default(25),

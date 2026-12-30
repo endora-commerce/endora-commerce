@@ -18,6 +18,7 @@ import { orphanLabels } from '../helpers/orphan-labels';
 
 const CONFIG: PwaAdminConfig = {
   salesChannelId: null,
+  channelsWithOwnValues: [],
   appName: 'Shop',
   shortName: 'Shop',
   themeColor: '#1d4ed8',

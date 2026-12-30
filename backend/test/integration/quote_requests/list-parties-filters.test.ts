@@ -178,8 +178,18 @@ describe('admin quote list — payer, contact and currency (199 T033)', () => {
     expect(all.pagination).not.toHaveProperty('amount');
   });
 
+  it('the order filter lists the quote the order was placed from, and only it', async () => {
+    const orderId = randomUUID();
+    await sql('update quote_requests set converted_order_id = ? where id = ?', [orderId, quotes.b1]);
+    expect(await listedIds(`convertedOrderId=${orderId}`)).toEqual([quotes.b1]);
+    expect(await listedIds(`convertedOrderId=${randomUUID()}`)).toEqual([]);
+    // A representative of branch 2 does not learn of another branch's quote this way.
+    expect(await listedIds(`convertedOrderId=${orderId}`, REP)).toEqual([]);
+    await sql('update quote_requests set converted_order_id = null where id = ?', [quotes.b1]);
+  });
+
   it('400 on a malformed currency or payer', async () => {
-    for (const query of ['currency=eur', 'currency=EURO', 'payerOrganizationId=nope', 'customerAccountId=nope']) {
+    for (const query of ['currency=eur', 'currency=EURO', 'payerOrganizationId=nope', 'customerAccountId=nope', 'convertedOrderId=nope']) {
       const res = await h.app.inject({ method: 'GET', url: `${QR}?${query}`, cookies: ADMIN });
       expect(res.statusCode, `${query}: ${res.body}`).toBe(400);
     }

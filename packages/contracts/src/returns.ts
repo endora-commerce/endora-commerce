@@ -630,6 +630,37 @@ export const withdrawalChannelSchema = z.enum(['withdrawal_function', 'withdrawa
 export type WithdrawalChannel = z.infer<typeof withdrawalChannelSchema>;
 
 /**
+ * Why one try of a withdrawal's acknowledgement did not send it (issue #905): the sender's answer,
+ * `no_recipient` when there was no address, `gone` when the case or its statement could not be read.
+ */
+export const withdrawalAcknowledgementFailureSchema = z.enum([
+  'failed',
+  'no_transport',
+  'deactivated',
+  'logged',
+  'no_definition',
+  'invalid_recipient',
+  'no_recipient',
+  'gone',
+]);
+export type WithdrawalAcknowledgementFailure = z.infer<typeof withdrawalAcknowledgementFailureSchema>;
+
+/**
+ * Issue #905 — how the acknowledgement of a statement went, as far as
+ * the platform knows: how many passes of the retry failed, when it was last tried, by the retry or
+ * an operator, and why it did not go out then. `hasAddress` is whether there is an address to send
+ * it to; `addressErased`, that the customer's personal data took it away. The operator's view only.
+ */
+export const withdrawalAcknowledgementDeliverySchema = z.object({
+  attempts: z.number().int().nonnegative(),
+  lastAttemptAt: isoDateTimeSchema.nullable(),
+  lastFailure: withdrawalAcknowledgementFailureSchema.nullable(),
+  hasAddress: z.boolean(),
+  addressErased: z.boolean(),
+});
+export type WithdrawalAcknowledgementDelivery = z.infer<typeof withdrawalAcknowledgementDeliverySchema>;
+
+/**
  * A consumer's withdrawal statement as received (issue #905, design §4.1): the shop's evidence,
  * unchanged by anything that happens to the case. `consumerName` and `confirmationEmail` are
  * `null` once the customer's personal data is erased; the e-mail address is also `null` for a
@@ -655,8 +686,34 @@ export const withdrawalStatementSchema = z.object({
   periodEndsAt: isoDateTimeSchema.nullable(),
   /** When the acknowledgement e-mail was sent; `null` = not sent yet. */
   acknowledgementSentAt: isoDateTimeSchema.nullable(),
+  /** Issue #905 — how the acknowledgement went. The operator's view only. */
+  acknowledgementDelivery: withdrawalAcknowledgementDeliverySchema.optional(),
 });
 export type WithdrawalStatement = z.infer<typeof withdrawalStatementSchema>;
+
+/**
+ * `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send` (issue
+ * #905) — the operator's *Send the confirmation again*: whether it went out now, and why not.
+ * One already sent answers `sent: true` and is not sent again.
+ */
+export const withdrawalAcknowledgementSendResultSchema = z.object({
+  sent: z.boolean(),
+  reason: withdrawalAcknowledgementFailureSchema.nullable(),
+});
+export type WithdrawalAcknowledgementSendResult = z.infer<typeof withdrawalAcknowledgementSendResultSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/:id/withdrawal-acknowledgement/text` (issue #905) — the acknowledgement
+ * as plain text, for the shop to send or print itself when the e-mail cannot go out: the wording the
+ * e-mail comes with, in the statement's language (`en-US` for any language it has no wording in),
+ * with the statement's content and the date and time it was received.
+ */
+export const withdrawalAcknowledgementTextSchema = z.object({
+  language: z.string(),
+  subject: z.string(),
+  text: z.string(),
+});
+export type WithdrawalAcknowledgementText = z.infer<typeof withdrawalAcknowledgementTextSchema>;
 
 export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   salesChannelId: uuidSchema,
@@ -683,6 +740,12 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   reimbursement: returnReimbursementDetailSchema.optional(),
   /** Issue #905 — an open consumer's withdrawal from goods that never left the shop: nothing is to be sent back. */
   nothingToSendBack: z.literal(true).optional(),
+  /**
+   * The settled case left its order open with nothing on it to deliver: every unit is given back,
+   * no goods are known to have been sent, and only cancelling the order releases what it reserves.
+   * The operator's view only.
+   */
+  orderToCancel: z.literal(true).optional(),
   /**
    * Issue #3395 — on a case settled with money, when it lowered a debt on a credit limit, or when a
    * credit raised no limit because the organization has none (`restOutstanding`, `lowered` may be 0).
@@ -1774,7 +1837,7 @@ export const settlementRequestSchema = z.object({
    * less what it lowers a debt on a credit limit by. Anything else than what is
    * to be paid out is refused `422 RETURN_PAYOUT_MISMATCH`. Left out, the
    * settlement works it out. Ignored for the other resolutions, and when a
-   * settlement decided earlier is finished.
+   * settlement decided earlier is finished. {@link settlementPreviewSchema} answers it as `paidOut`.
    */
   payoutAmount: twoDecimalAmount(z.number().finite().nonnegative()).optional(),
   /**
@@ -1936,6 +1999,72 @@ export const settlementResultSchema = z.object({
   creditLimitTopupApplied: z.boolean().optional(),
 });
 export type SettlementResult = z.infer<typeof settlementResultSchema>;
+
+/**
+ * Issue #3859 — what a settlement still lacks, though nothing in it is wrong. Its figures stand;
+ * the settlement itself is refused until it is given.
+ */
+export const settlementMissingCodeSchema = z.enum([
+  /** A refund pays something out and names no payment method. */
+  'payment_method',
+  /** The customer's consent to be refunded by the chosen method is not on record. */
+  'refund_method_consent',
+  /** An amount is withheld on `returnCaseItemId`, and nothing says for what. */
+  'deduction_reason',
+  /** The order has no recorded payment, and nothing says what became of the money (`paymentNotRecorded`). */
+  'payment_not_recorded',
+  /** `nothingDoneEarlier`, asked for where the prefill says `earlierAttemptUnknownTo`. */
+  'nothing_done_earlier',
+  /** A `settled_outside` case says nothing of how it was settled (`resolutionNote`). */
+  'resolution_note',
+]);
+/**
+ * What a settlement still lacks.
+ *
+ * @extensible unknown values: show the figures, and let the settlement's own refusal say what is missing.
+ */
+export type SettlementMissingCode = z.infer<typeof settlementMissingCodeSchema>;
+
+export const settlementMissingSchema = z.object({
+  code: settlementMissingCodeSchema,
+  returnCaseItemId: uuidSchema.optional(),
+});
+export type SettlementMissing = z.infer<typeof settlementMissingSchema>;
+
+/**
+ * Issue #3859 — what a settlement would come to, answered by
+ * `POST /api/v1/admin/returns/:id/settlement/preview` to the settlement's own body
+ * ({@link settlementRequestSchema}). The step that decides the settlement works it out, and nothing is
+ * written, sent or locked, so another write may still change it: a refund that sends `paidOut` back as
+ * `payoutAmount` is refused when it did.
+ *
+ * `total` = `goods` + `delivery` + `surcharge`. Of a refund or a credit it is also
+ * `debtLowered` + `amountDueLowered` + `credited` + `paidOut`.
+ */
+export const settlementPreviewSchema = z.object({
+  currency: z.string().length(3),
+  resolutionType: resolutionTypeSchema,
+  /** What the case is settled at: the settlement's `totalRefundAmount`. */
+  total: z.number().finite().nonnegative(),
+  goods: z.number().finite().nonnegative(),
+  delivery: z.number().finite().nonnegative(),
+  surcharge: z.number().finite().nonnegative(),
+  /** What the operator withholds of the goods; not part of `total`. */
+  withheld: z.number().finite().nonnegative(),
+  /** What lowers the debt for the order on a credit limit. */
+  debtLowered: z.number().finite().nonnegative(),
+  /** What lowers the amount to pay of an order with no recorded payment. */
+  amountDueLowered: z.number().finite().nonnegative(),
+  /** What a credit gives beyond the debt it lowers. */
+  credited: z.number().finite().nonnegative(),
+  /** What a refund pays out to the customer. */
+  paidOut: z.number().finite().nonnegative(),
+  /** Who sends `paidOut`: the payment gateway the order was paid with, or a person. `null`: nothing is paid out. */
+  paidOutBy: z.enum(['gateway', 'hand']).nullable(),
+  /** What the settlement still asks for; empty when nothing is missing. */
+  missing: z.array(settlementMissingSchema),
+});
+export type SettlementPreview = z.infer<typeof settlementPreviewSchema>;
 
 // ---------------------------------------------------------------------------
 // Return delivery methods + shipments (US6)
@@ -2809,6 +2938,11 @@ export interface OrderReturnContext {
    * otherwise, so the settlement proposes it.
    */
   paymentMethodId: string | null;
+  /**
+   * Issue #3859 — the kind of that method when the order was placed, as the order stored it: `gateway`,
+   * `bank_transfer`, `credit_limit` and so on. `null`, or left out: it is not known.
+   */
+  paymentMethodKind?: string | null;
   /**
    * Issue #3377 — bought on a credit limit and not marked as paid: the
    * Organization still owes for the order, so a return lowers that debt first.

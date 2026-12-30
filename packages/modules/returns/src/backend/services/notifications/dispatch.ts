@@ -4,6 +4,7 @@ import {
   type CustomerAccountReadPort,
   type OrganizationDetailsPort,
   type TransactionalEmailSender,
+  type WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
 import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { caseReference } from '../../domain/case-reference.js';
@@ -11,6 +12,7 @@ import type { DebitNoteEmail } from '../debit-note-email.js';
 import type { GuestLinks } from '../guest/guest-tracking-link.js';
 import type { AdminBell, BellOutcome } from './admin-bell.js';
 import type { CaseLanguageResolver } from '../notification-context.js';
+import { acknowledgementPlainText } from './acknowledgement-text.js';
 import { acknowledgementAddresses, customerMessageFor, trackingUrlOf, type AccountMessageCode, type GuestMessageCode } from './customer-message.js';
 import {
   caseLink,
@@ -136,6 +138,13 @@ export interface NotificationStore {
   loadStatement(returnCaseId: string): Promise<NotificationStatement | null>;
   /** The acknowledgement, or its `copy`, reached the mail server at `at`; the first moment is kept. */
   markAcknowledged(statementId: string, copy: boolean, at: Date): Promise<void>;
+  /**
+   * Issue #905 — claims the acknowledgement for one try until `until`: `false` while another try
+   * holds it. A claim of its own, never inside a transaction.
+   */
+  claimAcknowledgement(statementId: string, now: Date, until: Date): Promise<boolean>;
+  /** Lets go of the claim, whatever the try came to. */
+  releaseAcknowledgement(statementId: string): Promise<void>;
   loadGuestVerification(verificationId: string): Promise<NotificationGuestVerification | null>;
   loadComment(returnCaseCommentId: string): Promise<NotificationComment | null>;
   loadStatus(code: string): Promise<NotificationStatus | null>;
@@ -161,7 +170,7 @@ export interface DispatchDeps {
    */
   readonly withdrawalPeriodEnd: (orderId: string) => Promise<{ endsAt: Date; timeZone: string } | null>;
   readonly newCaseRecipients: (salesChannelId: string) => Promise<RecipientList>;
-  readonly bell: AdminBell;
+  readonly bell: Pick<AdminBell, 'announceNewCase' | 'announceUnsentAcknowledgement'>;
   /** Issue #3513 — asks `invoices` to mail the case's debit note; `false` when there is nothing to ask. */
   readonly debitNoteEmail: DebitNoteEmail;
   /** The guest's sealed links (`specs/181-guest-complaints/` research R-5). */
@@ -209,6 +218,21 @@ export type MessageStatus =
   | 'no_transport'
   | 'no_definition'
   | 'failed';
+
+/**
+ * What one try of a withdrawal's acknowledgement came to (issue #905): out, or why not — the
+ * sender's answer, `no_recipient` when there is no address, `gone` when the case or the statement is.
+ */
+/**
+ * How a try of an acknowledgement ended. `busy`: another try holds it right now, and this one sent
+ * nothing — never a failure, and never shown as one.
+ */
+export type AcknowledgementOutcome =
+  | { readonly sent: true }
+  | { readonly sent: false; readonly reason: Exclude<MessageStatus, 'sent'> | 'gone' | 'busy' };
+
+/** How long one try may hold the acknowledgement: past a mail server's timeout, and short of the next pass. */
+export const ACKNOWLEDGEMENT_CLAIM_MS = 2 * 60_000;
 
 export interface MessageOutcome {
   readonly code: NotificationCode;
@@ -291,14 +315,53 @@ export class ReturnsNotificationDispatch {
    * message alone, never the shop's e-mail or the bell again. Answers whether it is sent now.
    */
   async acknowledge(returnCaseId: string): Promise<boolean> {
+    return (await this.sendAcknowledgementNow(returnCaseId)).sent;
+  }
+
+  /**
+   * One try of a withdrawal's acknowledgement, by the hourly retry or an operator's *Send the
+   * confirmation again* (issue #905): the same message, the same id, and why it did not go out.
+   */
+  async sendAcknowledgementNow(returnCaseId: string): Promise<AcknowledgementOutcome> {
     const [rc, statement] = await Promise.all([
       this.deps.store.loadCase(returnCaseId),
       this.deps.store.loadStatement(returnCaseId),
     ]);
-    if (!rc || !statement) return false;
-    const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
+    if (!rc || !statement) return { sent: false, reason: 'gone' };
+    if (statement.acknowledgementSentAt !== null && statement.copySentAt !== null) return { sent: true };
+    // One try at a time: two presses, or a press and the hourly pass, send one message.
+    const now = this.deps.now ? this.deps.now() : new Date();
+    if (!(await this.deps.store.claimAcknowledgement(statement.id, now, new Date(now.getTime() + ACKNOWLEDGEMENT_CLAIM_MS)))) {
+      return { sent: false, reason: 'busy' };
+    }
+    try {
+      // Read again under the claim: a try that held it until now may have sent it.
+      const current = await this.deps.store.loadStatement(returnCaseId);
+      if (!current) return { sent: false, reason: 'gone' };
+      const run = new Run(this.deps.log, { returnCaseId: rc.id }, []);
+      const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
+      return await this.sendAcknowledgement(run, rc, current, language, timeZone);
+    } finally {
+      await this.deps.store.releaseAcknowledgement(statement.id);
+    }
+  }
+
+  /**
+   * The acknowledgement as plain text, for the operator to send or print when the e-mail cannot go
+   * out (issue #905): the same content, language and time of receipt as
+   * the e-mail. `null` when the case or its statement is gone. Sends nothing.
+   */
+  async acknowledgementText(returnCaseId: string): Promise<WithdrawalAcknowledgementText | null> {
+    const [rc, statement] = await Promise.all([
+      this.deps.store.loadCase(returnCaseId),
+      this.deps.store.loadStatement(returnCaseId),
+    ]);
+    if (!rc || !statement) return null;
     const [language, timeZone] = await Promise.all([this.deps.filerLanguage(rc), this.deps.timeZone(rc.salesChannelId)]);
-    return this.sendAcknowledgement(run, rc, statement, language, timeZone);
+    const account = rc.customerAccountId ? await this.deps.customers.findById(rc.customerAccountId) : null;
+    const to = acknowledgementAddresses(statement.confirmationEmail, account);
+    const variables = await this.acknowledgementVariables(rc, statement, to.stated ?? '', language, timeZone);
+    return acknowledgementPlainText(language, variables);
   }
 
   // --- the three jobs --------------------------------------------------------------
@@ -696,28 +759,15 @@ export class ReturnsNotificationDispatch {
     statement: NotificationStatement,
     language: string,
     timeZone: string,
-  ): Promise<boolean> {
+  ): Promise<AcknowledgementOutcome> {
     const code = 'return_withdrawal_acknowledgement' as const;
     const account = rc.customerAccountId ? await this.deps.customers.findById(rc.customerAccountId) : null;
     const to = acknowledgementAddresses(statement.confirmationEmail, account);
     if (to.stated === null) {
       run.outcome(code, 'customer', 'no_recipient');
-      return false;
+      return { sent: false, reason: 'no_recipient' };
     }
-    const variables = {
-      consumerName: statement.consumerName ?? '',
-      orderNumber: statement.orderNumber,
-      submittedAt: formatReceivedAt(statement.submittedAt, language, timeZone),
-      wholeOrder: statement.wholeOrder ? 'yes' : '',
-      partOfOrder: statement.wholeOrder ? '' : 'yes',
-      withdrawnItems: productList(statement.lines),
-      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
-      notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
-      confirmationEmail: to.stated,
-      caseReference: caseReference(rc),
-      caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
-      shopContact: await this.deps.shopContact(rc.salesChannelId),
-    };
+    const variables = await this.acknowledgementVariables(rc, statement, to.stated, language, timeZone);
     const message = (address: string, messageId: string) => ({
       code,
       salesChannelId: rc.salesChannelId,
@@ -728,17 +778,44 @@ export class ReturnsNotificationDispatch {
       meta: { returnCaseId: rc.id, kind: code },
     });
     const messageId = `${code}:${rc.id}`;
-    const once = async (key: string, sentAt: Date | null, address: string, id: string): Promise<boolean> => {
-      if (sentAt !== null) return true;
-      if (run.done.has(key)) return false;
-      if ((await this.send(run, key, 'customer', message(address, id))) !== 'sent') return false;
+    const once = async (key: string, sentAt: Date | null, address: string, id: string): Promise<MessageStatus> => {
+      if (sentAt !== null) return 'sent';
+      // Answered already in an earlier attempt of this job, and not by a mail server.
+      if (run.done.has(key)) return 'failed';
+      const status = await this.send(run, key, 'customer', message(address, id));
+      if (status !== 'sent') return status;
       const now = this.deps.now ? this.deps.now() : new Date();
       await this.deps.store.markAcknowledged(statement.id, key === CUSTOMER_COPY_KEY, now);
-      return true;
+      return 'sent';
     };
-    const sent = await once(CUSTOMER_KEY, statement.acknowledgementSentAt, to.stated, messageId);
+    const status = await once(CUSTOMER_KEY, statement.acknowledgementSentAt, to.stated, messageId);
     if (to.account !== null) await once(CUSTOMER_COPY_KEY, statement.copySentAt, to.account, `${messageId}:account`);
-    return sent;
+    return status === 'sent' ? { sent: true } : { sent: false, reason: status };
+  }
+
+  /** What the acknowledgement states: the statement as received, with the time it was received. */
+  private async acknowledgementVariables(
+    rc: NotificationCase,
+    statement: NotificationStatement,
+    confirmationEmail: string,
+    language: string,
+    timeZone: string,
+  ): Promise<Record<string, string>> {
+    return {
+      consumerName: statement.consumerName ?? '',
+      orderNumber: statement.orderNumber,
+      // Art. 11a(4): the date and time the statement was received, also when this goes out days later.
+      submittedAt: formatReceivedAt(statement.submittedAt, language, timeZone),
+      wholeOrder: statement.wholeOrder ? 'yes' : '',
+      partOfOrder: statement.wholeOrder ? '' : 'yes',
+      withdrawnItems: productList(statement.lines),
+      refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
+      notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
+      confirmationEmail,
+      caseReference: caseReference(rc),
+      caseUrl: caseLink(await this.deps.storefrontOrigin(rc.salesChannelId, language), rc.id),
+      shopContact: await this.deps.shopContact(rc.salesChannelId),
+    };
   }
 
   // --- internals ----------------------------------------------------------------------

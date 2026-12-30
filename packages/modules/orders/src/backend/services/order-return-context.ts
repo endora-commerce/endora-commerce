@@ -149,6 +149,7 @@ export function returnContextFrom(
           },
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
+    paymentMethodKind: order.paymentMethodSnapshot?.kind ?? null,
     // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.
     owedOnCreditLimit: mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid',
     paymentRecorded: paymentIsRecorded(order.paymentStatus),

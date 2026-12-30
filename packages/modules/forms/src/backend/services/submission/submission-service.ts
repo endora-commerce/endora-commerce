@@ -83,11 +83,6 @@ export interface PublicFormServiceDeps {
   readonly now?: () => Date;
 }
 
-/** Whether `id` is a well-formed form id (the submission route answers `400` otherwise). */
-export function isFormId(id: string): boolean {
-  return isUuidShape(id);
-}
-
 /**
  * The language a public read or a submission is in (research R-12 step 2): the one the client
  * named, when the channel serves it; else the channel language `Accept-Language` asks for; else

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #3395 — a refund of an order still owed on a credit limit: the form
@@ -12,14 +13,17 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  */
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+const order = vi.hoisted(() => ({ current: {} as { owed?: number } }));
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
-      post: (...args: unknown[]) => api.post(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1], order.current) }) : api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
       delete: (...args: unknown[]) => api.delete(...args),
@@ -31,8 +35,6 @@ const { ReturnDetail } = await import('../../../../packages/modules/returns/src/
 
 const SETTLE = 'returns.detail.settlement.settle';
 
-const { splitReturnValue } = await import('../../../../packages/modules/returns/src/admin/pages/ReturnDetail');
-
 const NOTHING = /detail\.creditDebt\.nothingToPayOut/;
 const METHOD = 'returns.detail.settlement.paymentMethodId';
 const BUNDLE = {
@@ -40,9 +42,7 @@ const BUNDLE = {
     ...passthroughBundle('core', ['returns.detail.settlement.title', METHOD, 'returns.detail.settlement.maxPaid', 'returns.detail.resolution.refund', 'returns.detail.resolution.credit', SETTLE, 'returns.detail.settlement.done', 'returns.detail.actionFailed']).core,
   },
   returns: {
-    ...passthroughBundle('returns', ['detail.creditDebt.nothingToPayOut', 'detail.creditDebt.unknown', 'detail.creditDebt.chooseMethod', 'settlement.chooseMethod', 'settlement.orderMethod', 'settlement.orderMethodUnnamed']).returns,
-    'detail.creditDebt.plan.refund': 'value {value}, lowers {lowered}, pays {rest}',
-    'detail.creditDebt.plan.credit': 'value {value}, lowers {lowered}, raises {rest}',
+    ...passthroughBundle('returns', ['settlement.sum.debtLowered', 'settlement.sum.paidOut.nobody', 'settlement.sum.paidOut.hand', 'detail.creditDebt.nothingToPayOut', 'detail.creditDebt.unknown', 'detail.creditDebt.chooseMethod', 'settlement.chooseMethod', 'settlement.orderMethod', 'settlement.orderMethodUnnamed']).returns,
     'detail.creditDebt.done.refund': 'lowered {lowered}, paid {rest}',
   },
 };
@@ -123,23 +123,24 @@ beforeEach(() => {
 
 const LIMIT = '00000000-0000-4000-8000-0000000000cc';
 const TRANSFER = '00000000-0000-4000-8000-0000000000dd';
-const owed = (amount: number | null) => ({ ...PREFILL, defaultRefundPaymentMethodId: LIMIT, creditDebt: { owed: amount } });
+const owed = (amount: number | null) => {
+  order.current = { owed: amount ?? 0 };
+  return { ...PREFILL, defaultRefundPaymentMethodId: LIMIT, creditDebt: { owed: amount } };
+};
+const row = async (label: string) => (await screen.findByText(label)).nextElementSibling;
 const text = (pattern: RegExp) => screen.findByText((content) => pattern.test(content.replace(/\u00a0/g, ' ')));
 
 describe('ReturnDetail — a refund of an order owed on a credit limit (#3395)', () => {
-  it('splits in cents', () => {
-    expect(splitReturnValue([8000], 7000)).toEqual({ value: 8000, lowered: 7000, rest: 1000 });
-    expect(splitReturnValue([0.1, 0.2], 0.1)).toEqual({ value: 0.3, lowered: 0.1, rest: 0.2 });
-    expect(splitReturnValue([12.3], 300)).toEqual({ value: 12.3, lowered: 12.3, rest: 0 });
-  });
-
   it('offers no payment method when nothing is paid out, and says so', async () => {
     stub(RECEIVED, owed(300));
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
-    expect(await text(/value .*12[.,]30.*lowers .*12[.,]30.*pays .*0[.,]00/)).toBeInTheDocument();
+    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^12[.,]30/);
+    expect(await row('settlement.sum.paidOut.nobody')).toHaveTextContent(/^0[.,]00/);
     expect(screen.getByText(NOTHING)).toBeInTheDocument();
     expect(screen.queryByLabelText(METHOD)).toBeNull();
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ resolutionType: 'refund', payoutAmount: 0 });
@@ -156,14 +157,19 @@ describe('ReturnDetail — a refund of an order owed on a credit limit (#3395)',
     );
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
-    expect(await text(/lowers .*10[.,]00.*pays .*2[.,]30/)).toBeInTheDocument();
+    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^10[.,]00/);
+    expect(await row('settlement.sum.paidOut.hand')).toHaveTextContent(/^2[.,]30/);
     const method = await screen.findByLabelText(METHOD);
     expect(await screen.findByRole('option', { name: 'Bank transfer' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Credit limit|orderMethod/ })).toBeNull();
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     expect(await screen.findByText('detail.creditDebt.chooseMethod')).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
     await userEvent.selectOptions(method, TRANSFER);
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ refundPaymentMethodId: TRANSFER, payoutAmount: 2.3 });

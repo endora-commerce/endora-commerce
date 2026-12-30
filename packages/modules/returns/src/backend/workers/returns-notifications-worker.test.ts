@@ -37,6 +37,8 @@ function realDispatch(over: Partial<DispatchDeps> = {}): ReturnsNotificationDisp
       loadStatus: async () => null,
       loadStatement: async () => null,
       markAcknowledged: async () => undefined,
+claimAcknowledgement: async () => true,
+releaseAcknowledgement: async () => undefined,
       loadGuestVerification: async () => null,
     },
     sender: () => ({ send: vi.fn(async () => ({ status: 'sent' as const })) }),

@@ -168,7 +168,8 @@ describe('PromotionsPage (issue #1664)', () => {
     render(['promotions:read']);
     expect(await screen.findByText('Promo 1')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: promo['list.new']! })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Promo 1' })).toBeNull();
+    // The promotion itself opens for a reader too, read-only.
+    expect(screen.getByRole('link', { name: 'Promo 1' })).toHaveAttribute('href', expect.stringMatching(/^\/promotions\//));
   });
 
   it('shows the empty state for no promotions, and a translated error with Retry', async () => {
