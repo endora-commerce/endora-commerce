@@ -8,7 +8,7 @@ description: "Task list for feature 228: bulk change of the responsible person"
 `contracts/ports-and-events.md` (PORTS), all in `specs/228-bulk-owner-reassignment/`.
 
 - **[P]**: can run beside its neighbours (other files, nothing unfinished needed). **[USn]**: user story of the spec.
-- **(Q-n)**: rests on a working assumption the owner has not confirmed. Do not start it before the answer.
+- **(Q-n)**: rests on the owner's answer to that question (spec, *Clarifications*); all are answered.
 - Paths: `PM/` = `packages/modules/`, `CON/` = `packages/contracts/src/`, `KIT/` = `packages/admin-kit/src/`,
   `TK/` = `packages/test-kit/src/`, `BT/` = `backend/test/`, `QR/`, `CRM/`, `ORG/`, `PRJ/`, `TSK/`, `RH/` =
   `packages/modules/{quote_requests,crm,organizations,projects,tasks,record_handovers}/`.
@@ -46,16 +46,16 @@ test`.
 | 2b | T030 – T039 | `feat/228-2b-bulk-opportunities` | 2a |
 | 3 | T040 – T054 | `feat/228-3-bulk-organizations` | 2a |
 | 4a | T060 – T068 | `feat/228-4a-bulk-tasks` | 2a |
-| 4b | T070 – T078 | `feat/228-4b-bulk-projects` | 2a, Q-12 |
+| 4b | T070 – T078 | `feat/228-4b-bulk-projects` | 2a |
 | 5 | T100 – T132 | `feat/228-5-hand-over-run` | 2b |
 | 6a | T140 – T150 | `feat/228-6a-run-organizations-tasks` | 3, 4a, 5 |
-| 6b | T155 – T161 | `feat/228-6b-run-projects` | 4b, 6a, Q-12 |
+| 6b | T155 – T161 | `feat/228-6b-run-projects` | 4b, 6a |
 | 7 | T165 – T170 | `feat/228-7-extension-point` | 5 |
 | 8 | T180 – T194 | `feat/228-8-hand-over-screen` | 5 |
 | 9 | T200 – T206 | `feat/228-9-select-quotes-opportunities` | 1, 2b, other branches |
-| 10 | T210 – T217 | `feat/228-10-select-other-lists` | 1, 3, 4a, other branches; T214 also 4b, Q-12 |
-| 11a | T220 – T251 | `feat/228-11a-substitution` | 6a, 8, Q-17 to Q-21 |
-| 11b | T255 – T260 | `feat/228-11b-substitution-projects` | 6b, 11a, Q-12 |
+| 10 | T210 – T217 | `feat/228-10-select-other-lists` | 1, 3, 4a, other branches; T214 also 4b |
+| 11a | T220 – T251 | `feat/228-11a-substitution` | 6a, 8 |
+| 11b | T255 – T260 | `feat/228-11b-substitution-projects` | 6b, 11a |
 | 12 | T265 – T270 | `feat/228-12-return-extensions` | 7, 11a |
 | 13 | T275 – T284 | `feat/228-13-substitution-screen` | 8, 12 |
 
@@ -270,7 +270,7 @@ FR-010, FR-024, FR-029.
 
 ## Slice 4b: Projects
 
-**Needs**: 2a and **Q-12 answered**. **Conflicts**: `feat/223-pr4-computed-value` changes `PRJ/src/backend/index.ts`.
+**Needs**: 2a. **Conflicts**: `feat/223-pr4-computed-value` changes `PRJ/src/backend/index.ts`.
 
 - [ ] T070 [US4] Failing `BT/integration/projects/replace-members.test.ts`: B gets B's and A's roles, an archived one
   included; an inactive C stays and does not block; the ids of members who stay are kept; a project without members
@@ -453,7 +453,7 @@ FR-026, FR-028, FR-030, SC-002, SC-003.
 
 ## Slice 6b: Projects join the run
 
-**Needs**: 4b, 6a, **Q-12**. **Conflicts**: as slice 4b.
+**Needs**: 4b, 6a. **Conflicts**: as slice 4b.
 
 - [ ] T155 [US2] **(Q-12)** Failing `BT/integration/projects/handover-participant.test.ts`: the conformance helper;
   `access`, with `projects:read` and `projects:see_all`; a project B cannot open is named before confirming, and not
@@ -562,7 +562,7 @@ FR-022, FR-024, FR-035.
 ## Slice 10: Selection on the organisation, project and task lists
 
 **Needs**: 1, 3, 4a, and 4b for T214; T200 and T201 from slice 9 (take them along if this one is first). **Comes after**
-223 and 227, as the spec says; no 223 branch changes `ProjectsList.tsx` yet. If **Q-12** is still open, ship without
+223 and 227, as the spec says; no 223 branch changes `ProjectsList.tsx` yet. If slice 4b is not merged yet, ship without
 T214.
 
 - [ ] T210 [US4] Failing cases in the kit dialog's test: holders come from the module's `holders` endpoint; an inactive
@@ -585,7 +585,7 @@ T214.
 
 ## Slice 11a: Substitution, backend
 
-**Needs**: 6a, 8 and **Q-17 to Q-21 answered**; if Q-21 is confirmed, the return report also lists opportunities whose quote returned without them (test first, with T237). Projects are not needed: without
+**Needs**: 6a, 8. The return report also lists opportunities whose quote returned without them (Q-21; test first, with T237). Projects are not needed: without
 `giveBack` they are refused for a substitution (API §2.3) until 11b. **Conflicts**: migrations of `quote_requests` and
 `crm` with 225: timestamps order them, only the generated registry is regenerated. **Streams** after phase A: *holders*
 owns `QR/`, `CRM/`, `ORG/` and `TSK/`; *return* owns `RH/`.
@@ -679,7 +679,7 @@ SC-004.
 
 ## Slice 11b: Projects return as well
 
-**Needs**: 6b, 11a, **Q-12**. **Conflicts**: the migration with 223, as in slice 11a.
+**Needs**: 6b, 11a. **Conflicts**: the migration with 223, as in slice 11a.
 
 - [ ] T255 [US7] **(Q-12, Q-18)** Failing return cases in `BT/integration/projects/handover-participant.test.ts`: the
   helper of T225; A has exactly A's roles again; from B only the roles that were added go; a role given meanwhile stays,
@@ -761,7 +761,7 @@ The table at the top says what each slice waits for. In short:
 
 - Side by side from the start: 1 and 2a. After 2a: 2b, 3, 4a, 4b. After 5: 7 and 8. Only `CON/record-handovers.ts` is
   shared, and 2a creates it.
-- Q-12 holds up 4b, 6b, 11b and T214, nothing else.
+- Q-12 (answered) concerns 4b, 6b, 11b and T214 only.
 - Useful alone: 1 + 2a + 2b + 9 give US1. Adding 5 + 8 gives the first hand-over.
 
 ## Traceability
@@ -818,5 +818,5 @@ The table at the top says what each slice waits for. In short:
 | SC-003 | T010, T121, T239 |
 | SC-004 | T225, T230, T255, T257 |
 
-**Tasks on working assumptions**: Q-12: T072, T073, T155, T156, T214, T255, T256 (and slices 4b, 6b and 11b as a whole).
+**Tasks resting on an owner answer**: Q-12: T072, T073, T155, T156, T214, T255, T256 (and slices 4b, 6b and 11b as a whole).
 Q-17: T245, T246. Q-18: T225, T227 – T229, T255, T256. Q-19: T224, T232, T233. Q-20: T235.

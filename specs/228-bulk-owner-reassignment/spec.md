@@ -2,8 +2,8 @@
 
 **Feature Branch**: `docs/228-bulk-owner-reassignment`
 **Created**: 2026-12-29
-**Status**: Draft; clarify round 1 answered 2026-12-29 (*Clarifications*). Planned on six working assumptions
-the owner has not confirmed yet (*Open questions*); analyzed 2026-12-30 (*Clarifications*). Task: Endora Hub `TM-196`
+**Status**: Approved for implementation; the owner answered every question on 2026-12-29 and 2026-12-30
+(*Clarifications*). Task: Endora Hub `TM-196`
 **Input**: Somebody leaves or is away for a long time, and their customers, quotes, opportunities, projects and tasks
 have to go to somebody else. Today each record is opened and changed by hand. A manager needs to select many records
 and change their responsible person, or to hand everything over from person A to person B in one action, and to get a
@@ -69,6 +69,19 @@ Read on `origin/master` `8dbd3374ed`; paths are under `packages/modules/`.
 - **Q-15** After a hand-over no record may be left that did not go to B. So a type is handed over only by an actor who
   sees all of it, obstacles are shown before confirming, and what A still holds is listed (FR-015, FR-023, FR-037,
   FR-038).
+
+### Session 2026-12-30 (owner)
+
+The owner accepted the recommendations:
+
+- **Q-12** A project B cannot open is not moved, and that is shown before confirming. Adding members by hand is unchanged.
+- **Q-17** What reached B anew during a substitution stays with B. New quotes and opportunities of the organisations that
+  were moved are listed in the return report; new customers are not.
+- **Q-18** A record B closed during the substitution stays with B.
+- **Q-19** The return happens at the start of the day after the last day, in the time zone set for hand-overs.
+- **Q-20** It happens also if the person who ordered it has left or lost the permission.
+- **Q-21** If quote-led mode is switched off during a substitution, a returned quote no longer takes its opportunity
+  along: the opportunity stays with B and the return report lists it.
 
 ### Session 2026-12-30 (analyze)
 
@@ -245,7 +258,7 @@ on a customer contact) joins the hand-over as one more record type.
 - **FR-007**: The creator of a record MUST never be changed.
 - **FR-008**: B MUST be active and, per record type, meet the rules a single assignment applies today. Two rules are
   new, for this feature only: a representative added to an organisation MUST be active, and B MUST be able to open a
-  project they are put in (provisional, Q-12). B cannot open one without `projects:read`, nor, when B's reach is
+  project they are put in (Q-12). B cannot open one without `projects:read`, nor, when B's reach is
   limited, one that has no organisation or has any organisation outside that reach, even as a member
   (`projects/src/backend/domain/visibility-rule.ts`).
 - **FR-009**: A MAY be inactive or removed. Another holder who is inactive MUST NOT block the change: people already
@@ -383,16 +396,16 @@ on a customer contact) joins the hand-over as one more record type.
 ### Temporary substitution
 
 - **FR-039**: A hand-over MAY carry a last day. The records MUST return at the start of the next day in the time
-  zone set for hand-overs, `Europe/Warsaw` unless changed (provisional, Q-19; analyze, F-4), without anybody signed in
-  and also if the person who ordered it has since left or lost a permission (provisional, Q-20): it was authorised at
+  zone set for hand-overs, `Europe/Warsaw` unless changed (Q-19; analyze, F-4), without anybody signed in
+  and also if the person who ordered it has since left or lost a permission (Q-20): it was authorised at
   confirmation and touches only what that run moved. A holder of the hand-over permission may change the last day or
   end the substitution early, which starts the return at once. Substitutions that have not ended are listed on the
   hand-over screen.
 - **FR-040**: Exactly the records that this run moved and that B has held since MUST go back to A. Not returned, but
   listed: a record somebody else took over, even if it later came back to B, and one closed since it was moved
-  (provisional, Q-18; analyze, F-10). A record already closed when it moved does return. Records that reached B anew
+  (Q-18; analyze, F-10). A record already closed when it moved does return. Records that reached B anew
   stay with B; the quotes and opportunities among them that belong to the organisations this run moved are listed too
-  (provisional, Q-17; analyze, F-8).
+  (Q-17; analyze, F-8).
 - **FR-041**: A MUST be active at the return; otherwise nothing returns, the person who ordered it and B are told, and
   the return can be started by hand once A is active. Per record, A is checked as B was (FR-008), in the order of
   FR-017; a record A may not take stays with B, with the reason.
@@ -460,20 +473,9 @@ tasks go to the one active holder of the project role, now B, unless somebody el
 - **SC-004**: After a return, every record has the holders it had before, or is listed with the reason why not. Where
   another substitution still keeps B on it, this holds once that one has ended too (analyze, F-11).
 
-## Open questions (clarify)
+## Open questions
 
-The recommendations below are **working assumptions** since 2026-12-30: the owner asked to go on without answering
-them, and can still change each. Q-12 has to be confirmed before its slice is built (projects), Q-17 to Q-21 before
-the substitution slices. Requirements that depend on one say so. Q-1 to Q-11 and Q-13 to Q-16 are settled (*Clarifications*).
-
-| Id | Question | Recommendation |
-| --- | --- | --- |
-| Q-12 | Today a project member only has to be active, so B could join a project B cannot open (FR-008). Allow that here? | No: do not move it, and show it before confirming, so that B's access can be corrected first. Adding members by hand stays as it is. |
-| Q-17 | New quotes, opportunities or customers reached B during a substitution because B stood in. Do they go to A at the end? | No: they all stay with B. New quotes and opportunities of the organisations that were moved are listed in the return report, so that they can be moved with the selection action. New customers are not listed. |
-| Q-18 | B closed a record during the substitution. Does it return? | No: it stays with B, as the history of who won or finished it. |
-| Q-19 | When exactly does the return happen? | At the start of the day after the last day, in the time zone set for hand-overs (analyze, F-4). |
-| Q-20 | The person who ordered the substitution has left or lost the permission by its end. Does the return still happen? | Yes: it was authorised when it was ordered and only gives back what was moved. Otherwise A returns to work without their records. |
-| Q-21 | Quote-led mode is switched off during a substitution. The quote returns, but its opportunity no longer follows and stays with B. Accept that? | Yes, and list such opportunities in the return report, so that they can be moved with the selection action. |
+None. Q-1 to Q-21 are settled in *Clarifications*.
 
 ## Out of scope
 

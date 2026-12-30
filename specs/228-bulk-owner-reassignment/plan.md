@@ -95,16 +95,16 @@ The spec's thirteen slices, in its order. Four are split, because the code or an
 | **2b** | Opportunities: bulk assign with paired ones, history | 2a |
 | **3** | Organisations: indivisible replacement, bulk, history | 2a |
 | **4a** | Tasks: bulk replacement, history | 2a |
-| **4b** | Projects: bulk replacement, history | 2a, **Q-12** |
+| **4b** | Projects: bulk replacement, history | 2a |
 | **5** | Module, registry, run, report; quotes and opportunities | 2b |
 | **6a** | Organisations and tasks join the run | 3, 4a, 5 |
-| **6b** | Projects join the run | 4b, 6a, **Q-12** |
+| **6b** | Projects join the run | 4b, 6a |
 | **7** | Extension point proven for other modules, documented | 5 |
 | **8** | Hand-over screen, preview, report page, actor's entry | 5 |
 | **9** | Selection on the quote and opportunity lists | 1, 2b, and 223, 225, 227, the status-filter fix |
 | **10** | Selection on the organisation, project and task lists | 1, 3, 4a, 227; 4b for projects only |
-| **11a** | Substitution, backend: quotes, opportunities, organisations, tasks; start of a return by hand | 6a, 8, **Q-17 to Q-21** |
-| **11b** | Projects return as well | 6b, 11a, **Q-12** |
+| **11a** | Substitution, backend: quotes, opportunities, organisations, tasks; start of a return by hand | 6a, 8 |
+| **11b** | Projects return as well | 6b, 11a |
 | **12** | Return for other modules' types, change of the last day | 7, 11a |
 | **13** | Substitution on the screen, return report, notifications | 8, 12 |
 
@@ -154,7 +154,7 @@ For the security review of slices 2a to 8 and 11a to 12.
 
 ## Findings for the spec
 
-Analyzed 2026-12-30: F-1 to F-12 are in `spec.md` and block nothing. F-13 is its open question Q-21.
+Analyzed 2026-12-30: F-1 to F-12 are in `spec.md` and block nothing. F-13 became Q-21, answered.
 
 - **F-1** (FR-022, first edge case). The fixed set has no reason for "the actor lost access during the run" or "B is no
   longer eligible". *Plan*: the type shows one of these two reasons once, its remaining records say "could not be
@@ -189,13 +189,13 @@ Analyzed 2026-12-30: F-1 to F-12 are in `spec.md` and block nothing. F-13 is its
   of a person replaced counts "also those they no longer see". *Plan*: this quote is left out of B's count, as it was
   when it arrived, because a different number would tell B of the opportunity. *Amend FR-030* with this exception.
 - **F-13** (FR-042, SC-004). If quote-led mode is switched off during a substitution, a returned quote no longer takes
-  its opportunity along, and the opportunity, which was never an item of the run, stays with B. Working assumption: it
-  stays and the return report lists it (Q-21). To confirm before slice 11a.
+  its opportunity along, and the opportunity, which was never an item of the run, stays with B. The owner's
+  answer: it stays and the return report lists it (Q-21).
 
 ## Open owner decisions
 
-Q-12 before slices 4b, 6b, 11b and the project part of 10; nothing else waits for it. Q-17 to Q-21, before
-slice 11a. F-2 is visible to users from slice 2a and should be known to the owner before it ships.
+None: Q-12 and Q-17 to Q-21 were answered on 2026-12-30 as recommended. F-2 is visible to users from slice 2a; the
+owner knows.
 
 ## Complexity Tracking
 
