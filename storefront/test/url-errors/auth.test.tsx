@@ -40,6 +40,8 @@ vi.mock('../../components/SocialLoginButtons', () => ({ SocialLoginButtons: () =
 vi.mock('../../components/newsletter/NewsletterConsent', () => ({ NewsletterConsent: () => null }));
 vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders: async () => [] }));
 vi.mock('../../lib/session', () => ({
+  readSignInEmailFlash: async () => '',
+  setSignInEmailFlash: async () => undefined,
   getSessionCookie: async () => null,
   getMfaChallengeCookie: async () => 'challenge',
   clearMfaChallengeCookie: async () => void dropped.push('challenge'),

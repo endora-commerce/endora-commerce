@@ -259,6 +259,16 @@ export const quickOrderPreviewSchema = z.object({
 });
 export type QuickOrderPreview = z.infer<typeof quickOrderPreviewSchema>;
 
+/**
+ * Issue #3855 — the preview as `GET /api/v1/quick-order/preview` answers it: the stored one, and on a line of a
+ * variant the buyer can see, its label in the request's language. The label is read with the
+ * preview and never stored; a `PUT` that sends it back has it ignored.
+ */
+export const quickOrderPreviewReadSchema = quickOrderPreviewSchema.extend({
+  recognized: z.array(quickOrderPreviewRecognizedItemSchema.extend({ variantLabel: z.string().optional() })),
+});
+export type QuickOrderPreviewRead = z.infer<typeof quickOrderPreviewReadSchema>;
+
 // --- Build (confirmed import → Cart or Quote Request) ----------------------
 
 export const quickOrderTargetSchema = z.enum(['cart', 'quote_request']);
@@ -382,8 +392,14 @@ export const quickOrderSearchResultSchema = z.object({
   slug: z.string(),
   status: z.enum(['active', 'inactive']),
   matchedOn: z.array(quickOrderSearchMatchSchema).optional(),
-  /** Issue #3558 — sold in variants: it cannot be added from here, its product page offers them. */
+  /** Issue #3558 — sold in variants: it is added as one of them, from `variants` or its product page. */
   variantRequired: z.boolean(),
+  /**
+   * Issue #3855 — the product's variants whose own SKU matched, each with its label in the request's language
+   * ("Colour: Blue · Size: M"; its SKU when its values have no names). Not all its variants: at
+   * most 10, and none while the search text is part of the product's SKU. Absent when there is none.
+   */
+  variants: z.array(z.object({ variantId: uuidSchema, sku: z.string(), label: z.string() })).optional(),
 });
 export type QuickOrderSearchResult = z.infer<typeof quickOrderSearchResultSchema>;
 

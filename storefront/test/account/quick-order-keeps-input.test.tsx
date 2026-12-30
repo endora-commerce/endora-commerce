@@ -114,7 +114,7 @@ function ResultRows({ forget = false }: { forget?: boolean }) {
     <>
       {[A, B].map((id) => (
         <form key={id} id={`add-${id}`}>
-          <QuickOrderResultQuantity productId={id} ariaLabel={`Quantity for ${id}`} forget={forget} className="h-touch" />
+          <QuickOrderResultQuantity rowId={id} ariaLabel={`Quantity for ${id}`} forget={forget} className="h-touch" />
         </form>
       ))}
     </>

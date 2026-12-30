@@ -165,7 +165,7 @@ serves as `settlementMismatches`; `settlementMismatch` beside it is the latest o
 invoices** tab shows them on the attempt while it is unsettled, and so do the dialog that marks the order as paid
 and the settlement of a return of it. It is also logged. An operator checks the payment with the gateway
 and settles it by hand, or waits for a matching settlement, which is applied as
-usual.
+usual. The record stays when the attempt is paid or declined later, because that money did arrive somewhere.
 
 The call answers normally, with the attempt's unchanged status and a
 `settlementMismatch` field in the result, so a gateway's webhook acknowledges the

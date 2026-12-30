@@ -1,8 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { amountGivenBack, amountLowered, type ReturnCaseSummary } from '@endora-commerce/contracts';
+import { amountGivenBack, amountLowered, compareDecimals, moneyDifference, moneySum, type ReturnCaseItemDto, type ReturnCaseSummary } from '@endora-commerce/contracts';
+import { approvedAmount } from '../domain/refund-math.js';
 import { resolveReturnStatusName } from '../domain/return-status-graph.js';
 import { Refund } from '../entities/refund.entity.js';
+import type { ReturnCase } from '../entities/return-case.entity.js';
+import type { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
+import { complaintsByLine, loadOrderCases } from './default-refund-service.js';
 
 export interface CaseLinesSummary {
   productLabel: string;
@@ -66,6 +70,39 @@ export async function caseLinesOf(
       approvedRefund: Number(row.approved_refund),
       ...refundLoweredOf(refunds.get(row.return_case_id)),
     });
+  }
+  return out;
+}
+
+/**
+ * Issue #905 — why the refund of a return's line is below what was paid for it, by line id: the
+ * complaints settled with money on the same order line before this case took its amounts, which is
+ * when it was filed, and again when it was settled. The amount is the difference the line stores,
+ * less what the settlement withheld, which the page explains itself.
+ */
+export async function loweredByComplaints(
+  em: EntityManager,
+  rc: ReturnCase,
+  items: readonly ReturnCaseItem[],
+): Promise<Map<string, NonNullable<ReturnCaseItemDto['earlierComplaints']>>> {
+  const out = new Map<string, NonNullable<ReturnCaseItemDto['earlierComplaints']>>();
+  if (rc.kind !== 'return' || rc.orderId == null) return out;
+  const loweredOf = (it: ReturnCaseItem): string =>
+    moneyDifference(it.defaultRefundAmount, moneySum([approvedAmount(it.approvedRefundAmount), it.deductionAmount ?? '0']));
+  const lowered = items.filter((it) => it.orderItemId != null && compareDecimals(loweredOf(it), 0) > 0);
+  if (lowered.length === 0) return out;
+  const takenAt = rc.resolvedAt ?? rc.submittedAt;
+  const history = await loadOrderCases(em, rc.orderId);
+  const complaints = complaintsByLine(
+    { ...history, cases: history.cases.filter((c) => c.resolvedAt != null && c.resolvedAt <= takenAt) },
+    rc.id,
+  );
+  for (const it of lowered) {
+    const settled = complaints.get(it.orderItemId!) ?? [];
+    const amount = Number(loweredOf(it));
+    // More than the complaints gave: something else lowered the line too, so nothing is said of it.
+    if (amount > settled.reduce((sum, c) => sum + c.amount, 0) + 0.004) continue;
+    out.set(it.id, { amount, references: settled.map((c) => c.reference) });
   }
   return out;
 }

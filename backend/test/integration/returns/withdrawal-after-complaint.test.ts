@@ -124,6 +124,10 @@ describe('905 — withdrawing after a complaint', () => {
     return dataOf<ReturnCaseDetail>(await admin('GET', id)).totalRefundAmount;
   };
 
+  /** Issue #905 — what the customer's page says of each line an earlier complaint lowered. */
+  const explained = async (id: string) =>
+    dataOf<ReturnCaseDetail>(await asMember(h, consumer, 'GET', `/api/v1/returns/${id}`)).items.map((it) => it.earlierComplaints);
+
   it('gives back everything less the reduction, delivery and surcharge included', async () => {
     await complain(0, 1, 'replacement');
     await complain(1, 1, 'refund', 10);
@@ -143,8 +147,12 @@ describe('905 — withdrawing after a complaint', () => {
     const listed = await h.app.inject({ method: 'GET', url: '/api/v1/admin/returns?pageSize=200', cookies: ADMIN_COOKIE });
     const all = dataOf<{ rows: ReturnCaseSummary[] }>(listed).rows;
     for (const rows of [mine, all]) expect(rows.find((r) => r.id === id)?.expectedRefundAmount).toBe(90);
+    const reason = [{ amount: 10, references: [expect.stringMatching(/\d/)] }];
+    expect(await explained(id)).toEqual(reason);
     expect(await refunded(id)).toBe(90);
+    expect(await explained(id)).toEqual(reason);
     const rest = await withdrawn();
+    expect((await explained(rest)).filter(Boolean)).toEqual([{ ...reason[0], amount: 20 }]);
     expect(await refunded(rest)).toBe(247.5);
   });
 
@@ -153,6 +161,7 @@ describe('905 — withdrawing after a complaint', () => {
     await complain(0, 2, 'refund', 20);
     // The two units of the complaint are the ones the customer kept.
     expect(await refunded(id)).toBe(100);
+    expect(await explained(id)).toEqual([undefined]);
     expect(await refunded(await withdrawn())).toBe(247.5);
   });
 

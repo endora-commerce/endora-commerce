@@ -9,7 +9,8 @@ import { format } from '../../lib/i18n/format';
 import { amountLabel } from '../../lib/i18n/amount-label';
 import { formatMoney } from '../../lib/i18n/money';
 import { codeLabel } from '../../lib/account/labels';
-import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
+import { can, isAdministrator } from '../../lib/organization-permissions';
+import { isCompanyOrganization, type OrganizationAreaSession } from '../../lib/account/organization-area';
 import { publicApiBaseUrl } from '../../lib/env.mjs';
 import { TableScroll } from '../TableScroll';
 import { AmountDueNotice } from './AmountDueNotice';
@@ -26,14 +27,15 @@ const VIEW_PAID_ORDERS = 'related_payers.view_paid_orders';
 
 /**
  * Whether the account offers *Orders we pay for*: the module present (FR-101) and the member
- * holding *View orders we pay for*, which the Organization's Administrator always does. The
+ * holding *View orders we pay for* — a company's member only, a private person pays for nobody
+ * (issue #3822) — which the Organization's Administrator always does. The
  * API is the gate; this only keeps a link from leading to a not-found page.
  */
 export function showsPaidOrders(
-  me: { customerAccount: OrganizationPermissionSession; organization: unknown } | null,
+  me: OrganizationAreaSession | null,
   modules: { isPresent(id: string): boolean },
 ): boolean {
-  if (!me?.organization || !modules.isPresent('related_payers')) return false;
+  if (!me || !isCompanyOrganization(me.organization) || !modules.isPresent('related_payers')) return false;
   return isAdministrator(me.customerAccount) || can(me.customerAccount, VIEW_PAID_ORDERS);
 }
 

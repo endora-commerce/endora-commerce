@@ -146,7 +146,7 @@ describe('related_payer_order_placed (FR-074)', () => {
     await cancel(orderId);
     await expect.poll(() => toOrder(orderId, 'related_payer_order_cancelled').length, { timeout: 5_000 }).toBe(2);
     read.mockRestore();
-    expect(toOrder(orderId, 'related_payer_order_cancelled')[0]!.html).toContain('12.30 PLN');
+    expect(toOrder(orderId, 'related_payer_order_cancelled')[0]!.html).toMatch(/12[.,]30/);
   });
 
   it('RP-17: off, a cancelled paid order tells nobody in the payer', async () => {

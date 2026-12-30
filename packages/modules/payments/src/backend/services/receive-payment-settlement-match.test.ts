@@ -385,6 +385,14 @@ describe('ReceivePaymentHandler — a settlement is applied only when its amount
     expect(h.payment.providerDetails).toMatchObject({ state: 'declined' });
   });
 
+  it.each(['success', 'failure'] as const)('keeps the money reported before a %s that brings details of its own (#3765)', async (outcome) => {
+    const h = harness();
+    await settle(h, { amount: 40, currency: 'PLN' });
+    await settle(h, { outcome, amount: 100, currency: 'PLN', providerDetails: { state: 'final' } });
+    expect(h.payment.providerDetails).toMatchObject({ state: 'final', settlementMismatch: { notifiedAmount: '40' } });
+    expect(settlementMismatchesOf(h.payment.providerDetails).map((entry) => entry.notifiedAmount)).toEqual(['40']);
+  });
+
   it('keeps no more than twenty', async () => {
     const h = harness();
     for (let i = 1; i <= 22; i += 1) await settle(h, { amount: i, currency: 'PLN' });

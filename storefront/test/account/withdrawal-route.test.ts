@@ -29,11 +29,14 @@ const FORM = `/pl/orders/${ORDER}/withdraw`;
 const BASE = { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', scope: 'whole_order' };
 const CONFIRM = { ...BASE, step: 'confirm', submissionId: KEY };
 
-async function post(fields: Record<string, string>, id = ORDER): Promise<Response> {
+async function post(fields: Record<string, string>, id = ORDER, cookie?: string): Promise<Response> {
   const body = new FormData();
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
   const { POST } = await import('../../app/orders/[id]/withdraw/submit/route');
-  return POST(new Request(`https://shop.test/orders/${id}/withdraw/submit`, { method: 'POST', body }), { params: Promise.resolve({ id }) });
+  const headers = cookie ? { cookie } : undefined;
+  return POST(new Request(`https://shop.test/orders/${id}/withdraw/submit`, { method: 'POST', body, ...(headers ? { headers } : {}) }), {
+    params: Promise.resolve({ id }),
+  });
 }
 function kept(res: Response): Record<string, unknown> {
   const value = /withdrawal_draft=([^.;]+)/.exec(res.headers.get('set-cookie') ?? '')![1]!;
@@ -138,3 +141,44 @@ describe('POST /orders/:id/withdraw/submit', () => {
     expect((await post(CONFIRM)).status).toBe(404);
   });
 });
+
+/**
+ * Issue #905 — the draft holds the account number for its 30 minutes, in a cookie of one order's
+ * withdrawal pages, which a sign-out elsewhere cannot name. So a cookie of the whole shop says where
+ * the draft is — the path alone, nothing of what is in it — and the draft goes when the statement is
+ * sent, when another order's draft takes its place, and at sign-out.
+ */
+describe('where the draft is, so that it can be removed', () => {
+  const OTHER = '1f0e0d0c-0b0a-4908-8706-050403020100';
+  const cookiesOf = (res: Response) => res.headers.getSetCookie();
+  const marker = (res: Response) => cookiesOf(res).find((c) => c.startsWith('withdrawal_draft_at='));
+
+  it('says where it is kept, in a cookie of the whole shop with nothing of its content', async () => {
+    const res = await post(BASE);
+    expect(marker(res)).toBe(`withdrawal_draft_at=${encodeURIComponent(FORM)}; Path=/; Max-Age=1800; HttpOnly; SameSite=Lax; Secure`);
+  });
+
+  it('forgets both once the statement is sent', async () => {
+    const res = await post(CONFIRM, ORDER, `withdrawal_draft_at=${encodeURIComponent(FORM)}`);
+    expect(cookiesOf(res)).toEqual(
+      expect.arrayContaining([expect.stringMatching(new RegExp(`^withdrawal_draft=; Path=${FORM}; Max-Age=0`)), expect.stringMatching(/^withdrawal_draft_at=; Path=\/; Max-Age=0/)]),
+    );
+  });
+
+  it('removes the draft of another order when a new one takes its place', async () => {
+    const before = `/pl/orders/${OTHER}/withdraw`;
+    const res = await post(BASE, ORDER, `withdrawal_draft_at=${encodeURIComponent(before)}`);
+    expect(cookiesOf(res)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(new RegExp(`^withdrawal_draft=; Path=${before}; Max-Age=0`)),
+        expect.stringMatching(new RegExp(`^withdrawal_draft=[^;]+; Path=${FORM}; Max-Age=1800`)),
+      ]),
+    );
+  });
+
+  it('never removes anything at a path that is not a withdrawal’s', async () => {
+    const res = await post(BASE, ORDER, `withdrawal_draft_at=${encodeURIComponent('/account')}`);
+    expect(cookiesOf(res).filter((c) => c.includes('Path=/account'))).toEqual([]);
+  });
+});
+

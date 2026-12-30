@@ -567,14 +567,12 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
   it('without customers:manage the screen\'s own sections are read-only and there is no Save', async () => {
     renderDetail({ permissions: ['customers:read', 'custom_fields:read', 'price_lists:read'] });
     await screen.findByText('Ada');
-    await screen.findByLabelText('Card');
-    for (const control of [
-      emailsField(),
-      screen.getByLabelText(coreEn['fulfilment.label']!),
-      screen.getByLabelText('Card'),
-    ]) {
+    for (const control of [emailsField(), screen.getByLabelText(coreEn['fulfilment.label']!)]) {
       expect(control).toBeDisabled();
     }
+    // The server refuses to read these two without `customers:manage`, so they are not offered.
+    expect(screen.queryByText(coreEn['organizations.restrictions.title']!)).toBeNull();
+    expect(screen.queryByText(coreEn['organizations.applicablePriceLists.title']!)).toBeNull();
     // The custom field is shown as its value, with no input to type into.
     expect(screen.queryByRole('textbox', { name: 'Account manager' })).toBeNull();
     expect(screen.queryByRole('button', { name: SAVE })).toBeNull();

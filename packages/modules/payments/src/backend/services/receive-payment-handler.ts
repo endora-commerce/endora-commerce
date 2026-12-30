@@ -172,6 +172,7 @@ function settlementDifference(
   };
 }
 
+/** What was reported in another amount stays on record, whatever comes later: that money arrived somewhere (issue #3765). */
 function mismatchesKept(details: Record<string, unknown> | null | undefined): Record<string, unknown> {
   return Object.fromEntries(
     [SETTLEMENT_MISMATCH_KEY, SETTLEMENT_MISMATCHES_KEY].filter((key) => details?.[key] !== undefined).map((key) => [key, details![key]]),
@@ -404,7 +405,7 @@ export class ReceivePaymentHandler {
         if (input.externalReference !== undefined) {
           payment.externalReference = input.externalReference ?? null;
         }
-        if (input.providerDetails) payment.providerDetails = input.providerDetails;
+        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
         applied = await this.orderPaymentStatus.applyPaymentStatus(tx, {
           orderId: payment.orderId,
           paymentStatus: 'paid',
@@ -415,7 +416,6 @@ export class ReceivePaymentHandler {
       } else {
         payment.status = 'failed';
         payment.failureReason = input.failureReason ?? null;
-        // Money reported earlier stays on record: a decline says nothing of it (issue #3765).
         if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
         // Feature 085 (FR-001) — the decline is recorded on the money axis
         // too. The lifecycle status alone could not say it: the method's

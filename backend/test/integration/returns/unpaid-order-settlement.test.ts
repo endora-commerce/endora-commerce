@@ -364,7 +364,7 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     const audit = await inScope(() => h.em().fork().find(AuditLogEntry, { objectId: orderId }));
     const states = audit.filter((entry) => entry.action.startsWith('order.overpayment_return.'));
     expect(states.map((entry) => entry.action).sort()).toEqual(['order.overpayment_return.record', 'order.overpayment_return.withdraw']);
-    expect(JSON.stringify(states.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toMatch(/amount|100/);
+    expect(JSON.stringify(states.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toMatch(/amount|\b100\b/);
   });
 
   it('does not take money sent by hand for a later return for a part of what the gateway gave back (#3765)', async () => {

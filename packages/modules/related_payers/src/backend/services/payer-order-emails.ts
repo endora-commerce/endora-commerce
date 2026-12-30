@@ -1,3 +1,4 @@
+import { formatEmailMoney } from '@endora-commerce/contracts';
 import type {
   CustomerAccountReadPort,
   OrderAmountDueReadPort,
@@ -70,8 +71,8 @@ export async function sendPayerOrderEmails(
     payer: { name: payer?.name ?? '' },
     order: {
       number: order.businessId,
-      total: `${order.total} ${order.currency}`,
-      ...(amountDue ? { amountDue: `${moneySum([amountDue.due])} ${order.currency}` } : {}),
+      total: formatEmailMoney(order.total, order.currency, language),
+      ...(amountDue ? { amountDue: formatEmailMoney(moneySum([amountDue.due]), order.currency, language) } : {}),
       url: await deps.storefrontPage(order.salesChannelId, `/paid-orders/${encodeURIComponent(order.id)}`, language),
     },
   };

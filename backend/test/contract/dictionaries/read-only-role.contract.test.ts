@@ -29,6 +29,7 @@ const REQUESTS: Readonly<Record<string, { url: string; payload?: Record<string, 
   'GET /api/v1/admin/dictionary/countries': { url: `${PREFIX}countries?pageSize=5` },
   'GET /api/v1/admin/dictionary/currencies': { url: `${PREFIX}currencies?pageSize=5` },
   'GET /api/v1/admin/dictionary/languages': { url: `${PREFIX}languages?pageSize=5` },
+  'GET /api/v1/admin/dictionary/translations/:entryType': { url: `${PREFIX}translations/country` },
   'GET /api/v1/admin/dictionary/translations/:entryType/:entryCode': { url: `${PREFIX}translations/country/PL` },
   'POST /api/v1/admin/dictionary/cache/invalidate': { url: `${PREFIX}cache/invalidate` },
   'POST /api/v1/admin/dictionary/countries': { url: `${PREFIX}countries`, payload: { nonsense: true } },
@@ -112,7 +113,7 @@ describe('dictionaries — the read-only role (issue #3238)', () => {
 
   it('every mounted dictionary admin route has a request here, and every request names a mounted route', () => {
     expect(mounted.map((route) => route.key)).toEqual(Object.keys(REQUESTS).sort());
-    expect(mounted.filter((route) => route.method === 'GET')).toHaveLength(5);
+    expect(mounted.filter((route) => route.method === 'GET')).toHaveLength(6);
     expect(mounted.filter((route) => route.method !== 'GET')).toHaveLength(17);
   });
 

@@ -26,8 +26,8 @@ import { StorefrontApiError } from '../api/client';
 export interface ShoppingListMembershipSnapshot {
   /** The default list's id, or null when signed out / unavailable. */
   listId: string | null;
-  /** One entry per product currently in the default list. */
-  items: Array<{ productId: string; itemId: string }>;
+  /** The lines of the default list; a product sold in variants has one per variant saved. */
+  items: Array<{ productId: string; variantId: string | null; itemId: string }>;
 }
 
 export interface DefaultListSummary {
@@ -46,14 +46,10 @@ export async function getDefaultListMembershipAction(): Promise<ShoppingListMemb
   try {
     const def = await getDefaultShoppingList(session);
     const list = await getShoppingList(session, def.id);
-    const seen = new Set<string>();
-    const items: Array<{ productId: string; itemId: string }> = [];
-    for (const it of list.items) {
-      if (seen.has(it.productId)) continue;
-      seen.add(it.productId);
-      items.push({ productId: it.productId, itemId: it.id });
-    }
-    return { listId: def.id, items };
+    return {
+      listId: def.id,
+      items: list.items.map((it) => ({ productId: it.productId, variantId: it.variantId ?? null, itemId: it.id })),
+    };
   } catch {
     // 401 (anon) or transient failure — present as "no list" so the heart
     // renders empty rather than crashing the card.

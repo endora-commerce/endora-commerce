@@ -81,7 +81,7 @@
   "errors.ORDER_OVERPAYMENT_RETURN_REFUSED.future_date": "Dzień zwrotu pieniędzy jeszcze nie nadszedł.",
   "errors.ORDER_INTAKE_LINES_REFUSED": "Co najmniej jedna pozycja zamówienia została odrzucona, więc zamówienie nie zostało złożone. Powód dla każdej pozycji podano w szczegółach błędu.",
   "errors.ORDER_INTAKE_BUSY": "Trwa już inne przyjmowanie zamówienia dla tego klucza API. Ponów żądanie z tym samym nagłówkiem Idempotency-Key.",
-  "errors.CURRENCY_MISMATCH": "Limit kupiecki, z którego ma być opłacone to zamówienie, jest prowadzony w innej walucie niż samo zamówienie, a limit może pokryć zamówienie tylko we własnej walucie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.",
+  "errors.CURRENCY_MISMATCH": "Limit kredytowy, z którego ma być opłacone to zamówienie, jest prowadzony w innej walucie niż samo zamówienie, a limit może pokryć zamówienie tylko we własnej walucie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.",
   "orderEntry.tab.standard": "Zamówienie standardowe",
   "nav.orders.label": "Zamówienia",
   "nav.newOrder.label": "Nowe zamówienie",

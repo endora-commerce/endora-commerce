@@ -7,8 +7,10 @@ import {
   quickOrderPreviewSchema,
   type OrganizationPermissionPort,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
-import { importPermissionPreHandler } from './routes.js';
+import { HttpError, productAudienceOf } from '@endora-commerce/platform/http';
+import { getResolvedChannel } from '@endora-commerce/platform/kernel';
+import { importPermissionPreHandler, labelLanguageOf } from './routes.js';
+import { withVariantLabels } from './services/variant-labels.js';
 import type { QuickOrderPreviewOwner, QuickOrderPreviewStore } from './services/preview-store.js';
 import { collapseOverflow, previewLineCount, refusesGrowth } from './services/preview-limits.js';
 
@@ -16,7 +18,8 @@ import { collapseOverflow, previewLineCount, refusesGrowth } from './services/pr
  * The buyer's quick-order preview (issue #809) — the import's result as the buyer reviews and
  * edits it, kept here between the import and the build instead of in a storefront cookie.
  *
- *   - GET    /quick-order/preview  `{ data: preview | null }` — `null` for none or expired
+ *   - GET    /quick-order/preview  `{ data: preview | null }` — `null` for none or expired; a variant's
+ *     line carries its label in the request's language, read then and never stored
  *   - PUT    /quick-order/preview  replaces it, within the import row cap and 2 MiB, and starts its TTL
  *   - DELETE /quick-order/preview  drops it (204)
  *
@@ -49,6 +52,8 @@ export interface QuickOrderPreviewRoutesDeps {
   organizationPermissions: () => OrganizationPermissionPort;
   /** The effective, clamped `quick_order.import_max_rows` — the preview's line cap. */
   resolveImportMaxRows: () => Promise<number>;
+  /** What names the lines' variants. */
+  variants: Parameters<typeof withVariantLabels>[0];
 }
 
 export async function registerQuickOrderPreviewRoutes(
@@ -69,7 +74,14 @@ export async function registerQuickOrderPreviewRoutes(
   app.get('/api/v1/quick-order/preview', { preHandler: requireCustomer }, async (request, reply: FastifyReply) => {
     const preview = await store.get(ownerOf(request));
     reply.header('Cache-Control', NO_STORE);
-    return { data: preview };
+    if (!preview) return { data: null };
+    return {
+      data: await withVariantLabels(deps.variants, preview, {
+        audience: productAudienceOf(request),
+        salesChannelId: getResolvedChannel(request).id,
+        language: labelLanguageOf(request),
+      }),
+    };
   });
 
   app.put(

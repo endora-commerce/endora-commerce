@@ -190,6 +190,7 @@ describe('POST /api/v1/cart/from-quote-request/:id — minimums (feature 155) [c
     const channels = await buyerChannelIds(em);
     const make = (key: string, nameEn: string, namePl: string, type?: 'configurable') =>
       createMinimumProduct(em, {
+        manageStock: false,
         sku: `QCM-${key}-${RUN}`,
         nameEn: `${nameEn} ${RUN}`,
         namePl: `${namePl} ${RUN}`,

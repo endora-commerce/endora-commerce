@@ -21,6 +21,7 @@ export const core = defineMessages({
     'nav.account': 'Account',
     'nav.login': 'Sign in',
     'nav.quickOrder': 'Quick order',
+    'nav.quickOrder.short': 'Quick order',
     'nav.cart': 'Cart',
     'nav.quoteRequest': 'Quote',
     'nav.megamenu.label': 'Main navigation',
@@ -190,7 +191,7 @@ export const core = defineMessages({
     'checkout.belowMinimum.heading': 'These lines cannot be ordered yet',
     'checkout.belowMinimum.intro': 'Change the quantity or remove the line in your cart, then come back to place the order.',
     'checkout.belowMinimum.backToCart': 'Fix in cart',
-    'checkout.belowMinimum.blocked': 'Some lines are below the minimum order quantity or no longer available.',
+    'checkout.belowMinimum.blocked': 'Some lines cannot be ordered as they are. The list above says why.',
     'checkout.quoteEnded.heading.lapsed': 'The quote has expired',
     'checkout.quoteEnded.heading.withdrawn': 'The quote is no longer in force',
     'checkout.quoteEnded.heading.unavailable': 'Quote prices cannot be confirmed',
@@ -241,6 +242,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_not_found': 'Product no longer available',
     'shoppingList.skip.composite_product': 'This product is a set — add it from its product page',
     'shoppingList.skip.variant_required': 'This product is sold in variants — choose one on its product page',
+    'shoppingList.skip.out_of_stock': 'Out of stock',
     'product.inStock': 'In stock',
     'product.stockBand.high': 'In stock — plenty',
     'product.stockBand.medium': 'In stock',
@@ -322,6 +324,7 @@ export const core = defineMessages({
     'checkout.failure.alreadyOrderedTitle': 'Your order is already placed',
     'checkout.failure.viewOrders': 'View your orders',
     'checkout.failure.tryAgain': 'Try again',
+    'checkout.failure.changeCart': 'Change the cart',
     'checkout.failure.backToCart': 'Back to cart',
     // Issue #287 — the failure page's second reader: a buyer whose order exists
     // and whose payment did not settle. The keys above stay for the buyer whose
@@ -525,6 +528,7 @@ export const core = defineMessages({
     // Issue #274 — every payment gateway returns the buyer to the order page.
     // The page says why they are back; the order's own payment status decides
     // whether it says anything at all.
+    'orders.paymentReturn.paid': 'Your payment has been received. The order is paid.',
     'orders.paymentReturn.returned':
       'You are back from the payment provider. Your order is placed; we are still waiting for the payment to be confirmed, and this page shows the result as soon as it arrives.',
     'orders.paymentReturn.cancelled':
@@ -689,6 +693,7 @@ export const core = defineMessages({
     'nav.account': 'Konto',
     'nav.login': 'Zaloguj się',
     'nav.quickOrder': 'Szybkie zamówienie',
+    'nav.quickOrder.short': 'Zamów szybko',
     'nav.cart': 'Koszyk',
     'nav.quoteRequest': 'Zapytanie',
     'nav.megamenu.label': 'Nawigacja główna',
@@ -856,7 +861,7 @@ export const core = defineMessages({
     'checkout.belowMinimum.heading': 'Tych pozycji nie można jeszcze zamówić',
     'checkout.belowMinimum.intro': 'Zmień ilość lub usuń pozycję w koszyku, a następnie wróć, aby złożyć zamówienie.',
     'checkout.belowMinimum.backToCart': 'Popraw w koszyku',
-    'checkout.belowMinimum.blocked': 'Niektóre pozycje są poniżej minimalnej ilości zamówienia lub nie są już dostępne.',
+    'checkout.belowMinimum.blocked': 'Niektórych pozycji nie można zamówić w tej postaci. Powody podajemy na liście powyżej.',
     'checkout.quoteEnded.heading.lapsed': 'Oferta straciła ważność',
     'checkout.quoteEnded.heading.withdrawn': 'Oferta już nie obowiązuje',
     'checkout.quoteEnded.heading.unavailable': 'Nie można potwierdzić cen z oferty',
@@ -902,6 +907,7 @@ export const core = defineMessages({
     'shoppingList.skip.product_not_found': 'Produkt nie jest już dostępny',
     'shoppingList.skip.composite_product': 'To zestaw — dodaj go ze strony produktu',
     'shoppingList.skip.variant_required': 'Ten produkt ma warianty — wybierz jeden na jego stronie',
+    'shoppingList.skip.out_of_stock': 'Brak na stanie',
     'product.inStock': 'Dostępny',
     'product.stockBand.high': 'Dużo w magazynie',
     'product.stockBand.medium': 'Średni stan',
@@ -982,6 +988,7 @@ export const core = defineMessages({
     'checkout.failure.alreadyOrderedTitle': 'Twoje zamówienie jest już złożone',
     'checkout.failure.viewOrders': 'Zobacz swoje zamówienia',
     'checkout.failure.tryAgain': 'Spróbuj ponownie',
+    'checkout.failure.changeCart': 'Zmień koszyk',
     'checkout.failure.backToCart': 'Wróć do koszyka',
     // Issue #287 — the buyer whose order exists.
     'checkout.paymentFailure.title.failed': 'Płatność nie doszła do skutku',
@@ -1147,6 +1154,7 @@ export const core = defineMessages({
       'Pokazane ceny to ceny standardowe tego sklepu. Zaloguj się, aby zobaczyć ceny uzgodnione dla Twojej organizacji.',
     'compare.shared.hiddenProducts':
       'Część produktów z tego zestawienia nie jest dostępna dla Twojego konta i nie jest tutaj pokazana.',
+    'orders.paymentReturn.paid': 'Otrzymaliśmy płatność. Zamówienie jest opłacone.',
     'orders.paymentReturn.returned':
       'Wracasz od operatora płatności. Twoje zamówienie zostało złożone; czekamy jeszcze na potwierdzenie płatności — wynik pojawi się na tej stronie, gdy tylko dotrze.',
     'orders.paymentReturn.cancelled':

@@ -3626,6 +3626,15 @@
         }
       }
     },
+    "/api/v1/admin/dictionary/translations/{entryType}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/dictionary/translations/{entryType}/{entryCode}": {
       "get": {
         "responses": {
@@ -9259,6 +9268,24 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/send": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/text": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

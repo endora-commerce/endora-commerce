@@ -6,6 +6,7 @@ import {
   INHERIT_TOKEN,
   decodeCsvScopedCell,
   encodeCsvScopedCell,
+  scopeVersionTokenSchema,
   scopedWrite,
   toScopedWriteOp,
   validateScopedWrite,
@@ -167,5 +168,16 @@ describe('validateScopedWrite', () => {
     expect(validateScopedWrite(name, { op: 'empty' }, 'CL')).toBe('required_empty');
     expect(validateScopedWrite(status, { op: 'empty' }, 'C')).toBe('not_emptyable');
     expect(validateScopedWrite(description, { op: 'empty' }, 'G')).toBeNull();
+  });
+});
+
+describe('scopeVersionTokenSchema', () => {
+  it.each(['0', '7', '9223372036854775807'])('takes %s', (value) => {
+    expect(scopeVersionTokenSchema.safeParse(value).success).toBe(true);
+  });
+
+  // Issue #3870 — text that is no number is refused, and never thrown on.
+  it.each(['x', '', '1.5', '-1', '9223372036854775808', '12345678901234567890'])('refuses "%s"', (value) => {
+    expect(scopeVersionTokenSchema.safeParse(value).success).toBe(false);
   });
 });
