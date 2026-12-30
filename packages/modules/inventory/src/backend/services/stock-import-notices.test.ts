@@ -7,7 +7,7 @@ const product = (id: string, before: number, after: number, more: Partial<Import
   perVariant: false,
   before,
   after,
-  variantsBack: [],
+  raised: after > before,
   ...more,
 });
 const tracked = (id: string, lowStockThreshold: number | null = 5, manageStock = true) => ({ id, lowStockThreshold, manageStock });
@@ -19,17 +19,12 @@ describe('what a file tells', () => {
     expect(noticesOf(products, catalog).lowered).toEqual([{ productId: 'crossed', before: 9, after: 5 }]);
   });
 
-  it('brings back a shared product for every variant, and a product per variant for the ones that have stock', () => {
+  it('names each product of which more may be ordered, once', () => {
     const { restocked, lowered } = noticesOf(
-      [product('shared', 0, 3), product('own', 0, 3, { perVariant: true, variantsBack: ['red'] }), product('more', 2, 6, { perVariant: true, variantsBack: ['blue'] })],
+      [product('more', 7, 10), product('variant', 3, 3, { perVariant: true, raised: true }), product('less', 3, 1), product('same', 3, 3)],
       [],
     );
-    expect(restocked).toEqual([
-      { productId: 'shared', variantId: null, everyVariant: true },
-      { productId: 'own', variantId: 'red' },
-      { productId: 'own', variantId: null },
-      { productId: 'more', variantId: 'blue' },
-    ]);
+    expect(restocked).toEqual([{ productId: 'more' }, { productId: 'variant' }]);
     expect(lowered).toEqual([]);
   });
 
@@ -90,13 +85,14 @@ describe('the hand-over', () => {
 describe('the job', () => {
   it('goes on after a product that fails, and answers what failed', async () => {
     const sendDigest = vi.fn(async () => undefined);
-    const handleRestocked = vi.fn(async (stock: { productId: string }) => {
-      if (stock.productId === 'a') throw new Error('mail server');
+    const tellWhoCanOrder = vi.fn(async (productId: string) => {
+      if (productId === 'a') throw new Error('mail server');
+      return { notified: 1 };
     });
-    const notices = { importId: 'file-4', lowered: [], restocked: [{ productId: 'a', variantId: null }, { productId: 'b', variantId: null }] };
-    const services = { lowStock: { sendDigest }, availability: { handleRestocked } };
+    const notices = { importId: 'file-4', lowered: [], restocked: [{ productId: 'a' }, { productId: 'b' }] };
+    const services = { lowStock: { sendDigest }, availability: { tellWhoCanOrder } };
     expect(await deliverStockImportNotices(services, notices)).toEqual([new Error('mail server')]);
     expect(sendDigest).toHaveBeenCalledExactlyOnceWith('file-4', []);
-    expect(handleRestocked).toHaveBeenCalledTimes(2);
+    expect(tellWhoCanOrder).toHaveBeenCalledTimes(2);
   });
 });

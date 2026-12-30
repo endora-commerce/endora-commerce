@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FilterQuery } from '@mikro-orm/core';
 import { reimbursementOf, reimbursementWhere, payoutsPending } from './return-reimbursement-service.js';
 import type {
+  OrderReturnContextPort,
   ReimbursementFilter,
   AdminUserReadPort,
   AdminReturnRow,
@@ -20,6 +21,7 @@ import { caseReference, derivedReferencePrefix } from '../domain/case-reference.
 import { resolveAuthorizers } from './authorizer-names.js';
 import { resolveCaseParties, type CasePartyReaders } from './case-parties.js';
 import { caseLinesOf } from './case-lines.js';
+import { ordersOwingNothing } from './money-owed.js';
 import { summaryExtras } from './return-case-service.js';
 
 export interface ReturnListServiceDeps {
@@ -32,6 +34,8 @@ export interface ReturnListServiceDeps {
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** The *Customer* and *Organization* columns, one batched lookup of each per page (issue #3791). */
   parties: CasePartyReaders;
+  /** Which orders no payment is recorded for, one batched read per page (issue #3889). */
+  orders: Pick<OrderReturnContextPort, 'ordersWithoutPayment'>;
 }
 
 const DEFAULT_PAGE_SIZE = 25;
@@ -74,6 +78,7 @@ export class ReturnListService {
     const parties = await resolveCaseParties(this.deps.parties, cases);
     // 180 D-3 — the first line's name and the line count, one read for the page.
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
+    const owingNothing = await ordersOwingNothing(em, cases, this.deps.orders);
     const toIssue = await correctionsToIssue(em, cases.map((rc) => rc.id));
     const toPayOut = await payoutsPending(em, cases.map((rc) => rc.id));
     const now = new Date();
@@ -99,7 +104,7 @@ export class ReturnListService {
       // FR-053): the account that filed the case.
       customerAccountId: rc.customerAccountId ?? null,
       reference: caseReference(rc),
-      ...summaryExtras(rc, lines.get(rc.id), graph.isTerminal(rc.statusCode)),
+      ...summaryExtras(rc, lines.get(rc.id), graph.isTerminal(rc.statusCode), rc.orderId != null && owingNothing.has(rc.orderId)),
       // `specs/181-guest-complaints/` (admin-api.md A1) — a guest has no account to name,
       // so the column names the contact as given, until the data is erased.
       customerName: rc.customerAccountId == null ? (rc.contact?.name ?? null) : (parties.get(rc.id)?.customer?.name ?? null),

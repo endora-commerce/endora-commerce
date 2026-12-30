@@ -78,6 +78,13 @@ describe('Orders we pay for (FR-070)', () => {
     expect(html).not.toContain('<form');
     for (const word of ['Cancel', 'Reorder', 'quote', 'Return']) expect(html).not.toContain(word);
   });
+
+  it('says what a return lowered the amount to pay to, until it is paid (#3765)', () => {
+    const shown = (paymentStatus: PaidOrderDetail['paymentStatus']) =>
+      renderToString(<PaidOrderDetailView timeZone="Europe/Warsaw" order={{ ...DETAIL, paymentStatus, amountDue: { lowered: 9.18, due: 40 } }} locale="en-US" />);
+    expect(shown('awaiting_payment')).toMatch(/Left to pay: .*40\.00/);
+    expect(shown('paid')).not.toContain('Left to pay');
+  });
 });
 
 describe('the account entry (FR-070, FR-101)', () => {

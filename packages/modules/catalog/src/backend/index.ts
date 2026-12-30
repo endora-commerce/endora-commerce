@@ -103,6 +103,7 @@ import { GalleryRoleScopeOverride } from './entities/gallery-role-scope-override
 import { ProductAttachmentScopeOverride } from './entities/product-attachment-scope-override.entity.js';
 import { ProductPackagingUnitScopeOverride } from './entities/product-packaging-unit-scope-override.entity.js';
 import { GalleryItemLabel } from './entities/gallery-item-label.entity.js';
+import { VariantGalleryItem } from './entities/variant-gallery-item.entity.js';
 import { GalleryItem } from './entities/gallery-item.entity.js';
 import { GroupedItem } from './entities/grouped-item.entity.js';
 import { ProductAttachment } from './entities/product-attachment.entity.js';
@@ -665,13 +666,14 @@ export function registerModule(ctx: ModuleContext): void {
           resolveAvailabilityBands(
             productIds: string[],
             salesChannelId: string,
+            organizationId: string | null,
           ): Promise<Map<string, ProductAvailability>>;
         }>(ctx, 'inventoryAvailabilityPort');
-        return async (productIds: string[], salesChannelId: string) => {
+        return async (productIds: string[], salesChannelId: string, organizationId: string | null) => {
           if (!effectiveState.isPresent('inventory')) {
             return new Map<string, ProductAvailability>();
           }
-          return availability.resolveAvailabilityBands(productIds, salesChannelId);
+          return availability.resolveAvailabilityBands(productIds, salesChannelId, organizationId);
         };
       })
       .singleton(),
@@ -977,8 +979,8 @@ export function registerModule(ctx: ModuleContext): void {
             requireBoundApiKey: requireBoundApiKeyGate,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               cradle().catalogAdminAuditContext(req),
-            resolveExternalAvailability: (productIds, salesChannelId) =>
-              cradle().catalogExternalAvailability(productIds, salesChannelId),
+            resolveExternalAvailability: (productIds, salesChannelId, organizationId) =>
+              cradle().catalogExternalAvailability(productIds, salesChannelId, organizationId),
             resolveProductImagePlaceholderUrl: (salesChannelCode) =>
               cradle().catalogImagePlaceholderUrl(salesChannelCode),
             reindexSearchIndexes: () => cradle().catalogSearchReindex(),
@@ -2087,6 +2089,7 @@ export const entities = [
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,
+  VariantGalleryItem,
   GalleryItemScopeOverride,
   GalleryItem,
   GalleryRoleScopeOverride,

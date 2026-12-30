@@ -667,7 +667,8 @@ definiuje strona modułu Catalog).
   kliknięciem i zewnętrzne API zamówień składają zamówienie, nie dotykając koszyka klienta. Zanim
   koszyk roboczy powstanie, partia wycenia też każdą pozycję, którą zamierza zapisać, więc produkt
   bez ceny albo sprzedawany wyłącznie na zapytanie odrzuca żądanie i nic nie zostaje zapisane.
-  Najwyżej 200 pozycji na wywołanie.
+  Najwyżej 200 pozycji na wywołanie. `CartWritePort.previewItem` podaje koszyk roboczy, jaki
+  powstałby z jednej pozycji: z tymi samymi sprawdzeniami i bez zapisywania czegokolwiek.
 - **Koszyk wypełniony z zaakceptowanego zapytania ofertowego** zachowuje wynegocjowane ilości
   zapytania: każda pozycja wypełniona z zapytania jest zwolniona z minimów, **dopóki jej ilość
   równa się ilości z zapytania** dla tej pozycji — ilości, przy której obowiązuje uzgodniona cena

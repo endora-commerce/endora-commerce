@@ -149,15 +149,18 @@ Rozliczenie z inną kwotą lub walutą nie jest księgowane. Płatność pozosta
 zachowuje swój status płatności i swój status, zdarzenie `payment.received.v1` nie jest emitowane i
 e-mail „opłacone” nie jest wysyłany. Różnica zostaje zapisana przy próbie płatności do wyjaśnienia —
 należna kwota i waluta, zgłoszona kwota i waluta, identyfikator w bramce i czas zapisu — jako
-`providerDetails.settlementMismatch`, który historia płatności udostępnia jako `settlementMismatch`,
-a zakładka **Płatności i faktury** zamówienia pokazuje przy próbie, dopóki nie jest rozliczona. Trafia też do
+`providerDetails.settlementMismatches`, od najstarszej, nie więcej niż dwadzieścia ostatnich. Historia płatności
+udostępnia je jako `settlementMismatches`, a pole `settlementMismatch` obok to najnowsza z nich. Zakładka
+**Płatności i faktury** zamówienia pokazuje je przy próbie, dopóki nie jest rozliczona, a oprócz niej okno oznaczania
+zamówienia jako opłaconego i rozliczenie zwrotu. Różnica trafia też do
 logu. Operator sprawdza płatność w bramce i rozlicza ją ręcznie albo czeka na zgodne rozliczenie,
-które jest księgowane jak zwykle.
+które jest księgowane jak zwykle. Zapis zostaje, gdy próba zostanie później opłacona albo odrzucona, bo tamte pieniądze
+gdzieś wpłynęły.
 
 Wywołanie kończy się normalnie, z niezmienionym statusem próby i polem `settlementMismatch` w
 wyniku, więc webhook bramki potwierdza powiadomienie operatora płatności i nie otrzymuje go
 ponownie. Powtórzenie tego samego powiadomienia odpowiada `idempotent: true` i niczego nowego nie
-zapisuje; inne powiadomienie zastępuje zapis. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
+zapisuje; inne powiadomienie jest dopisywane do wcześniejszych. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
 jest księgowane jak dotąd, dlatego moduł bramki powinien przekazywać obie wartości.
 
 ## Zwroty przez bramkę płatności

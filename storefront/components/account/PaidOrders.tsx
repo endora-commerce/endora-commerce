@@ -13,6 +13,7 @@ import { can, isAdministrator } from '../../lib/organization-permissions';
 import { isCompanyOrganization, type OrganizationAreaSession } from '../../lib/account/organization-area';
 import { publicApiBaseUrl } from '../../lib/env.mjs';
 import { TableScroll } from '../TableScroll';
+import { AmountDueNotice } from './AmountDueNotice';
 import { formatDay, formatDayAndTime } from '../../lib/i18n/moment';
 
 /**
@@ -107,6 +108,8 @@ export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
           {t('account.paidOrders.all')}
         </LocalizedLink>
       </div>
+
+      <AmountDueNotice order={order} locale={locale} />
 
       <TableScroll label={t('account.common.status')}>
         <table className="b2b-account__table">

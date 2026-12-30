@@ -107,3 +107,20 @@ describe('the product head — a choice of variant in progress (issue #377)', ()
     expect((await head({ variant: 'ANY' })).robots).toBeUndefined();
   });
 });
+
+describe('the product head — the address of a variant (issue #377)', () => {
+  const image = (id: string, labels: string[] = []) => ({ id, position: 0, labels, asset: { id, kind: 'image', url: `https://cdn.example.com/${id}.jpg` } });
+  it('shares the image chosen for the variant, else the image of the product', async () => {
+    detail = product({
+      gallery: [image('front', ['base_image']), image('warm')],
+      variants: [
+        { id: 'r', sku: 'RED', galleryItemIds: ['warm'] },
+        { id: 'b', sku: 'BLUE', galleryItemIds: [] },
+      ],
+    });
+    const shared = async (query: Record<string, string>) => (await head(query)).openGraph?.images;
+    expect(await shared({ variant: 'RED' })).toEqual(['https://cdn.example.com/warm.jpg']);
+    expect(await shared({ variant: 'BLUE' })).toEqual(await shared({}));
+    expect(await shared({})).toEqual(['https://cdn.example.com/front.jpg']);
+  });
+});

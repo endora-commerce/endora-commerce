@@ -218,7 +218,14 @@ export function WithdrawalForm({
           <fieldset>
             <legend>{t('account.withdraw.refund.heading')}</legend>
             <p className="text-[13px] text-fg-soft">
-              {t(availability.refundDetails === 'account' ? 'account.withdraw.refund.introAccount' : 'account.withdraw.refund.introConsent')}
+              {/* Issue #905 — with nothing paid, nothing says that money comes back; a transfer may still be on its way. */}
+              {t(
+                availability.nothingPaid
+                  ? 'account.withdraw.refund.introNothingPaid'
+                  : availability.refundDetails === 'account'
+                  ? 'account.withdraw.refund.introAccount'
+                  : 'account.withdraw.refund.introConsent',
+              )}
             </p>
             <div className="b2b-auth__field">
               <label htmlFor="accountNumber">{t('account.withdraw.refund.account')}</label>

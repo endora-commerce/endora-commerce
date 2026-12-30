@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { StorefrontApiError } from '../../lib/api/client';
-import { ONE_CLICK_IDLE, type OneClickResult } from '../../lib/oneClickState';
+import { ONE_CLICK_IDLE, type OneClickPurchase, type OneClickResult, type OneClickTotalAnswer } from '../../lib/oneClickState';
 import { actionsOf, form, redirectOf } from '../url-errors/actions';
 import { tForLocale } from '../../lib/i18n/messages';
 
@@ -14,6 +14,8 @@ import { tForLocale } from '../../lib/i18n/messages';
 let locale = 'en-US';
 let ordered: unknown[] = [];
 let failure: Error | null = null;
+let eligibility: Error | Record<string, unknown> = { enabled: true };
+let eligibilityAsked: unknown[][] = [];
 let placed: unknown = null;
 let session: string | null = 'session';
 
@@ -35,7 +37,11 @@ vi.mock('../../lib/i18n/navigation', () => ({
   },
 }));
 vi.mock('../../lib/api/quick-order', () => ({
-  getOneClickEligibility: async () => ({ enabled: true }),
+  getOneClickEligibility: async (...asked: unknown[]) => {
+    eligibilityAsked.push(asked);
+    if (eligibility instanceof Error) throw eligibility;
+    return eligibility;
+  },
   placeOneClickOrder: async (_session: string, input: unknown) => {
     ordered.push(input);
     if (failure) throw failure;
@@ -117,6 +123,8 @@ async function oneClickAction(): Promise<(prev: OneClickResult, data: FormData) 
 beforeEach(() => {
   locale = 'en-US';
   failure = null;
+  eligibility = { enabled: true };
+  eligibilityAsked = [];
   ordered = [];
   placed = { order: { id: 'ord-1' }, nextAction: null };
   session = 'session';
@@ -189,6 +197,50 @@ describe('oneClickAction orders what the page showed (issue #3810)', () => {
     const result = await action(ONE_CLICK_IDLE, form({ productId: 'p1', quantity }));
     expect(result).toEqual({ status: 'error', message: tForLocale('en-US')('product.oneClickFailed') });
     expect(ordered).toEqual([]);
+  });
+});
+
+/** Issue #3892 — the total beside the button. */
+describe('the total of a one-click order', () => {
+  const TOTAL = { goods: 100, discount: 0, delivery: 15, paymentSurcharge: 0, total: 115, currency: 'PLN' };
+  const totalAction = async () => {
+    const action = actionsOf(await ProductPage({ params: Promise.resolve({ slug: 'bolt' }) })).get('oneClickTotalAction');
+    if (!action) throw new Error('oneClickTotalAction not found');
+    eligibilityAsked = [];
+    return action as unknown as (purchase: OneClickPurchase) => Promise<OneClickTotalAnswer>;
+  };
+  const purchase = { productId: 'p1', variantId: 'v1', packagingUnitId: 'u1', quantity: 3 };
+
+  it('is asked for the variant, unit and quantity, on the page’s channel', async () => {
+    const action = await totalAction();
+    eligibility = { enabled: true, total: TOTAL };
+    expect(await action(purchase)).toEqual({ total: TOTAL });
+    expect(eligibilityAsked).toEqual([
+      ['session', 'p1', { locale: 'en-US', salesChannelCode: 'web' }, 'v1', { quantity: 3, packagingUnitId: 'u1' }],
+    ]);
+  });
+
+  it.each([
+    ['a refused order', { enabled: true, total: null, totalRefusal: 'CART_PRODUCT_UNPRICED' }, 'CART_PRODUCT_UNPRICED'],
+    ['a setting switched off meanwhile', { enabled: false, reason: 'setting_disabled' }, null],
+    ['no answer', new Error('offline'), null],
+  ])('is no total for %s', async (_case, answer, refusal) => {
+    const action = await totalAction();
+    eligibility = answer;
+    expect(await action(purchase)).toEqual({ total: null, refusal });
+  });
+
+  it('is not asked for without a session', async () => {
+    const action = await totalAction();
+    session = null;
+    expect(await action(purchase)).toEqual({ total: null, refusal: null });
+    expect(eligibilityAsked).toEqual([]);
+  });
+
+  it('goes with the order when it was shown', async () => {
+    const action = await oneClickAction();
+    await redirectOf(() => action(ONE_CLICK_IDLE, form({ productId: 'p1', quantity: '1', expectedTotal: '115.00', expectedTotalCurrency: 'PLN' })));
+    expect(ordered).toEqual([{ productId: 'p1', quantity: 1, expectedTotal: { amount: '115.00', currency: 'PLN' } }]);
   });
 });
 

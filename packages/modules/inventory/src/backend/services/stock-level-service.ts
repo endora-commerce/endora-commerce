@@ -35,7 +35,7 @@ import {
   resolveDisplayBand,
   type DisplayBand,
 } from './display-band-resolver.js';
-import { countedRows, perVariantProducts, productStockMode, withStableStockMode, type ProductStockMode } from './stock-scope.js';
+import { countedRows, orderableStockRows, perVariantProducts, productStockMode, withStableStockMode, type ProductStockMode } from './stock-scope.js';
 import { cumulativeFigures, splitReserved, type SentRow } from './stock-figures.js';
 import { readSentReservations } from './sent-reservations.js';
 import { retireSwitchedProducts } from './retired-variants.js';
@@ -710,17 +710,14 @@ export class StockLevelService {
   }
 
   /**
-   * Feature 062 — batch availability indication for the external catalog
-   * surface. Mirrors the storefront per-product stock readout: cumulative
-   * on-hand (optionally restricted to the channel's candidate warehouses)
-   * mapped through the product/category/global threshold chain to a display
-   * band; `inStock` is the same channel-public flag the storefront derives
-   * (`manageStock && onHand <= 0` ⇒ out of stock). Products with no stock
-   * rows still get an entry (out_of_stock or `available` when unmanaged).
+   * Feature 062 — batch availability indication for the external catalog surface and the feeds: what
+   * the shop's stock answer says of each product, by the pieces an order can still take in
+   * `warehouseIds` (issue #377; none given means none, never all). Products with no stock rows still
+   * get an entry (out_of_stock or `available` when unmanaged).
    */
   async resolveAvailabilityBands(
     productIds: string[],
-    candidateWarehouseIds?: string[],
+    warehouseIds: readonly string[],
   ): Promise<Map<string, { band: DisplayBand; inStock: boolean }>> {
     const out = new Map<string, { band: DisplayBand; inStock: boolean }>();
     if (productIds.length === 0) return out;
@@ -728,22 +725,10 @@ export class StockLevelService {
 
     const products = await this.catalogProducts.findByIds(productIds);
 
-    // `em.execute`, not `em.getKnex()`: a knex handle carries no transaction
-    // context, so the band a caller inside a transaction is shown would be
-    // computed from rows that transaction has not written yet (issue #207).
-    const productPlaceholders = productIds.map(() => '?').join(', ');
-    const warehouseFilter =
-      candidateWarehouseIds && candidateWarehouseIds.length > 0
-        ? ` and warehouse_id in (${candidateWarehouseIds.map(() => '?').join(', ')})`
-        : '';
-    const sumRows = (await em.execute(
-      `select product_id, sum(on_hand) as on_hand
-         from stock_levels sl
-        where ${countedRows('sl')} and product_id in (${productPlaceholders})${warehouseFilter}
-        group by product_id`,
-      [...productIds, ...(warehouseFilter === '' ? [] : (candidateWarehouseIds ?? []))],
-    )) as Array<{ product_id: string; on_hand: string | null }>;
-    const onHandByProduct = new Map(sumRows.map((r) => [r.product_id, Number(r.on_hand ?? 0)]));
+    const orderable = new Map<string, number>();
+    for (const row of await orderableStockRows(em, productIds, warehouseIds)) {
+      orderable.set(row.productId, (orderable.get(row.productId) ?? 0) + Math.max(row.available, 0));
+    }
 
     const globalThresholds = await this.loadGlobalThresholds(em);
     const productThresholdRows = await em.find(InventoryThreshold, {
@@ -774,7 +759,7 @@ export class StockLevelService {
     const categoryById = new Map(categories.map((c) => [c.id, c]));
 
     for (const product of products) {
-      const cumulativeOnHand = onHandByProduct.get(product.id) ?? 0;
+      const cumulativeOnHand = orderable.get(product.id) ?? 0;
       const categoryThresholds = assignments
         .filter((a) => a.productId === product.id)
         .map((a) => categoryById.get(a.categoryId))
@@ -806,31 +791,21 @@ export class StockLevelService {
    */
   async resolveVariantAvailability(
     variants: ReadonlyArray<{ productId: string; variantId: string }>,
-    candidateWarehouseIds: readonly string[],
+    warehouseIds: readonly string[],
   ): Promise<Map<string, { inStock: boolean }>> {
     if (variants.length === 0) return new Map();
-    const products = await this.catalogProducts.findByIds([...new Set(variants.map((v) => v.productId))]);
+    const productIds = [...new Set(variants.map((v) => v.productId))];
+    const products = await this.catalogProducts.findByIds(productIds);
     const unmanaged = new Set(products.filter((product) => !product.manageStock).map((product) => product.id));
-    const warehouses =
-      candidateWarehouseIds.length > 0
-        ? ` and sl.warehouse_id in (${candidateWarehouseIds.map(() => '?').join(', ')})`
-        : '';
-    const rows = (await this.emFactory().execute(
-      `select v.variant_id, sum(sl.on_hand) as on_hand
-         from jsonb_to_recordset(?::jsonb) as v(product_id uuid, variant_id uuid)
-         join stock_levels sl on sl.product_id = v.product_id and (sl.variant_id is null or sl.variant_id = v.variant_id)
-        where ${countedRows('sl')}${warehouses}
-        group by v.variant_id`,
-      [
-        JSON.stringify(variants.map((v) => ({ product_id: v.productId, variant_id: v.variantId }))),
-        ...candidateWarehouseIds,
-      ],
-    )) as Array<{ variant_id: string; on_hand: string | null }>;
-    const onHand = new Map(rows.map((row) => [row.variant_id, Number(row.on_hand ?? 0)]));
+    // A shared stock answers for the product, an own one for its variant.
+    const orderable = new Set<string>();
+    for (const row of await orderableStockRows(this.emFactory(), productIds, warehouseIds)) {
+      if (row.available > 0) orderable.add(row.variantId ?? row.productId);
+    }
     return new Map(
       variants.map((v) => [
         v.variantId,
-        { inStock: unmanaged.has(v.productId) || (onHand.get(v.variantId) ?? 0) > 0 },
+        { inStock: unmanaged.has(v.productId) || orderable.has(v.variantId) || orderable.has(v.productId) },
       ]),
     );
   }

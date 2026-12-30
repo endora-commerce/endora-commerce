@@ -87,15 +87,15 @@ picker works without JavaScript, and every complete choice has its own address.
 | FR-010 | `StockBadge` and `NotifyWhenAvailableDialog` take the selected variant's stock and `variantId`. | same |
 | FR-010a | A choice in progress (`?opt.*`) is not indexed, its canonical is the product, no link leads to it and it is in no sitemap. An unknown axis or value in the address is ignored. | `storefront/test/seo/product-head-share.test.ts`; `variant-selection.test.ts` |
 | FR-010b | A new choice that no variant has together with an older one takes the older one back, and the page says which, in text a screen reader reads out. | `variant-selection.test.ts`; `product-page-variant-choice.ssr.test.tsx` |
-| FR-011 | A variant may name any images of its product's gallery. One image may serve many variants. An image is never copied. | `backend/test/integration/catalog/variant-gallery-model.test.ts` |
-| FR-012 | Shown set: the union of images named by the variants that fit the current choices, in gallery order, without images hidden at the request's channel and language. When that set is empty, the whole visible gallery shows. | `storefront/test/catalog/gallery-for-selection.test.ts` |
+| FR-011 | A variant may name any images of its product's gallery. One image may serve many variants. An image is never copied. | `backend/test/integration/catalog/variant-gallery.test.ts` |
+| FR-012 | Shown set: the union of images named by the variants that fit the current choices, in gallery order, without images hidden at the request's channel and language. When that set is empty, the whole visible gallery shows. | `storefront/test/catalog/product-page-variant-choice.ssr.test.tsx`; `gallery-switcher-variant.test.tsx` |
 | FR-013 | Opening image: the holder of the `base_image` role at the request's scope when it is in the shown set, else the first image of the set. With no choice, `base_image` as today. | same |
-| FR-014 | Links are written by one audited Command on the product, `product.variant_media.update` (one image, the set of variants it is for), with `before`/`after` and the product row locked. It emits `product.updated.v1` with `changedFields: ['media']`. | `catalog/src/backend/services/variant-media-command.test.ts`; `backend/test/integration/catalog/variant-media-audit.test.ts` |
-| FR-015 | Deleting a gallery item or a variant removes its links in the same transaction. `gallery_item.delete` records the linked variant ids in `before`. Gallery create and delete now emit `product.updated.v1 ['media']`, which they do not today (`gallery.service.ts:86-101`). | `variant-gallery-model.test.ts`; `gallery-media-command.test.ts` |
-| FR-016 | Duplicating a product copies the links, mapped to the copy's variants and images. | `catalog/src/backend/services/catalog-admin-duplicate.test.ts` |
-| FR-017 | A page with `?variant=` uses the variant's opening image as `og:image`. The canonical stays the product. | `storefront/test/seo/variant-share-image.test.ts` |
-| FR-018 | Feed items at variant granularity carry the variant's shown set (FR-012 without a scope language beyond the feed's), the link `?variant=<sku>`, and the variant's price. | `backend/test/integration/product_feeds/variant-items.test.ts` |
-| FR-019 | Admin: a "Variant images" section on the Variants tab, as `picker-ui.md` §6. It saves immediately. Permission `catalog:write`. Strings in en and pl. | `admin/test/modules/catalog/product-editor-variant-images.test.tsx` |
+| FR-014 | Links are written by one audited Command on the product, `product.media.update` (one image, the set of variants it is for), with `before`/`after` and the product row locked. It emits `product.updated.v1` with `changedFields: ['media']`. | `catalog/src/backend/services/variant-gallery.test.ts`; `backend/test/integration/catalog/variant-gallery.test.ts` |
+| FR-015 | Deleting a gallery item or a variant removes its links in the same transaction. `gallery_item.delete` records the linked variant ids in `before`. That gallery create and delete emit no event is a defect of its own, outside this feature. | `variant-gallery.test.ts` |
+| FR-016 | Duplicating a product copies the links, mapped to the copy's variants and images. | `variant-gallery.test.ts` |
+| FR-017 | A page with `?variant=` uses the variant's opening image as `og:image`. The canonical stays the product. | `storefront/test/seo/product-head-share.test.ts` |
+| FR-018 | Feed items at variant granularity carry the variant's shown set (FR-012 without a scope language beyond the feed's), the link `?variant=<sku>`, and the variant's price. | `product_feeds/src/backend/services/variant-images.test.ts`; `item-field-resolver.test.ts` |
+| FR-019 | Admin: a "Variant images" section on the Variants tab, as `picker-ui.md` §6. It saves immediately. Permission `catalog:write`. Strings in en and pl. | `admin/test/modules/catalog/product-variant-images.test.tsx` |
 
 ## Out of scope, with the reason
 
@@ -120,7 +120,8 @@ picker works without JavaScript, and every complete choice has its own address.
 - SC-002: The number of price resolutions of a product page does not grow with the number of
   variants (FR-004).
 - SC-003: After any delete or duplicate, a variant–image link never points to a missing row or to
-  another product's row. This is held by foreign keys (FR-011, FR-015, FR-016).
+  another product's row. Foreign keys hold the first, the one Command that writes them the second
+  (FR-011, FR-015, FR-016).
 
 ## Assumptions
 

@@ -14,6 +14,7 @@ import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { paymentSurchargeOf } from '../payment-surcharge.js';
+import type { OrderAmountDueService } from './order-amount-due-service.js';
 import { orderAmountRows } from './order-money.js';
 import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
 import { variantSnapshotView, withCurrentVariants, type VariantDescriptionReads } from './order-line-variants.js';
@@ -57,6 +58,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       readonly organizations: Pick<OrganizationDetailsPort, 'findByIds'>;
       /** `invoices`' read port, or `null` while that module is absent (no documents listed). */
       readonly invoiceRead: () => Pick<InvoiceReadPort, 'listForOrder'> | null;
+      /** What settled returns lowered the amount to pay to (issue #3757). */
+      readonly amountDue: Pick<OrderAmountDueService, 'of'>;
       /** `catalog`'s reads behind a line's `productSlug`. */
       readonly lineLinks: OrderLineLinkDeps;
       /** `catalog`'s present variants, for a line that recorded none. */
@@ -131,6 +134,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       // The order passed the payer predicate above; its documents are read in the same scope
       // (an invoice is transitively scoped to the buyer's order).
       const invoices = invoiceRead ? await invoiceRead.listForOrder(order.id) : [];
+      // What the shop owes for a payment above it is the shop's task, not shown to a customer.
+      const amountDue = await this.deps.amountDue.of(order);
       return {
         ...summary!,
         items: items.map((it) => ({
@@ -154,6 +159,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         deliveryTotal: Number(order.deliveryTotal),
         paymentSurcharge: paymentSurchargeOf(order),
         ...orderAmountRows(order, items),
+        ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
         billingAddress: order.billingAddress,
         payer: {
           organizationId: order.payerSnapshot.organizationId,

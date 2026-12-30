@@ -144,8 +144,14 @@ pozycją na produkt publikuje cenę samego produktu.
 
 Dostępność też jest dostępnością wariantu: wynika ze stanu produktu, dopóki warianty go dzielą, a ze
 stanu samego wariantu, gdy produkt liczy stan osobno dla każdego wariantu. Wyprzedany wariant ma więc
-`out_of_stock`, choć inny ma `in_stock`. Liczą się magazyny, które obsługują kanał feedu. Szablon z jedną
+`out_of_stock`, choć inny ma `in_stock`. Liczą się sztuki, które zamówienie może
+jeszcze objąć, czyli ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia w
+kanale feedu, tak jak na stronie produktu: produkt, którego wszystkie sztuki są zarezerwowane, ma `out_of_stock`. Szablon z jedną
 pozycją na produkt podaje `in_stock`, gdy dostępny jest którykolwiek wariant.
+
+Zdjęcia wariantu to te, które wybrano dla niego w edytorze produktu, w kolejności z galerii, a gdy
+żadnego nie wybrano, wszystkie zdjęcia produktu. Link otwiera stronę produktu z wybranym tym wariantem
+(`?variant=<sku>`).
 
 Cena jest zapisywana z dwoma miejscami po przecinku. Feed brutto — domyślna prezentacja — dolicza
 do ceny netto stawkę podatku kraju podatkowego feedu i zaokrągla dokładny wynik połówkowo w górę:

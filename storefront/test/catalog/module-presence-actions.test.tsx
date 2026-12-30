@@ -310,7 +310,7 @@ describe('product page — the one-click button by who buys (issue #3803)', () =
     expect(out).toContain(`>${dutyToPay}<`);
     expect(out).not.toContain(ONE_CLICK);
     // It orders without another page in between, and the button says so.
-    expect(out).toMatch(new RegExp(`<button[^>]*aria-describedby="one-click-note"[^>]*>${dutyToPay}<`));
+    expect(out).toMatch(new RegExp(`<button[^>]*aria-describedby="one-click-total one-click-note"[^>]*>${dutyToPay}<`));
     expect(out).toMatch(new RegExp(`<p id="one-click-note"[^>]*>${en('commerce.pdp.oneClickNote')}</p>`));
   });
 });

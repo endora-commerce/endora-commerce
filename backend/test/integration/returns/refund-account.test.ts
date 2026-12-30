@@ -265,14 +265,58 @@ describe('905 — the account of a consumer’s refund', () => {
     const refused = await account(cancelled.id, 'PUT', { accountNumber: IBAN });
     expect(refused.statusCode, refused.body).toBe(409);
     const settled = await withdraw();
-    await h.em().fork().nativeUpdate(
-      ReturnCase,
-      { id: settled.id },
-      { statusCode: 'resolved', closedAt: new Date(), resolutionType: 'refund' },
-      { filters: false },
-    );
+    await settleRefund(settled.id, { payoutDue: true });
     const taken = await account(settled.id, 'PUT', { accountNumber: IBAN });
     expect(taken.statusCode, taken.body).toBe(200);
+  });
+
+  /** The case settled with one refund; `payoutDue`: a person sends it. */
+  async function settleRefund(id: string, refund: { payoutDue: boolean; paidOutAt?: Date | null }): Promise<void> {
+    const em = h.em().fork();
+    await em.nativeUpdate(ReturnCase, { id }, { statusCode: 'resolved', closedAt: new Date(), resolutionType: 'refund' }, { filters: false });
+    em.create(Refund, {
+      returnCaseId: id,
+      resolutionType: 'refund',
+      amount: '10.00',
+      currency: 'PLN',
+      settlementState: 'issued',
+      payoutDue: refund.payoutDue,
+      paidOutAt: refund.paidOutAt ?? null,
+    } as never);
+    await em.flush();
+  }
+
+  /**
+   * Issue #905 — a number is taken only while a refund is owed or can still be owed, by the rule that
+   * clears it: not on a refund nobody sends by hand, nor on one already paid out, nor on an open case
+   * marked as owing nothing.
+   */
+  it('takes a number only while a refund is owed or can still be, and the case says whether it does', async () => {
+    const byGateway = await withdraw();
+    await settleRefund(byGateway.id, { payoutDue: false });
+    const paidOut = await withdraw();
+    await settleRefund(paidOut.id, { payoutDue: true, paidOutAt: new Date() });
+    const nothingOwed = await withdraw();
+    await h.em().fork().nativeUpdate(ReturnCase, { id: nothingOwed.id }, { nothingOwed: true }, { filters: false });
+    for (const id of [byGateway.id, paidOut.id, nothingOwed.id]) {
+      const refused = await account(id, 'PUT', { accountNumber: IBAN });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect((refused.json() as { error: { details: { code: string } } }).error.details.code).toBe('no_refund_owed');
+      expect(await wholeNumber(id)).toBeNull();
+      expect((await adminDetail(id)).refundAccountWritable).toBe(false);
+    }
+    const waiting = await withdraw();
+    await settleRefund(waiting.id, { payoutDue: true });
+    const open = await withdraw();
+    for (const id of [waiting.id, open.id]) {
+      expect((await adminDetail(id)).refundAccountWritable).toBe(true);
+      expect((await account(id, 'PUT', { accountNumber: IBAN })).statusCode).toBe(200);
+    }
+    // Clearing still works where nothing is taken any more.
+    await h.em().fork().nativeUpdate(Refund, { returnCaseId: waiting.id }, { paidOutAt: new Date() });
+    expect((await adminDetail(waiting.id)).refundAccountWritable).toBe(false);
+    expect((await account(waiting.id, 'DELETE')).statusCode).toBeLessThan(300);
+    expect(await wholeNumber(waiting.id)).toBeNull();
   });
 
   it('the hourly pass clears a number 30 days after the case is closed and the refund issued', async () => {
@@ -391,7 +435,9 @@ describe('905 — the account of a consumer’s refund', () => {
     warn.mockRestore();
   });
 
-  it('takes a number of an erased customer only while money is still owed to them', async () => {
+  it('takes no number of an erased customer, even while money is still owed to them', async () => {
+    // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+    // until 30 days after payout) — the number that is kept stays as it was given.
     const erased = async (payout: 'open case' | 'waiting' | 'paid' | 'nothing') => {
       const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: `Owed-${payout.replace(" ", "-")}` });
       const { id } = await withdraw(undefined, placer);
@@ -414,11 +460,7 @@ describe('905 — the account of a consumer’s refund', () => {
       await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
       return id;
     };
-    for (const payout of ['open case', 'waiting'] as const) {
-      const taken = await account(await erased(payout), 'PUT', { accountNumber: IBAN });
-      expect(taken.statusCode, `${payout}: ${taken.body}`).toBe(200);
-    }
-    for (const payout of ['paid', 'nothing'] as const) {
+    for (const payout of ['open case', 'waiting', 'paid', 'nothing'] as const) {
       const id = await erased(payout);
       const refused = await account(id, 'PUT', { accountNumber: IBAN });
       expect(refused.statusCode, `${payout}: ${refused.body}`).toBe(409);
@@ -427,10 +469,11 @@ describe('905 — the account of a consumer’s refund', () => {
     }
   });
 
-  it('goes with the customer’s data; that and when the consent was given stays', async () => {
+  it('goes with the customer’s data where no transfer can follow; that and when the consent was given stays', async () => {
     const placer = await makeMember(h.em().fork(), organizationId, 'member', { label: 'Erased' });
     const { id } = await withdraw(undefined, placer);
     await account(id, 'PUT', { accountNumber: IBAN, consent: consentNow('Ewa Nowak called') });
+    await h.em().fork().nativeUpdate(ReturnCase, { id }, { statusCode: 'cancelled', closedAt: new Date() }, { filters: false });
     await (h.container.resolve('returnsErasureService') as ReturnErasureService).eraseForAccount(placer.id);
     const rc = await stored(id);
     expect([rc.refundAccountNumber ?? null, rc.refundMethodConsentNote ?? null]).toEqual([null, null]);

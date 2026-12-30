@@ -148,6 +148,7 @@ const SAMPLES: Readonly<Record<string, Sample>> = {
   'POST /api/v1/admin/catalog/products/:id/bundle-slots/:slotId/options': { body: { optionProductId: NIL() } },
   'POST /api/v1/admin/catalog/products/:productId/attachments': { body: { assetId: NIL(), attachmentTypeId: NIL(), name: 'Probe' } },
   'POST /api/v1/admin/catalog/products/:productId/gallery': { body: { assetId: NIL() } },
+  'PUT /api/v1/admin/catalog/products/:productId/gallery/:itemId/variants': { body: { variantIds: [] } },
   'PUT /api/v1/admin/catalog/products/:productId/gallery/order': { body: { orderedGalleryItemIds: [NIL()] } },
   'POST /api/v1/admin/catalog/products/:productId/packaging-units': { body: { name: 'Probe', baseQuantity: 2 } },
   'PATCH /api/v1/admin/catalog/products/:productId/packaging-units/reorder': { body: { orderedIds: [NIL()] } },

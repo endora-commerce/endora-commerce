@@ -198,12 +198,12 @@ describe('payments contributes the order detail payment zone', () => {
       refundReference: null,
       failureReason: null,
       attemptNo: 1,
-      settlementMismatch: {
+      settlementMismatches: ['40.00', '100.004'].map((notifiedAmount) => ({
         expectedAmount: '100.00',
         expectedCurrency: 'PLN',
-        notifiedAmount: '100.004',
+        notifiedAmount,
         notifiedCurrency: 'PLN',
-      },
+      })),
     };
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`)) return { data: [row] };
@@ -212,6 +212,8 @@ describe('payments contributes the order detail payment zone', () => {
     });
     const container = renderZone({});
     await waitFor(() => expect(container.textContent).toContain('differs: 100.004 PLN vs 100.00 PLN'));
+    // Issue #3765 — an earlier one is still there.
+    expect(container.textContent).toContain('differs: 40.00 PLN vs 100.00 PLN');
 
     getSpy.mockImplementation(async (url: string) => {
       if (url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`)) {
@@ -239,6 +241,7 @@ describe('payments contributes the order detail payment zone', () => {
       externalReference: null,
       refundReference: null,
       failureReason: null,
+      settlementMismatches: [],
       attemptNo: 1,
     };
     const answer = (body: unknown): void => {

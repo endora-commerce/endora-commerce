@@ -359,4 +359,12 @@ export interface InventoryReservationApplyPort {
    * a decrease.
    */
   announceConsumed(input: { changes: readonly ConsumedStockChange[] }): Promise<void>;
+  /**
+   * Tells whoever waits for one of these products that an order can take it again (issue #377).
+   *
+   * Call it **after** the transaction of {@link InventoryReservationApplyPort.releaseForOrderItems}
+   * has committed: the messages go out from a queue, which reads the stock itself. It never throws;
+   * a message that cannot be sent is in the log.
+   */
+  announceRelease(input: { productIds: readonly string[] }): Promise<void>;
 }

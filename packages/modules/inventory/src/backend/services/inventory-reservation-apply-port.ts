@@ -73,9 +73,17 @@ const compareVariants = (a: string | null, b: string | null): number =>
 export class InventoryReservationApplyService implements InventoryReservationApplyPort {
   /** Where {@link announceConsumed} dispatches `inventory.adjusted.v1`; absent, it announces nothing. */
   readonly #events: Pick<EventBus, 'emit'> | undefined;
+  /** Where {@link announceRelease} tells the waiting buyers (issue #377); absent, it tells nobody. */
+  readonly #announceProducts: (productIds: readonly string[]) => Promise<void>;
 
-  constructor(deps: { eventBus?: Pick<EventBus, 'emit'> } = {}) {
+  constructor(
+    deps: {
+      eventBus?: Pick<EventBus, 'emit'>;
+      announceProducts?: (productIds: readonly string[]) => Promise<void>;
+    } = {},
+  ) {
     this.#events = deps.eventBus;
+    this.#announceProducts = deps.announceProducts ?? (async () => undefined);
   }
 
   /**
@@ -591,5 +599,9 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       [JSON.stringify(productIds)],
     )) as Array<{ product_id: string; on_hand: number }>;
     return new Map(rows.map((row) => [row.product_id.toLowerCase(), Number(row.on_hand)]));
+  }
+
+  async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
+    await this.#announceProducts(productIds);
   }
 }

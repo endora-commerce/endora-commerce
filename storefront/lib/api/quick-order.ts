@@ -1,5 +1,6 @@
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
+import type { OneClickTotal } from '../oneClickState';
 import type { QuickOrderBuildResponse } from '@endora-commerce/contracts';
 
 /**
@@ -200,6 +201,10 @@ export interface QuickOrderOneClickEligibility {
     | 'missing_defaults'
     | 'ineligible_default'
     | null;
+  /** What the order would cost, when a quantity was asked about; `null` when it cannot be placed. */
+  total?: OneClickTotal | null;
+  /** The error code behind a `null` total. */
+  totalRefusal?: string;
 }
 
 export interface QuickOrderNextAction {
@@ -220,9 +225,13 @@ export async function getOneClickEligibility(
   // has to be asked for the channel the buyer is on — see `placeOneClickOrder`.
   ctx: RequestContext,
   variantId?: string | null,
+  /** With a quantity the answer holds the order's total too. */
+  amount?: { quantity: number; packagingUnitId?: string | undefined },
 ): Promise<QuickOrderOneClickEligibility> {
   const query = new URLSearchParams({ productId });
   if (variantId) query.set('variantId', variantId);
+  if (amount) query.set('quantity', String(amount.quantity));
+  if (amount?.packagingUnitId) query.set('packagingUnitId', amount.packagingUnitId);
   return apiGetAuthed<QuickOrderOneClickEligibility>({
     path: `/api/v1/quick-order/one-click/eligibility?${query}`,
     sessionCookie,
@@ -239,7 +248,9 @@ export async function getOneClickEligibility(
  */
 export async function placeOneClickOrder(
   sessionCookie: string,
-  input: { productId: string; variantId?: string | null; quantity: number; packagingUnitId?: string },
+  input: { productId: string; variantId?: string | null; quantity: number; packagingUnitId?: string;
+    /** The total the buyer was shown; an order that costs more is refused. */
+    expectedTotal?: { amount: string; currency: string } },
   ctx: RequestContext,
 ): Promise<QuickOrderOneClickResult> {
   const res = await apiMutate<QuickOrderOneClickResult>({
@@ -250,6 +261,7 @@ export async function placeOneClickOrder(
       ...(input.variantId ? { variantId: input.variantId } : {}),
       quantity: input.quantity,
       ...(input.packagingUnitId ? { packagingUnitId: input.packagingUnitId } : {}),
+      ...(input.expectedTotal ? { expectedTotal: input.expectedTotal } : {}),
     },
     sessionCookie,
     ctx,

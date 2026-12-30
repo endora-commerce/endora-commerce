@@ -1891,6 +1891,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/products/{productId}/gallery/{itemId}/variants": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/products/{productId}/packaging-units": {
       "get": {
         "responses": {
@@ -5764,6 +5773,24 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/overpayment-returns": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{id}/overpayment-returns/{returnId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/payment-status": {
       "post": {
         "responses": {
@@ -8830,6 +8857,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/customer-accounts/{customerAccountId}/refund-accounts-kept": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/delivery-methods": {
       "get": {
         "responses": {
@@ -9250,6 +9286,24 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/send": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/text": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

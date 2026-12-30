@@ -19,14 +19,14 @@ import type {
  * port's published shape: one method per operation of
  * `contracts/order-command-port.md`, each ending in the aggregate ports'
  * options; `place` (US11, issue #1887) is held in
- * `orders.command-port.place.test.ts`. The read the
+ * `orders.command-port.place.test.ts`, and `previewTotal` (issue #3892) answers its total. The read the
  * removed `orderTransitionPort` carried moves to the read port, and the
  * record carries the payer.
  */
 describe('OrderCommandPort (186 US4)', () => {
   it('declares the operations of the Order lifecycle', () => {
     expectTypeOf<keyof OrderCommandPort>().toEqualTypeOf<
-      'applyStatus' | 'applyPaymentStatus' | 'setCustomFieldValues' | 'addComment' | 'setExternalReference' | 'place'
+      'applyStatus' | 'applyPaymentStatus' | 'setCustomFieldValues' | 'addComment' | 'setExternalReference' | 'place' | 'previewTotal'
     >();
   });
 

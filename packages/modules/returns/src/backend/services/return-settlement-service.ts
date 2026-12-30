@@ -52,6 +52,7 @@ import { withheldOnRefusedParcel } from './return-delivery-refused-service.js';
 import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
+import { caseReference } from '../domain/case-reference.js';
 import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
 import { paymentMissing } from './money-owed.js';
 import {
@@ -87,6 +88,7 @@ import {
   damagesWithoutPayout,
   paymentNotRecorded,
   paymentRecordedSince,
+  paymentStatedReceived,
   payoutMismatch,
   withinACent,
   type SettlementDecision,
@@ -355,7 +357,10 @@ export class ReturnSettlementService {
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
       ...(context?.owedOnCreditLimit ? { creditDebt: { owed: await this.#owedNumber(rc) } } : {}),
-      ...(context && paymentMissing(context) ? { paymentNotRecorded: true as const } : {}),
+      ...(context && paymentMissing(context)
+        ? { paymentNotRecorded: true as const, ...(context.unmatchedPayments ? { unmatchedPayments: context.unmatchedPayments } : {}) }
+        : {}),
+      ...(context && history && paymentMissing(context) ? await this.#statedReceivedPrefill(em, rc, history) : {}),
       ...(decision || rc.resolutionType != null ? {} : await this.#earlierAttemptPrefill(em, rc)),
       ...(refundUnconfirmed ? { refundUnconfirmed } : {}),
       currency: rc.currency,
@@ -1171,6 +1176,10 @@ export class ReturnSettlementService {
     // debt first. The customer is paid only what they have paid of it.
     const lowersDebt = input.resolutionType === 'refund' && context.owedOnCreditLimit;
     const lowersAmountDue = this.#lowersAmountDue(rc, context, input, total, onMissing);
+    if (lowersAmountDue) {
+      const statedBy = await statedReceivedBy(em, rc, history);
+      if (statedBy) throw paymentStatedReceived(statedBy);
+    }
     if (lowersAmountDue && attempt?.moved) {
       throw disagreesWithEarlierAttempt(attempt, { currency: rc.currency, lines: corrected?.shown ?? [] });
     }
@@ -1268,6 +1277,11 @@ export class ReturnSettlementService {
       onMissing({ code: 'payment_not_recorded' }, () => paymentNotRecorded(resolutionType));
     }
     return false;
+  }
+
+  async #statedReceivedPrefill(em: EntityManager, rc: ReturnCase, history: OrderCases): Promise<Pick<SettlementPrefill, 'paymentStatedReceivedBy'>> {
+    const by = await statedReceivedBy(em, rc, history);
+    return by ? { paymentStatedReceivedBy: by.reference } : {};
   }
 
   /**
@@ -1763,6 +1777,7 @@ export class ReturnSettlementService {
           paymentMethodId: paidOutBy,
           creditDebtLowered: plan.lowersAmountDue || paidPart === total ? null : moneyDifference(total, paidPart),
           amountDueLowered: plan.lowersAmountDue && total > 0 ? approvedAmount(total) : null,
+          paymentStatedReceived: plan.audit.paymentStatedReceived === true,
           settlementState: 'pending_manual' as Refund['settlementState'],
           externalReference: null as string | null,
           providerDetails: null as Record<string, unknown> | null,
@@ -2212,6 +2227,19 @@ export class ReturnSettlementService {
     };
     this.deps.events.emit(RETURN_REFUND_SETTLED_EVENT, payload);
   }
+}
+
+/** Issue #3765 — the first other return of the order that was settled on the statement that its money did arrive. */
+async function statedReceivedBy(em: EntityManager, rc: ReturnCase, history: OrderCases): Promise<{ id: string; reference: string } | null> {
+  const others = new Map(history.cases.filter((c) => c.id !== rc.id).map((c) => [c.id, c]));
+  if (others.size === 0) return null;
+  const refund = await em.findOne(
+    Refund,
+    { returnCaseId: { $in: [...others.keys()] }, paymentStatedReceived: true },
+    { orderBy: { createdAt: 'asc', id: 'asc' } },
+  );
+  const by = refund && others.get(refund.returnCaseId);
+  return by ? { id: by.id, reference: caseReference(by) } : null;
 }
 
 /** The two facts of a case the consent gate reads (issue #905). */

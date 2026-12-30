@@ -53,6 +53,44 @@ describe('invoicePaidPosition — refunds through payments (#417)', () => {
   });
 });
 
+describe('invoicePaidPosition — a refund that a person sends (#3819)', () => {
+  const hand = (payout: 'due' | 'paid_out', over: Partial<OrderReturnRefund> = {}) => refund({ amount: '300.00', settlementState: 'pending_manual', payout, ...over });
+  const paid = (returnRefunds: OrderReturnRefund[], refunded = '0.00', reportedOfPaidByHand = '0.00', over: Partial<InvoicePaidInput> = {}) =>
+    invoicePaidPosition(input({ orderTotal: '1000.00', paymentKind: 'gateway', returnRefunds, payments: { captured: '1000.00', refunded, reportedOfPaidByHand }, ...over }));
+
+  it('counts it once the operator confirmed it, for a gateway order and for a transfer', () => {
+    expect(paid([hand('due')])).toMatchObject({ paid: '1000.00', refunded: '0.00' });
+    expect(paid([hand('paid_out')])).toMatchObject({ paid: '700.00', refunded: '300.00' });
+    const transfer = { paymentKind: 'bank_transfer', payments: null };
+    expect(paid([hand('due', { settlementState: 'issued' })], '0', '0', transfer)).toMatchObject({ paid: '1000.00' });
+    expect(paid([hand('paid_out', { settlementState: 'issued' })], '0', '0', transfer)).toMatchObject({ paid: '700.00' });
+  });
+
+  it('counts it once when the provider reports the same money, beside a refund of its own', () => {
+    const own = refund({ amount: '100.00' });
+    expect(paid([hand('paid_out'), own], '100.00')).toMatchObject({ refunded: '400.00' });
+    expect(paid([hand('paid_out'), own], '400.00', '300.00')).toMatchObject({ refunded: '400.00' });
+  });
+
+  it('leaves it to the correction that follows the invoice', () => {
+    const waiting = hand('paid_out', { awaitingCorrection: true });
+    const first = { excludeAwaitingCorrection: true };
+    for (const [refunded, reported] of [['0.00', '0.00'], ['300.00', '300.00']] as const) {
+      expect(paid([waiting], refunded, reported, first)).toMatchObject({ paid: '1000.00', refunded: '0.00' });
+    }
+  });
+});
+
+describe('invoicePaidPosition — a payment above the amount returns had lowered (#3765)', () => {
+  it('takes off what an operator recorded as given back', () => {
+    const returnRefunds = [refund({ amount: '300.00', amountDueLowered: '300.00' })];
+    const paid = (returnedOutside?: string) =>
+      invoicePaidPosition(input({ orderTotal: '1000.00', returnRefunds, payments: { captured: '1000.00', refunded: '0.00', ...(returnedOutside ? { returnedOutside } : {}) } }));
+    expect(paid()).toMatchObject({ paid: '1000.00', refunded: '0.00' });
+    expect(paid('300.00')).toMatchObject({ paid: '700.00', refunded: '300.00' });
+  });
+});
+
 describe('invoicePaidPosition — a return that lowered a debt on a credit limit (#3764)', () => {
   const onCredit = (over: Partial<InvoicePaidInput>) =>
     invoicePaidPosition(input({ orderTotal: '1000.00', paymentKind: 'credit_limit', excludeAwaitingCorrection: true, ...over }));

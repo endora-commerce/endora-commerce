@@ -31,15 +31,13 @@ export interface ImportedProduct {
   perVariant: boolean;
   before: number;
   after: number;
-  /** The variants with a stock of their own that had none and have some now. */
-  variantsBack: string[];
+  /** A quantity that counts grew, or the product counts per variant since: more of it may be ordered now. */
+  raised: boolean;
 }
 
-/** Who can be told that a product is back: whoever waits for one variant, for no particular one, or for any. */
+/** A product of which more may be ordered now. Who is told, the worker decides when it sends. */
 export interface RestockedStock {
   productId: string;
-  variantId: string | null;
-  everyVariant?: true;
 }
 
 export interface StockImportNotices {
@@ -64,28 +62,21 @@ export async function importedProducts(
   if (productIds.length === 0) return [];
   const perVariant = await perVariantProducts(em, productIds);
   const sums = (await em.execute(
-    `select product_id, variant_id, sum(on_hand) as on_hand from stock_levels sl
+    `select product_id, sum(on_hand) as on_hand from stock_levels sl
       where ${countedRows('sl')} and product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)
-      group by product_id, variant_id`,
+      group by product_id`,
     [JSON.stringify(productIds)],
-  )) as Array<{ product_id: string; variant_id: string | null; on_hand: string }>;
+  )) as Array<{ product_id: string; on_hand: string }>;
 
   const total = new Map<string, number>();
-  const ofVariant = new Map<string, number>();
-  for (const row of sums) {
-    total.set(row.product_id, (total.get(row.product_id) ?? 0) + Number(row.on_hand));
-    if (row.variant_id !== null) ofVariant.set(row.variant_id, Number(row.on_hand));
-  }
+  for (const row of sums) total.set(row.product_id, Number(row.on_hand));
   const delta = new Map<string, number>();
-  const variants = new Map<string, Map<string, number>>();
+  const raised = new Set(countedBefore.keys());
   for (const { productId, variantId, before, after } of changed) {
     // A quantity that counts nowhere changes no total: the product's own once it counts per variant.
     if (perVariant.has(productId) !== (variantId !== null)) continue;
     delta.set(productId, (delta.get(productId) ?? 0) + after - before);
-    if (variantId === null) continue;
-    const own = variants.get(productId) ?? new Map<string, number>();
-    own.set(variantId, (own.get(variantId) ?? 0) + after - before);
-    variants.set(productId, own);
+    if (after > before) raised.add(productId);
   }
   return productIds.map((productId) => {
     const after = total.get(productId) ?? 0;
@@ -94,9 +85,7 @@ export async function importedProducts(
       perVariant: perVariant.has(productId),
       before: countedBefore.get(productId) ?? after - (delta.get(productId) ?? 0),
       after,
-      variantsBack: [...(variants.get(productId) ?? [])]
-        .filter(([variantId, change]) => (ofVariant.get(variantId) ?? 0) > 0 && (ofVariant.get(variantId) ?? 0) - change <= 0)
-        .map(([variantId]) => variantId),
+      raised: raised.has(productId),
     };
   });
 }
@@ -107,15 +96,12 @@ type Thresholds = Pick<CatalogProductRecord, 'id' | 'manageStock' | 'lowStockThr
 export function noticesOf(products: readonly ImportedProduct[], catalog: readonly Thresholds[]): Omit<StockImportNotices, 'importId'> {
   const thresholds = new Map(catalog.map((product) => [product.id, product.manageStock ? product.lowStockThreshold : null]));
   const notices: Omit<StockImportNotices, 'importId'> = { lowered: [], restocked: [] };
-  for (const { productId, perVariant, before, after, variantsBack } of products) {
+  for (const { productId, perVariant, before, after, raised } of products) {
     const threshold = thresholds.get(productId) ?? null;
     if (threshold !== null && before > threshold && after <= threshold) {
       notices.lowered.push({ productId, before, after, ...(perVariant ? { ofVariants: true as const } : {}) });
     }
-    for (const variantId of variantsBack) notices.restocked.push({ productId, variantId });
-    if (before <= 0 && after > 0) {
-      notices.restocked.push({ productId, variantId: null, ...(perVariant ? {} : { everyVariant: true as const }) });
-    }
+    if (raised) notices.restocked.push({ productId });
   }
   return notices;
 }
@@ -154,6 +140,13 @@ export class StockImportNotifier {
     this.#sending.add(sending);
   }
 
+  /** Products of which a synchronisation or a released reservation may let an order take more. */
+  async announceProducts(productIds: readonly string[]): Promise<void> {
+    if (productIds.length === 0) return;
+    const told = [...new Set(productIds)].map((productId) => ({ productId, perVariant: false, before: 0, after: 0, raised: true }));
+    await this.announce(told, []);
+  }
+
   /** The notices this process has to send itself; `null` when there are none, or the queue has them. */
   async #untold(products: readonly ImportedProduct[], catalog: readonly Thresholds[], importId: string): Promise<StockImportNotices | null> {
     let notices: StockImportNotices;
@@ -188,15 +181,12 @@ export class StockImportNotifier {
     const waiting = await withSystemScope('inventory: who waits for the products a stock import brought back', () =>
       this.deps.emFactory().find(
         AvailabilityNotification,
-        { productId: { $in: [...new Set(restocked.map((stock) => stock.productId))] }, status: 'queued', notifiedAt: null },
-        { fields: ['productId', 'variantId'] },
+        { productId: { $in: restocked.map((stock) => stock.productId) }, status: 'queued', notifiedAt: null },
+        { fields: ['productId'] },
       ),
     );
     const products = new Set(waiting.map((subscription) => subscription.productId));
-    const exact = new Set(waiting.map((subscription) => `${subscription.productId}|${subscription.variantId ?? ''}`));
-    return restocked.filter((stock) =>
-      stock.everyVariant ? products.has(stock.productId) : exact.has(`${stock.productId}|${stock.variantId ?? ''}`),
-    );
+    return restocked.filter((stock) => products.has(stock.productId));
   }
 }
 
@@ -211,7 +201,7 @@ export class StockImportNotifier {
 export async function deliverStockImportNotices(
   services: {
     readonly lowStock: Pick<LowStockAlertService, 'sendDigest'>;
-    readonly availability: Pick<AvailabilityWorker, 'handleRestocked'>;
+    readonly availability: Pick<AvailabilityWorker, 'tellWhoCanOrder'>;
   },
   notices: StockImportNotices,
 ): Promise<unknown[]> {
@@ -224,6 +214,6 @@ export async function deliverStockImportNotices(
     }
   };
   await attempt(() => services.lowStock.sendDigest(notices.importId, notices.lowered));
-  for (const stock of notices.restocked) await attempt(() => services.availability.handleRestocked(stock));
+  for (const { productId } of notices.restocked) await attempt(() => services.availability.tellWhoCanOrder(productId));
   return failures;
 }

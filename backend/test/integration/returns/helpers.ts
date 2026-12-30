@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { expect } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { SettlementPreview, SettlementResult } from '@endora-commerce/contracts';
+import { DEFAULT_SALES_CHANNEL_TIME_ZONE, type SettlementPreview, type SettlementResult } from '@endora-commerce/contracts';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { BackendServerHandle } from '../../helpers/test-server.js';
 import {
@@ -13,6 +13,9 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { ReturnReason } from '../../helpers/package-entities.js';
 import { Order, OrderItem, Refund, ReturnCaseItem } from '../../helpers/package-entities.js';
+
+/** Today where the shop is: the day a statement of a refund is judged by. The day in UTC is still yesterday after midnight in Warsaw. */
+export const shopToday = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: DEFAULT_SALES_CHANNEL_TIME_ZONE }).format(new Date());
 
 export const CUSTOMER_COOKIE = { b2b_session: 'stub-customer-session' };
 export const ADMIN_COOKIE = { b2b_admin_session: 'stub-admin-session' };
@@ -105,6 +108,7 @@ export async function seedReturnableOrder(
     placedByCustomerAccountId?: string;
     /** Issue #3757 — a refund of an order with no recorded payment asks what became of the money; paid by default. */
     paymentStatus?: Order['paymentStatus'];
+    paymentMethodKind?: Order['paymentMethodSnapshot']['kind'];
   } = {},
 ): Promise<SeededOrder> {
   const order = em.create(Order, {
@@ -124,7 +128,7 @@ export async function seedReturnableOrder(
     deliveryMethodId: randomUUID(),
     deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 0 },
     paymentMethodId: randomUUID(),
-    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: 'bank_transfer' },
+    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: opts.paymentMethodKind ?? 'bank_transfer' },
     subtotal: '300.00',
     taxTotal: '0.00',
     deliveryTotal: '0.00',

@@ -53,6 +53,9 @@ export interface RefundMethodChoice {
   label: string;
 }
 
+/** Refusals of the sum that say the form was read before the order's payment became known (issue #3765). */
+const OUTDATED_FORM: ReadonlySet<string> = new Set(['RETURN_PAYMENT_RECORDED', 'RETURN_PAYMENT_STATED_RECEIVED']);
+
 /** What the form says of the method chosen for a consumer's refund (issue #905), or `null`. */
 export function refundMethodNoteOf(input: {
   consumerWithdrawal: boolean;
@@ -386,8 +389,8 @@ export function ReturnDetail(): ReactNode {
   const paymentMissing = prefill?.paymentNotRecorded === true && movesMoney;
   const paymentSaid: PaymentNotRecordedChoice | null = !paymentMissing
     ? null
-    : paymentChoice === 'payment_received'
-      ? paymentChoice
+    : paymentChoice === 'payment_received' || prefill?.paymentStatedReceivedBy
+      ? 'payment_received'
       : resolution === 'refund'
         ? 'amount_due_lowered'
         : null;
@@ -436,6 +439,20 @@ export function ReturnDetail(): ReactNode {
           ...(made ? { refundMade: made } : {}),
         };
   const preview = useSettlementPreview(id, movesMoney && !settleClosed ? settlementBody : null);
+  // The order was paid, or another of its returns settled, since the form was opened: the choice it
+  // offers is no longer the right one, and nothing can be settled until it is read again.
+  const outdated = preview.error instanceof ApiError && OUTDATED_FORM.has(preview.error.envelope.error.code);
+  useEffect(() => {
+    if (!outdated) return undefined;
+    let live = true;
+    returnsClient.settlementPrefill(id).then(
+      (fresh) => live && setPrefill(fresh),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [outdated, id]);
   // An order owed on a credit limit may leave nothing to pay out; that is known once the sum is.
   const nothingToPayOut =
     resolution === 'refund' &&
@@ -1027,6 +1044,8 @@ export function ReturnDetail(): ReactNode {
                 lowered={preview.figures ? formatMoney(preview.figures.amountDueLowered, rc.currency) : null}
                 orderHref={orderId ? `/orders/${orderId}` : null}
                 missing={paymentChoiceMissing}
+                statedReceivedBy={prefill.paymentStatedReceivedBy ?? null}
+                unmatched={prefill.unmatchedPayments ?? []}
                 focusRef={paymentChoiceRef}
               />
             )}
@@ -1419,6 +1438,7 @@ export function ReturnDetail(): ReactNode {
                       prefill.refundUnconfirmed ||
                       // The order was paid, or stopped being, since the form was opened (issue #3757).
                       reread?.paymentNotRecorded !== prefill.paymentNotRecorded ||
+                      reread?.paymentStatedReceivedBy !== prefill.paymentStatedReceivedBy ||
                       // What is owed moved since the form was opened (issue #3395).
                       reread?.creditDebt?.owed !== prefill.creditDebt?.owed
                     ) {
@@ -1443,16 +1463,24 @@ export function ReturnDetail(): ReactNode {
       {rc.owedAfterPayment && (
         <Alert variant="warning">
           <AlertDescription>
-            {tr('detail.paymentMissing.owed', {
-              paid: formatMoney(rc.owedAfterPayment.paid, rc.currency),
-              owed: formatMoney(rc.owedAfterPayment.owed, rc.currency),
-            })}
+            {tr('detail.paymentMissing.owed')}{' '}
+            <Link to={`/orders/${rc.orderId}`} className="font-medium underline underline-offset-2">
+              {tr('detail.paymentMissing.owedLink')}
+            </Link>
           </AlertDescription>
         </Alert>
       )}
 
       {rc.refundPayout && (
-        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} timeZone={rc.timeZone} canWrite={canWrite} onChanged={refresh} />
+        <RefundPayoutCard
+          caseId={id}
+          payout={rc.refundPayout}
+          currency={rc.currency}
+          timeZone={rc.timeZone}
+          canWrite={canWrite}
+          accountGone={Boolean(rc.personalDataErasedAt) && !rc.refundAccount?.accountNumberMasked}
+          onChanged={refresh}
+        />
       )}
 
       {/*

@@ -6,6 +6,7 @@ import { twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, ORDER_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions } from './aggregate-ports.js';
 import type { OrderChargeLine } from './orders.js';
+import { unmatchedPaymentSchema, type UnmatchedPayment } from './payments.js';
 
 /**
  * Returns & Complaints (Refunds, RMA) — feature 046.
@@ -83,8 +84,22 @@ export const refundAccountViewSchema = z.object({
       byAdminUserId: uuidSchema.nullable().optional(),
     })
     .nullable(),
+  /**
+   * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+   * until 30 days after payout) — the operator's view, of a customer who deleted their account and
+   * whose number is kept: until when; `null` = until 30 days after the payout, which is still to come.
+   * Absent everywhere else.
+   */
+  keptAfterErasure: z.object({ until: isoDateTimeSchema.nullable() }).optional(),
 });
 export type RefundAccountView = z.infer<typeof refundAccountViewSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` (issue #905):
+ * how many of the account's cases would keep their refund account number if it were erased now.
+ */
+export const refundAccountsKeptSchema = z.object({ count: z.number().int().nonnegative() });
+export type RefundAccountsKept = z.infer<typeof refundAccountsKeptSchema>;
 
 /** `GET /api/v1/admin/returns/:id/refund-account`: the whole number, an IBAN. Each read is audited. */
 export const refundAccountSchema = z.object({ accountNumber: z.string().nullable() });
@@ -281,8 +296,8 @@ export const returnCaseSummarySchema = z.object({
    */
   expectedRefundAmount: z.number().finite().positive().optional(),
   /**
-   * Issue #905 — on an open withdrawal of a consumer that is not settled: the shop has received nothing for
-   * the order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
+   * Issues #905 and #3889 — on an open case that is not settled: the shop has received nothing for the
+   * order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
    */
   nothingOwed: z.literal(true).optional(),
   /**
@@ -758,10 +773,10 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
   amountDueLowered: z.number().finite().nonnegative().optional(),
   /**
    * Issue #3757 — with `amountDueLowered`: the customer paid more than was left to pay all the same,
-   * so this much is owed to them. From the payment's own amount; an order an operator marked as paid
-   * says nothing of it. The operator's view only.
+   * and a difference is owed to them. The order says how much, and is where it is dealt with
+   * (`OrderAmountDue.overpaid`). The operator's view only.
    */
-  owedAfterPayment: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  owedAfterPayment: z.literal(true).optional(),
   /**
    * Issue #876 — the order's delivery cost and payment surcharge this case
    * refunds: a consumer's withdrawal from the whole sale refunds both
@@ -812,6 +827,11 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    * neither was given, and to a colleague of the consumer. Optional on the wire, as above.
    */
   refundAccount: refundAccountViewSchema.nullable().optional(),
+  /**
+   * Issue #905 — the operator's view: whether `PUT /api/v1/admin/returns/:id/refund-account` takes a
+   * number now, which it does only while a refund is owed or can still be owed. Absent in the buyer's view.
+   */
+  refundAccountWritable: z.boolean().optional(),
   /**
    * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
    * order held when it was placed, `null` when there was none or nothing recorded it. A personal
@@ -944,6 +964,12 @@ export const withdrawalAvailabilitySchema = z.object({
   /** What the form starts with, from the account and the order. */
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
+  /**
+   * Issue #905 — `true` when no payment is recorded for the order, so a withdrawal owes nothing yet:
+   * the form then does not say that money comes back. The account number stays optional and can
+   * still be given, for a transfer may be on its way. Absent otherwise.
+   */
+  nothingPaid: z.boolean().optional(),
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(
     returnableLineSchema.extend({
@@ -1683,6 +1709,14 @@ export const settlementPrefillSchema = z.object({
    * credit limit. A settlement as a refund or a credit then has to say `paymentNotRecorded`.
    */
   paymentNotRecorded: z.literal(true).optional(),
+  /**
+   * Issue #3765 — present with `paymentNotRecorded` when another return of the order was settled on the
+   * statement that the money did arrive: that return's reference. This one then takes
+   * `payment_received` only; `amount_due_lowered` is refused `409 RETURN_PAYMENT_STATED_RECEIVED`.
+   */
+  paymentStatedReceivedBy: z.string().optional(),
+  /** Issue #3765 — with `paymentNotRecorded`: money a provider reported that matched no amount due, oldest first. */
+  unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
   /**
    * Every resolution, always: a client that predates the consent gate keeps
@@ -1847,7 +1881,8 @@ export const settlementRequestSchema = z.object({
    * refused with damages withheld. When the order has been paid since, it is refused `409
    * RETURN_PAYMENT_RECORDED`. `payment_received` settles as on a paid order, and does not mark the
    * order as paid; it is ignored when the order's payment is recorded. An order owed on a credit limit
-   * ignores both.
+   * ignores both. `amount_due_lowered` is refused `409 RETURN_PAYMENT_STATED_RECEIVED` when another
+   * return of the order was settled as `payment_received`.
    */
   paymentNotRecorded: paymentNotRecordedChoiceSchema.optional(),
   /**
@@ -2456,6 +2491,12 @@ export interface OrderReturnRefund {
    */
   creditDebtLowered?: string;
   /**
+   * Issues #3765, #3819 — a person sends this money, so no payment of the order holds it as refunded:
+   * `due` until an operator confirms that it went out, then `paid_out`.
+   * Absent: a gateway or a credit limit took it, or it was settled before this was recorded.
+   */
+  payout?: 'due' | 'paid_out';
+  /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
    * or the `not_due` 0.115.0 recorded for it). The correction
@@ -2481,26 +2522,42 @@ export interface OrderReturnRefund {
 }
 
 /**
- * What settled returns gave back outside `payments`: every issued credit-limit
- * top-up, and every issued money refund of an order whose method is not a
- * gateway. A gateway order's money refund is already on its payment, and one
- * still waiting for a person has not happened. The invoice and the figures of
- * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ * What settled returns gave back outside `payments`. A refund that a person sends counts once an
+ * operator confirmed that it went out, whatever the order's method (issue #3819). Any other counts
+ * when it was issued: a credit-limit top-up, and a money refund of an order whose method is not a
+ * gateway. A gateway order's own refund is already on its payment. The invoice and the figures of
+ * the *refunded* mark (issue #2904) count the same refunds by this one rule, together with
+ * {@link refundedThroughPayments}.
  * What only lowered the amount to pay or a debt was never given back (issues #3757, #3764).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
     refunds
-      .filter(
-        (refund) =>
-          refund.settlementState === 'issued' &&
-          (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+      .filter((refund) =>
+        refund.payout
+          ? refund.payout === 'paid_out'
+          : refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
       .map(amountGivenBack),
   );
+}
+
+/**
+ * What `payments` recorded as refunded, without the refunds that a person paid out by hand and the
+ * provider reported as well (issue #3819): {@link refundsOutsidePayments} counts those.
+ * `reportedOfPaidByHand` is the sum of the payments' field of that name.
+ */
+export function refundedThroughPayments(
+  refunded: string,
+  reportedOfPaidByHand: string,
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[],
+): string {
+  // A confirmation that was taken back counts nowhere else, so the provider's report stands for it.
+  const byHand = moneySum(refunds.filter((refund) => refund.resolutionType === 'refund' && refund.payout === 'paid_out').map(amountGivenBack));
+  return moneyDifference(refunded, compareDecimals(byHand, reportedOfPaidByHand) < 0 ? byHand : reportedOfPaidByHand);
 }
 
 /** What a settled return lowered instead of giving it back: the amount to pay (issue #3757) or a debt on a credit limit (issue #3764). */
@@ -2954,6 +3011,8 @@ export interface OrderReturnContext {
    * Left out: it is recorded. Read after `owedOnCreditLimit`, which goes first.
    */
   paymentRecorded?: boolean;
+  /** Issue #3765 — with `paymentRecorded: false`: money a provider reported that matched no amount due. */
+  unmatchedPayments?: UnmatchedPayment[];
   /**
    * The VAT method the order was placed under (issue #417): `per_rate` — VAT
    * per rate on the sum of the nets — from 0.108.0; `null` before, when the
@@ -3006,6 +3065,12 @@ export interface OrderReturnContext {
  */
 export interface OrderReturnContextPort {
   getReturnContext(orderId: string): Promise<OrderReturnContext | null>;
+  /**
+   * Issue #3889 — of `orderIds`, those with no recorded payment that no credit limit stands for:
+   * `paymentRecorded: false` without `owedOnCreditLimit`. One read for a whole list; an id that names
+   * no order is left out.
+   */
+  ordersWithoutPayment(orderIds: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
 /**

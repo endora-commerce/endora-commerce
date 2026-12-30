@@ -6,10 +6,12 @@ import {
   type OrderCommandPort,
   type OrganizationPermissionPort,
   type OrganizationPermissionSubject,
+  type PlaceOrderRequest,
   type PlacedOrderRecord,
   type QuickOrderOneClickEligibility,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { DefaultPreferenceService } from './default-preference-service.js';
 
 export interface OneClickContext {
@@ -29,6 +31,8 @@ export interface OneClickPlaceInput extends OneClickPurchase {
   /** A packaging unit of the product: `quantity` counts units then, and is 1 when absent. */
   packagingUnitId?: string;
   idempotencyKey?: string;
+  /** The total the buyer was shown (issue #3892); an order that costs more is refused. */
+  expectedTotal?: PlaceOrderRequest['expectedTotal'];
 }
 
 /**
@@ -61,17 +65,17 @@ export interface OneClickPlaceInput extends OneClickPurchase {
  * channel rather than an invented one.
  */
 /**
- * The one method of `orderCommandPort` the one-click buy places through
- * (`specs/186-aggregate-ports/` US11). It replaced the deprecated
- * `OrderPlacementPort.placeOrder`, with the same arguments.
+ * What the one-click buy uses of `orderCommandPort`: `place`
+ * (`specs/186-aggregate-ports/` US11), which replaced the deprecated
+ * `OrderPlacementPort.placeOrder` with the same arguments, and `previewTotal`.
  */
-export type OrderPlacer = Pick<OrderCommandPort, 'place'>;
+export type OrderPlacer = Pick<OrderCommandPort, 'place' | 'previewTotal'>;
 
 export class OneClickService {
   constructor(
     private readonly preferenceService: DefaultPreferenceService,
     private readonly cartWrite: CartWritePort,
-    private readonly orderPlacement: OrderPlacer,
+    private readonly orders: OrderPlacer,
     private readonly resolveOneClickEnabled: (salesChannelId: string | null) => Promise<boolean>,
     /**
      * Feature 155 (FR-010, R12.3) — where the default quantity comes from: the
@@ -96,12 +100,16 @@ export class OneClickService {
    * that order, so a member lacking both reads `permission_required`, and both
    * before the operator setting and the defaults: a member who may not buy
    * this way is not told to set up defaults for it.
+   *
+   * With a quantity in `purchase` it also says what the order would cost now (issue #3892), computed
+   * by the placement's code from a basket nobody stored. A refusal is the reason in `totalRefusal`,
+   * never an error: whether the button is offered does not depend on it.
    */
   async eligibility(
     ctx: OneClickContext,
     salesChannelId: string | null,
-    _purchase?: OneClickPurchase,
-    _languageCode: string | null = null,
+    purchase?: OneClickPurchase & { packagingUnitId?: string },
+    options: { language?: string; languageTag?: string } = {},
   ): Promise<QuickOrderOneClickEligibility> {
     const subject = subjectOf(ctx);
     if (!(await this.permissions.can(subject, 'quick_order.one_click'))) {
@@ -112,7 +120,48 @@ export class OneClickService {
     }
     const defaults = await this.#availableDefaults(ctx.customerAccountId, salesChannelId);
     if (typeof defaults === 'string') return { enabled: false, reason: defaults };
-    return { enabled: true, reason: null };
+    const offered = { enabled: true, reason: null };
+    if (purchase?.quantity === undefined || salesChannelId === null) return offered;
+
+    const customer = { customerAccountId: ctx.customerAccountId, organizationId: ctx.organizationId };
+    try {
+      const basket = await this.cartWrite.previewItem(
+        { ...customer, salesChannelId },
+        {
+          productId: purchase.productId,
+          ...(purchase.variantId ? { variantId: purchase.variantId } : {}),
+          quantity: purchase.quantity,
+          ...(purchase.packagingUnitId ? { packagingUnitId: purchase.packagingUnitId } : {}),
+        },
+        options,
+      );
+      const preview = await this.orders.previewTotal(
+        customer,
+        basket,
+        {
+          deliveryMethodId: defaults.deliveryMethodId!,
+          paymentMethodId: defaults.paymentMethodId!,
+          billingAddressId: defaults.billingAddressId!,
+          salesChannelId,
+        },
+        options,
+      );
+      return {
+        ...offered,
+        total: {
+          goods: preview.subtotalGross,
+          discount: preview.discountTotal,
+          delivery: preview.deliveryTotal,
+          paymentSurcharge: preview.paymentSurcharge,
+          total: preview.total,
+          currency: preview.currency,
+        },
+      };
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      if (!(error instanceof HttpError) || error.statusCode >= 500) throw error;
+      return { ...offered, total: null, totalRefusal: error.code };
+    }
   }
 
   /** The operator setting and the four defaults — what decided eligibility before roles. */
@@ -216,7 +265,7 @@ export class OneClickService {
       },
     );
 
-    return this.orderPlacement.place(
+    return this.orders.place(
       customerCtx,
       {
         deliveryAddressId: defaults.shippingAddressId!,
@@ -225,6 +274,7 @@ export class OneClickService {
         paymentMethodId: defaults.paymentMethodId!,
         salesChannelId,
         ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
+        ...(input.expectedTotal ? { expectedTotal: input.expectedTotal } : {}),
       },
       // Issue #1308 — placement re-judges the working basket's line, in the
       // language the add above judged it in.

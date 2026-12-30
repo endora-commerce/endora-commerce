@@ -7,7 +7,7 @@ import {
   type AddToCartResult,
   nextAddToCartToken,
 } from '../../../../lib/cartAddState';
-import { type OneClickResult } from '../../../../lib/oneClickState';
+import type { OneClickPurchase, OneClickResult, OneClickTotalAnswer } from '../../../../lib/oneClickState';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { ProductGallery } from '../../../../components/ProductGallery';
 import { GallerySwitcher } from '../../../../components/GallerySwitcher';
@@ -67,6 +67,7 @@ import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
+import { galleryOfVariants, variantsToShow } from '../../../../lib/catalog/variant-gallery';
 import { holdsOptions, lowestPrice, optionParam, resolveSelection } from '../../../../lib/catalog/variant-selection';
 import { ProductDescriptionPanel } from '../../../../components/catalog/ProductDescriptionPanel';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -137,16 +138,13 @@ export async function generateMetadata({
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
     // SKU is a known variant, surface the variant's identity in the
     // social card title so different variants get distinct previews
-    // when shared. Foundation's ProductVariant entity does NOT have
-    // its own assets, so the OG image keeps coming from the parent
-    // Product (this is intentional — until variants get their own
-    // primary asset, sharing variant URLs reuses the parent image).
+    // when shared. Its image is the one chosen for the variant (issue #377), else the product's.
     const selectedVariant =
       variantSku != null
         ? product.variants.find((v) => v.sku === variantSku) ?? null
         : null;
     const titleSuffix = selectedVariant ? ` — ${selectedVariant.sku}` : '';
-    const shareImage = productShareImage(product);
+    const shareImage = productShareImage(product, selectedVariant);
     return {
       title: `${product.seo.metaTitle}${titleSuffix}`,
       description: product.seo.metaDescription,
@@ -406,7 +404,7 @@ export default async function ProductPage({
 
       <article className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-[24px] max-[720px]:grid-cols-1">
         {product.gallery && product.gallery.length > 0 ? (
-          <GallerySwitcher gallery={product.gallery} alt={product.name} locale={locale} />
+          <GallerySwitcher gallery={galleryOfVariants(product.gallery, variantsToShow(selection, selectedVariant))} alt={product.name} locale={locale} />
         ) : (
           <ProductGallery
             assets={product.assets}
@@ -591,6 +589,9 @@ export default async function ProductPage({
                       {...(oneClickOffered
                         ? {
                             oneClickAction,
+                            oneClickTotalAction,
+                            // Issue #3892 — a private customer does not order before seeing the total.
+                            oneClickNeedsTotal: !isKnownCompany(member?.organization),
                             oneClickLabel: t(placeOrderLabelKey(member?.organization, 'commerce.pdp.oneClick')),
                             oneClickNote: isKnownCompany(member?.organization) ? undefined : t('commerce.pdp.oneClickNote'),
                           }
@@ -815,6 +816,9 @@ async function oneClickAction(
     };
   }
 
+  const shownTotal = ((formData.get('expectedTotal') as string) ?? '').trim();
+  const shownCurrency = ((formData.get('expectedTotalCurrency') as string) ?? '').trim();
+
   let result;
   try {
     const { ctx } = await getServerContext();
@@ -825,6 +829,7 @@ async function oneClickAction(
         ...(variantId ? { variantId } : {}),
         ...(packagingUnitId ? { packagingUnitId } : {}),
         quantity,
+        ...(shownTotal && shownCurrency ? { expectedTotal: { amount: shownTotal, currency: shownCurrency } } : {}),
       },
       ctx,
     );
@@ -841,6 +846,23 @@ async function oneClickAction(
   // Issue #3286 — the order page thanks only for an order placed a moment ago.
   await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
+}
+
+/** Issue #3892 — what the one-click order of `purchase` would cost now; nothing is ordered or written. */
+async function oneClickTotalAction(purchase: OneClickPurchase): Promise<OneClickTotalAnswer> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return { total: null, refusal: null };
+  try {
+    const { ctx } = await getServerContext();
+    const { total, totalRefusal } = await getOneClickEligibility(
+      session, purchase.productId, ctx, purchase.variantId,
+      { quantity: purchase.quantity, packagingUnitId: purchase.packagingUnitId },
+    );
+    return total ? { total } : { total: null, refusal: totalRefusal ?? null };
+  } catch {
+    return { total: null, refusal: null };
+  }
 }
 
 async function addGroupedToCartAction(formData: FormData): Promise<void> {

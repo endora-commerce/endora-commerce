@@ -6,18 +6,13 @@
 |---|---|---|
 | `variant_id` | uuid not null | |
 | `gallery_item_id` | uuid not null | |
-| `product_id` | uuid not null | denormalised, so that both composite FKs below can name it |
-| `created_at` | timestamptz not null default now() | |
 
 - Primary key: `(variant_id, gallery_item_id)`.
-- `(variant_id, product_id)` → `product_variants (id, parent_product_id)` **on delete cascade**.
-  This needs a new `unique (id, parent_product_id)` on `product_variants`. `catalog` already alters
-  that table (`20261022T111811_catalog_price_fields_removed.ts`).
-- `(gallery_item_id, product_id)` → `gallery_items (id, product_id)` **on delete cascade**. The
-  unique key it targets already exists (`gallery_items_id_product_unique`,
-  `20261030T113908_catalog_scope_model_media.ts:27-31`).
-- Index `(product_id)` for the per-product read. The second column of the primary key serves the
-  cascade from `gallery_items`. An index `(gallery_item_id)` is needed for that cascade too.
+- `variant_id` → `product_variants (id)` and `gallery_item_id` → `gallery_items (id)`, both **on
+  delete cascade**. That the two belong to one product is checked by the one Command that writes the
+  links, with the product row locked. It is not repeated as a composite key: that would need a
+  `product_id` column and a new unique key on `product_variants`.
+- Index `(gallery_item_id)` for the cascade from `gallery_items` and the read by image.
 - Platform-global (`@GlobalEntity`), like `gallery_items` and `product_variants`.
 
 Why a link to the gallery item, rather than to the asset, or a column on the variant:
@@ -79,8 +74,8 @@ number, a date as stored, or the text itself.
 `{ variantIds: uuid[] }`, which replaces the set of variants the image is for. Permission
 `catalog:write`.
 
-The Command is `product.variant_media.update`, objectType `product`, run under the product row lock
-like `product.media.update` (`gallery.service.ts:412-459`):
+The Command is `product.media.update`, objectType `product`, run under the product row lock
+like a reorder of the gallery:
 
 - audit `{ before: { galleryItemId, variantIds }, after: { galleryItemId, variantIds } }`;
 - `skipAudit` when nothing changes;
@@ -89,7 +84,7 @@ like `product.media.update` (`gallery.service.ts:412-459`):
 Refusals:
 
 - 404 when the item or the product is not found;
-- `422 VALIDATION_FAILED` with details naming each id when a variant id is not this product's.
+- `400 VALIDATION_FAILED` when a variant is not this product's, or one the caller may not see.
 
 `GET …/products/:productId/variants` adds `galleryItemIds` to each variant, so the editor reads the
 links in one request.

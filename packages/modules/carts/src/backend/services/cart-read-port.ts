@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CartCustomerContext,
@@ -119,6 +120,53 @@ export function createCartWritePort(
         items: result.items.map(toCartItemRecord),
         outcomes: result.outcomes,
       };
+    },
+
+    async previewItem(customer, line, { languageTag, ...options } = {}) {
+      const { fields, price } = await getService().previewItem(
+        { customer, ...(languageTag !== undefined ? { languageTag } : {}) },
+        line,
+        options,
+      );
+      const now = new Date();
+      const cart: CartRecord = {
+        id: randomUUID(),
+        customerAccountId: customer.customerAccountId,
+        organizationId: customer.organizationId,
+        anonymousCartToken: null,
+        salesChannelId: customer.salesChannelId,
+        status: 'working',
+        approvalStatus: 'not_required',
+        submittedForApprovalAt: null,
+        approvedAt: null,
+        approvedByCustomerAccountId: null,
+        rejectedAt: null,
+        rejectedByActor: null,
+        rejectedReason: null,
+        appliedPromotionCode: null,
+        convertedToQuoteRequestId: null,
+        sourceQuoteRequestId: null,
+        abandonmentNotifiedAt: null,
+        lastActivityAt: now,
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const item: CartItemRecord = {
+        recomputedUnitPrice: null,
+        recomputedAt: null,
+        recomputedCurrency: null,
+        packagingUnitName: null,
+        packagingUnitBaseQuantity: null,
+        quoteSeededQuantity: null,
+        updatedAt: now,
+        ...fields,
+        ...price,
+        id: randomUUID(),
+        cartId: cart.id,
+        createdAt: now,
+      };
+      return { cart, items: [item] };
     },
 
     async replaceItemsForCustomer(

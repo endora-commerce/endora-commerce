@@ -713,7 +713,8 @@ line of the product in the cart (the Catalog module's page defines both).
   customer's basket. Before the working basket is created, the batch also
   prices every line it is about to write, so a product with no price or one
   sold on request only refuses the request with nothing written. At most 200
-  lines per call.
+  lines per call. `CartWritePort.previewItem` answers the working basket one line
+  would make, with the same checks and nothing written.
 - **A basket filled from an accepted quote request** keeps the quote's
   negotiated quantities: each line seeded from the quote is exempt from the
   minimums **while its quantity equals the quote's quantity** for that line

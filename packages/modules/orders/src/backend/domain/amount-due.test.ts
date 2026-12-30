@@ -39,6 +39,36 @@ describe('amountDueOf', () => {
     expect(of([lowered('100.00'), paidOut('50.00', 'failed')], payments)?.overpaid).toEqual({ paid: 300, owed: 50 });
   });
 
+  it('counts all that a payment gave back when a person sends the money of a later return (#3765)', () => {
+    const byHand = { ...paidOut('50.00'), payout: 'paid_out' as const };
+    expect(of([lowered('100.00'), byHand], [paid('300.00', '100.00', 'partially_refunded')])?.overpaid).toBeUndefined();
+    expect(of([lowered('100.00'), byHand], [paid('300.00', '60.00', 'partially_refunded')])?.overpaid).toEqual({ paid: 300, owed: 40 });
+    // The provider reported it too: 50.00 of the 100.00 is that refund (#3819).
+    const reported = { ...(paid('300.00', '100.00', 'partially_refunded') as object), reportedOfPaidByHand: '50.00' } as never;
+    expect(of([lowered('100.00'), byHand], [reported])?.overpaid).toEqual({ paid: 300, owed: 50 });
+    const waiting = { ...paidOut('50.00', 'pending_manual'), payout: 'due' as const };
+    expect(of([lowered('100.00'), waiting], [paid('300.00')])?.overpaid).toEqual({ paid: 300, owed: 100 });
+  });
+
+  it('takes off what an operator recorded as given back, once (#3765)', () => {
+    const returned = (payments: never[], ...amounts: number[]) =>
+      amountDueOf({
+        total: '300.00',
+        payments,
+        refunds: [lowered('100.00')],
+        returns: amounts.map((amount, i) => ({ id: `r${i}`, amount, returnedOn: '2026-12-29' })),
+      });
+    expect(returned([paid('300.00')], 40)).toMatchObject({ overpaid: { owed: 60 }, overpaymentReturned: 40 });
+    const all = returned([paid('300.00')], 40, 60);
+    expect(all).toMatchObject({ overpaymentReturned: 100, overpaymentReturns: [{ amount: 40 }, { amount: 60 }] });
+    expect(all?.overpaid).toBeUndefined();
+    // The gateway reports the same money later: its refund counts, and the record only for the rest.
+    expect(returned([paid('300.00', '30.00', 'partially_refunded')], 100)).toMatchObject({ overpaymentReturned: 70 });
+    const covered = returned([paid('300.00', '100.00', 'partially_refunded')], 100);
+    expect([covered?.overpaid, covered?.overpaymentReturned]).toEqual([undefined, undefined]);
+    expect(covered?.overpaymentReturns).toHaveLength(1);
+  });
+
   it('claims at most what the returns lowered, whatever else was paid twice', () => {
     expect(of([lowered('100.00')], [paid('300.00'), paid('300.00')])?.overpaid).toEqual({ paid: 600, owed: 100 });
   });

@@ -2,6 +2,7 @@ import {
   compareDecimals,
   moneyDifference,
   moneySum,
+  refundedThroughPayments,
   refundsOutsidePayments,
   totalLessLowered,
   type OrderRefundMark,
@@ -37,12 +38,14 @@ export interface RefundMarkInput {
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];
   /** The order's payment attempts; empty with `payments` off. */
-  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount'>[];
+  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand'>[];
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];
   /** Issue #3841 — `orders.stock.sent_status` and `completed`; the seeded pair when absent. */
   readonly sentStatuses?: ReadonlySet<string>;
+  /** What an operator gave back of a payment above the lowered amount (`OrderAmountDue.overpaymentReturned`, issue #3765). */
+  readonly overpaymentReturned?: number | undefined;
 }
 
 /**
@@ -61,8 +64,9 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
         ? totalLessLowered(input.order.total, input.refunds)
         : '0.00';
   const refunded = moneySum([
-    ...captured.map((payment) => payment.refundedAmount),
+    refundedThroughPayments(moneySum(captured.map((payment) => payment.refundedAmount)), moneySum(captured.map((payment) => payment.reportedOfPaidByHand ?? '0.00')), input.refunds),
     refundsOutsidePayments(input.refunds, input.order.paymentKind),
+    input.overpaymentReturned ?? 0,
   ]);
   const left = moneyDifference(received, refunded);
 
