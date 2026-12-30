@@ -284,6 +284,14 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
 
     await withModuleOff('inventory', 'deactivated', async () => {
       await send(orderId);
+      // The coordinator's review: with inventory off, a sent order carries no follow-up warning for
+      // its waiting consume, and its cancel dialog lists nothing (Principle XVII).
+      const view = (await (
+        await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}`, ...ADMIN })
+      ).json()) as { data: { pendingEffects?: unknown[]; stockOnCancel?: unknown } };
+      expect(view.data.pendingEffects).toBeUndefined();
+      expect(view.data.stockOnCancel).toBeUndefined();
+      expect((await effects(orderId)).map((e) => [e.effect, e.blocked_on, e.completed])).toEqual([['stock.consume', 'inventory', false]]);
       await move(orderId, 'cancelled');
       expect(await stock()).toEqual(before);
       expect((await effects(orderId)).map((e) => [e.effect, e.blocked_on, e.completed])).toEqual(
@@ -348,6 +356,17 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
       completed: true,
       result: { released: 1 },
     });
+  });
+
+  it('refuses cancelled as the sent status when the setting is saved', async () => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/settings/orders.stock.sent_status/value',
+      payload: { scope: 'all', value: 'cancelled' },
+      ...ADMIN,
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('VALIDATION_FAILED');
   });
 
   it('follows the configured sent status, and completed always counts', async () => {

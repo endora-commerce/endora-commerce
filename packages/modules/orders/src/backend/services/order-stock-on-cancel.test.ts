@@ -7,7 +7,7 @@ const items = [
   { id: A, quantity: 2 },
   { id: B, quantity: 5 },
 ];
-const base = { sent: true, switchedOn: true, consumed: [], consumePending: false, hasSyncedReference: false, items };
+const base = { sent: true, switchedOn: true, inventoryPresent: true, consumed: [], consumePending: false, hasSyncedReference: false, items };
 
 /** Issue #3841 — what the cancel dialog of a sent order lists to add back by hand. */
 describe('stockOnCancelLines', () => {
@@ -17,6 +17,14 @@ describe('stockOnCancelLines', () => {
 
   it('lists nothing while the switch is off: a release gives back what is held, as before', () => {
     expect(stockOnCancelLines({ ...base, switchedOn: false })).toBeNull();
+  });
+
+  // The coordinator's review: a module that is off behaves as if never installed (Principle XVII).
+  it('answers nothing while inventory is off, also while a consume is owed', () => {
+    expect(stockOnCancelLines({ ...base, inventoryPresent: false, consumePending: true })).toBeNull();
+    expect(
+      stockOnCancelLines({ ...base, inventoryPresent: false, consumed: [{ consumed: 1, units: 2, leftToStockRun: 0, lines: [{ orderItemId: A, units: 2 }] }] }),
+    ).toBeNull();
   });
 
   // The coordinator's ruling B: a cancel consumes first only what a consume still owes.
