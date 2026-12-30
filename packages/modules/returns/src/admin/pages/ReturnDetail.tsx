@@ -44,6 +44,7 @@ import type {
   SettlementPrefill,
   SettlementResult,
 } from '@endora-commerce/contracts';
+import { pickMethodName } from '@endora-commerce/contracts';
 
 type Resolution = SettlementPrefill['defaultResolution'];
 const RESOLUTIONS: readonly Resolution[] = ['refund', 'credit', 'replacement', 'repair'];
@@ -89,8 +90,8 @@ export function refundMethodChoices(input: {
   /** Issue #3395 — the order was bought on a credit limit, which pays nothing out: its method is not offered. */
   withoutOrderMethod?: boolean;
 }): RefundMethodChoice[] {
-  const nameOf = (m: RefundPaymentMethodOption): string =>
-    m.name[input.language] ?? m.name['en'] ?? Object.values(m.name)[0] ?? m.code;
+  // Issue #905 — the names are kept by locale (`pl-PL`) and the admin's language is `pl`: one language.
+  const nameOf = (m: RefundPaymentMethodOption): string => pickMethodName(m.name, input.language) || m.code;
   const others = input.methods
     .filter((m) => m.id !== input.orderMethodId)
     .map((m) => ({ id: m.id, label: nameOf(m) }))
@@ -762,7 +763,7 @@ export function ReturnDetail(): ReactNode {
           onChanged={refresh}
         />
       )}
-      {rc.withdrawalStatement && <WithdrawalAcknowledgementCard caseId={id} statement={rc.withdrawalStatement} onChanged={refresh} />}
+      {rc.withdrawalStatement && <WithdrawalAcknowledgementCard caseId={id} statement={rc.withdrawalStatement} timeZone={rc.timeZone} onChanged={refresh} />}
 
       {/*
         The case (180 FR-A41, design review R-5.2): when it was filed and who

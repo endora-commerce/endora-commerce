@@ -502,6 +502,8 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect((await deadline(cases.rejected!))!.state).toBeNull();
     // Unfiltered, a case with nothing left to do carries none.
     expect((await list('')).find((r) => r.id === cases.reimbursed)!.reimbursement).toBeUndefined();
+    // Issue #905 — every row names the zone its submission time is shown in, not only one with a deadline.
+    expect((await list('')).find((r) => r.id === cases.reimbursed)!.timeZone).toMatch(/^(UTC|[A-Za-z_]+\/[A-Za-z_\/-]+)$/);
 
     expect((await admin('GET', '/api/v1/admin/returns?reimbursement=late')).statusCode).toBe(400);
   });

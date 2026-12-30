@@ -115,9 +115,16 @@ export interface ReturnCaseDetail extends ReturnCaseSummary {
   refundAccount?: ContractReturnCaseDetail['refundAccount'];
 }
 
-/** `GET /api/v1/orders/:orderId/withdrawal` — `404` for anyone but the account that placed the order. */
-export async function getWithdrawalAvailability(sessionCookie: string, orderId: string): Promise<WithdrawalAvailability> {
-  return apiGetAuthed<WithdrawalAvailability>({ path: `/api/v1/orders/${orderId}/withdrawal`, sessionCookie });
+/**
+ * `GET /api/v1/orders/:orderId/withdrawal` — `404` for anyone but the account that placed the order.
+ * Asked in the page's language: the answer names each sent case's status in words (issue #905).
+ */
+export async function getWithdrawalAvailability(
+  sessionCookie: string,
+  orderId: string,
+  ctx?: RequestContext,
+): Promise<WithdrawalAvailability> {
+  return apiGetAuthed<WithdrawalAvailability>({ path: `/api/v1/orders/${orderId}/withdrawal`, sessionCookie, ...(ctx ? { ctx } : {}) });
 }
 
 /** `POST /api/v1/orders/:orderId/withdrawal` — the confirmed statement; a repeat answers the one received. */

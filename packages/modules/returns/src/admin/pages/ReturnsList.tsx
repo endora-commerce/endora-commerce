@@ -397,7 +397,7 @@ export function ReturnsList(): ReactNode {
           {r.reference}
         </Link>
       ),
-      meta: (r) => formatDateTime(r.submittedAt, language),
+      meta: (r) => formatDateTime(r.submittedAt, language, r.timeZone),
     },
     {
       id: 'kind',
@@ -502,7 +502,7 @@ export function ReturnsList(): ReactNode {
       id: 'submitted',
       header: t('returns.col.submitted'),
       hideOnMobile: true,
-      render: (r) => formatDateTime(r.submittedAt, language),
+      render: (r) => formatDateTime(r.submittedAt, language, r.timeZone),
     },
   ];
 

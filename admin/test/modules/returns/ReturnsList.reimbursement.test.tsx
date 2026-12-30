@@ -55,6 +55,7 @@ const ROW = {
   customerName: 'Gość Kowalski',
   organizationName: null,
   authorizedBy: null,
+  timeZone: 'Europe/Warsaw',
 };
 const OVERDUE = {
   ...ROW,
@@ -118,6 +119,12 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     expect(row('#BBBBBBBB').getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
     expect(row('#BBBBBBBB').getByText(/^Nov 15, 2026, 11:59.PM \(Europe\/Warsaw\)$/)).toBeInTheDocument();
     expect(row('#AAAAAAAA').queryByText(returnsEn['reimbursement.state.overdue'])).toBeNull();
+  });
+
+  it('gives the time a case was submitted in the shop’s time zone, and names it (#905)', async () => {
+    await renderList();
+    const row = within(screen.getAllByRole('link', { name: '#AAAAAAAA' })[0]!.closest('tr')!);
+    expect(row.getByText(/^Nov 1, 2026, 11:00.AM \(Europe\/Warsaw\)$/)).toBeInTheDocument();
   });
 
   it('shows it on the cards of a phone too', async () => {
