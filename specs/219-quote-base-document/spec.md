@@ -447,8 +447,11 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
   shows its status.
 - **FR-024**: The customer's *Submit again* MUST set the base-document link to its source and show
   the links of FR-011 – FR-013 and FR-021 – FR-022, at once, since the new request is never a draft.
-  It MUST NOT close the source or ask about it. What it copies, how it prices, its notifications and
-  who may use it MUST NOT change. Requests resubmitted before this feature MUST get the link from
+  It MUST NOT close the source or ask about it. What it copies, how it prices and who may use it MUST
+  NOT change. The new request MUST take the source's assigned operator while they are active, may
+  handle quotes and reach the Organization, unless the Organization has representatives of its
+  own who may and the operator is not one of them; otherwise it is unassigned. A module's routing hook still decides over it, and the
+  operators are notified of the new request by its assignee as before. Requests resubmitted before this feature MUST get the link from
   their recorded source where that source still exists in the same Organization. When the new
   request would belong to another Organization than its source, it MUST be created as today, without
   a link (DR-12).

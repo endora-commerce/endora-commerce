@@ -335,7 +335,8 @@ and custom fields, and compare them with the quote.
    the quote's assigned operator, or the creating operator when none is assigned.
 2. **Given** quote-led mode is on, **When** a customer submits a quote request from the storefront,
    **Then** one opportunity is created as in scenario 1, and its owner is chosen by the default
-   assignment rule, because no operator is on the quote.
+   assignment rule, because no operator is on the quote. After *Submit again* the new quote may keep
+   the earlier quote's assigned operator (219 FR-024); the owner is then that operator.
 3. **Given** quote-led mode is on, **When** an operator uses *Clone to quote* on an order,
    **Then** the new quote gets its own new opportunity, with the owner from the default assignment
    rule. This holds even when the source order already belongs to another opportunity, and that

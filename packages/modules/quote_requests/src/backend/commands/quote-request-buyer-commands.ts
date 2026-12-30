@@ -10,6 +10,7 @@ import {
   type RfqResubmittedEvent,
   type QuoteRequestResubmitHookData,
   type QuoteRequestResubmitOutbox,
+  type SalesRepAssignmentPort,
 } from '@endora-commerce/contracts';
 import {
   currentCommandHookOrigin,
@@ -37,6 +38,7 @@ import type { QuoteRequestEventType } from '../entities/quote-request-event.enti
 /** A history entry's payload, as `RfqEventService.append` takes it. */
 type QuoteRequestEventPayload = Record<string, unknown>;
 import { assertAssigneeEligible, type AssigneeEligibility } from '../services/assignee-eligibility.js';
+import { representativeKeptOnResubmit } from '../services/resubmit-representative.js';
 import type { RfqEventService } from '../services/rfq-event-service.js';
 import type { RfqNotificationService } from '../services/rfq-notification-service.js';
 import type { RfqRevisionService } from '../services/rfq-revision-service.js';
@@ -125,6 +127,8 @@ export interface QuoteRequestBuyerCommandDeps {
   readonly notificationService: Pick<RfqNotificationService, 'record' | 'rerecordOperatorSide'>;
   /** Who a command hook may make the assignee (`assignee-eligibility.ts`). */
   readonly assigneeEligibility: AssigneeEligibility;
+  /** The Organization's own representatives, who come before the source request's (*Submit again*). */
+  readonly salesRepAssignment: Pick<SalesRepAssignmentPort, 'listForOrganization'>;
   /**
    * `specs/199-quote-request-parties/` (FR-001, FR-012, US1-25) — the payer a new request
    * takes: the branch's preset on its channel now, or none with several payer links.
@@ -181,7 +185,8 @@ export function makeBuyerCreateQuoteRequestCommand(
 /**
  * `quote_request.resubmit` — the buyer's *Submit again*: a **new** request,
  * from the lines of `sourceQuoteRequestId` (copied by `RfqService.resubmit`,
- * which refuses before building this), with the `created` entry naming its
+ * which refuses before building this) and with the source's representative
+ * (`resubmit-representative.ts`), with the `created` entry naming its
  * source, the `re-submitted` entry and the `resubmitted` notification records.
  * It announces `rfq.resubmitted.v1` after commit (`specs/209-quote-led-crm/` A-1, FR-010) —
  * not `rfq.created.v1`, which it never sent, so the classic auto-create still ignores it; not
@@ -288,14 +293,21 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
       // for this write and sees the link. Linked only while the source is of the new request's
       // Organization; otherwise the request is created as before, without a link (DR-12).
       let baseQuoteRequestId: string | null = null;
+      // Set before the notifications are recorded, so the one who keeps the customer is told; a
+      // `beforeCommit` hook runs later and its `assign` still decides.
+      let keptAdminUserId: string | null = null;
       if (submission.baseQuoteRequestId !== undefined) {
         const source = await em.findOne(QuoteRequest, { id: submission.baseQuoteRequestId }, { lockMode: LockMode.PESSIMISTIC_READ });
-        if (source?.organizationId === customer.organizationId) baseQuoteRequestId = source.id;
+        if (source?.organizationId === customer.organizationId) {
+          baseQuoteRequestId = source.id;
+          keptAdminUserId = await representativeKeptOnResubmit(deps, source);
+        }
       }
       const businessId = await deps.generateBusinessId(em);
       const rfq = em.create(QuoteRequest, {
         id: quoteRequestId,
         ...(baseQuoteRequestId !== null ? { baseQuoteRequestId } : {}),
+        ...(keptAdminUserId !== null ? { assignedAdminUserId: keptAdminUserId } : {}),
         ...(businessId ? { businessId } : {}),
         organizationId: customer.organizationId,
         customerAccountId: customer.customerAccountId,
@@ -363,6 +375,7 @@ function makeBuyerSubmissionCommand<TData extends TOutbox & QuoteRequestAssignIn
           salesChannelId: rfq.salesChannelId ?? null,
           // `specs/219-quote-base-document/` (FR-040) — the linked source, by id.
           ...(baseQuoteRequestId !== null ? { baseQuoteRequestId } : {}),
+          ...(keptAdminUserId !== null ? { assignedAdminUserId: keptAdminUserId } : {}),
         },
       };
     },

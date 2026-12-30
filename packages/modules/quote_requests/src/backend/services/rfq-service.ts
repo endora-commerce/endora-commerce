@@ -1206,6 +1206,7 @@ export class RfqService {
       eventService: this.deps.eventService,
       notificationService: this.deps.notificationService,
       assigneeEligibility: this.deps.assigneeEligibility,
+      salesRepAssignment: this.deps.salesRepAssignment,
       partyCandidates: this.deps.partyCandidates,
     };
   }

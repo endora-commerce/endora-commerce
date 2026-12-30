@@ -301,7 +301,11 @@ pochodne: ekran tworzenia blokuje oddział, a API odmawia kodem
 przy zmianie stron oferty. Zmiany osoby kontaktowej i płatnika nadal przechodzą.
 
 **Złóż ponownie** po stronie klienta ustawia to samo powiązanie z ofertą, z której wysłano
-zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Zapytania złożone ponownie, zanim to
+zapytanie, i nigdy jej nie zamyka ani o nią nie pyta. Nowe zapytanie zachowuje handlowca
+z poprzedniej oferty, chyba że organizacja ma własnych opiekunów obsługujących oferty, a ten handlowiec do nich nie
+należy: wtedy, jak przy każdym innym zapytaniu, nikt nie jest przypisany, dopóki nie zrobi tego operator albo moduł.
+Handlowiec, który nie jest już aktywny, nie może już obsługiwać ofert albo nie ma już dostępu do
+organizacji, nie jest zachowywany, a zapytanie pozostaje nieprzypisane. Zapytania złożone ponownie, zanim to
 zachowanie zainstalowano, dostały powiązanie z zapisanego źródła, o ile to źródło nadal istnieje w tej
 samej organizacji.
 
@@ -2371,7 +2375,9 @@ Utworzenie zapytania przez kupującego **jest** jego wysłaniem: jeden zapis zak
 statusie *Pending*, z pozycjami, rewizją 1, wpisami historii o utworzeniu i wysłaniu oraz
 powiadomieniami o nowym zapytaniu. Nie ma szkicu wysyłanego później. *Wyślij ponownie* to ten sam
 zapis na pozycjach wcześniejszego zapytania: **nowe** zapytanie z wpisem o ponownym wysłaniu, które
-nie zmienia wcześniejszego.
+nie zmienia wcześniejszego. W miarę możliwości zachowuje handlowca wcześniejszego zapytania (patrz
+*Złóż ponownie*, czyli to samo *Wyślij ponownie*, wyżej), więc hook może zastać ustawione `assignedAdminUserId`; jego `assign` je
+zastępuje.
 
 Zarejestruj hook poleceń wobec referencji z `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) i wymień `quote_requests` w `dependencies` swojego manifestu. Hook
