@@ -257,12 +257,15 @@ export async function getRfqById(sessionCookie: string, id: string): Promise<Rfq
 export async function createRfq(
   sessionCookie: string,
   body: { headerNote?: string; items: CreateRfqLine[] },
+  /** The page's language and channel: the stored line names and variant labels are written in it. */
+  ctx: RequestContext,
 ): Promise<RfqDetail> {
   const result = await apiMutate<RfqDetail>({
     method: 'POST',
     path: '/api/v1/quote-requests',
     body,
     sessionCookie,
+    ctx,
   });
   return result.data!;
 }

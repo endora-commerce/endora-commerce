@@ -24,11 +24,16 @@ export interface FailurePanelProps {
   alreadyOrdered?: boolean;
   /** The cart is no longer as the buyer left it: a coupon came off it or its prices were brought up to date. */
   cartChanged?: boolean;
+  /**
+   * The cart lines the shop has too few of, named with their variant and why: the cart holds the
+   * way on, so its button takes the place of "Try again", which would be refused the same way.
+   */
+  stockLines?: ReadonlyArray<{ id: string; name: string; reason: string }>;
   /** Active storefront locale; resolves the PL/EN copy. */
   locale: string;
 }
 
-export function FailurePanel({ reason, alreadyOrdered = false, cartChanged = false, locale }: FailurePanelProps): ReactNode {
+export function FailurePanel({ reason, alreadyOrdered = false, cartChanged = false, stockLines = [], locale }: FailurePanelProps): ReactNode {
   const t = tForLocale(locale);
   if (alreadyOrdered) {
     return (
@@ -49,15 +54,28 @@ export function FailurePanel({ reason, alreadyOrdered = false, cartChanged = fal
       <p className="b2b-auth__error">
         {reason && reason.trim().length > 0 ? reason : t('checkout.failure.generic')}
       </p>
+      {stockLines.length > 0 ? (
+        <ul className="m-0 mb-3 list-none p-0">
+          {stockLines.map((line) => (
+            <li key={line.id} className="py-[4px]">
+              <strong className="font-semibold">{line.name}</strong>
+              {' — '}
+              <span>{line.reason}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <p>{t(cartChanged ? 'checkout.failure.nothingOrdered' : 'checkout.failure.cartKept')}</p>
       <div className="b2b-auth__actions">
-        <LocalizedLink href="/checkout">
-          <button type="button">{t('checkout.failure.tryAgain')}</button>
+        <LocalizedLink href={stockLines.length > 0 ? '/cart' : '/checkout'}>
+          <button type="button">{t(stockLines.length > 0 ? 'checkout.failure.changeCart' : 'checkout.failure.tryAgain')}</button>
         </LocalizedLink>
       </div>
-      <p className="b2b-auth__hint">
-        <LocalizedLink href="/cart">{t('checkout.failure.backToCart')}</LocalizedLink>
-      </p>
+      {stockLines.length > 0 ? null : (
+        <p className="b2b-auth__hint">
+          <LocalizedLink href="/cart">{t('checkout.failure.backToCart')}</LocalizedLink>
+        </p>
+      )}
     </div>
   );
 }

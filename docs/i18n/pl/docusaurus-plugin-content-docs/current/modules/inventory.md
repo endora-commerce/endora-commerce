@@ -244,6 +244,13 @@ pozycje tego samego produktu nie mogą obiecać tych samych sztuk. Magazyn domy�
 wykonywane po kolei; to, które przegra, kończy się `409 STOCK_UNAVAILABLE`, chyba że produkt ma
 `backorderEnabled = true`, a `inventory.allow_negative_stock` jest włączone dla kanału — wtedy pozycja przechodzi z `is_backorder = true`.
 
+**Przed zamówieniem.** `inventoryOrderabilityPort.shortagesFor` odpowiada, które pozycje koszyka zostałyby
+odrzucone przy składaniu zamówienia, i nie zakłada przy tym blokady: te same magazyny kanału, te same
+liczone wiersze pomniejszone o rezerwacje, te same strategie, a każda pozycja oceniana jest względem tego, co
+zostawiły poprzednie. O odrzuconej pozycji mówi, czy produkt jest wyprzedany, czy zostało za mało sztuk; ile
+można zamówić, podaje tylko wtedy, gdy `inventory.display_mode` ma wartość `exact`. Koszyk pyta o każdą
+pokazywaną pozycję (zobacz stronę Koszyki).
+
 Zwolnienie jest **działaniem następczym** anulowania. Moduł `orders` zapisuje je w tej samej
 transakcji co status anulowania, podejmuje próbę w tym samym żądaniu i ponawia je w tle, aż się
 zakończy — nieudane zwolnienie nie zostawia więc już anulowanego zamówienia, które trzyma stan

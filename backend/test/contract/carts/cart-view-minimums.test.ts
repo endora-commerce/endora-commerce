@@ -59,18 +59,21 @@ describe('155 — GET /api/v1/cart flags lines below a minimum [contract]', () =
     const em = h.em();
     const channels = await buyerChannelIds(em);
     raised = await createMinimumProduct(em, {
+      manageStock: false,
       sku: `CVM-R-${RUN}`,
       nameEn: `Raised ${RUN}`,
       namePl: `Podniesiony ${RUN}`,
       channelIds: channels,
     });
     plain = await createMinimumProduct(em, {
+      manageStock: false,
       sku: `CVM-P-${RUN}`,
       nameEn: `Plain ${RUN}`,
       namePl: `Zwykły ${RUN}`,
       channelIds: channels,
     });
     palletised = await createMinimumProduct(em, {
+      manageStock: false,
       sku: `CVM-U-${RUN}`,
       nameEn: `Palletised ${RUN}`,
       namePl: `Paletowy ${RUN}`,

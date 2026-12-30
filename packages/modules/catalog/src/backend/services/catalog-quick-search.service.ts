@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
+  CATALOG_QUICK_SEARCH_VARIANTS_MAX,
   resolveScopeLanguage,
   type CatalogAttributeReadPort,
   type CatalogQuickSearchField,
@@ -13,6 +14,7 @@ import type {
   SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
 
+import { ProductVariant } from '../entities/product-variant.entity.js';
 import { availabilityCondition } from './product-availability.sql.js';
 import { effectiveTextSql } from './effective-value.sql.js';
 import { toScopeChannel } from './product-availability.service.js';
@@ -161,6 +163,9 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
         where ${available.sql('p')}
           and (
             p.sku ILIKE ?
+            or (p.type = 'configurable' and p.id in (
+              select v.parent_product_id from product_variants v where v.deleted_at is null and v.sku ILIKE ?
+            ))
             or p.slug ILIKE ?
             or p.name::text ILIKE ?
             or ${effectiveName.sql('p')} ILIKE ?
@@ -171,6 +176,7 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
       [
         ...effectiveName.params,
         ...available.params,
+        like,
         like,
         like,
         like,
@@ -185,16 +191,47 @@ export class CatalogQuickSearchService implements CatalogQuickSearchPort {
     // the key the product page resolves there; the global key where it has none.
     const keys = await loadEffectiveKeys(em, rows, { id: channel.id, languages: [languageCode] });
     const lowered = needle.toLowerCase();
-    return rows.map((row) => ({
-      productId: row.id,
-      sku: row.sku,
-      slug: keys.get(row.id)?.get(languageCode) ?? row.slug,
-      // Feature 174 — the name effective at (C, L) (`contracts/readers.md` §2).
-      name: row.effective_name,
-      status: row.status as CatalogQuickSearchHit['status'],
-      type: row.type as CatalogQuickSearchHit['type'],
-      matchedOn: matchedOnFor(row, lowered, quickKeys),
-    }));
+    const matchedVariants = await this.#matchedVariants(em, rows, like);
+    return rows.map((row) => {
+      const matched = matchedVariants.get(row.id) ?? [];
+      const inProductSku = row.sku.toLowerCase().includes(lowered);
+      const named = matched
+        .filter((variant) => !inProductSku || variant.sku.toLowerCase() === lowered)
+        .slice(0, CATALOG_QUICK_SEARCH_VARIANTS_MAX);
+      return {
+        productId: row.id,
+        sku: row.sku,
+        slug: keys.get(row.id)?.get(languageCode) ?? row.slug,
+        // Feature 174 — the name effective at (C, L) (`contracts/readers.md` §2).
+        name: row.effective_name,
+        status: row.status as CatalogQuickSearchHit['status'],
+        type: row.type as CatalogQuickSearchHit['type'],
+        matchedOn: matchedOnFor(row, lowered, quickKeys, matched.length > 0),
+        ...(named.length > 0 ? { matchedVariants: named } : {}),
+      };
+    });
+  }
+
+  /** The variants of the page's configurable products whose SKU matches, by product, in SKU order. */
+  async #matchedVariants(
+    em: EntityManager,
+    rows: ReadonlyArray<{ id: string; type: string }>,
+    like: string,
+  ): Promise<Map<string, Array<{ variantId: string; sku: string }>>> {
+    const ids = rows.filter((row) => row.type === 'configurable').map((row) => row.id);
+    const byProduct = new Map<string, Array<{ variantId: string; sku: string }>>();
+    if (ids.length === 0) return byProduct;
+    const variants = await em.find(
+      ProductVariant,
+      { parentProductId: { $in: ids }, sku: { $ilike: like }, deletedAt: null },
+      { orderBy: { sku: 'asc' }, fields: ['id', 'sku', 'parentProductId'] },
+    );
+    for (const variant of variants) {
+      const list = byProduct.get(variant.parentProductId) ?? [];
+      list.push({ variantId: variant.id, sku: variant.sku });
+      byProduct.set(variant.parentProductId, list);
+    }
+    return byProduct;
   }
 }
 
@@ -217,9 +254,10 @@ function matchedOnFor(
   },
   lowered: string,
   quickKeys: readonly string[],
+  variantMatched: boolean,
 ): CatalogQuickSearchField[] {
   const matched: CatalogQuickSearchField[] = [];
-  if (row.sku.toLowerCase().includes(lowered)) matched.push('sku');
+  if (variantMatched || row.sku.toLowerCase().includes(lowered)) matched.push('sku');
   if (
     row.effective_name.toLowerCase().includes(lowered) ||
     row.name.toLowerCase().includes(lowered)
