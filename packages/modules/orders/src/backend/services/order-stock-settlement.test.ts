@@ -10,7 +10,11 @@ import { settleOrderStock, type OrderStockSettlementDeps } from './order-stock-s
 const ORDER_ID = '00000000-0000-4000-8000-000000003841';
 const ITEM = { id: '00000000-0000-4000-8000-0000000038a1', product_id: 'p1', variant_id: null };
 
-function harness(order: { sentAt: Date | null; synced?: string[]; items?: unknown[] }, switchedOn = true) {
+function harness(
+  order: { sentAt: Date | null; synced?: string[]; items?: unknown[] },
+  switchedOn = true,
+  released = 0,
+) {
   const calls: string[] = [];
   const statements: string[] = [];
   const tx = {
@@ -41,10 +45,13 @@ function harness(order: { sentAt: Date | null; synced?: string[]; items?: unknow
     }),
     releaseForOrderItems: vi.fn(async (_em: unknown, _input: { items: unknown[]; syncedSystems?: readonly string[] }) => {
       calls.push('release');
-      return { released: 0 };
+      return { released };
     }),
     announceConsumed: vi.fn(async () => {
       calls.push('announce');
+    }),
+    announceRelease: vi.fn(async () => {
+      calls.push('announce-release');
     }),
   };
   const deps: OrderStockSettlementDeps = {
@@ -150,5 +157,24 @@ describe('settleOrderStock', () => {
     expect(h.reservationApply.consumeForOrderItems).not.toHaveBeenCalled();
     expect(h.reservationApply.releaseForOrderItems).not.toHaveBeenCalled();
     expect(h.reservationApply.announceConsumed).not.toHaveBeenCalled();
+  });
+
+  // Issue #377 (#3883) — a cancellation that gives stock back tells whoever waits for the product,
+  // after the commit, as `releaseOrderAllocations` does.
+  it('tells who waits for a product once a release gave something back, after the commit', async () => {
+    const h = harness({ sentAt: null }, true, 1);
+
+    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 1 });
+
+    expect(h.calls).toEqual(['begin', 'release', 'commit', 'announce-release']);
+    expect(h.reservationApply.announceRelease).toHaveBeenCalledWith({ productIds: ['p1'] });
+  });
+
+  it('tells nobody when a release gave nothing back, as when a sent order was consumed first', async () => {
+    const h = harness({ sentAt: new Date() });
+
+    await settleOrderStock(h.deps, ORDER_ID, 'release');
+
+    expect(h.reservationApply.announceRelease).not.toHaveBeenCalled();
   });
 });
