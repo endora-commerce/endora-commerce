@@ -3,7 +3,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
-import { effectsOwedByStatusTransition, isFirstSeenSent } from '../domain/transition-effects.js';
+import { effectsOwedByStatusTransition, stampsSentAt } from '../domain/transition-effects.js';
 import { Order } from '../entities/order.entity.js';
 import type { OrderTransitionEffectService } from '../services/order-transition-effect-service.js';
 
@@ -70,7 +70,7 @@ export interface OrderStatusTransitionCommandInput {
  * kept), and if it has moved on since the service read it the Command throws
  * {@link OrderStatusMovedError} and the bus rolls back. Otherwise the status,
  * the `completedAt` anchor of the first `completed` (issue #905), the `sentAt` of the first
- * time the order is seen sent (issue #3841), the audit
+ * entry into a sent status (issue #3841), the audit
  * entry and one row per follow-up the transition owes commit together.
  *
  * The entry is `{ status }` before and after — a code (audit-state.md list 1);
@@ -95,7 +95,7 @@ export function makeOrderStatusTransitionCommand(
       if (locked.status !== from) throw new OrderStatusMovedError(orderId, from);
 
       const context = { from, ...(sentStatusCodes ? { sentStatusCodes } : {}) };
-      const firstSeenSent = isFirstSeenSent(locked, to, context);
+      const stampSentAt = stampsSentAt(locked, to, context);
       const owed = effectsOwedByStatusTransition(locked, to, context);
       if (owed.length > 0 && !deps.effects) {
         throw new Error(
@@ -113,9 +113,10 @@ export function makeOrderStatusTransitionCommand(
       if (to === ORDER_STATUS_COMPLETED && locked.completedAt == null) {
         locked.completedAt = new Date();
       }
-      // Issue #3841 — the first time the order is seen sent, stamped once and never rewritten, in
-      // the transaction that records the `stock.consume` it owes. Going back from sent leaves it.
-      if (firstSeenSent) locked.sentAt = new Date();
+      // Issue #3841 — the first entry into a sent status from one that is not, stamped once and
+      // never rewritten, in the transaction that records the `stock.consume` it owes. Going back
+      // from sent leaves it; moving between sent statuses does not stamp it.
+      if (stampSentAt) locked.sentAt = new Date();
       if (deps.effects && owed.length > 0) {
         await deps.effects.record(em, locked, owed, 'transition');
       }

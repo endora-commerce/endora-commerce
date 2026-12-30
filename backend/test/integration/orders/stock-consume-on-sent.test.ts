@@ -224,15 +224,17 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     expect((await effects(orderId)).map((e) => e.effect)).toEqual(['stock.release']);
   });
 
-  it('consumes, once, an order sent before the upgrade that goes back to processing and is sent again', async () => {
+  it('consumes, once, an order sent before the upgrade that goes back to a status that is not sent and is sent again', async () => {
     await place(2);
     const orderId = await place(4);
     await sentBeforeTheUpgrade(orderId);
     const before = await stock();
 
-    await move(orderId, 'processing');
+    // The seeded graph leads from shipment_sent back to on_hold, not to processing.
+    await move(orderId, 'on_hold');
     expect(await stock()).toEqual(before);
-    await send(orderId);
+    expect(await sentAt(orderId)).toBeNull();
+    await move(orderId, 'shipment_sent');
     expect(await stock()).toEqual({ onHand: before.onHand - 4, reserved: before.reserved - 4 });
     expect(await sentAt(orderId)).not.toBeNull();
 

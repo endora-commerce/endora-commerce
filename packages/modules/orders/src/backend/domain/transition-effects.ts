@@ -26,7 +26,7 @@ export interface OwedEffect {
 /** The order facts the rule reads. An `Order` entity satisfies it. */
 export interface EffectSubject {
   paymentMethodSnapshot?: { kind?: string } | null;
-  /** When the order was first seen sent (issue #3841); `null` or absent = not yet. */
+  /** When the order first entered a sent status here (issue #3841); `null` or absent = not yet. */
   sentAt?: Date | null;
 }
 
@@ -53,15 +53,26 @@ export interface StatusTransitionContext {
 }
 
 /**
- * Issue #3841 — whether this transition is the first time the platform sees the order sent: it
- * enters a sent status, or it leaves one while `sentAt` is still unstamped — an order sent before
- * the column existed. An order already stamped is never seen sent again, so going back from sent
- * and entering it again takes nothing a second time.
+ * Issue #3841 — whether this transition enters a sent status from one that is not. That entry, and
+ * only that one, owes taking the order's pieces off the stock: an order that moves between sent
+ * statuses or leaves one owes nothing. So an order already in a sent status without having entered
+ * it here — sent before the upgrade, or placed straight into a sent status — is left as it is
+ * until it is sent again from a status that is not sent; the orders sent before the upgrade are
+ * settled by #3898. Entering again after going back owes the consume again, and `inventory` takes
+ * nothing twice: an allocation already consumed is not consumed again.
  */
-export function isFirstSeenSent(order: EffectSubject, to: string, context: StatusTransitionContext = {}): boolean {
-  if (order.sentAt != null) return false;
+export function entersSentStatus(to: string, context: StatusTransitionContext = {}): boolean {
   const sent = context.sentStatusCodes ?? sentStatusCodes();
-  return sent.has(to) || (context.from !== undefined && sent.has(context.from));
+  return sent.has(to) && !(context.from !== undefined && sent.has(context.from));
+}
+
+/**
+ * Whether the transition stamps `sentAt`: at the first entry that owes the consume. An order that
+ * only moves between sent statuses stays unstamped, which is how the settling of #3898 tells an
+ * order sent before the upgrade.
+ */
+export function stampsSentAt(order: EffectSubject, to: string, context: StatusTransitionContext = {}): boolean {
+  return order.sentAt == null && entersSentStatus(to, context);
 }
 
 /**
@@ -74,10 +85,10 @@ export function isFirstSeenSent(order: EffectSubject, to: string, context: Statu
  * nothing — because `orders` cannot know what `inventory` holds without asking
  * it. The credit release is owed only by an order that can hold a reservation.
  *
- * The first time an order is seen sent ({@link isFirstSeenSent}) owes taking its sold pieces off
- * the stock (`stock.consume`, issue #3841) — whether or not the operator's switch is on, which the
- * follow-up reads when it runs. A cancellation from a sent status owes it beside the release, and
- * the one stock handler consumes before it releases.
+ * Entering a sent status from one that is not ({@link entersSentStatus}) owes taking the order's
+ * sold pieces off the stock (`stock.consume`, issue #3841) — whether or not the operator's switch
+ * is on, which the follow-up reads when it runs. A cancellation owes only the release; the one
+ * stock handler consumes first what a consume still owes.
  *
  * The lifecycle status `paid` owes nothing: only the *payment* status releases
  * credit, and this feature keeps that asymmetry rather than widening it.
@@ -88,7 +99,7 @@ export function effectsOwedByStatusTransition(
   context: StatusTransitionContext = {},
 ): OwedEffect[] {
   const owed: OwedEffect[] = [];
-  if (isFirstSeenSent(order, to, context)) owed.push({ effect: 'stock.consume', reason: 'order_sent' });
+  if (entersSentStatus(to, context)) owed.push({ effect: 'stock.consume', reason: 'order_sent' });
   if (to !== 'cancelled') return owed;
   owed.push({ effect: 'stock.release', reason: 'order_cancelled' });
   if (mayHoldCreditLimitReservation(order)) {

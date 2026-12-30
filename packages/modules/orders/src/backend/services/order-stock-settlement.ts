@@ -6,12 +6,16 @@ import type { ConsumedStockChange, InventoryReservationApplyPort } from '@endora
  * first time the order is seen sent, and `stock.release`, owed by a cancellation.
  *
  * **They are settled in one order, whichever is claimed first.** Both take the order row `for
- * update`, so two attempts of one order never overlap. Under that lock an order seen sent
- * (`orders.sent_at`) is consumed **before** anything is released: its pieces left the warehouse,
- * and a cancellation gives nothing back to the stock. That does not depend on the queue: the
- * sweep claims rows by `next_attempt_at`, so a consume that backed off could otherwise lose to a
- * release that came after it, and the release would hand back `reserved` for pieces that are
- * gone. A release of an order never seen sent releases, as before.
+ * update`, so two attempts of one order never overlap. Under that lock an order whose consume is
+ * in charge — a `stock.consume` still owed, or one that ran with the switch on — is consumed
+ * **before** anything is released: its pieces left the warehouse, and a cancellation gives nothing
+ * back to the stock. That does not depend on the queue: the sweep claims rows by
+ * `next_attempt_at`, so a consume that backed off could otherwise lose to a release that came after
+ * it, and the release would hand back `reserved` for pieces that are gone.
+ *
+ * Any other order releases, as before: one never sent, and one in a sent status that no consume
+ * was owed for — sent before the upgrade (settled by #3898), placed straight into a sent status —
+ * or whose consume ran with the switch off.
  *
  * **An ERP-confirmed sent order** (a `synced` external reference from a system that synchronises
  * the allocation's warehouse): its allocation is neither consumed nor released, by the send or by
@@ -75,11 +79,21 @@ export async function settleOrderStock(
     // One stock settlement per order at a time: the lock `releaseOrderAllocations` takes, on a row
     // this module owns, held for this short transaction only. `tx.execute`, never the knex
     // handle, so the reads run on this transaction (issue #200).
-    const locked = await tx.execute<Array<{ sent_at: Date | null }>>(
-      `select "sent_at" from "orders" where "id" = ? for update`,
-      [orderId],
-    );
-    const sent = kind === 'consume' || (locked[0]?.sent_at ?? null) !== null;
+    await tx.execute(`select 1 from "orders" where "id" = ? for update`, [orderId]);
+    // A consume takes off what is held. A release consumes first only for an order whose consume is
+    // in charge: one still owed, or one that ran with the switch on — which a run that left
+    // everything to an ERP did, so its release leaves that to the run too.
+    const sent =
+      kind === 'consume' ||
+      (
+        await tx.execute<Array<{ one: number }>>(
+          `select 1 as "one" from "order_transition_effects"
+            where "order_id" = ? and "effect" = 'stock.consume'
+              and ("completed_at" is null or coalesce(("result"->>'switchedOff')::boolean, false) = false)
+            limit 1`,
+          [orderId],
+        )
+      ).length > 0;
     const itemRows = await tx.execute<Array<{ id: string; product_id: string; variant_id: string | null }>>(
       `select "id", "product_id", "variant_id" from "order_items" where "order_id" = ?`,
       [orderId],
