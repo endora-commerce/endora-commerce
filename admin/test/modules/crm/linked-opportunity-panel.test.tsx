@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
@@ -133,13 +134,15 @@ describe('crm contributes the order detail zone', () => {
 
   it("names a quote's Opportunity by its number and opens the quote — plain text without rfqs:handle (A-4)", async () => {
     const QUOTE = '00000000-0000-4000-8000-0000000009a7';
-    linked = { ...LINKED, quoteRequest: { id: QUOTE, businessId: 'Q-2026-0042' } };
+    linked = { ...LINKED, title: 'Q-2026-0042 — Acme', quoteRequest: { id: QUOTE, businessId: 'Q-2026-0042' } };
     renderZone({ permissions: ['crm:read', 'orders:read', 'rfqs:handle'] });
-    expect(await screen.findByRole('link', { name: /Q-2026-0042/ })).toHaveAttribute('href', `/quote-requests/${QUOTE}`);
+    expect(await screen.findByRole('link', { name: 'Quote #Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE}`);
+    // The number once: the title CRM gave the Opportunity starts with it too.
+    expect(screen.getByText('Acme')).toBeTruthy();
     cleanup();
     linked = { ...LINKED, quoteRequest: { businessId: 'Q-2026-0042' } };
     renderZone({ permissions: ['crm:read', 'orders:read'] });
-    expect(await screen.findByText('Q-2026-0042')).toBeTruthy();
+    expect(await screen.findByText('Quote #Q-2026-0042')).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Q-2026-0042/ })).toBeNull();
   });
 
@@ -252,6 +255,8 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
   let recordTags: unknown[] = [];
   let recordFields: Record<string, unknown> = {};
   let definitions: unknown[] = [];
+  /** What CRM changed on the record since the first read. */
+  let record: Record<string, unknown> = {};
 
   beforeEach(() => {
     quoteNumber += 1;
@@ -263,6 +268,7 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
     recordTags = [];
     recordFields = {};
     definitions = [];
+    record = {};
     getSpy.mockReset();
     getSpy.mockImplementation((url: string) => {
       if (url === PAIRING_URL) return Promise.resolve({ data: pairingAnswer });
@@ -281,6 +287,7 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
             tags: recordTags,
             customFieldValues: recordFields,
             ...(payer === undefined ? {} : { payerOrganization: payer }),
+            ...record,
           },
         });
       }
@@ -291,12 +298,15 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
     });
   });
 
-  function renderQuoteZone(options: { mode?: boolean; permissions?: readonly string[]; state?: unknown } = {}): void {
-    renderWithI18n(
+  function renderQuoteZone(options: { mode?: boolean; permissions?: readonly string[]; state?: unknown } = {}): {
+    /** The quote page after the quote was written: the same zone, its next version. */
+    quoteAt: (version: number) => void;
+  } {
+    const zone = (version: number): ReactElement =>
       withSession(
         <AppLanguageContext.Provider value={{ language: 'en', setLanguage: (): void => {} }}>
           <MemoryRouter initialEntries={[{ pathname: `/quote-requests/${QUOTE_ID}`, state: options.state }]}>
-            <AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: QUOTE_ID }} />
+            <AdminZone name="quote_request.detail.sidebar" props={{ quoteRequestId: QUOTE_ID, quoteRequestVersion: version }} />
           </MemoryRouter>
         </AppLanguageContext.Provider>,
         {
@@ -309,10 +319,61 @@ describe('crm on the quote page sidebar, in quote-led mode', () => {
           }),
           contributions: REGISTRY,
         },
-      ),
-      { core: CORE_BUNDLE_EN, crm: CRM_BUNDLE_EN },
-    );
+      );
+    const { rerender } = renderWithI18n(zone(1), { core: CORE_BUNDLE_EN, crm: CRM_BUNDLE_EN });
+    return { quoteAt: (version) => rerender(zone(version)) };
   }
+
+  it('shows the record CRM makes only after the quote is written, and keeps it over an older answer', async () => {
+    const paired = pairingAnswer;
+    pairingAnswer = null;
+    const { quoteAt } = renderQuoteZone();
+    const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    await within(panel).findByText(en('quoteTabs.none'));
+    pairingAnswer = paired;
+    record = { version: 9 };
+    quoteAt(2);
+    await within(panel).findByText('Proposal', undefined, { timeout: 3_000 });
+
+    // The reads that follow answer an older record: what is shown stays.
+    record = { version: 8, status: { code: 'old', name: 'Older stage', color: '#8b5cf6', kind: 'open' } };
+    const before = getSpy.mock.calls.length;
+    await waitFor(() => expect(getSpy.mock.calls.length).toBeGreaterThan(before), { timeout: 5_000 });
+    expect(within(panel).queryByText('Older stage')).toBeNull();
+    expect(within(panel).getByText('Proposal')).toBeTruthy();
+  }, 15_000);
+
+  it('follows the quote after it is shared: the stage CRM sets a moment later, and a value alone, appear without a reload', async () => {
+    const { quoteAt } = renderQuoteZone();
+    const panel = await screen.findByRole('region', { name: en('quotePanel.title') });
+    await within(panel).findByText('Proposal');
+    const reads = (): number => getSpy.mock.calls.filter(([url]) => url === DETAIL_URL).length;
+    expect(reads()).toBe(1);
+
+    vi.useFakeTimers();
+    try {
+      quoteAt(2);
+      // CRM has not handled the share yet when the panel first reads again.
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(reads()).toBe(2);
+      expect(within(panel).getByText('Proposal')).toBeTruthy();
+      record = { version: 9, status: { code: 'shared', name: 'Quote shared', color: '#8b5cf6', kind: 'open' } };
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(within(panel).getByText('Quote shared')).toBeTruthy();
+      expect(within(panel).queryByText('Proposal')).toBeNull();
+
+      // A recalculated value leaves the Opportunity's version as it was.
+      record = { ...record, value: '7777.00' };
+      quoteAt(3);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(within(panel).getByText(/7[,\s.]?777/)).toBeTruthy();
+      const after = reads();
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(reads()).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("says, once, that the reader was led here from the Opportunity's own address", async () => {
     renderQuoteZone({ state: { quoteLedNotice: 'opportunity' } });

@@ -505,6 +505,7 @@ import { Migration20261114T153132ProjectsConfigurationVersions } from '@endora-c
 import { Migration20261122T074256ProjectsListSavedViews } from '@endora-commerce/mod-projects/migrations';
 import { Migration20261125T124200ProjectsMergePointer } from '@endora-commerce/mod-projects/migrations';
 import { Migration20261127T091628ProjectsCommentCustomFieldValues } from '@endora-commerce/mod-projects/migrations';
+import { Migration20261223T095133ProjectsOrderJoins } from '@endora-commerce/mod-projects/migrations';
 import { Migration20261227T120512ProjectsCommentsNotesWalkIndex } from '@endora-commerce/mod-projects/migrations';
 
 // ── promotions ──────────────────────────────────────────────────────────────
@@ -1112,6 +1113,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('projects', Migration20261122T074256ProjectsListSavedViews),
   migration('projects', Migration20261125T124200ProjectsMergePointer),
   migration('projects', Migration20261127T091628ProjectsCommentCustomFieldValues),
+  migration('projects', Migration20261223T095133ProjectsOrderJoins),
   migration('projects', Migration20261227T120512ProjectsCommentsNotesWalkIndex),
 
   // ── promotions ──────────────────────────────────────────────────────────────

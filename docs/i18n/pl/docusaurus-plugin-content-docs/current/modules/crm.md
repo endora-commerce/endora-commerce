@@ -1856,7 +1856,8 @@ Operator, który może otworzyć ofertę i ma `crm:read`, widzi na niej zakładk
 zakładkę, którą moduł dodaje do ekranu szansy. Działają jak na ekranie szansy: `crm:write` dodaje
 i zmienia, wzmianki i przypomnienia działają tak samo. Panel boczny oferty pokazuje etap,
 właściciela, wartość, tagi i pola niestandardowe szansy; tagi i pola niestandardowe edytuje się
-tam. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
+tam. Panel podąża za ofertą bez przeładowania strony: kilka sekund po jej udostępnieniu, zmianie,
+zatwierdzeniu albo anulowaniu na tej stronie pokazuje nowy etap, właściciela i wartość. Operator bez `crm:read` widzi stronę oferty tak, jak bez CRM.
 
 **Załączniki szansy są prywatne.** Operator może dołączyć tam dowolny plik, także oryginalne
 zapytanie klienta. Żadna notatka, wiadomość, załącznik ani nazwa załącznika nie trafia do klienta:
@@ -1868,7 +1869,8 @@ ani do sklepu, ani do e-maila do klienta, ani do PDF oferty, ani do webhooka.
   ofert**, paleta poleceń zamiast listy, tablicy i *Nowej szansy* proponuje *Tablicę ofert*, a
   lista szans otwiera tablicę. Odnośnik do szansy oferty — wzmianka, panele organizacji i
   zamówienia, paleta — otwiera jej ofertę. Operator, który nie może otwierać ofert, widzi numer
-  oferty bez odnośnika.
+  oferty bez odnośnika. Tablica, oba panele, kalendarz i analityka nazywają ofertę
+  *Oferta #2* i nie pokazują numeru szansy; szansa bez oferty zachowuje własny numer.
 - Serwer odmawia, z `409` i kodem `CRM_QUOTE_LED_MANAGED` (`details.code` nazywa czynność):
   utworzenia szansy (`create`), powiązania z nią dokumentu (`link`), a w przypadku szansy oferty
   także zmiany właściciela (`owner`), wpisania wartości ręcznie (`value`), zmiany pola, którym

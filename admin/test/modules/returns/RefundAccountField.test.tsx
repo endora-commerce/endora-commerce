@@ -55,6 +55,7 @@ function show(
             personalDataErasedAt: opts.erased ? '2026-11-20T10:00:00Z' : null,
             refundPayout: (opts.refundPayout ?? null) as never,
             refundAccountWritable: opts.writable ?? true,
+            timeZone: 'Europe/Warsaw',
           }}
           closed={opts.closed ?? false}
           onChanged={onChanged}
@@ -129,7 +130,7 @@ describe('RefundAccountField', () => {
   // until 30 days after payout).
   it.each([
     ['until 30 days after the payout', null, 'The customer deleted their account. The account number is kept until 30 days after the refund is paid out.'],
-    ['until a date', '2026-12-31T10:00:00.000Z', /The customer deleted their account\. The account number is kept until .*2026/],
+    ['until a date, in the shop’s time zone', '2026-12-31T10:00:00.000Z', /The customer deleted their account\. The account number is kept until Dec 31, 2026, 11:00.AM \(Europe\/Warsaw\)\./],
   ])('says, of an erased customer’s kept number, that it is kept %s, and offers no change', (_what, until, text) => {
     show({ account: { ...ON_RECORD, keptAfterErasure: { until } }, erased: true, settled: true });
     expect(screen.getByText(text)).toBeInTheDocument();

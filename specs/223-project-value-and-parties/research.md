@@ -110,6 +110,16 @@ figure is thus the same for every reader, and **no fallback to a stored figure e
 reader may not read by kind is then withheld: if no order counts, a quote is linked, and they may not read
 quotes, the value is unavailable, and the quotes are not even read.
 
+**One exception: a running merge of two Organizations.** Its steps move records and links separately, so a record may
+already be out of a limited reader's reach although it still counts; leaving it out would show a wrong, lower value.
+So, for a limited reader, when an owner does not answer a linked record, the service asks for that record once more in
+the system scope and takes from it **only the Organization's id**. If `mergeWriteRefusal('organization', id)` answers for
+that Organization or for the link's, the value is *unavailable*, and the project is not marked due. Otherwise the record
+has moved or is gone and does not count. If every record is answered, the value is complete and is shown, merge or
+not. Asking only about the project's Organizations is not enough: once the projects step has run, the project names the
+surviving one, and only the record still names the other. `hasFrozen()` would answer more cheaply, but the platform does
+not export it (`packages/platform/src/tenancy/index.ts:92`).
+
 ## R-2 — What triggers a recalculation
 
 **Decision.** A counter on the project says that its figure may be out of date; a sweep recomputes what is
@@ -185,8 +195,11 @@ subscribers in turn.
 *deferred* until it is back (`packages/platform/src/kernel/merge/runner.ts`). In between, a record and its link name
 different Organizations. So the rule does not leave a record out while either of the two is being merged or was
 merged away; `mergeWriteRefusal('organization', id)` of the platform answers that. The two raises above make the
-sweep look again once the project's own step, and then the whole merge, are done. The check on read (R-1) stays
-strict: a limited reader may get *unavailable* while the merge runs, never an amount.
+sweep look again once the project's own step, and then the whole merge, are done. For a
+limited reader the check on read (R-1) stays strict for quotes: a stored figure from a quote whose Organization differs
+from the link's is *unavailable* while the merge runs. A stored figure from **orders** can stay visible in the list and in
+analytics until the projects step raises the counter. It is made only of records linked to a project the reader still
+sees whole, so it shows nothing new. The project's own screen is described in R-1.
 
 ## R-3 — An order placed from a linked quote joins the project (FR-018)
 
@@ -237,8 +250,13 @@ system scope.
   order's id; such an order is linked by hand.
 - **Final answers, settled and logged at `info`**: linked; no project; the Organization is not on the project;
   the record is already linked. They come from the existing checks of `P/services/link-service.ts`.
-- **Never again**: a settled row stays, so a repeated event does nothing, and an order somebody unlinked by
-  hand does not come back. No other code looks for orders to link.
+- **Never again**: a settled row stays, so a repeated event does nothing. **Linking or unlinking an order by any other
+  caller settles its row as `by_hand`** in the transaction of `link_add` / `link_remove`, so an order unlinked by hand
+  does not come back while the worker still tries. No other code looks for orders to link.
+- **Settled once**: the worker settles its row **inside the transaction of its link**, after the project is locked:
+  `update … set "settled_at" = now(), "outcome" = 'linked' where "order_id" = ? and "settled_at" is null`. If that touches no
+  row, a person or another worker was first, and the link is rolled back. Every other settling and every new
+  `next_attempt_at` carries the same condition, so the slower of two workers changes nothing.
 - **History**: `history-service.ts` serves `action`, `before` and `after`, not the caller's source. So the
   link's audited state gains the key `joinedFrom: 'quote_request'` (a code, no quote id), and the history
   words it.
@@ -271,10 +289,12 @@ and one `amountsOf`. Projects with `value_retry_at` in the future are left out o
   next open, as FR-012 allows.
 - **Back from off**: `ctx.subscribe` does not run while the module is off and nothing is replayed. The hourly
   check catches up without relying on any activation event: up to an hour, as FR-013 says.
-- **A failing project**: if a batched read fails, the batch is tried project by project. One that fails alone is
-  logged once with the full error and its id, and gets `value_retry_at` 15 minutes ahead, so it is not taken
-  again in the pass, does not flood the log and does not hold the rest back. If **every** project of a batch
-  fails, the owner is down: one log line, the pass ends, nothing is deferred. A success clears the column.
+- **A failing project**: if a batched read fails, the batch is tried project by project. One that fails gets
+  `value_retry_at` 15 minutes ahead and is logged once with the full error and its id. If **two or more were tried and all
+  failed**, their owner looks down: they get one minute instead and share one log line, and later batches of the pass
+  that fail are put off the same way without single tries. A batch of one counts as a failing project, not as an
+  owner that is down. **Every failure sets `value_retry_at`, and the pass always goes on** to its next batch and step, so a
+  few failing projects cannot keep the awaiting and hourly steps from running. A success clears the column.
 - **Time limits**: a change is taken within one tick, so the list follows in about 20 seconds plus the batch,
   within the minute of SC-002. A backlog larger than one pass delays only untouched projects.
 - **Cost**: 50 000 projects are 250 batches, or five ticks at the cap, and the same once an hour. That is
@@ -324,8 +344,10 @@ is written by `projects.project.create` and `projects.project.update` through an
   automatic and keeping it: the next amount written by the deployed version would become an override nobody chose.
 - **`value` alone** changes the manual value only (FR-023). `valueOverride: true` needs an amount in the
   request or stored, else `422 PROJECT_VALUE_OVERRIDE_NEEDS_AMOUNT`.
-- **An override can end without a named choice**: by `value: null`, and by a merge that takes an empty value. Both
-  record it, whether the setting is on or off (FR-022).
+- **An override can end without a named choice**: by `value: null`, and by a merge that takes an empty value. The new
+  code sets the flag to false **itself** and records it, whether the setting is on or off (FR-022); it does not leave
+  that to the trigger, which writes no history. When the **deployed version** clears the amount, the trigger ends the
+  override and history shows only the cleared value. This gap exists only while that version runs, and is accepted.
 - **While the setting is off** a request naming `valueOverride`, either way, answers
   `422 PROJECT_AUTOMATIC_VALUES_OFF`. FR-023 refuses setting one; refusing to end one too keeps FR-024
   simple (nothing about overrides changes while off).

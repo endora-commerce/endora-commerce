@@ -467,6 +467,9 @@ Gdy moduł jest wyłączony:
 - jego uprawnień nie można już nadać żadnej roli, a jego ustawień nie można
   zmieniać — z wyjątkiem samego przełącznika;
 - nie jest wysyłany żaden alert o terminie;
+- żadne zamówienie nie jest samo podpinane do projektu, a zamówienie złożone w
+  tym czasie nie zostaje podpięte po ponownym włączeniu modułu — podpina się je
+  ręcznie;
 - *Projekt* nie jest oferowany na ekranie pól niestandardowych, a jego pól nie
   można tam dodawać, zmieniać ani usuwać.
 
@@ -605,6 +608,52 @@ a ostrzeżenie o odmowie wymienia także `baseQuoteRequestId`. Źródło wskazan
 przy tworzeniu ma pierwszeństwo przed projektem oferty bazowej, a oferta bazowa
 spoza projektów niczego nie podpina. Gdy moduł Projekty jest wyłączony, nic nie
 jest podpinane — ani wtedy, ani po jego ponownym włączeniu.
+
+### Zamówienie złożone z podpiętego zapytania ofertowego {#an-order-placed-from-a-linked-quote}
+
+Zamówienie złożone z zapytania ofertowego podpiętego do projektu **samo zostaje
+podpięte do tego projektu** wkrótce po złożeniu — zwykle w ciągu około 20
+sekund — niezależnie od stanu projektu, także zamkniętego. Niczego nie trzeba
+włączać. Zostaje podpięte, gdy:
+
+- platforma sama złożyła je z tego zapytania: klient przekształcił zapytanie
+  ofertowe w zamówienie i je złożył, bezpośrednio albo po akceptacji zakupu.
+  Platforma zapisuje to odwołanie w **jednym** zamówieniu na zapytanie i tylko
+  wtedy, gdy zapytanie jest zatwierdzone, a co najmniej jedna pozycja pozostaje
+  taka, jak uzgodniono;
+- organizacja **zamówienia** jest jedną z organizacji projektu — nawet jeśli
+  zapytanie ofertowe przeniesiono w międzyczasie do innej organizacji;
+- zamówienie nie należy do żadnego innego projektu.
+
+Klient nie może wybrać projektu: liczy się wyłącznie zapytanie ofertowe, które
+platforma zapisała w zamówieniu.
+
+**Tych zamówień nie podpina się samoczynnie** — podpina się je ręcznie: drugie
+zamówienie z tego samego zapytania; zamówienie wprowadzone przez
+administratora, przesłane przez API, ponowione albo złożone jednym kliknięciem;
+zamówienie złożone przed podpięciem zapytania, przed wprowadzeniem tej
+funkcji albo gdy moduł Projekty był wyłączony; zamówienie organizacji, której
+projekt nie ma.
+
+**Zamówienie jest podpinane raz.** Odpięte ręcznie, nie wraca. Podpięte lub
+odpięte ręcznie, zanim zostało podpięte samo, pozostaje tak, jak je zostawiono.
+Składanie zamówienia nigdy na to nie czeka i nigdy przez to nie kończy się
+błędem: jeśli platforma nie zdoła odnotować zamówienia w chwili złożenia,
+dziennik operatora zawiera błąd z identyfikatorem zamówienia, a zamówienie
+podpina się ręcznie.
+
+**Co jest zapisywane.** Powiązanie tworzy system tą samą akcją co podpięcie
+ręczne: jeden wpis audytu `projects.project.link_add`, zdarzenie podpięcia
+dokumentu i jeden wpis w historii projektu, który mówi, że powiązanie powstało
+z zapytania ofertowego, z którego złożono zamówienie (`joinedFrom:
+"quote_request"` we wpisie).
+
+**Gdy powiązania nie da się jeszcze utworzyć** — projekt jest scalany albo
+wystąpił dowolny błąd — próba jest ponawiana po 1, 5 i 15 minutach, a potem co
+godzinę. Po 7 dniach zostaje zarzucona, dziennik operatora zawiera jeden błąd,
+`projects: an order could not join the project of its quote for 7 days; link it by hand`,
+a zamówienie podpina się ręcznie. Każdy wynik jest zapisywany w dzienniku z
+identyfikatorem zamówienia.
 
 ## Notatki, wiadomości i odwołania
 
@@ -1206,6 +1255,33 @@ wyszukaniem w indeksie. Przebieg, który przekroczy ten limit, nadal zapisuje
 to, co dostarczył, zastępując domniemanie. Instrukcje rezerwacji, oznaczenia
 przerwanych i zapisu wyniku przechodzą przez Command Bus bez wpisu audytu: to
 ewidencja, a nie zmiana projektu.
+
+### Zamówienia dołączane do projektu
+
+Subskrybent `order.created.v1` wykonuje jedno polecenie `insert` do
+`project_order_joins` (wyłącznie identyfikator zamówienia,
+`on conflict do nothing`) i tylko wtedy, gdy organizacja ze zdarzenia należy do
+projektu z podpiętym zapytaniem ofertowym. Niczego nie odczytuje, nie otwiera
+zakresu, nie korzysta z Redisa, a własny błąd zapisuje w dzienniku i pochłania,
+więc nie może wstrzymać kolejnych subskrybentów ani zamówienia. Jeden harmonogram
+zadań BullMQ, `projects-order-join`, co 20 sekund, podłączony przez
+`ctx.worker` (`workers/order-join-worker.ts`), rozstrzyga obecność modułu,
+zadaje swoje jednobitowe pytanie poza jakimkolwiek zakresem i dopiero wtedy
+wchodzi w zakres systemowy: odczytuje zamówienia należnych wierszy przez
+`orderReadPort.findByIds`, pyta
+`LinkService.holderOf('quote_request', order.sourceQuoteRequestId)` i podpina
+przez `LinkService.link`, którego sprawdzenia się nie zmieniają. Wyniki to
+`outcome` tabeli: `linked`, `no_source`, `no_project`,
+`organization_mismatch`, `already_linked`, `by_hand` i `given_up`.
+
+Wiersz jest rozstrzygany raz. Podpięcie rozstrzyga swój wiersz w transakcji
+samego podpięcia i wycofuje podpięcie, jeśli wiersz rozstrzygnięto wcześniej;
+`link_add` i `link_remove` zamówienia wykonane przez kogokolwiek innego
+rozstrzygają go jako `by_hand` w swojej transakcji. Każde inne rozstrzygnięcie
+i każde odłożenie ma warunek `where "settled_at" is null`, a odłożenie także
+liczbę prób, którą odczytało, więc dwa przebiegi na jednym wierszu dają jedno
+podpięcie i jeden wynik. Wiersze są zachowywane; tabela nie przechowuje
+organizacji, numeru ani kwoty.
 
 ### Podpięte dokumenty i ich właściciele
 

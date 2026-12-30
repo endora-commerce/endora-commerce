@@ -70,7 +70,8 @@ release.
 
 - `valueDetail` is computed live, in the caller's scope. A linked record its owner does not answer to the caller does
   not count: whoever sees the project reaches every Organization of it, so such a record has moved or is gone
-  (research R-1). **There is no fallback to the stored figure.** If no order counts, a quote is linked and the caller may
+  (research R-1). While that record's or its link's Organization is being merged, the value is unavailable instead.
+  **There is no fallback to the stored figure.** If no order counts, a quote is linked and the caller may
   not read quotes, the value is unavailable. A live figure that differs from the stored one marks the project due,
   once, and only when the caller may read both kinds.
 - `unavailable`: the reader may not read that kind of record; or cannot reach the record the figure comes from; or

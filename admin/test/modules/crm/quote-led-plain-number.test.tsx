@@ -54,18 +54,18 @@ beforeEach(() => {
 describe('OpportunityLink', () => {
   it("names a quote's Opportunity by the quote number and opens the quote", () => {
     renderCrm(<OpportunityLink opportunity={QUOTED} label={QUOTED.number} />);
-    expect(screen.getByRole('link', { name: 'Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
+    expect(screen.getByRole('link', { name: 'Quote #Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
   });
 
   it('is plain text, no link, for a reader without rfqs:handle', () => {
     renderCrm(<OpportunityLink opportunity={QUOTED} label={QUOTED.number} />, { permissions: NO_QUOTES });
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.getByText('Q-2026-0042')).toBeInTheDocument();
+    expect(screen.getByText('Quote #Q-2026-0042')).toBeInTheDocument();
   });
 
   it('issue #3238 — opens the quote for a reader holding rfqs:read alone', () => {
     renderCrm(<OpportunityLink opportunity={QUOTED} label={QUOTED.number} />, { permissions: ['crm:read', 'rfqs:read'] });
-    expect(screen.getByRole('link', { name: 'Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
+    expect(screen.getByRole('link', { name: 'Quote #Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
   });
 
   it('leaves a classic Opportunity as it always was, for any reader', () => {
@@ -77,14 +77,14 @@ describe('OpportunityLink', () => {
 describe('the Organization panel', () => {
   it('in the mode: the quote number opens the quote, and nothing is created here', async () => {
     renderCrm(<OrganizationOpportunities organizationId={ORG} />, { surfaceFlags: ON });
-    expect(await screen.findByRole('link', { name: 'Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
+    expect(await screen.findByRole('link', { name: 'Quote #Q-2026-0042' })).toHaveAttribute('href', `/quote-requests/${QUOTE_ID}`);
     expect(screen.queryByRole('link', { name: en('organizationPanel.new') })).not.toBeInTheDocument();
   });
 
   it('without rfqs:handle: the quote number is plain text (A-4)', async () => {
     renderCrm(<OrganizationOpportunities organizationId={ORG} />, { surfaceFlags: ON, permissions: NO_QUOTES });
-    expect(await screen.findByText('Q-2026-0042')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Quote #Q-2026-0042')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Quote #Q-2026-0042' })).not.toBeInTheDocument();
   });
 
   it('with the mode off offers New opportunity as it always did', async () => {
@@ -150,6 +150,6 @@ describe('a quote number with no id (a reader the server lets not open quotes)',
   it('is plain text even for a session that holds rfqs:handle — nothing to link to', () => {
     renderCrm(<OpportunityLink opportunity={{ id: QUOTED.id, quoteRequest: { businessId: 'Q-2026-0042' } }} label="x" />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(screen.getByText('Q-2026-0042')).toBeInTheDocument();
+    expect(screen.getByText('Quote #Q-2026-0042')).toBeInTheDocument();
   });
 });

@@ -537,7 +537,7 @@ describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
       permissions: [...ANALYST, 'rfqs:handle'],
     });
     const top = card('analytics.top.title');
-    const link = await within(top).findByRole('link', { name: 'Q-2026-0042' });
+    const link = await within(top).findByRole('link', { name: 'Quote #Q-2026-0042' });
     expect(link.getAttribute('href')).toBe(`/quote-requests/${QUOTE_ID}`);
   });
 
@@ -545,7 +545,7 @@ describe('AnalyticsPage — a quote’s Opportunity in the top list', () => {
     answers['top-opportunities'] = () => Promise.resolve({ data: quoted(), timeZone: reportingZone });
     open();
     const top = card('analytics.top.title');
-    expect(await within(top).findByText('Q-2026-0042')).toBeInTheDocument();
-    expect(within(top).queryByRole('link', { name: 'Q-2026-0042' })).not.toBeInTheDocument();
+    expect(await within(top).findByText('Quote #Q-2026-0042')).toBeInTheDocument();
+    expect(within(top).queryByRole('link', { name: 'Quote #Q-2026-0042' })).not.toBeInTheDocument();
   });
 });

@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { creditDebtOf } from '../../domain/credit-debt.js';
+import { nothingComesBack } from '../../domain/reimbursement-deadline.js';
 import { Refund } from '../../entities/refund.entity.js';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
@@ -66,6 +67,7 @@ export function createNotificationStore(emFactory: () => EntityManager): Notific
         lines: row.lines,
         notIncluded: row.notIncludedLines ?? [],
         refundAccountRejected: rc?.refundAccountRejected === true,
+        goodsExpected: !(rc && nothingComesBack(rc)),
         acknowledgementSentAt: row.acknowledgementSentAt ?? null,
         copySentAt: row.acknowledgementCopySentAt ?? null,
       };

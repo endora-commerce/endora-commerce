@@ -84,6 +84,9 @@ export const PROJECTS_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'linkId',
   'recordKind',
   'recordId',
+  // Where a link came from when the platform made it — a code, never the source's id
+  // (`specs/223-project-value-and-parties/` research R-3).
+  'joinedFrom',
   // An attachment: the row and the library file, by id.
   'attachmentId',
   'assetId',

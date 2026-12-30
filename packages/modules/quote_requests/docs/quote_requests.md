@@ -291,8 +291,9 @@ and leaving the screen records nothing on the base quote.
   values, the line groups and separators, and every line with its product, variant, packaging,
   quantity, the customer's line note, your line description, position and agreed price. A line
   whose product you may no longer use is left out, and the screen names it.
-- **Not copied**: the customer's proposed prices, the validity date (the new quote starts with the
-  default validity, counted from its own share), the revision history and the reference prices. The
+- **Not copied**: the customer's own remarks (the header note is copied only when an operator wrote
+  it; a note an operator changed counts as theirs), the customer's proposed prices, the validity
+  date (the new quote starts with the default validity, counted from its own share), the revision history and the reference prices. The
   new quote captures reference prices of its own, so its shown discount can differ from the base
   quote's for the same agreed price. A sales channel in another currency clears the copied prices,
   and the screen says so.
@@ -308,7 +309,11 @@ derived quotes: the create screen locks the branch, and the API refuses with
 `409 RFQ_BASE_QUOTE_ORGANIZATION_FIXED` on a change of parties. Contact and payer changes still pass.
 
 The customer's **Submit again** sets the same link to the quote it was submitted from, and never
-closes or asks about it. Requests submitted again before this behaviour was installed got the link
+closes or asks about it. The new request keeps the earlier quote's representative, unless the
+Organization has representatives of its own who handle quotes and that person is not one of them:
+then, as for any other request, nobody is assigned until an operator or a module's routing does it. A representative who is no
+longer active, may no longer handle quotes or no longer reaches the Organization is not kept, and
+the request is unassigned. Requests submitted again before this behaviour was installed got the link
 from their recorded source, where that source still exists in the same Organization.
 
 ### Sharing: close the base quote or keep it open {#based-on-another-share}
@@ -2483,7 +2488,9 @@ buyer's create **is** the submission: one write raises the request as *Pending*,
 with its lines, revision 1, the *Created* and *Submitted* history entries and
 the notifications of a new quote request. There is no draft submitted later.
 *Submit again* is the same write over an earlier request's lines: a **new**
-request, with a *Re-submitted* entry, that leaves the earlier one as it was.
+request, with a *Re-submitted* entry, that leaves the earlier one as it was. It
+keeps the earlier request's representative where it can (see *Submit again*
+above), so a hook may find `assignedAdminUserId` set; its `assign` replaces it.
 
 Register a command hook against the ref in `QUOTE_REQUEST_HOOKABLE_ACTIONS`
 (`@endora-commerce/contracts`) and list `quote_requests` in your manifest
@@ -2746,7 +2753,11 @@ panel's permission — the zone renders nothing and the screen is exactly the on
 without it.
 
 The admin zone `quote_request.detail.sidebar` is mounted once, in a sidebar
-card beside the tabs, and hands a contribution the same `{ quoteRequestId }`.
+card beside the tabs, and hands a contribution the same `{ quoteRequestId }`,
+with `baseQuoteRequestId` for a quote based on another one the reader may read,
+and `quoteRequestVersion`: the request's version on screen, which grows when
+the request is written, so a contribution knows to read again what follows from
+it.
 Each contribution is a section of that one card. The sidebar is drawn only
 while something fills it, so with nothing contributed the screen has one
 column, exactly as without the zone. The CRM, Projects and Tasks modules

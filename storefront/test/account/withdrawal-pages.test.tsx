@@ -22,7 +22,7 @@ vi.mock('../../lib/i18n/localized-link', () => ({
   LocalizedLink: ({ children, ...rest }: { children: ReactNode }) => <a {...rest}>{children}</a>,
   LocalizedForm: ({ children, ...rest }: { children: ReactNode }) => <form {...rest}>{children}</form>,
 }));
-vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale, ctx: {} }) }));
+vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale, ctx: { locale } }) }));
 
 const shop = vi.hoisted(() => ({ getShopInfo: vi.fn() }));
 vi.mock('../../lib/api/shop', () => shop);
@@ -78,6 +78,12 @@ describe('the form', () => {
     expect(html).toMatch(/value="whole_order"[^>]*checked|checked[^>]*value="whole_order"/);
     expect(html).toContain(`action="/orders/${ORDER}/withdraw/submit"`);
     expect(html).not.toContain('accountNumber');
+  });
+
+  it('asks for the order in the language of the page (#905)', async () => {
+    locale = 'pl-PL';
+    await form();
+    expect(reads.availability).toHaveBeenLastCalledWith('sess-1', ORDER, expect.objectContaining({ locale: 'pl-PL' }));
   });
 
   it('asks for the account and an unticked consent where the payment may not go back, both optional', async () => {
@@ -267,18 +273,18 @@ describe('the receipt', () => {
     for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'Gift card × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
   });
 
-  it('says the confirmation is on its way, never that it was sent: it goes out after the statement is received', async () => {
+  it('says the confirmation was sent, on every visit (#905)', async () => {
     reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: null });
     const html = await received();
-    expect(html).toContain('The confirmation is on its way to ewa@example.com.');
-    expect(html).not.toMatch(/has been sent|was sent|we are sending/i);
+    expect(html).toContain('We sent the confirmation to ewa@example.com.');
+    expect(html).not.toMatch(/on its way/i);
     const { tForLocale } = await import('../../lib/i18n/messages');
     const pl = tForLocale('pl-PL');
     expect([pl('account.withdraw.received.email'), pl('account.withdraw.received.noEmail')]).toEqual([
-      'Potwierdzenie jest w drodze na adres {email}.',
-      'Potwierdzenie jest w drodze na Twój adres e-mail.',
+      'Potwierdzenie wysłaliśmy na adres {email}.',
+      'Potwierdzenie wysłaliśmy na Twój adres e-mail.',
     ]);
-    expect(tForLocale('en-US')('account.withdraw.received.noEmail')).toBe('The confirmation is on its way to your e-mail address.');
+    expect(tForLocale('en-US')('account.withdraw.received.noEmail')).toBe('We sent the confirmation to your e-mail address.');
   });
 
   it('is not shown for a case of another order', async () => {

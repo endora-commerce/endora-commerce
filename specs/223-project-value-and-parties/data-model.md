@@ -16,9 +16,11 @@ here. Each has a working `down()`. No new cross-module foreign key and no new ma
 
 **`project_order_joins`**: `order_id uuid` primary key (no foreign key: another module's record), `created_at`,
 `attempts integer default 0`, `next_attempt_at timestamptz default now()`, `settled_at timestamptz null`,
-`outcome text null` (`linked`, `no_project`, `organization_mismatch`, `already_linked`, `no_source`, `given_up`), with
+`outcome text null` (`linked`, `no_project`, `organization_mismatch`, `already_linked`, `no_source`,
+`by_hand`, `given_up`), with
 `check ((settled_at is null) = (outcome is null))` and a partial index on `next_attempt_at` where unsettled. It holds
-no Organization, number or amount. Rows are kept, so an order is considered once. `down()` drops the table; links
+no Organization, number or amount. Rows are kept, so an order is considered once. A row is
+settled or put off only `where settled_at is null`; `link_add` and `link_remove` of an order settle it in their transaction. `down()` drops the table; links
 already made stay.
 
 ## 2. Organization roles — migration in `projects` (PR-3)
@@ -75,6 +77,7 @@ SQL. None moves `version`, `configuration_version` or `updated_at`.
 `projects.value_overridden boolean not null default false`, `check (not value_overridden or value_amount is not null)`, and the
 trigger `projects_value_override_needs_amount`, `before insert or update`, which sets the flag to false when the amount is
 null. The trigger runs before the check, so the version now deployed can clear an amount (research R-6).
+It writes no history: the new code sets the flag itself and records it.
 
 `down()` drops the trigger, its function, the check and the column: overridden projects return to automatic with the amount kept as
 the manual value.

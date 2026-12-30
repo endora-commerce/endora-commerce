@@ -122,6 +122,28 @@ describe('GET /api/v1/admin/quote-requests/:id/derivation-draft', () => {
     expect(res.body).not.toMatch(/desiredUnitPrice|customerProposedUnitPrice|9\.99|expiresAt|expiresInDays/);
   });
 
+  it("never copies the customer's remarks, also after the operator priced the lines; copies the note once the operator wrote it", async () => {
+    const asked = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/quote-requests',
+      cookies: { b2b_session: 'stub-customer-session' },
+      payload: { headerNote: 'Please call before noon', items: [{ productId: SEED_PRODUCT_101_ID, quantity: 5 }] },
+    });
+    expect(asked.statusCode, asked.body).toBe(201);
+    const { id } = (asked.json() as { data: { id: string } }).data;
+    const copied = async () => ((await draft(id)).json() as { data: { headerNote: string | null } }).data.headerNote;
+    const modify = async (payload: Record<string, unknown>) => {
+      const res = await h.app.inject({ method: 'PATCH', url: `${QR}/${id}`, cookies: ADMIN, payload });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    expect(await copied()).toBeNull();
+    // The screen sends the note back as it stands with every save.
+    await modify({ headerNote: 'Please call before noon', items: [{ productId: SEED_PRODUCT_101_ID, quantity: 5, agreedUnitPrice: 11 }] });
+    expect(await copied()).toBeNull();
+    await modify({ headerNote: 'Delivery within two weeks' });
+    expect(await copied()).toBe('Delivery within two weeks');
+  });
+
   it('leaves out a line whose product is gone and names it; a separator before it moves to the next line', async () => {
     const gone = randomUUID();
     const itemId = randomUUID();

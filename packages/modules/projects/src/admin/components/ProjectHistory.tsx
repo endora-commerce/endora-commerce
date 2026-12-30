@@ -28,6 +28,8 @@ const LABELLED_FIELDS: ReadonlySet<string> = new Set([
   'stageName',
   'outcome',
   'recordKind',
+  // `specs/223-project-value-and-parties/` research R-3 — a link the platform made, and from what.
+  'joinedFrom',
   'kind',
   'length',
   'fileName',
@@ -426,6 +428,8 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
         return t(`visibility.option.${String(raw)}`);
       case 'recordKind':
         return t(`links.group.${String(raw)}`);
+      case 'joinedFrom':
+        return raw === 'quote_request' ? t('history.value.joinedFrom.quote_request') : humaniseKey(String(raw));
       case 'startOn':
       case 'startedOn':
       case 'deadlineOn':

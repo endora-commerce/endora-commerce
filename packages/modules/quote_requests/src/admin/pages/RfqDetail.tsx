@@ -1144,7 +1144,7 @@ export function RfqDetail(): ReactNode {
                   <AdminZone
                   name="quote_request.detail.sidebar"
                   // `specs/219-quote-base-document/` (R-10) — the base's id, only when the reader may read it.
-                  props={{ quoteRequestId: id, ...(rfq.baseQuote ? { baseQuoteRequestId: rfq.baseQuote.id } : {}) }}
+                  props={{ quoteRequestId: id, quoteRequestVersion: rfq.version, ...(rfq.baseQuote ? { baseQuoteRequestId: rfq.baseQuote.id } : {}) }}
                   chrome="section"
                 />
                 </CardContent>

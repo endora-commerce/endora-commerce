@@ -268,7 +268,7 @@ export async function registerReturnsCustomerRoutes(
       const { id } = request.params;
       const language = await request.responseLanguage();
       const data = await caseService.withOwnCase(id, customerContextOf(request, resolveCustomerAccountId), (customer) =>
-        caseService.getForCustomer(id, customer, language),
+        caseService.getForCustomer(id, customer, language, isSupportSession(request)),
       );
       return { data };
     },

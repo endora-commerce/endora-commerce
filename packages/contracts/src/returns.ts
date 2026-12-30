@@ -833,6 +833,14 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   refundAccountWritable: z.boolean().optional(),
   /**
+   * Issue #905 — the buyer's view: whether `POST /api/v1/returns/:id/cancel` takes the case from the
+   * reader now. The route's own rule read back — the filer only, not in a support session on a
+   * withdrawal statement, no settlement under way, and an edge to `cancelled` in the status graph —
+   * so the storefront offers *Cancel* on this value alone. Absent in the operator's view; absent
+   * reads as `false`.
+   */
+  customerCancellable: z.boolean().optional(),
+  /**
    * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
    * order held when it was placed, `null` when there was none or nothing recorded it. A personal
    * account may withdraw either way; the operator sees that the purchase may have been a business one.
@@ -1480,7 +1488,11 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   correctionToIssue: z.literal(true).optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
   reimbursement: returnReimbursementSchema.optional(),
-  /** The IANA zone `reimbursement.dueAt` is counted and shown in; present exactly when `reimbursement` is. */
+  /**
+   * The IANA zone the case's times are shown in: `reimbursement.dueAt` is also counted in it. On
+   * every row since issue #905 (`submittedAt` is shown in it); an older server sent it only beside
+   * `reimbursement`.
+   */
   timeZone: z.string().optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;

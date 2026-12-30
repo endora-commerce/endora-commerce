@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { cn, useAuth } from '@endora-commerce/admin-kit/lib';
 import {
   opportunityHref,
@@ -23,9 +24,10 @@ export function OpportunityLink(props: {
   'aria-label'?: string;
 }): ReactNode {
   const { opportunity, label, className, options } = props;
+  const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const href = opportunityHref(opportunity, hasPermission, options);
-  const text = opportunityLinkText(opportunity, label);
+  const text = opportunityLinkText(opportunity, label, t);
   if (href === null) return <span className={cn('font-medium', className?.includes('block') && 'block')}>{text}</span>;
   return (
     <Link

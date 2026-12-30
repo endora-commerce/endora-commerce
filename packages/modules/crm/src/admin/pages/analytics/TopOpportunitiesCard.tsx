@@ -18,6 +18,7 @@ import { crmAnalyticsApi, type AnalyticsAnswer, type AnalyticsFilters, type TopO
 import { AssigneeName } from '../../components/AssigneeName.js';
 import { moneyLabel } from '../../lib/labels.js';
 import { OpportunityLink } from '../../components/OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../../lib/opportunity-address.js';
 import { useReportedTimeZone } from '../../lib/reporting-time-zone.js';
 
 /** How many Opportunities are listed per currency. */
@@ -93,7 +94,7 @@ export function TopOpportunitiesCard({ filters }: { filters: AnalyticsFilters | 
                       <TableRow key={row.id}>
                         <TableCell>
                           <OpportunityLink opportunity={row} label={row.number} />
-                          <span className="block text-muted-foreground">{row.title}</span>
+                          <span className="block text-muted-foreground">{opportunityTitleBesideLink(row)}</span>
                         </TableCell>
                         <TableCell>{row.organization.name}</TableCell>
                         <TableCell>
