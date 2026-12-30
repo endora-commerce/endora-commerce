@@ -23,6 +23,8 @@ export interface RowSelection {
   max: number | null;
   /** True when `max` rows are ticked: the other boxes are disabled and the bar says why. */
   atLimit: boolean;
+  /** How many rows of the page may be ticked: with none, the page's box is disabled. */
+  selectableCount: number;
   /** The header box: `true` when every row is ticked, `'mixed'` when some are. */
   allState: boolean | 'mixed';
   isSelected: (id: string) => boolean;
@@ -33,8 +35,12 @@ export interface RowSelection {
   clear: () => void;
   /** The id of the bar's note on the limit, which a disabled box points at. */
   limitNoteId: string;
-  /** Set by the header box, so that clearing from the bar can put focus back on it. */
+  /** The header box, so that clearing from the bar can put focus back on it. */
   selectAllRef: RefObject<HTMLInputElement | null>;
+  /** True while the table's header draws the page's box; where it does not, the `SelectionBar` holds one. */
+  headerBoxDrawn: boolean;
+  /** The ref the header box takes: it keeps `selectAllRef` and `headerBoxDrawn` up to date. */
+  headerBoxRef: (element: HTMLInputElement | null) => void;
 }
 
 interface Held {
@@ -55,6 +61,13 @@ export function useRowSelection(options: UseRowSelectionOptions): RowSelection {
   const [held, setHeld] = useState<Held>({ resetKey, ids: EMPTY });
   const limitNoteId = useId();
   const selectAllRef = useRef<HTMLInputElement | null>(null);
+  const [headerBoxDrawn, setHeaderBoxDrawn] = useState(false);
+  // Called while the table commits, so the bar learns of the header's box
+  // before the browser paints: the page never shows two boxes for itself.
+  const headerBoxRef = useCallback((element: HTMLInputElement | null): void => {
+    selectAllRef.current = element;
+    setHeaderBoxDrawn(element !== null);
+  }, []);
 
   // Derived on render rather than in an effect, so no frame ever shows a row of
   // another page as ticked: a new key clears, a departed row is dropped.
@@ -80,10 +93,9 @@ export function useRowSelection(options: UseRowSelectionOptions): RowSelection {
 
   const update = useCallback(
     (next: (ids: ReadonlySet<string>) => ReadonlySet<string>): void => {
-      setHeld((prev) => {
-        const base = prev.resetKey === resetKey ? prev.ids : EMPTY;
-        return { resetKey, ids: next(base) };
-      });
+      // A clear or a tick kept from another page, say after a slow request,
+      // must not touch the selection of the page now on screen.
+      setHeld((prev) => (prev.resetKey === resetKey ? { resetKey, ids: next(prev.ids) } : prev));
     },
     [resetKey],
   );
@@ -122,6 +134,7 @@ export function useRowSelection(options: UseRowSelectionOptions): RowSelection {
     count,
     max: limit,
     atLimit,
+    selectableCount,
     allState,
     isSelected: (id) => pruned.has(id),
     isSelectable: (id) => onScreen.has(id),
@@ -130,5 +143,7 @@ export function useRowSelection(options: UseRowSelectionOptions): RowSelection {
     clear,
     limitNoteId,
     selectAllRef,
+    headerBoxDrawn,
+    headerBoxRef,
   };
 }

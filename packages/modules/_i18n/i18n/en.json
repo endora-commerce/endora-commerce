@@ -397,6 +397,7 @@
   "common.listToolbar.removeFilter": "Remove filter: {label}",
   "common.listToolbar.clearAll": "Clear all filters",
   "common.rowSelection.selectAll": "Select all rows on this page",
+  "common.rowSelection.selectAllShort": "Select all",
   "common.rowSelection.selectRow": "Select {label}",
   "common.rowSelection.clear": "Clear selection",
   "common.rowSelection.selected.one": "{count} row selected",

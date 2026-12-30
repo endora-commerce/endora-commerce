@@ -1,4 +1,4 @@
-import { type ReactNode, type SyntheticEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import { Checkbox } from '../../ui/checkbox.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import type { ResponsiveColumn } from '../ResponsiveTable.js';
@@ -14,8 +14,13 @@ export interface SelectionColumnOptions<T> {
   rowLabel: (row: T) => string;
 }
 
-// A press on a box ticks it and nothing else: the row or card around it opens on a click, Enter or Space.
-const keepInside = (event: SyntheticEvent): void => event.stopPropagation();
+// A press on a box ticks it and nothing else: the row or card around it opens
+// on a click, Enter or Space, so those stay inside. Every other key goes on, so
+// that a shortcut the whole app listens for still works while a box has focus.
+const keepClickInside = (event: SyntheticEvent): void => event.stopPropagation();
+const keepPressInside = (event: KeyboardEvent): void => {
+  if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+};
 
 /**
  * The row selection column (spec 228, R-18): a box per row, the page's box in
@@ -39,24 +44,46 @@ export function selectionColumn<T>(options: SelectionColumnOptions<T>): Responsi
 
 /**
  * The box that ticks the whole page: checked when every row is, mixed when
- * some are. The table's header holds one; on a phone the `SelectionBar` does.
+ * some are, disabled when no row may be ticked. The table's header holds one;
+ * where there is no header (cards, below the desktop tier) the `SelectionBar`
+ * does, with a short visible label and its own `inputRef`.
  */
-export function SelectAllCheckbox(props: { selection: RowSelection; registerFocus?: boolean }): ReactNode {
-  const { selection, registerFocus = true } = props;
+export function SelectAllCheckbox(props: {
+  selection: RowSelection;
+  /** Set for the bar's box: it takes the box instead of `selection.headerBoxRef`, and shows a label. */
+  inputRef?: RefObject<HTMLInputElement | null>;
+}): ReactNode {
+  const { selection, inputRef } = props;
   const t = useTranslation('core');
-  const { selectAllRef, allState } = selection;
+  const { headerBoxRef, allState } = selection;
   const mixed = allState === 'mixed';
+  const inBar = inputRef !== undefined;
+  const box = useRef<HTMLInputElement | null>(null);
+  const attach = useCallback(
+    (element: HTMLInputElement | null): void => {
+      box.current = element;
+      if (inputRef) inputRef.current = element;
+      else headerBoxRef(element);
+    },
+    [inputRef, headerBoxRef],
+  );
+  useLayoutEffect(() => {
+    if (box.current) box.current.indeterminate = mixed;
+  });
   return (
-    <label className="inline-flex items-center justify-center max-lg:size-11" onClick={keepInside} onKeyDown={keepInside}>
+    <label
+      className={inBar ? 'inline-flex min-h-11 shrink-0 items-center gap-2 pr-1' : 'inline-flex items-center justify-center max-lg:size-11'}
+      onClick={keepClickInside}
+      onKeyDown={keepPressInside}
+    >
       <Checkbox
-        ref={(element): void => {
-          if (element) element.indeterminate = mixed;
-          if (registerFocus) selectAllRef.current = element;
-        }}
+        ref={attach}
         aria-label={t('common.rowSelection.selectAll')}
         checked={allState === true}
+        disabled={selection.selectableCount === 0}
         onChange={selection.toggleAll}
       />
+      {inBar ? <span className="font-medium">{t('common.rowSelection.selectAllShort')}</span> : null}
     </label>
   );
 }
@@ -67,7 +94,7 @@ function RowCheckbox(props: { selection: RowSelection; id: string; label: string
   const checked = selection.isSelected(id);
   const refused = !checked && selection.atLimit;
   return (
-    <label className="inline-flex items-center justify-center max-lg:size-11" onClick={keepInside} onKeyDown={keepInside}>
+    <label className="inline-flex items-center justify-center max-lg:size-11" onClick={keepClickInside} onKeyDown={keepPressInside}>
       <Checkbox
         aria-label={t('common.rowSelection.selectRow', { label })}
         aria-describedby={refused ? selection.limitNoteId : undefined}

@@ -397,6 +397,7 @@
   "common.listToolbar.removeFilter": "Usuń filtr: {label}",
   "common.listToolbar.clearAll": "Wyczyść wszystkie filtry",
   "common.rowSelection.selectAll": "Zaznacz wszystkie wiersze na tej stronie",
+  "common.rowSelection.selectAllShort": "Zaznacz wszystkie",
   "common.rowSelection.selectRow": "Zaznacz: {label}",
   "common.rowSelection.clear": "Wyczyść zaznaczenie",
   "common.rowSelection.selected.one": "Zaznaczono {count} wiersz",
