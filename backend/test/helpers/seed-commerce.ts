@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { Organization } from './package-entities.js';
 import { Address, Cart, CartItem, DeliveryMethod, Invoice, PaymentMethod } from './package-entities.js';
 import { StockLevel } from './package-entities.js';
+import { DEFAULT_WAREHOUSE_ID } from '@endora-commerce/mod-inventory/backend';
 import { CustomerAccount } from './package-entities.js';
 import { hashPassword } from '@endora-commerce/platform/kernel';
 import {
@@ -115,6 +116,16 @@ export async function topUpStock(
   await em
     .getConnection()
     .execute(`update "stock_levels" set "on_hand" = ? where "product_id" in (${placeholders})`, [onHand, ...productIds]);
+}
+
+/** `onHand` pieces of a product in the default warehouse, which it may have no stock row in yet. */
+export async function putOnShelf(em: EntityManager, productId: string, onHand = 5): Promise<void> {
+  const connection = em.getConnection();
+  await connection.execute(`delete from stock_levels where product_id = ? and variant_id is null and warehouse_id = ?`, [productId, DEFAULT_WAREHOUSE_ID]);
+  await connection.execute(
+    `insert into stock_levels (id, product_id, warehouse_id, on_hand, reserved, created_at, updated_at) values (gen_random_uuid(), ?, ?, ?, 0, now(), now())`,
+    [productId, DEFAULT_WAREHOUSE_ID, onHand],
+  );
 }
 
 /**
