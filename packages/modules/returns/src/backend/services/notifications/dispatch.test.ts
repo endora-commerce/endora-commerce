@@ -131,6 +131,7 @@ const statement = (over: Partial<NotificationStatement> = {}): NotificationState
   lines: [{ productName: 'Widget', quantity: 2 }],
   notIncluded: [],
   refundAccountRejected: false,
+  goodsExpected: true,
   acknowledgementSentAt: null,
   copySentAt: null,
   ...over,
@@ -153,6 +154,14 @@ describe('a withdrawal', () => {
     });
     expect(own[0]!.variables['submittedAt']).toMatch(/2026.*10:30.*(CET|UTC|GMT)/);
     expect(deps.store.markAcknowledged).toHaveBeenCalledTimes(1);
+  });
+
+  it('says whether goods are expected back, which the refund may wait for (#905)', async () => {
+    for (const [goodsExpected, variable] of [[true, 'yes'], [false, '']] as const) {
+      const { dispatch, sent } = harness({ rc, statement: statement({ goodsExpected }) });
+      await dispatch.acknowledge(CASE_ID);
+      expect(sent[0]!.variables['goodsExpected']).toBe(variable);
+    }
   });
 
   it('goes to the account’s address too when another one was stated, whatever its letter case', async () => {
