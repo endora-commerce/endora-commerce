@@ -48,6 +48,7 @@ const VARIANT = {
   sku: 'TEE-RED-M',
   variantAttributeValues: { color: 'red', size: 'm' },
   stockLevel: null,
+  galleryItemIds: [] as string[],
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
   problems: { missingAxes: [] as string[], wrongValues: [] as string[], unknownKeys: [] as string[], sameValuesAs: [] as string[] },

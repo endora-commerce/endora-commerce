@@ -35,6 +35,11 @@ export function paymentIsRecorded(paymentStatus: Order['paymentStatus']): boolea
   return paymentStatus !== 'awaiting_payment' && paymentStatus !== 'failed';
 }
 
+/** Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it. */
+function isOwedOnCreditLimit(order: Parameters<typeof mayHoldCreditLimitReservation>[0] & Pick<Order, 'paymentStatus'>): boolean {
+  return mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid';
+}
+
 export class OrderReturnContextProvider implements OrderReturnContextPort {
   constructor(
     private readonly emFactory: () => EntityManager,
@@ -59,6 +64,13 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
     if (context.paymentRecorded !== false) return context;
     const unmatchedPayments = unmatchedPaymentsOf((await this.payments()?.listByOrderId(order.id)) ?? []);
     return unmatchedPayments.length > 0 ? { ...context, unmatchedPayments } : context;
+  }
+
+  async ordersWithoutPayment(orderIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const ids = [...new Set(orderIds)].filter(isUuidShape);
+    if (ids.length === 0) return new Set();
+    const orders = await this.emFactory().find(Order, { id: { $in: ids } }, { fields: ['paymentStatus', 'paymentMethodSnapshot'] });
+    return new Set(orders.filter((o) => !paymentIsRecorded(o.paymentStatus) && !isOwedOnCreditLimit(o)).map((o) => o.id));
   }
 
   async #notStarted(order: Order): Promise<boolean> {
@@ -155,8 +167,7 @@ export function returnContextFrom(
     // Issue #905 — the refund of a consumer's withdrawal proposes it.
     paymentMethodId: order.paymentMethodId ?? null,
     paymentMethodKind: order.paymentMethodSnapshot?.kind ?? null,
-    // Issue #3377 — placement reserved the credit, and only `paid` (or a cancellation) releases it.
-    owedOnCreditLimit: mayHoldCreditLimitReservation(order) && order.paymentStatus !== 'paid',
+    owedOnCreditLimit: isOwedOnCreditLimit(order),
     paymentRecorded: paymentIsRecorded(order.paymentStatus),
     // Every method since 0.108.0 is VAT per rate on the sum of the nets.
     vatMethod: order.vatMethod ? 'per_rate' : null,

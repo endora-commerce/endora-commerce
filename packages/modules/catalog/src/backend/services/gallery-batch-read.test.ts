@@ -98,9 +98,9 @@ describe('catalog — listForProducts', () => {
     const recorded: Recorded = { statements: [], entityReads: [] };
     const service = new GalleryService(
       fakeEm(recorded, () => [
-        { product_id: PRODUCT_A, asset_id: ASSET_A, position: 0 },
-        { product_id: PRODUCT_A, asset_id: ASSET_B, position: 1 },
-        { product_id: PRODUCT_B, asset_id: ASSET_B, position: 0 },
+        { product_id: PRODUCT_A, asset_id: ASSET_A, position: 0, variant_ids: [] },
+        { product_id: PRODUCT_A, asset_id: ASSET_B, position: 1, variant_ids: ['v1'] },
+        { product_id: PRODUCT_B, asset_id: ASSET_B, position: 0, variant_ids: [] },
       ]),
       undefined,
       assetPort({}),
@@ -112,7 +112,7 @@ describe('catalog — listForProducts', () => {
     expect(recorded.statements[0]).toMatch(/order by\s+gi\.product_id,\s*gi\.position asc/i);
     expect(items).toEqual([
       { productId: PRODUCT_A, assetId: ASSET_A, position: 0 },
-      { productId: PRODUCT_A, assetId: ASSET_B, position: 1 },
+      { productId: PRODUCT_A, assetId: ASSET_B, position: 1, variantIds: ['v1'] },
       { productId: PRODUCT_B, assetId: ASSET_B, position: 0 },
     ]);
   });

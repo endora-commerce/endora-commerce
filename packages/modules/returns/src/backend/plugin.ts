@@ -341,6 +341,7 @@ export function returnsModule(
     adminUsers: options.adminUsers,
     resolveTimeZone,
     parties: { customers: options.customers, organizations: options.organizationDetails },
+    orders: options.orderContext,
   });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);

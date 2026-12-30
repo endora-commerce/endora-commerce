@@ -296,8 +296,8 @@ export const returnCaseSummarySchema = z.object({
    */
   expectedRefundAmount: z.number().finite().positive().optional(),
   /**
-   * Issue #905 — on an open withdrawal of a consumer that is not settled: the shop has received nothing for
-   * the order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
+   * Issues #905 and #3889 — on an open case that is not settled: the shop has received nothing for the
+   * order, so there is nothing to refund, and `expectedRefundAmount` is absent. Gone when money arrives.
    */
   nothingOwed: z.literal(true).optional(),
   /**
@@ -3065,6 +3065,12 @@ export interface OrderReturnContext {
  */
 export interface OrderReturnContextPort {
   getReturnContext(orderId: string): Promise<OrderReturnContext | null>;
+  /**
+   * Issue #3889 — of `orderIds`, those with no recorded payment that no credit limit stands for:
+   * `paymentRecorded: false` without `owedOnCreditLimit`. One read for a whole list; an id that names
+   * no order is left out.
+   */
+  ordersWithoutPayment(orderIds: readonly string[]): Promise<ReadonlySet<string>>;
 }
 
 /**

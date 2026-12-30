@@ -88,7 +88,7 @@ product's gallery, written by one audited Command and removed by foreign keys.
 | IX. UI reuse | Pass, per `picker-ui.md` "Primitives". |
 | XI. Tenancy | Pass. Platform-global like `gallery_items` and `product_variants`. |
 | XII. Channel scoping | Pass. `effectiveGallery` hiding at channel × language. Prices at the resolved channel. |
-| XIII. Command Bus | Pass. `product.variant_media.update`. Gallery create and delete gain their event. |
+| XIII. Command Bus | Pass. `product.media.update`. |
 | XIV. Custom fields | Not applicable (a relation). |
 | XV. Overlay | Pass. Additive ports. |
 | XVI. Command palette | Pass. No new screen. |

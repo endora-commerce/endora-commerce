@@ -108,6 +108,7 @@ export async function seedReturnableOrder(
     placedByCustomerAccountId?: string;
     /** Issue #3757 — a refund of an order with no recorded payment asks what became of the money; paid by default. */
     paymentStatus?: Order['paymentStatus'];
+    paymentMethodKind?: Order['paymentMethodSnapshot']['kind'];
   } = {},
 ): Promise<SeededOrder> {
   const order = em.create(Order, {
@@ -127,7 +128,7 @@ export async function seedReturnableOrder(
     deliveryMethodId: randomUUID(),
     deliveryMethodSnapshot: { code: 'dm', name: 'DM', cost: 0 },
     paymentMethodId: randomUUID(),
-    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: 'bank_transfer' },
+    paymentMethodSnapshot: { code: 'pm', name: 'PM', kind: opts.paymentMethodKind ?? 'bank_transfer' },
     subtotal: '300.00',
     taxTotal: '0.00',
     deliveryTotal: '0.00',
