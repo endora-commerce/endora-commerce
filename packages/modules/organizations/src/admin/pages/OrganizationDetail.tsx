@@ -964,6 +964,7 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
               key={reloadKey}
               entityType="organization"
               values={edits.customFieldValues === undefined ? (org.customFieldValues ?? {}) : { ...(org.customFieldValues ?? {}), ...edits.customFieldValues }}
+              storedValues={org.customFieldValues ?? {}}
               onChange={(bag): void => changeEdits({ customFieldValues: bag })}
               fieldErrors={customFieldErrors}
               readOnly={!canManage}

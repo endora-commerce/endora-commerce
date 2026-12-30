@@ -32,6 +32,8 @@ type DefLite = {
   labelDefault?: string;
   label?: Record<string, string>;
   sortOrder?: number;
+  /** Feature 223 — marked as a web address. */
+  webAddress?: boolean;
 };
 
 function cached(defs: DefLite[]): CachedDefinition[] {
@@ -46,6 +48,7 @@ function cached(defs: DefLite[]): CachedDefinition[] {
       labelDefault: d.labelDefault ?? d.key,
       label: d.label ?? {},
       sortOrder: d.sortOrder ?? 0,
+      webAddress: d.webAddress ?? false,
     } as unknown as CachedDefinition['definition'],
     options: (d.options ?? []).map(
       (o, index) =>
@@ -254,6 +257,20 @@ describe('validateAndMergeForCustomerInput — required, only for the keys the p
       s.validateAndMergeForCustomerInput('organization', {}, { tax_payer: ' ' }, SURFACE, 'pl'),
     );
     expect(errors).toEqual([{ field: 'tax_payer', code: 'missing_required', message: 'Pole wymagane.' }]);
+  });
+});
+
+describe('validateAndMergeForCustomerInput — a field marked as a web address (feature 223)', () => {
+  it('words the refusal of a value that is not an address with the address rule, not the general sentence', async () => {
+    const translate = vi.fn(async (key: string) => (key === 'customFields.valueError.web_address' ? 'Adres.' : 'Ogólne.'));
+    const s = new CustomFieldValueService(
+      source({ organization: [{ key: 'site', valueType: 'text', webAddress: true }] }),
+      translate,
+    );
+    const errors = await refused(
+      s.validateAndMergeForCustomerInput('organization', {}, { site: 'https://user@shop.example' }, SURFACE, 'pl'),
+    );
+    expect(errors).toEqual([{ field: 'site', code: 'wrong_type', message: 'Adres.' }]);
   });
 });
 

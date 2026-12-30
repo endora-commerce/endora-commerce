@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { CustomFieldDefinitionDto, ProjectDetail } from '@endora-commerce/contracts';
-import { CustomFieldValuesPanel } from '@endora-commerce/admin-kit/components';
+import { CustomFieldValuesPanel, WebAddressLink } from '@endora-commerce/admin-kit/components';
 import { ApiError, apiClient, useAuth } from '@endora-commerce/admin-kit/lib';
 import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { projectsApi } from '../api.js';
@@ -14,6 +14,9 @@ import { NO_VALUE } from '../lib/labels.js';
  * values are the Project's own column, so this module owns the write: the
  * Project's `PATCH` naming the version on screen here, the create request on
  * the create form.
+ *
+ * A field marked as a web address shows its value as a link to readers and
+ * editors alike — drawn by the kit's `WebAddressLink`, never here (feature 223).
  *
  * **Reading the definitions is `custom_fields`' permission.** The panel asks
  * `custom_fields`' admin API for them, which is gated `custom_fields:read`, so
@@ -179,7 +182,17 @@ function CustomFieldValuesList(props: { values: Record<string, unknown>; languag
         {definitions.map((definition) => (
           <div key={definition.id}>
             <dt className="text-muted-foreground">{definition.label[language] ?? definition.labelDefault}</dt>
-            <dd className="[overflow-wrap:anywhere]">{customFieldValueLabel(definition, values[definition.key], language, words)}</dd>
+            <dd className="[overflow-wrap:anywhere]">
+              {definition.webAddress === true ? (
+                // Feature 223 — the kit's one renderer: a link only while the value is a web address.
+                <WebAddressLink
+                  value={values[definition.key]}
+                  fallback={customFieldValueLabel(definition, values[definition.key], language, words)}
+                />
+              ) : (
+                customFieldValueLabel(definition, values[definition.key], language, words)
+              )}
+            </dd>
           </div>
         ))}
       </dl>

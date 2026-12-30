@@ -6,8 +6,8 @@ import {
   supportedEntityTypeSchema,
   updateCustomFieldDefinitionSchema,
   updateCustomFieldOptionSchema,
-  type CustomFieldDefinitionDto,
-  type CustomFieldDefinitionListResponse,
+  type customFieldDefinitionListResponseSchema,
+  type customFieldDefinitionSchema,
   type CustomFieldEntityTypeInfo,
   type CustomFieldEntityTypeListResponse,
   type SupportedEntityType,
@@ -76,6 +76,12 @@ function toHttp(err: unknown): never {
           reason: err.code,
           ...err.details,
         });
+      // `specs/223-project-value-and-parties/` contracts/admin-api.md §1 — a
+      // malformed request, refused at the member that asked for it.
+      case 'web_address_unsupported':
+        throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, err.message, [
+          { path: 'webAddress', issue: err.message },
+        ]);
       default:
         throw new HttpError(422, ERROR_CODES.CUSTOM_FIELD_DEFINITION_INVALID, err.message);
     }
@@ -128,8 +134,17 @@ function assertOwnerPresent(entityType: string): void {
   }
 }
 
+/**
+ * A definition as the answer serves it: the schema's own output, where `webAddress` is required.
+ * The published `CustomFieldDefinitionDto` makes it optional for consumers
+ * (`specs/223-project-value-and-parties/`), so typing the serializer with it would let an answer
+ * omit the flag and still compile.
+ */
+type ServedDefinition = ReturnType<(typeof customFieldDefinitionSchema)['parse']>;
+type ServedDefinitionList = ReturnType<(typeof customFieldDefinitionListResponseSchema)['parse']>;
+
 /** The published `customFieldDefinitionSchema` (issue #599). */
-function serialize({ definition, options }: CachedDefinition): CustomFieldDefinitionDto {
+function serialize({ definition, options }: CachedDefinition): ServedDefinition {
   return {
     id: definition.id,
     entityType: definition.entityType,
@@ -142,6 +157,7 @@ function serialize({ definition, options }: CachedDefinition): CustomFieldDefini
     sortOrder: definition.sortOrder,
     config: definition.config,
     listFilter: definition.listFilter,
+    webAddress: definition.webAddress ?? false,
     // Feature 162 — a carry to a type whose owner module is off is not
     // offered; the row keeps it, and serves it again with the owner.
     carryTo: definition.carryTo.filter((target) => isEntityTypeServed(target)),
@@ -218,7 +234,7 @@ export async function registerCustomFieldsAdminRoutes(
   app.get<{ Querystring: { entityType?: string } }>(
     '/api/v1/admin/custom-fields/definitions',
     { preHandler: requireAdmin('custom_fields:read') },
-    async (request): Promise<CustomFieldDefinitionListResponse> => {
+    async (request): Promise<ServedDefinitionList> => {
       const raw = request.query.entityType;
       const entityType = raw ? supportedEntityTypeSchema.parse(raw) : undefined;
       const defs = await definitionService.listAll(entityType);
@@ -229,7 +245,7 @@ export async function registerCustomFieldsAdminRoutes(
   app.get<{ Params: { id: string } }>(
     '/api/v1/admin/custom-fields/definitions/:id',
     { preHandler: requireAdmin('custom_fields:read') },
-    async (request): Promise<{ data: CustomFieldDefinitionDto }> => {
+    async (request): Promise<{ data: ServedDefinition }> => {
       const def = await definitionService.getById(request.params.id);
       // The same 404 for a definition whose type's owner module is off.
       if (!def || !isDefinitionServed(def)) {
@@ -242,7 +258,7 @@ export async function registerCustomFieldsAdminRoutes(
   app.post(
     '/api/v1/admin/custom-fields/definitions',
     { preHandler: requireAdmin('custom_fields:write'), schema: { body: createCustomFieldDefinitionSchema } },
-    async (request, reply): Promise<{ data: CustomFieldDefinitionDto }> => {
+    async (request, reply): Promise<{ data: ServedDefinition }> => {
       const body = createCustomFieldDefinitionSchema.parse(request.body);
       assertNotHostManaged(body.entityType);
       assertOwnerPresent(body.entityType);
@@ -260,7 +276,7 @@ export async function registerCustomFieldsAdminRoutes(
   app.patch<{ Params: { id: string } }>(
     '/api/v1/admin/custom-fields/definitions/:id',
     { preHandler: requireAdmin('custom_fields:write'), schema: { body: updateCustomFieldDefinitionSchema } },
-    async (request): Promise<{ data: CustomFieldDefinitionDto }> => {
+    async (request): Promise<{ data: ServedDefinition }> => {
       const body = updateCustomFieldDefinitionSchema.parse(request.body);
       await assertDefinitionNotHostManaged(request.params.id);
       try {

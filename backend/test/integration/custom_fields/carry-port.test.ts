@@ -130,4 +130,24 @@ describe('custom_fields — the carry port in the composed server', () => {
       skipped: [{ key: KEY, reason: 'value_invalid', label: { labelDefault: KEY, labels: {} } }],
     });
   });
+
+  it('skips a carried value that is not an address into a field marked as a web address (feature 223)', async () => {
+    const key = `cfc_${RUN}_link`;
+    const text = { valueType: 'text', key, labelDefault: key };
+    await define('order', { ...text, webAddress: true });
+    await define('quote_request', { ...text, carryTo: ['order'] });
+    const carry = (value: string) =>
+      port.plan({ sourceType: 'quote_request', targetType: 'order', sourceValues: { [key]: value }, targetValues: {} });
+
+    expect(await carry('https://crm.example.com/q/1')).toEqual({
+      values: { [key]: 'https://crm.example.com/q/1' },
+      carried: [key],
+      skipped: [],
+    });
+    expect(await carry('javascript:alert(1)')).toEqual({
+      values: {},
+      carried: [],
+      skipped: [{ key, reason: 'value_invalid', label: { labelDefault: key, labels: {} } }],
+    });
+  });
 });

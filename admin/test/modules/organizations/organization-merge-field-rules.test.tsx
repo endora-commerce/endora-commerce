@@ -300,6 +300,40 @@ describe('a field the admin may not change, locked up front (193 T107, #2094)', 
     expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
   });
 
+  it('another duplicate reviewed after a refusal inherits none of its marks', async () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000a9';
+    const listed = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.startsWith('/api/v1/admin/organizations?')) {
+        const data = [
+          { id: LOSER, name: 'ACME (import)', legalName: null, status: 'active' },
+          { id: OTHER, name: 'Acme Two', legalName: null, status: 'active' },
+        ];
+        return { data, meta: { page: 1, pageSize: 20, total: 2 }, pagination: { cursor: null, hasMore: false, limit: 25 } };
+      }
+      return listed(url);
+    });
+    postSpy.mockResolvedValueOnce({ data: NAME_PREVIEW });
+    postSpy.mockRejectedValueOnce(refused('FIELD_RULE_VIOLATION', [{ path: 'name', code: 'too_long', message: 'At most 20 characters.' }]));
+    postSpy.mockResolvedValueOnce({ data: NAME_PREVIEW });
+    const user = userEvent.setup();
+    renderFlow();
+    await pickDuplicate(user);
+    const row = await screen.findByRole('radiogroup', { name: EN['merge.field.name']! });
+    await user.click(within(row).getByRole('radio', { name: /odpowiedzialnoscia/ }));
+    await toConfirmAndStart(user);
+    expect(await screen.findByText(EN['merge.flow.fieldRefused.title']!)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: CORE['common.action.back']! }));
+    await user.click(screen.getByRole('combobox', { name: EN['merge.flow.picker']! }));
+    await user.click(await screen.findByRole('option', { name: /Acme Two/ }));
+    fireEvent.click(screen.getByRole('button', { name: EN['merge.flow.next']! }));
+    const again = await screen.findByRole('radiogroup', { name: EN['merge.field.name']! });
+    expect(screen.queryByText(EN['merge.flow.fieldRefused.title']!)).toBeNull();
+    expect(within(again.parentElement!).queryByText('At most 20 characters.')).toBeNull();
+    for (const radio of within(again).getAllByRole('radio')) expect(radio).toBeEnabled();
+  });
+
   it('leaves a row unlocked when the preview did not judge it', async () => {
     postSpy.mockResolvedValueOnce({ data: preview({ fields: [{ code: 'vatStatus', survivor: 'vat_payer', loser: 'reverse_charge', default: 'survivor' }] }) });
     const user = userEvent.setup();

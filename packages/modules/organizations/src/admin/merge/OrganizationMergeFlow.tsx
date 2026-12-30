@@ -11,7 +11,7 @@ import { OrganizationPicker } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, AlertTitle, Button, Checkbox, EditorSection, Label, Skeleton } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { customerGroupNames, organizationMergesApi } from './merge-api.js';
-import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, undeclaredReferencesText, type MergeFieldRefusals, type Translate } from './merge-view.js';
+import { canStart, customerGroupIdsOf, emailUnionNotice, fieldValueText, incompleteModules, initialFieldChoices, isLockedField, mergeCustomFieldRefusals, mergeFieldRefusals, moduleName, permissionLabel, noticeMessage, isHostStep, participantCounts, participantLabel, refusalMessage, shownInPreview, totalMoving, undeclaredReferencesText, type MergeFieldRefusals, type Translate } from './merge-view.js';
 
 export interface OrganizationMergeFlowProps {
   /** The organization that stays. */
@@ -70,6 +70,9 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
   // `specs/193-admin-form-extensions/` D-300.28 — values the start refused under
   // this deployment's field rules, marked on their rows of the review step.
   const [fieldRefusals, setFieldRefusals] = useState<MergeFieldRefusals | null>(null);
+  // `specs/223-project-value-and-parties/` FR-046 — chosen custom-field values the
+  // definitions refuse (a value that is not a web address), marked on their rows.
+  const [customFieldRefusals, setCustomFieldRefusals] = useState<Readonly<Record<string, string>> | null>(null);
 
   const loadPreview = useCallback(async (id: string): Promise<void> => {
     setPreview({ kind: 'loading' });
@@ -90,6 +93,9 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
     setStep(2);
     setAcknowledged(false);
     setStartError(null);
+    // The marks of a refused start belong to the pair it was refused for: another duplicate starts clean.
+    setFieldRefusals(null);
+    setCustomFieldRefusals(null);
     void loadPreview(loserId);
     // The duplicate's name, for the sentences that follow; the preview carries values, not names.
     void apiClient
@@ -106,6 +112,7 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
     setStarting(true);
     setStartError(null);
     setFieldRefusals(null);
+    setCustomFieldRefusals(null);
     try {
       const merge = await organizationMergesApi.start(props.survivorId, {
         loserId,
@@ -122,7 +129,16 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
         err instanceof ApiError
           ? mergeFieldRefusals(err.envelope.error, own('merge.flow.fieldRefused.forbidden'), offered)
           : null;
-      if (refused !== null) {
+      const refusedCustom =
+        err instanceof ApiError
+          ? mergeCustomFieldRefusals(err.envelope.error, new Set(ready?.customFields.map((field) => field.key) ?? []))
+          : null;
+      if (refusedCustom !== null) {
+        // The same remedy as a field rule's refusal: change the choice on the review step.
+        setCustomFieldRefusals(refusedCustom);
+        setAcknowledged(false);
+        setStep(2);
+      } else if (refused !== null) {
         // The choices are made on the review step, so the remedy is there; the
         // review step moves focus to the refusal's summary (the Start button
         // focus was on unmounts with this step).
@@ -217,7 +233,15 @@ export function OrganizationMergeFlow(props: OrganizationMergeFlowProps): ReactN
                 });
               }}
               refusals={fieldRefusals}
-              onCustomFieldChoice={(key, choice): void => setCustomFieldChoices((c) => ({ ...c, [key]: choice }))}
+              customFieldRefusals={customFieldRefusals}
+              onCustomFieldChoice={(key, choice): void => {
+                setCustomFieldChoices((c) => ({ ...c, [key]: choice }));
+                setCustomFieldRefusals((current) => {
+                  if (current === null || current[key] === undefined) return current;
+                  const { [key]: _resolved, ...rest } = current;
+                  return Object.keys(rest).length > 0 ? rest : null;
+                });
+              }}
               translate={translate}
             />
           ) : null}
@@ -302,6 +326,8 @@ interface PreviewReviewProps {
   readonly onCustomFieldChoice: (key: string, choice: RecordMergeChoice) => void;
   /** What the start refused under this deployment's field rules (D-300.28). */
   readonly refusals: MergeFieldRefusals | null;
+  /** Custom-field key → why the start refused its chosen value (FR-046). */
+  readonly customFieldRefusals: Readonly<Record<string, string>> | null;
   readonly translate: Translate;
 }
 
@@ -324,6 +350,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   );
 
   const refused = props.refusals !== null && (Object.keys(props.refusals.fields).length > 0 || props.refusals.union !== null);
+  const customRefused = props.customFieldRefusals !== null;
   // #2169 — the combined e-mails the admin may not change, said before the
   // start; the start's own refusal of them, once there is one, takes the row.
   const union = props.refusals?.union ?? null;
@@ -340,14 +367,14 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
   // (WCAG 2.2 SC 2.4.3, 4.1.3).
   const summaryRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (props.refusals !== null) summaryRef.current?.focus();
-  }, [props.refusals]);
+    if (props.refusals !== null || props.customFieldRefusals !== null) summaryRef.current?.focus();
+  }, [props.refusals, props.customFieldRefusals]);
   return (
     <div className="grid gap-4">
-      {refused ? (
+      {refused || customRefused ? (
         <Alert variant="destructive" live="off" ref={summaryRef} tabIndex={-1} className="focus-visible:outline-none">
           <AlertTitle>{own('merge.flow.fieldRefused.title')}</AlertTitle>
-          <AlertDescription>{own('merge.flow.fieldRefused.body')}</AlertDescription>
+          <AlertDescription>{own(refused ? 'merge.flow.fieldRefused.body' : 'merge.flow.customFieldRefused.body')}</AlertDescription>
         </Alert>
       ) : null}
       {otherRefusals.length > 0 ? (
@@ -445,6 +472,7 @@ function PreviewReview(props: PreviewReviewProps): ReactNode {
                 loserName={props.loserName}
                 value={props.customFieldChoices[field.key] ?? field.default}
                 onChange={(choice): void => props.onCustomFieldChoice(field.key, choice)}
+                error={props.customFieldRefusals?.[field.key]}
               />
             ))}
           </div>

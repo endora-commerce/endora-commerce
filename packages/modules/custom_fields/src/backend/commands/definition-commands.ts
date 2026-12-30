@@ -42,6 +42,7 @@ function snapshotDefinition(def: CustomFieldDefinition): Record<string, unknown>
     sortOrder: def.sortOrder,
     config: def.config,
     listFilter: def.listFilter,
+    webAddress: def.webAddress ?? false,
     carryTo: [...def.carryTo],
     // Feature 175 (FR-008) — both attributes are audited like any other.
     customerInput: [...(def.customerInput ?? [])],

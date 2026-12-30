@@ -386,6 +386,19 @@ describe('the progress view', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organization-merges/${MERGE}/resume`, { expectedVersion: 3 }));
   });
 
+  it('says what to do, not the code, when the finalize stopped on a custom-field value that is no longer valid', async () => {
+    getSpy.mockResolvedValue({
+      data: merge({ state: 'needs_attention', lastErrorCode: 'CUSTOM_FIELD_VALUE_INVALID', needsAttentionAt: '2026-11-25T10:03:00.000Z' }),
+    });
+    render(<OrganizationMergePage />, `/organizations/merges/${MERGE}`, '/organizations/merges/:mergeId');
+    expect(await screen.findByText(EN['merge.attention.title']!)).toBeInTheDocument();
+    // Its text is in the custom_fields bundle only, which these screens do not read.
+    expect(screen.queryByText(/CUSTOM_FIELD_VALUE_INVALID/)).toBeNull();
+    const sentence = EN['merge.error.CUSTOM_FIELD_VALUE_INVALID'];
+    expect(sentence).toBeTruthy();
+    expect(screen.getByText(EN['merge.attention.error']!.replace('{error}', sentence!))).toBeInTheDocument();
+  });
+
   it('cancels a merge before any record moved, after confirming', async () => {
     getSpy.mockResolvedValue({
       data: merge({ steps: [{ moduleId: 'orders', key: 'orders', phase: 'records', state: 'pending', movedCount: 0, deferredReason: null, lastErrorCode: null, trailing: false }] }),
@@ -417,6 +430,13 @@ describe('the attention list', () => {
     expect((await screen.findAllByText(/ACME \(import\)/)).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: new RegExp(EN['merge.action.resume']!) })[0]!);
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/organization-merges/${MERGE}/resume`, { expectedVersion: 3 }));
+  });
+
+  it('says what to do, not the code, for a merge stopped on a custom-field value that is no longer valid', async () => {
+    getSpy.mockResolvedValue({ data: [merge({ state: 'needs_attention', lastErrorCode: 'CUSTOM_FIELD_VALUE_INVALID' })] });
+    render(<OrganizationMergesPage />, '/organizations/merges', '/organizations/merges');
+    expect((await screen.findAllByText(EN['merge.error.CUSTOM_FIELD_VALUE_INVALID'] ?? 'missing sentence')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('CUSTOM_FIELD_VALUE_INVALID')).toBeNull();
   });
 
   it('says when nothing needs attention', async () => {

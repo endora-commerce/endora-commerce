@@ -234,6 +234,15 @@ describe('CustomFieldsPage — creating a field in the definition form (issues #
     expect(client.create.mock.calls[0]![0]).toMatchObject({ key: 'gift_note', audience: 'customer' });
   });
 
+  it('sends the web-address mark the operator set on a text field (feature 223, FR-044)', async () => {
+    const editor = await openCreate();
+    fillIdentity(editor, 'crm_link', 'CRM link');
+    fireEvent.click(within(editor).getByRole('checkbox', { name: 'Web address' }));
+    submit(editor);
+    await waitFor(() => expect(client.create).toHaveBeenCalledTimes(1));
+    expect(client.create.mock.calls[0]![0]).toMatchObject({ key: 'crm_link', valueType: 'text', webAddress: true });
+  });
+
   describe('refuses before anything is sent', () => {
     it('a key in the wrong format, said at the key, which takes the focus', async () => {
       const editor = await openCreate();

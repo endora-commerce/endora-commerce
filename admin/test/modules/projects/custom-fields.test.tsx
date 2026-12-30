@@ -208,6 +208,39 @@ describe('custom fields on the Project (Overview)', () => {
     expect(screen.queryByRole('button', { name: core('customFields.save') })).toBeNull();
   });
 
+  it('shows a reader the address of a field marked as a web address as a link (feature 223, FR-045)', async () => {
+    const address = 'https://crm.example.com/projects/7';
+    const link = {
+      ...base,
+      id: '00000000-0000-4000-8000-00000000d103',
+      key: 'crm_link',
+      label: { en: 'CRM link' },
+      labelDefault: 'CRM link',
+      valueType: 'text',
+      webAddress: true,
+    };
+    const answer = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation((path: string) =>
+      path === DEFINITIONS_URL ? Promise.resolve({ data: [...DEFINITIONS, link] }) : answer(path),
+    );
+    renderProjects(
+      <OverviewTab
+        project={{
+          ...project,
+          customFieldValues: { ...project.customFieldValues, crm_link: address },
+          permissions: { ...project.permissions, canWrite: false },
+        }}
+        onChange={vi.fn()}
+        reload={async (): Promise<void> => {}}
+      />,
+      { permissions: ['projects:read', 'custom_fields:read'] },
+    );
+    const section = await screen.findByRole('region', { name: en('customFields.heading') });
+    const anchor = within(section).getByRole('link');
+    expect(anchor).toHaveAttribute('href', address);
+    expect(anchor).toHaveAttribute('target', '_blank');
+  });
+
   it('asks for no definitions without the permission to read them', async () => {
     renderOverview(EVERY_PROJECTS_PERMISSION);
     await screen.findByText(en('overview.members'));

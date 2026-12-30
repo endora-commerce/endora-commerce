@@ -919,6 +919,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               entityType="customer"
               {...(customerDefinitions.definitions === null ? {} : { definitions: customerDefinitions.definitions })}
               values={customFieldDraft === undefined ? storedValues : { ...storedValues, ...customFieldDraft }}
+              storedValues={storedValues}
               onChange={(bag): void => {
                 setCustomFieldDraft(bag);
                 setCustomFieldErrors({});

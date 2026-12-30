@@ -14,9 +14,10 @@ import { HttpError } from '@endora-commerce/platform/http';
 import type { RecordMergeService } from '@endora-commerce/platform/kernel';
 import { Organization } from '../entities/organization.entity.js';
 import { toOrganizationRecord } from '../services/organization-details-port.js';
-import { mergedSurvivorFields, resolvedCustomFieldValues } from '../merge/organization-merge-rules.js';
+import { mergedSurvivorFields, refusedCustomFieldFills, resolvedCustomFieldValues } from '../merge/organization-merge-rules.js';
 import { organizationValues, recordOrganizationValueChange } from '../services/organization-value-store.js';
 import { changedKeys } from '../services/organization-audit-state.js';
+import { mergeOrganizationCustomFields } from '../services/organization-custom-fields.js';
 import { taxIdConflictOf } from '../services/tax-id-conflict.js';
 import { taxIdExistsRefusal } from '../services/organization-write.js';
 
@@ -141,14 +142,18 @@ export function makeMergeFinalizeCommand(deps: MergeFinalizeDeps, input: MergeSt
       if (!isDeepStrictEqual(emails, survivor.orderConfirmationEmails ?? [])) survivor.orderConfirmationEmails = emails;
 
       // Custom fields (FR-031): the resolved bag, validated as an operator's
-      // edit of the changed keys would be.
-      const resolved = resolvedCustomFieldValues(survivor, loser, merge.customFieldChoices);
+      // edit of the changed keys would be. A definition marked, or a value
+      // changed, since the start is refused as that edit is
+      // (`CUSTOM_FIELD_VALUE_INVALID`), which is the code the merge then
+      // needs attention for (`specs/223-project-value-and-parties/` FR-046).
+      const refused = await refusedCustomFieldFills(deps.customFieldValues?.(), survivor, loser);
+      const resolved = resolvedCustomFieldValues(survivor, loser, merge.customFieldChoices, refused);
       const changed = changedKeys(beforeCustom, resolved);
       if (changed.length > 0) {
         const patch = Object.fromEntries(changed.map((key) => [key, resolved[key]]));
         survivor.customFieldValues =
           deps.customFieldValues !== undefined
-            ? await deps.customFieldValues().validateAndMerge('organization', beforeCustom, patch)
+            ? await mergeOrganizationCustomFields(deps.customFieldValues(), 'organization', beforeCustom, patch)
             : resolved;
       }
 

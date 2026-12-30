@@ -18,7 +18,8 @@ import { makeMergeResumeCommand } from '../commands/merge-resume.command.js';
 import { makeMergeStartCommand, mergeRefusalError } from '../commands/merge-start.command.js';
 import { Organization } from '../entities/organization.entity.js';
 import { changedKeys } from '../services/organization-audit-state.js';
-import { emailUnionChanges, resolvedCustomFieldValues } from './organization-merge-rules.js';
+import { mergeOrganizationCustomFields } from '../services/organization-custom-fields.js';
+import { emailUnionChanges, refusedCustomFieldFills, resolvedCustomFieldValues } from './organization-merge-rules.js';
 
 /**
  * The Organization merge as an operation (`specs/192-organization-merge/`
@@ -210,10 +211,14 @@ export class OrganizationMergeService {
       em.findOneOrFail(Organization, { id: loserId }),
     ]);
     const current = { ...(survivor.customFieldValues ?? {}) };
-    const resolved = resolvedCustomFieldValues(survivor, loser, choices);
+    const port = this.deps.customFieldValues();
+    const refused = await refusedCustomFieldFills(port, survivor, loser);
+    const resolved = resolvedCustomFieldValues(survivor, loser, choices, refused);
     const changed = changedKeys(current, resolved);
     if (changed.length === 0) return;
-    await this.deps.customFieldValues().validateAndMerge(
+    // FR-046: a chosen value the definitions refuse is the edit's refusal, naming the field.
+    await mergeOrganizationCustomFields(
+      port,
       'organization',
       current,
       Object.fromEntries(changed.map((key) => [key, resolved[key]])),

@@ -1059,3 +1059,121 @@ describe('CustomFieldValuesPanel — the labels follow the admin language (issue
     expect(await screen.findByLabelText('Loyalty tier')).toBeTruthy();
   });
 });
+
+describe('CustomFieldValuesPanel — a field marked as a web address (feature 223, FR-045, FR-046)', () => {
+  const WEB_COPY = {
+    newTab: copy('customFields.webAddress.opensInNewTab'),
+    refused: copy('customFields.webAddress.refused'),
+  };
+  const link = definition({
+    id: '00000000-0000-4000-8000-00000000d223',
+    key: 'crm_link',
+    label: { en: 'CRM link' },
+    labelDefault: 'CRM link',
+    webAddress: true,
+  });
+  const ADDRESS = 'https://crm.example.com/accounts/42';
+
+  const renderRead = (values: Record<string, unknown>, defs: Array<Record<string, unknown>> = [link]): void => {
+    getSpy.mockResolvedValue({ data: defs });
+    renderWithI18n(<CustomFieldValuesPanel entityType="customer" values={values} readOnly />, bundle);
+  };
+
+  it('draws a stored address as a link that opens in a new tab without handing over the page', async () => {
+    renderRead({ crm_link: ADDRESS });
+
+    const anchor = await screen.findByRole('link', { name: new RegExp(WEB_COPY.newTab.replace(/[()]/g, '\\$&')) });
+    expect(anchor).toHaveAttribute('href', ADDRESS);
+    expect(anchor).toHaveAttribute('target', '_blank');
+    expect(anchor).toHaveAttribute('rel', 'noopener noreferrer nofollow');
+    expect(anchor).toHaveTextContent(ADDRESS);
+  });
+
+  it('keeps a stored value that is not an address as text, and an unmarked field as text', async () => {
+    const unmarked = definition({ webAddress: false });
+    renderRead({ crm_link: 'javascript:alert(1)', loyalty_tier: ADDRESS }, [link, unmarked]);
+
+    await screen.findByText('javascript:alert(1)');
+    expect(screen.getByText(ADDRESS)).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it.each([
+    ['outside ASCII', 'https://bücher.example/katalog', /xn--bcher-kva\.example/],
+    ['percent-encoded', 'https://%d0%b0pple.com/login', /xn--pple-43d\.com/],
+  ])('follows a host %s with the host the browser visits, which the link is described by', async (_case, address, visited) => {
+    renderRead({ crm_link: address });
+
+    const anchor = await screen.findByRole('link');
+    expect(anchor).toHaveAttribute('href', address);
+    expect(anchor).toHaveAccessibleDescription(visited);
+  });
+
+  it('keeps the input in edit mode with the stored address linked beside it', async () => {
+    getSpy.mockResolvedValue({ data: [link] });
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={{ crm_link: ADDRESS }} save={async (): Promise<void> => {}} />,
+      bundle,
+    );
+
+    expect(await screen.findByLabelText('CRM link')).toHaveValue(ADDRESS);
+    expect(screen.getByRole('link')).toHaveAttribute('href', ADDRESS);
+  });
+
+  it('links the stored address, not the text being typed, under a host that feeds its edits back', async () => {
+    // As the Organization, customer and category editors do: the host keeps the draft and hands
+    // the panel the stored bag with the draft over it, and a page Save moves the stored bag.
+    function PageHost(): ReactNode {
+      const [stored, setStored] = useState<Record<string, unknown>>({ crm_link: ADDRESS });
+      const [draft, setDraft] = useState<Record<string, unknown>>({});
+      return (
+        <>
+          <CustomFieldValuesPanel
+            entityType="customer"
+            values={{ ...stored, ...draft }}
+            storedValues={stored}
+            onChange={setDraft}
+          />
+          <button type="button" onClick={(): void => { setStored({ ...stored, ...draft }); setDraft({}); }}>
+            Page save
+          </button>
+        </>
+      );
+    }
+    getSpy.mockResolvedValue({ data: [link] });
+    renderWithI18n(<PageHost />, bundle);
+
+    const input = await screen.findByLabelText('CRM link');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'https://typ');
+    expect(screen.getByRole('link')).toHaveAttribute('href', ADDRESS);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Page save' }));
+    expect(screen.getByRole('link')).toHaveAttribute('href', 'https://typ');
+  });
+
+  it('says at the field, in the reader\'s language, that a changed value is not an address', async () => {
+    getSpy.mockResolvedValue({ data: [link] });
+    renderWithI18n(
+      <CustomFieldValuesPanel entityType="customer" values={{ crm_link: 'see the CRM' }} onChange={(): void => {}} />,
+      bundle,
+    );
+
+    const input = await screen.findByLabelText('CRM link');
+    // The stored non-address is left alone: no refusal until it is changed.
+    await userEvent.click(input);
+    await userEvent.tab();
+    expect(input).not.toHaveAttribute('aria-invalid');
+
+    await userEvent.clear(input);
+    await userEvent.type(input, 'crm.example.com/42');
+    await userEvent.tab();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription(WEB_COPY.refused);
+
+    await userEvent.clear(input);
+    await userEvent.type(input, ADDRESS);
+    await userEvent.tab();
+    expect(input).not.toHaveAttribute('aria-invalid');
+  });
+});

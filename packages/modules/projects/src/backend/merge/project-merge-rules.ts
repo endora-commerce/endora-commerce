@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  isCustomFieldValidationFailure,
+  type CustomFieldValuePort,
   ERROR_CODES,
   PROJECT_MERGE_FIELD_CODES,
   type ProjectMergeFieldCode,
@@ -106,10 +108,46 @@ export function effectiveFieldChoices(
   return out;
 }
 
+const NO_KEYS: ReadonlySet<string> = new Set();
+
+/**
+ * The keys whose default fill — an empty survivor value taking the merged-away
+ * record's — the value service would refuse, such as a value stored before its
+ * field was marked as a web address (`specs/223-project-value-and-parties/`
+ * FR-046). Handed to {@link customFieldDifferences} and
+ * {@link resolvedCustomFieldValues}, such a key keeps the survivor's value by
+ * default, so a default never makes the merge refused. The difference is still
+ * listed, and an operator who chooses the merged-away value is refused as an
+ * edit would be. Asked again by the preview, the start and the finalize, so all
+ * three hold the same defaults.
+ */
+export async function refusedCustomFieldFills(
+  values: Pick<CustomFieldValuePort, 'validateAndMerge'> | undefined,
+  survivor: MergeableProject,
+  loser: MergeableProject,
+): Promise<ReadonlySet<string>> {
+  if (values === undefined) return NO_KEYS;
+  const fills = Object.fromEntries(
+    customFieldDifferences(survivor, loser)
+      .filter((difference) => difference.default === 'loser')
+      .map((difference) => [difference.key, difference.loser]),
+  );
+  if (Object.keys(fills).length === 0) return NO_KEYS;
+  try {
+    await values.validateAndMerge('project', { ...(survivor.customFieldValues ?? {}) }, fills);
+    return NO_KEYS;
+  } catch (error) {
+    if (!isCustomFieldValidationFailure(error)) throw error;
+    // A refusal of a key the fills do not name (a required field the survivor lacks) is not theirs.
+    return new Set(error.errors.map((issue) => issue.field).filter((key) => Object.hasOwn(fills, key)));
+  }
+}
+
 /** The custom-field keys whose values differ, with the same default rule (FR-031). */
 export function customFieldDifferences(
   survivor: MergeableProject,
   loser: MergeableProject,
+  refusedFills: ReadonlySet<string> = NO_KEYS,
 ): { key: string; survivor: unknown; loser: unknown; default: RecordMergeChoice }[] {
   const keys = [
     ...new Set([...Object.keys(survivor.customFieldValues ?? {}), ...Object.keys(loser.customFieldValues ?? {})]),
@@ -119,7 +157,8 @@ export function customFieldDifferences(
     const s = survivor.customFieldValues?.[key];
     const l = loser.customFieldValues?.[key];
     if (isDeepStrictEqual(s ?? null, l ?? null)) continue;
-    out.push({ key, survivor: s ?? null, loser: l ?? null, default: isEmptyValue(s) && !isEmptyValue(l) ? 'loser' : 'survivor' });
+    const fill = isEmptyValue(s) && !isEmptyValue(l) && !refusedFills.has(key);
+    out.push({ key, survivor: s ?? null, loser: l ?? null, default: fill ? 'loser' : 'survivor' });
   }
   return out;
 }
@@ -133,9 +172,10 @@ export function resolvedCustomFieldValues(
   survivor: MergeableProject,
   loser: MergeableProject,
   chosen: Readonly<Record<string, RecordMergeChoice>>,
+  refusedFills: ReadonlySet<string> = NO_KEYS,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(survivor.customFieldValues ?? {}) };
-  for (const difference of customFieldDifferences(survivor, loser)) {
+  for (const difference of customFieldDifferences(survivor, loser, refusedFills)) {
     const choice = chosen[difference.key] ?? difference.default;
     if (choice === 'loser') out[difference.key] = difference.loser;
   }

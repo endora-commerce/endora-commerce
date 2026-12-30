@@ -119,6 +119,8 @@ export type {
 export { CustomFieldValuesPanel } from './custom-field-values/CustomFieldValuesPanel.js';
 export type { CustomFieldValuesPanelProps } from './custom-field-values/CustomFieldValuesPanel.js';
 export { customFieldErrorsOf } from './custom-field-values/custom-field-errors.js';
+export { WebAddressLink } from './custom-field-values/WebAddressLink.js';
+export type { WebAddressLinkProps } from './custom-field-values/WebAddressLink.js';
 export { CustomerGroupPicker } from './customer-group-picker/CustomerGroupPicker.js';
 export type { CustomerGroupPickerProps } from './customer-group-picker/CustomerGroupPicker.js';
 export { CustomerPicker } from './customer-picker/CustomerPicker.js';

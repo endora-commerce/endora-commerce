@@ -9,6 +9,7 @@ import {
   initialFieldChoices,
   isLockedField,
   isCancellable,
+  mergeCustomFieldRefusals,
   mergeFieldRefusals,
   noticeMessage,
   permissionLabel,
@@ -299,6 +300,26 @@ describe('mergeFieldRefusals (193 D-300.28)', () => {
   it('is not a field refusal for any other error', () => {
     expect(mergeFieldRefusals({ code: 'ORGANIZATION_MERGED', details: [] }, 'x')).toBeNull();
     expect(mergeFieldRefusals({ code: 'FIELD_RULE_VIOLATION' }, 'x')).toBeNull();
+  });
+});
+
+describe('mergeCustomFieldRefusals (223 FR-046)', () => {
+  const offered = new Set(['crm_link']);
+  const issue = 'Field "crm_link" must be a whole web address starting with http:// or https://, with no spaces or user name.';
+
+  it('marks each refused custom field the review step shows, with the refusal that names it', () => {
+    expect(
+      mergeCustomFieldRefusals(
+        { code: 'CUSTOM_FIELD_VALUE_INVALID', details: [{ path: 'crm_link', issue }, { path: 'not_shown', issue: 'No.' }] },
+        offered,
+      ),
+    ).toEqual({ crm_link: issue });
+  });
+
+  it('is null when no shown field is named, or for any other error', () => {
+    expect(mergeCustomFieldRefusals({ code: 'CUSTOM_FIELD_VALUE_INVALID', details: [{ path: 'not_shown', issue: 'No.' }] }, offered)).toBeNull();
+    expect(mergeCustomFieldRefusals({ code: 'FIELD_RULE_VIOLATION', details: [{ path: 'crm_link', message: 'No.' }] }, offered)).toBeNull();
+    expect(mergeCustomFieldRefusals({ code: 'CUSTOM_FIELD_VALUE_INVALID' }, offered)).toBeNull();
   });
 });
 

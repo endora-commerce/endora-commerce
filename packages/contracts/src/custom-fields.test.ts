@@ -505,3 +505,98 @@ describe('CUSTOM_FIELD_HOST_BINDINGS', () => {
     }
   });
 });
+
+/**
+ * `specs/223-project-value-and-parties/` research R-9, FR-044 and FR-046 — the
+ * one rule that decides whether a value is a web address, and the `webAddress`
+ * mark on the definition, create and update shapes.
+ */
+describe('webAddressHref', () => {
+  it.each([
+    ['http://example.com', 'plain http'],
+    ['https://example.com/records/42?tab=a#b', 'path, query and fragment'],
+    ['HTTPS://EXAMPLE.COM', 'scheme in capitals'],
+    ['https://example.com:8443/x', 'a port'],
+    ['https://bücher.example/katalog', 'a host outside ASCII'],
+    [`https://example.com/${'a'.repeat(cf.WEB_ADDRESS_MAX - 'https://example.com/'.length)}`, 'exactly the maximum'],
+  ])('accepts %s (%s)', (value) => {
+    expect(cf.webAddressHref(value)).toBe(value);
+  });
+
+  it.each([
+    ['javascript:alert(1)', 'javascript scheme'],
+    ['data:text/html,<b>x</b>', 'data scheme'],
+    ['ftp://example.com', 'another scheme'],
+    ['/records/42', 'a relative address'],
+    ['//example.com/x', 'a scheme-relative address'],
+    ['example.com', 'no scheme'],
+    ['https://user@example.com', 'a user name'],
+    ['https://user:secret@example.com', 'a user name and password'],
+    ['https://example.com\\@evil.test', 'a backslash'],
+    ['https://example.com/a b', 'a space'],
+    [' https://example.com', 'leading whitespace'],
+    ['https://example.com/\n', 'a line feed'],
+    [`https://example.com/${'a'.repeat(cf.WEB_ADDRESS_MAX - 'https://example.com/'.length + 1)}`, 'one over the maximum'],
+    ['https://example.com/\u202Egnp.exe', 'a bidirectional override'],
+    ['https://exa\u200Bmple.com', 'a zero-width space'],
+    ['https://example.com/\u0007', 'a control character'],
+    ['https://example.com/\u2028', 'a line separator'],
+    ['https://example.com/\uFE0F', 'a variation selector in the path'],
+    ['https://exa\u034Fmple.com', 'a combining grapheme joiner in the host'],
+    ['https://example.com/\u3164', 'a Hangul filler'],
+    ['https://example.com/?q=\u{E0080}', 'a tag-range ignorable in the query'],
+    ['https://', 'no host'],
+    ['https://[::1', 'an unparseable host'],
+    ['', 'empty'],
+  ])('refuses %j (%s)', (value) => {
+    expect(cf.webAddressHref(value)).toBeNull();
+  });
+
+  it.each([[42], [null], [undefined], [['https://example.com']], [{ href: 'https://example.com' }]])(
+    'refuses a value that is not a string: %j',
+    (value) => {
+      expect(cf.webAddressHref(value)).toBeNull();
+    },
+  );
+});
+
+describe('the webAddress mark', () => {
+  const create = {
+    entityType: 'project',
+    key: 'crm_link',
+    label: {},
+    labelDefault: 'CRM link',
+    valueType: 'text',
+    required: false,
+    sortOrder: 0,
+  };
+
+  it('is false on an answer that predates it and kept when given', () => {
+    const definition = {
+      id: UUID,
+      ...create,
+      audience: 'internal',
+      config: {},
+      listFilter: false,
+      carryTo: [],
+      customerInput: [],
+      adminAccess: 'edit',
+      options: [],
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    expect(cf.customFieldDefinitionSchema.parse(definition).webAddress).toBe(false);
+    expect(cf.customFieldDefinitionSchema.parse({ ...definition, webAddress: true }).webAddress).toBe(true);
+    rejects(cf.customFieldDefinitionSchema, { ...definition, webAddress: 'yes' });
+  });
+
+  it('a create takes it as optional', () => {
+    expect(cf.createCustomFieldDefinitionSchema.parse(create).webAddress).toBeUndefined();
+    expect(cf.createCustomFieldDefinitionSchema.parse({ ...create, webAddress: true }).webAddress).toBe(true);
+  });
+
+  it('an update without the key leaves it absent', () => {
+    expect('webAddress' in cf.updateCustomFieldDefinitionSchema.parse({ labelDefault: 'x' })).toBe(false);
+    expect(cf.updateCustomFieldDefinitionSchema.parse({ webAddress: false }).webAddress).toBe(false);
+  });
+});

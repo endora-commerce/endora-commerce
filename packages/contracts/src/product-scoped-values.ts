@@ -20,6 +20,7 @@ import { SCOPED_SOURCES, type ScopeRef, type ScopedSource } from './product-scop
 import { fieldPathSchema, scopeMissingValueSchema, scopeRequestSchema, scopeWarningSchema } from './product-scopes.js';
 import { PRODUCT_URL_KEY_MAX, productSlugSchema, URL_KEY_TAKEOVER_MAX } from './product-url-keys.js';
 import { scopeVersionTokenSchema, scopedWrite } from './scoped-write-encoding.js';
+import { HTTP_URL_PATTERN } from './http-url-pattern.js';
 import { ogImageUrlSchema, SEO_PRODUCT_META_MAX, seoPageRobotsTokenSchema } from './seo.js';
 import { SEO_CANONICAL_OVERRIDE_MAX_LENGTH } from './seo-page-directives.js';
 
@@ -77,7 +78,7 @@ function boundedRecord<K extends z.ZodType<string>, V extends z.ZodType>(keySche
 export const httpUrlSchema = z
   .string()
   .max(SEO_PRODUCT_META_MAX.ogImageUrl)
-  .regex(/^https?:\/\/[^\s/?#\\@]+(?:[/?#][^\s\\]*)?$/i, 'http(s) URL');
+  .regex(HTTP_URL_PATTERN, 'http(s) URL');
 
 // --- §1 Scope ---------------------------------------------------------------------------------
 

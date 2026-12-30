@@ -29,6 +29,7 @@ import { Migration20261020T110920CustomFieldsDefinitionCarryTo } from './2026102
 import { Migration20261106T094044CustomFieldsDefinitionCustomerInputAdminAccess } from './20261106T094044_custom_fields_definition_customer_input_admin_access.js';
 import { Migration20261128T190224CustomFieldsFormLayoutOverrides } from './20261128T190224_custom_fields_form_layout_overrides.js';
 import { Migration20261128T220617CustomFieldsFormLayoutOperations } from './20261128T220617_custom_fields_form_layout_operations.js';
+import { Migration20261223T094848CustomFieldsDefinitionWebAddress } from './20261223T094848_custom_fields_definition_web_address.js';
 
 export const migrations = [
   Migration20260718T200338CustomFieldsInit,
@@ -38,6 +39,7 @@ export const migrations = [
   Migration20261106T094044CustomFieldsDefinitionCustomerInputAdminAccess,
   Migration20261128T190224CustomFieldsFormLayoutOverrides,
   Migration20261128T220617CustomFieldsFormLayoutOperations,
+  Migration20261223T094848CustomFieldsDefinitionWebAddress,
 ];
 
 export {
@@ -48,4 +50,5 @@ export {
   Migration20261106T094044CustomFieldsDefinitionCustomerInputAdminAccess,
   Migration20261128T190224CustomFieldsFormLayoutOverrides,
   Migration20261128T220617CustomFieldsFormLayoutOperations,
+  Migration20261223T094848CustomFieldsDefinitionWebAddress,
 };
