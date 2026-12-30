@@ -2,8 +2,8 @@
 
 **Feature Branch**: `docs/228-bulk-owner-reassignment`
 **Created**: 2026-12-29
-**Status**: Draft; clarify round 1 answered 2026-12-29 (*Clarifications*), five questions still open (*Open
-questions*). Task: Endora Hub `TM-196`
+**Status**: Draft; clarify round 1 answered 2026-12-29 (*Clarifications*). Planned on five working assumptions
+the owner has not confirmed yet (*Open questions*). Task: Endora Hub `TM-196`
 **Input**: Somebody leaves or is away for a long time, and their customers, quotes, opportunities, projects and tasks
 have to go to somebody else. Today each record is opened and changed by hand. A manager needs to select many records
 and change their responsible person, or to hand everything over from person A to person B in one action, and to get a
@@ -429,7 +429,9 @@ tasks go to the one active holder of the project role, now B, unless somebody el
 
 ## Open questions (clarify)
 
-Requirements that depend on one say so. Q-1 to Q-11 and Q-13 to Q-16 are settled (*Clarifications*).
+The recommendations below are **working assumptions** since 2026-12-30: the owner asked to go on without answering
+them, and can still change each. Q-12 has to be confirmed before its slice is built (projects), Q-17 to Q-20 before
+the substitution slices. Requirements that depend on one say so. Q-1 to Q-11 and Q-13 to Q-16 are settled (*Clarifications*).
 
 | Id | Question | Recommendation |
 | --- | --- | --- |
