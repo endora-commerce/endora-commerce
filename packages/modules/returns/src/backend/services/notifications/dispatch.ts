@@ -101,6 +101,8 @@ export interface NotificationStatement {
   readonly notIncluded: ReadonlyArray<{ productName: string; quantity: number }>;
   /** The account number sent with it was no valid one and was not kept. */
   readonly refundAccountRejected: boolean;
+  /** Issue #905 — goods are expected back, so the refund may wait for them; not for goods never sent. */
+  readonly goodsExpected: boolean;
   readonly acknowledgementSentAt: Date | null;
   /** The copy to the account's own address. */
   readonly copySentAt: Date | null;
@@ -810,6 +812,7 @@ export class ReturnsNotificationDispatch {
       partOfOrder: statement.wholeOrder ? '' : 'yes',
       withdrawnItems: productList(statement.lines),
       refundAccountRejected: statement.refundAccountRejected ? 'yes' : '',
+      goodsExpected: statement.goodsExpected ? 'yes' : '',
       notIncludedItems: statement.notIncluded.length > 0 ? productList(statement.notIncluded) : '',
       confirmationEmail,
       caseReference: caseReference(rc),

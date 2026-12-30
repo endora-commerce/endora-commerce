@@ -1480,7 +1480,11 @@ export const adminReturnRowSchema = returnCaseSummarySchema.extend({
   correctionToIssue: z.literal(true).optional(),
   /** Issue #905 — the deadline to reimburse a consumer's withdrawal; absent once reimbursed, and on any other case. */
   reimbursement: returnReimbursementSchema.optional(),
-  /** The IANA zone `reimbursement.dueAt` is counted and shown in; present exactly when `reimbursement` is. */
+  /**
+   * The IANA zone the case's times are shown in: `reimbursement.dueAt` is also counted in it. On
+   * every row since issue #905 (`submittedAt` is shown in it); an older server sent it only beside
+   * `reimbursement`.
+   */
   timeZone: z.string().optional(),
 });
 export type AdminReturnRow = z.infer<typeof adminReturnRowSchema>;
