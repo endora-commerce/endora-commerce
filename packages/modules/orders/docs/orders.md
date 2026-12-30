@@ -1561,6 +1561,10 @@ calling module's manifest `dependencies`.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (see *External system references*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` for an administrator, below) | `POST /api/v1/orders`, the buyer's checkout |
 
+`previewTotal(customer, basket, request, options?)` writes nothing: it answers what
+`place` would charge for an order from `basket`, gross, which need not be a stored one
+(`CartWritePort.previewItem`).
+
 **One write path.** Each method runs the same Command the admin endpoint runs,
 so the two cannot write differently: one audit entry with the same state, the
 same follow-ups and the same announcements. A status change validates against

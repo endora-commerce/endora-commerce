@@ -4,7 +4,7 @@ import { useActionState, useEffect, useRef, useState, type FormEvent, type React
 import { BuyRowQuantityProvider } from './BuyRowQuantity';
 import { addRfqDraftItem } from '../lib/rfqDraft';
 import { trackAddToCart, trackAddToQuoteRequest, type GaLineItem } from '../lib/analytics/ecommerce';
-import type { OneClickResult } from '../lib/oneClickState';
+import type { OneClickPurchase, OneClickResult, OneClickTotalAnswer } from '../lib/oneClickState';
 import { ADD_TO_CART_IDLE, type AddToCartResult } from '../lib/cartAddState';
 import { quoteAddButtonLabel } from '../lib/buyActionLabels';
 import {
@@ -89,6 +89,10 @@ export interface ProductBuyActionsProps {
   oneClickAction?: (prevState: OneClickResult, formData: FormData) => OneClickResult | Promise<OneClickResult>;
   oneClickLabel?: string;
   oneClickNote?: string | undefined;
+  /** Issue #3892 — reads what the one-click order would cost; it is shown beside the button. */
+  oneClickTotalAction?: (purchase: OneClickPurchase) => Promise<OneClickTotalAnswer>;
+  /** The button cannot be pressed until that total is shown: for a private customer. */
+  oneClickNeedsTotal?: boolean;
 }
 
 export function ProductBuyActions({
@@ -112,6 +116,8 @@ export function ProductBuyActions({
   oneClickAction,
   oneClickLabel,
   oneClickNote,
+  oneClickTotalAction,
+  oneClickNeedsTotal = false,
 }: ProductBuyActionsProps): ReactNode {
   const t = useTranslator(locale);
   const singlePiece = singlePieceLabel ?? t('product.packaging.singlePiece');
@@ -325,6 +331,9 @@ export function ProductBuyActions({
           refusal={quantityRefusal}
           onSubmit={guardOneClick}
           oneClickAction={oneClickAction}
+          totalAction={oneClickTotalAction}
+          needsTotal={oneClickNeedsTotal}
+          locale={locale}
         />
       ) : null}
 

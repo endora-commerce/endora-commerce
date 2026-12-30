@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
-import { nextActionSchema } from './orders.js';
+import { nextActionSchema, placeOrderRequestSchema } from './orders.js';
 import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 
 /**
@@ -471,6 +471,25 @@ export const quickOrderOneClickEligibilitySchema = z.object({
     ])
     .nullable()
     .optional(),
+  /**
+   * Issue #3892 — what the order of the product, variant, quantity and unit asked about would cost
+   * now, gross: `goods − discount + delivery + paymentSurcharge = total`. Computed as the placement
+   * computes it. `null`: it cannot be computed, see `totalRefusal`. Absent: not asked for (no
+   * `quantity`), or the buyer is not offered one-click buying.
+   */
+  total: z
+    .object({
+      goods: z.number().finite(),
+      discount: z.number().finite().nonnegative(),
+      delivery: z.number().finite().nonnegative(),
+      paymentSurcharge: z.number().finite().nonnegative(),
+      total: z.number().finite().nonnegative(),
+      currency: z.string().length(3),
+    })
+    .nullable()
+    .optional(),
+  /** Why `total` is `null`: the error code the placement would refuse this order with. */
+  totalRefusal: z.string().optional(),
 });
 export type QuickOrderOneClickEligibility = z.infer<typeof quickOrderOneClickEligibilitySchema>;
 
@@ -482,6 +501,11 @@ export const quickOrderOneClickRequestSchema = z.object({
   /** Order by a packaging unit of the product, as in `POST /cart/items`. */
   packagingUnitId: uuidSchema.optional(),
   idempotencyKey: z.string().max(200).optional(),
+  /**
+   * Issue #3892 — the total the buyer was shown, as in `POST /orders`: an order that costs more is
+   * refused with `409 ORDER_TOTAL_INCREASED` and the total it costs now. Absent: nothing is compared.
+   */
+  expectedTotal: placeOrderRequestSchema.shape.expectedTotal,
 });
 export type QuickOrderOneClickRequest = z.infer<typeof quickOrderOneClickRequestSchema>;
 

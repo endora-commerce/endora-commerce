@@ -1406,6 +1406,16 @@ export interface CartWritePort {
     },
   ): Promise<CartWithItems & { outcomes: CartBatchLineOutcome[] }>;
   /**
+   * Issue #3892 — the working basket {@link addItems} would write for this one line, with nothing
+   * written: the same preconditions, minimums and price, and the same refusals. Neither the basket
+   * nor its line exists; their ids name nothing.
+   */
+  previewItem(
+    customer: CartCustomerContext,
+    line: CartBatchLineInput,
+    options?: { language?: string; languageTag?: string },
+  ): Promise<CartWithItems>;
+  /**
    * Clear the customer's active cart and seed it with these lines, creating
    * the cart when there is none. The single-active-cart model admin
    * order-create, reorder and RFQ conversion all assume.

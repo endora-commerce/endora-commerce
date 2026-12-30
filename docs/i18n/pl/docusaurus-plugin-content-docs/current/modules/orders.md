@@ -1472,6 +1472,10 @@ modułu wywołującego.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
+`previewTotal(customer, basket, request, options?)` niczego nie zapisuje: podaje kwotę brutto, jaką
+`place` naliczyłoby za zamówienie z koszyka `basket`, który nie musi być zapisany
+(`CartWritePort.previewItem`).
+
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
 same ogłoszenia. Zmiana statusu jest sprawdzana względem skonfigurowanego grafu, uruchamia

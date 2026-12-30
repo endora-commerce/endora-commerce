@@ -352,9 +352,24 @@ przyjmuje `quantity` i `packagingUnitId` tak jak `POST /api/v1/cart/items`. Bez 
 jedno opakowanie albo minimalną ilość zamówienia produktu `simple` lub `configurable`, albo 1.
 
 **Klienci prywatni.** Dla nich przycisk ma treść *Zamawiam z obowiązkiem zapłaty*, a zdanie pod nim
-mówi, że zamówienie składa się od razu. Klient prywatny nie widzi kosztu dostawy przed zamówieniem
-jednym kliknięciem, dlatego sklep, który sprzedaje konsumentom, powinien zostawić
-`quick_order.one_click_buy_enabled` wyłączone.
+mówi, że zamówienie składa się od razu. Można go nacisnąć tylko wtedy, gdy widać kwotę zamówienia.
+
+**Kwota przed zamówieniem.** Pod przyciskiem strona produktu pokazuje, ile kosztuje zamówienie, w
+kwotach brutto: produkty, rabat, dostawę, dopłatę za płatność i razem do zapłaty (zgłoszenie #3892).
+Kwotę oblicza dla wybranego wariantu, ilości i opakowania, z zapisaną dostawą i metodą płatności
+kupującego, ten sam kod, który składa zamówienie, i ponownie po zmianie któregoś z nich. Dopóki kwota
+się oblicza albo nie da się jej obliczyć, przycisk klienta prywatnego jest nieaktywny, a strona mówi
+dlaczego; przycisk firmy działa dalej. Zamówienie, które kosztowałoby więcej niż pokazana kwota, jest
+odrzucane z `409 ORDER_TOTAL_INCREASED`, tak jak w checkoucie, a strona pokazuje nową kwotę;
+zamówienie tańsze jest składane.
+
+`GET /api/v1/quick-order/one-click/eligibility` podaje ją w `total` (`goods`, `discount`, `delivery`,
+`paymentSurcharge`, `total` i `currency`), gdy zapytanie zawiera `productId` i `quantity`, a w razie
+potrzeby `variantId` i `packagingUnitId`. Gdy kwoty nie da się obliczyć, `total` ma wartość `null`, a
+`totalRefusal` zawiera kod błędu. Niczego to nie zapisuje ani nie rezerwuje, a koszyk kupującego nie
+jest odczytywany. Stan magazynowy, limit kredytowy i minimalna wartość zamówienia są sprawdzane przy
+składaniu zamówienia. `POST /api/v1/quick-order/one-click` przyjmuje pokazaną kwotę jako
+`expectedTotal`, tak jak `POST /api/v1/orders`; bez niej nic nie jest porównywane.
 
 **Kto może kupić jednym kliknięciem.** Zakup jednym kliknięciem to uprawnienie organizacji
 `quick_order.one_click`, deklarowane przez ten moduł i domyślne dla członka. Wymaga też

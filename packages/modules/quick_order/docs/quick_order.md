@@ -406,9 +406,28 @@ and waits for another press. `POST /api/v1/quick-order/one-click` takes
 `configurable` product, or 1.
 
 **Private customers.** For them the button reads *Order with obligation to pay*,
-and a line under it says that it orders at once. A private customer does not see
-the delivery cost before a one-click order, so a shop that sells to consumers
-should leave `quick_order.one_click_buy_enabled` off.
+and a line under it says that it orders at once. It can be pressed only while the
+total of the order is shown.
+
+**The total before the order.** Under the button the product page shows what the
+order costs, gross: the products, a discount, the delivery, a payment surcharge
+and the total to pay (issue #3892). It is calculated for the variant, quantity and
+unit chosen, with the buyer's saved delivery and payment method, by the code that
+places the order, and again when any of them changes. While it is being
+calculated, or when it cannot be, the button of a private customer is disabled
+and the page says why; the button of a company keeps working.
+An order that would cost more than the total shown is refused with
+`409 ORDER_TOTAL_INCREASED`, as in the checkout, and the page shows the new
+total; one that costs less goes through.
+
+`GET /api/v1/quick-order/one-click/eligibility` answers it in `total` (`goods`,
+`discount`, `delivery`, `paymentSurcharge`, `total` and `currency`) when it is asked
+with `productId` and `quantity`, and `variantId` and `packagingUnitId` where they
+apply. When the total cannot be calculated, `total` is `null` and `totalRefusal`
+holds the error code. Nothing is written or reserved, and the buyer's basket is
+not read. Stock, the credit limit and the minimum order value are checked when the
+order is placed. `POST /api/v1/quick-order/one-click` takes the total shown as
+`expectedTotal`, as `POST /api/v1/orders` does; without it nothing is compared.
 
 **Who may buy in one click.** One-click purchase is an organization permission,
 `quick_order.one_click`, declared by this module and member-default. It also
