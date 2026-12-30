@@ -9275,6 +9275,24 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/send": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/text": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/withdrawal-received-at": {
       "put": {
         "responses": {
