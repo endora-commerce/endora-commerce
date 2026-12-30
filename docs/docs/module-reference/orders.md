@@ -99,6 +99,8 @@ Rendered from the module's own manifest, and from nothing written by hand. What 
 | `orders.confirmation_recipients` | Order confirmation recipients | `string_list` |
 | `orders.min_order_value` | Minimum order value | `number` |
 | `orders.reorder_enabled` | Reordering enabled | `boolean` |
+| `orders.stock.consume_on_sent` | Take sent pieces off the stock | `boolean` |
+| `orders.stock.sent_status` | Order status in which the goods are sent | `string` |
 
 ## Translations
 

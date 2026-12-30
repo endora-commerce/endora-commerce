@@ -3,11 +3,18 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
 import { lockStockLevels } from './stock-level-locks.js';
-import { lockProductsForReading, perVariantProducts } from './stock-scope.js';
+import type { EventBus } from '@endora-commerce/platform/events';
+import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level.commands.js';
+import { consumeFromLevel } from './stock-consumption.js';
+import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
+import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
 import type {
+  ConsumedStockChange,
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
   PlacementStockSnapshot,
+  StockConsumeOrder,
+  StockConsumeOrderResult,
 } from '../../ports/index.js';
 
 /** The most basket lines one locking read names; see `lockStockForPlacement`. */
@@ -64,7 +71,20 @@ const compareVariants = (a: string | null, b: string | null): number =>
  * lock and the off-state answer.
  */
 export class InventoryReservationApplyService implements InventoryReservationApplyPort {
-  constructor(private readonly announceProducts: (productIds: readonly string[]) => Promise<void> = async () => undefined) {}
+  /** Where {@link announceConsumed} dispatches `inventory.adjusted.v1`; absent, it announces nothing. */
+  readonly #events: Pick<EventBus, 'emit'> | undefined;
+  /** Where {@link announceRelease} tells the waiting buyers (issue #377); absent, it tells nobody. */
+  readonly #announceProducts: (productIds: readonly string[]) => Promise<void>;
+
+  constructor(
+    deps: {
+      eventBus?: Pick<EventBus, 'emit'>;
+      announceProducts?: (productIds: readonly string[]) => Promise<void>;
+    } = {},
+  ) {
+    this.#events = deps.eventBus;
+    this.#announceProducts = deps.announceProducts ?? (async () => undefined);
+  }
 
   /**
    * The rows `lockStockForPlacement` read, per transaction `EntityManager`, so
@@ -342,8 +362,9 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         productId: string;
         variantId: string | null;
       }>;
+      syncedSystems?: readonly string[];
     },
-  ): Promise<{ released: number }> {
+  ): Promise<{ released: number; leftToStockRun?: number }> {
     // command-coverage-ignore: the stock side of an audited cancellation. The
     // `order.status_transition` Command owns the audit trail for the decision;
     // this is its lifecycle side effect, and mirrors `credit_limits`'
@@ -365,12 +386,24 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       },
       { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC }, refresh: true },
     );
-    if (allocations.length === 0) return { released: 0 };
+    const leftToRun = input.syncedSystems !== undefined;
+    if (allocations.length === 0) return leftToRun ? { released: 0, leftToStockRun: 0 } : { released: 0 };
 
+    // Issue #3841 — a sent order's allocation that `consumeForOrderItems` leaves to a stock run is
+    // left to it here too (`stock-run-ownership.ts`): the run's figure already lacks the pieces.
+    const sources = leftToRun
+      ? await readStockSyncSources(em, input.syncedSystems ?? [], allocations.map((allocation) => allocation.warehouseId))
+      : new Set<string>();
+    let leftToStockRun = 0;
     const lineByOrderItemId = new Map(input.items.map((i) => [i.orderItemId, i]));
     const affected = allocations.flatMap((allocation) => {
       const line = lineByOrderItemId.get(allocation.orderItemId);
-      return line ? [{ allocation, line }] : [];
+      if (!line) return [];
+      if (leftToRun && isLeftToStockRun(allocation.warehouseId, input.syncedSystems ?? [], sources)) {
+        leftToStockRun += 1;
+        return [];
+      }
+      return [{ allocation, line }];
     });
 
     // The row an allocation names is the one it was reserved on, or was moved to
@@ -417,10 +450,186 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       allocation.releasedAt = now;
     }
     await em.flush();
-    return { released: allocations.length };
+    const released = allocations.length - leftToStockRun;
+    return leftToRun ? { released, leftToStockRun } : { released };
+  }
+
+  async consumeForOrderItems(
+    em: EntityManager,
+    input: { orders: readonly StockConsumeOrder[] },
+  ): Promise<{ orders: StockConsumeOrderResult[]; changes: ConsumedStockChange[] }> {
+    // command-coverage-ignore: the stock side of an audited status transition. The
+    // `order.status_transition` Command records the decision that the order was sent; this is
+    // its follow-up, as the release is a cancellation's.
+    const lineByItem = new Map<string, { orderId: string; productId: string; variantId: string | null }>();
+    for (const order of input.orders) {
+      for (const item of order.items) {
+        lineByItem.set(item.orderItemId.toLowerCase(), { orderId: order.orderId, productId: item.productId, variantId: item.variantId });
+      }
+    }
+    const results = new Map<string, { consumed: number; units: number; leftToStockRun: number; lines: Map<string, number> }>(
+      input.orders.map((order) => [order.orderId, { consumed: 0, units: 0, leftToStockRun: 0, lines: new Map() }]),
+    );
+    const answer = (changes: ConsumedStockChange[]): { orders: StockConsumeOrderResult[]; changes: ConsumedStockChange[] } => ({
+      orders: input.orders.map((order) => {
+        const r = results.get(order.orderId)!;
+        return {
+          orderId: order.orderId,
+          consumed: r.consumed,
+          units: r.units,
+          leftToStockRun: r.leftToStockRun,
+          lines: [...r.lines].map(([orderItemId, units]) => ({ orderItemId, units })),
+        };
+      }),
+      changes,
+    });
+    if (lineByItem.size === 0) return answer([]);
+
+    // 0. The products' stock mode, held as it is (`stock-scope.ts`): which row counts a variant's
+    //    pieces is read below, and a switch to per-variant stock must not move under it. Shared, as
+    //    a placement takes it, and first: products, then allocations, then stock rows is the one
+    //    order every writer takes (a completion takes products before allocations as well).
+    await lockProductsForReading(em, [...new Set([...lineByItem.values()].map((line) => line.productId.toLowerCase()))]);
+
+    // 1. The allocations, `for update`, ascending by id: the order a release and a stock
+    //    synchronisation's completion take them in. Waiting on that lock re-reads `released_at`,
+    //    so an allocation either of them ended meanwhile is not consumed.
+    const allocations = await em.find(
+      StockAllocation,
+      { orderItemId: { $in: input.orders.flatMap((o) => o.items.map((i) => i.orderItemId)) }, releasedAt: null },
+      { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC }, refresh: true },
+    );
+    if (allocations.length === 0) return answer([]);
+
+    // The ERP rule (`stock-run-ownership.ts`): an allocation of an order a system confirmed, in a
+    // warehouse that system synchronises, is left to its next run.
+    const syncedByOrder = new Map(input.orders.map((order) => [order.orderId, order.syncedSystems]));
+    const sources = await readStockSyncSources(
+      em,
+      input.orders.flatMap((order) => order.syncedSystems),
+      allocations.map((allocation) => allocation.warehouseId),
+    );
+    const affected = allocations.flatMap((allocation) => {
+      const line = lineByItem.get(allocation.orderItemId.toLowerCase());
+      if (!line) return [];
+      if (isLeftToStockRun(allocation.warehouseId, syncedByOrder.get(line.orderId) ?? [], sources)) {
+        results.get(line.orderId)!.leftToStockRun += 1;
+        return [];
+      }
+      return [{ allocation, line }];
+    });
+    if (affected.length === 0) return answer([]);
+
+    // 2. The stock rows, `for update`, ascending by (product, variant, warehouse) — the release's
+    //    read, and the order placement and a completion take them in. Two rows per allocation,
+    //    which are often one:
+    //    - `reserved` comes off the row the pieces were reserved on: the one the allocation names,
+    //      or, for one made before that was recorded, the row of its line's own key — as the
+    //      release takes it;
+    //    - `on_hand` comes off the row the product's stock mode counts (`countedRows`): the
+    //      product's own row while the variants share it, the variant's row otherwise. An order
+    //      placed before the upgrade reserved a variant line on the variant's row, opened at 0,
+    //      and the upgrade left most such products shared: taking `on_hand` off that row would
+    //      clamp at 0, and what can be ordered would rise by the order's pieces.
+    const perVariant = await perVariantProducts(em, affected.map(({ line }) => line.productId));
+    const isPerVariant = (productId: string): boolean =>
+      [...perVariant].some((id) => id.toLowerCase() === productId.toLowerCase());
+    const countedKey = (line: { productId: string; variantId: string | null }, warehouseId: string) => ({
+      productId: line.productId,
+      variantId: line.variantId !== null && isPerVariant(line.productId) ? line.variantId : null,
+      warehouseId,
+    });
+    const levels = await em.find(
+      StockLevel,
+      {
+        $or: affected.flatMap(({ allocation, line }) => [
+          allocation.stockLevelId
+            ? { id: allocation.stockLevelId }
+            : { productId: line.productId, variantId: line.variantId, warehouseId: allocation.warehouseId },
+          countedKey(line, allocation.warehouseId),
+        ]),
+      },
+      {
+        lockMode: LockMode.PESSIMISTIC_WRITE,
+        orderBy: { productId: QueryOrder.ASC, variantId: QueryOrder.ASC_NULLS_FIRST, warehouseId: QueryOrder.ASC },
+        refresh: true,
+      },
+    );
+    const levelById = new Map(levels.map((level) => [level.id, level]));
+    const levelByKey = new Map(levels.map((level) => [levelKey(level.productId, level.variantId, level.warehouseId), level]));
+
+    const productIds = [...new Set(levels.map((level) => level.productId.toLowerCase()))];
+    const countedBefore = await this.#countedOnHand(em, productIds);
+
+    const now = new Date();
+    /** The first counted row taken off per product: the warehouse and variant its announcement names. */
+    const firstRow = new Map<string, StockLevel>();
+    for (const { allocation, line } of affected) {
+      const reservedOn = allocation.stockLevelId
+        ? levelById.get(allocation.stockLevelId)
+        : levelByKey.get(levelKey(line.productId, line.variantId, allocation.warehouseId));
+      const counted = countedKey(line, allocation.warehouseId);
+      const countedRow = levelByKey.get(levelKey(counted.productId, counted.variantId, counted.warehouseId));
+      // Both clamped at 0, as the release clamps `reserved` (`stock-consumption.ts`). A row that is
+      // missing holds nothing to take off.
+      const left = consumeFromLevel(
+        { onHand: countedRow?.onHand ?? 0, reserved: reservedOn?.reserved ?? 0 },
+        allocation.quantity,
+      );
+      if (countedRow) {
+        countedRow.onHand = left.onHand;
+        const product = countedRow.productId.toLowerCase();
+        if (!firstRow.has(product)) firstRow.set(product, countedRow);
+      }
+      if (reservedOn) reservedOn.reserved = left.reserved;
+      allocation.releasedAt = now;
+      allocation.consumedAt = now;
+      const result = results.get(line.orderId)!;
+      result.consumed += 1;
+      result.units += allocation.quantity;
+      result.lines.set(allocation.orderItemId, (result.lines.get(allocation.orderItemId) ?? 0) + allocation.quantity);
+    }
+    await em.flush();
+
+    const countedAfter = await this.#countedOnHand(em, productIds);
+    const changes: ConsumedStockChange[] = [];
+    for (const product of productIds) {
+      const before = countedBefore.get(product) ?? 0;
+      const after = countedAfter.get(product) ?? 0;
+      const row = firstRow.get(product);
+      if (!row || before === after) continue;
+      changes.push({
+        productId: row.productId,
+        warehouseId: row.warehouseId,
+        variantId: row.variantId ?? null,
+        before,
+        after,
+        cumulativeBefore: before,
+      });
+    }
+    return answer(changes);
+  }
+
+  async announceConsumed(input: { changes: readonly ConsumedStockChange[] }): Promise<void> {
+    if (!this.#events) return;
+    for (const change of input.changes) {
+      this.#events.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent({ ...change }) as never);
+    }
+  }
+
+  /** What counts of each product's on-hand over every warehouse, read on `em`. */
+  async #countedOnHand(em: EntityManager, productIds: readonly string[]): Promise<Map<string, number>> {
+    if (productIds.length === 0) return new Map();
+    const rows = (await em.execute(
+      `select sl.product_id, coalesce(sum(sl.on_hand), 0)::int as on_hand from stock_levels sl
+        where sl.product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid) and ${countedRows('sl')}
+        group by sl.product_id`,
+      [JSON.stringify(productIds)],
+    )) as Array<{ product_id: string; on_hand: number }>;
+    return new Map(rows.map((row) => [row.product_id.toLowerCase(), Number(row.on_hand)]));
   }
 
   async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
-    await this.announceProducts(productIds);
+    await this.#announceProducts(productIds);
   }
 }

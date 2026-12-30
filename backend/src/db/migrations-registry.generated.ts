@@ -308,6 +308,7 @@ import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus
 import { Migration20261222T140949InventoryStockSyncs } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261227T170500InventorySharedVariantStock } from '@endora-commerce/mod-inventory/migrations';
 import { Migration20261227T234423InventoryStockSyncVariants } from '@endora-commerce/mod-inventory/migrations';
+import { Migration20261229T214526InventoryStockConsumption } from '@endora-commerce/mod-inventory/migrations';
 
 // ── invoice_ledger ──────────────────────────────────────────────────────────
 import { Migration20260908T125013InvoiceLedgerInit } from '@endora-commerce/mod-invoice-ledger/migrations';
@@ -402,6 +403,7 @@ import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mo
 import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261229T214530OrdersStockConsumeEffect } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -915,6 +917,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('inventory', Migration20261222T140949InventoryStockSyncs),
   migration('inventory', Migration20261227T170500InventorySharedVariantStock),
   migration('inventory', Migration20261227T234423InventoryStockSyncVariants),
+  migration('inventory', Migration20261229T214526InventoryStockConsumption),
 
   // ── invoice_ledger ──────────────────────────────────────────────────────────
   migration('invoice_ledger', Migration20260908T125013InvoiceLedgerInit),
@@ -1009,6 +1012,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
   migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
   migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
+  migration('orders', Migration20261229T214530OrdersStockConsumeEffect),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),

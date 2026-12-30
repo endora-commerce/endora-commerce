@@ -78,6 +78,46 @@ export interface PlacementLineStockSnapshot {
 }
 
 /**
+ * One order whose allocations {@link InventoryReservationApplyPort.consumeForOrderItems} takes off
+ * the stock (issue #3841): its lines, as `orders` holds them, and the source systems that hold a
+ * `synced` external reference of it.
+ */
+export interface StockConsumeOrder {
+  readonly orderId: string;
+  readonly items: ReadonlyArray<{ orderItemId: string; productId: string; variantId: string | null }>;
+  /** The systems with a `synced` external reference on the order; empty when there is none. */
+  readonly syncedSystems: readonly string[];
+}
+
+/** What consuming one order did. */
+export interface StockConsumeOrderResult {
+  readonly orderId: string;
+  /** Allocations taken off the stock. */
+  readonly consumed: number;
+  /** Pieces those allocations held. */
+  readonly units: number;
+  /** Allocations left to a stock synchronisation's next run, untouched. */
+  readonly leftToStockRun: number;
+  /** Pieces taken off per order line, for the lines that had any. */
+  readonly lines: ReadonlyArray<{ orderItemId: string; units: number }>;
+}
+
+/**
+ * One product's on-hand change made by a consumption, announced after the caller's commit through
+ * {@link InventoryReservationApplyPort.announceConsumed}. A published record of the change, which
+ * the caller passes back unread.
+ */
+export interface ConsumedStockChange {
+  readonly productId: string;
+  readonly warehouseId: string;
+  readonly variantId: string | null;
+  /** What counted for the product over every warehouse before, and after. */
+  readonly before: number;
+  readonly after: number;
+  readonly cumulativeBefore: number;
+}
+
+/**
  * Container name: `inventoryReservationApplyPort`. Owner: `inventory`.
  *
  * The stock reservation order placement performs, run on the **caller's**
@@ -267,6 +307,12 @@ export interface InventoryReservationApplyPort {
    * records the warehouse and the order item and not the product; resolving it
    * here would mean this module reading `order_items`, which belongs to
    * `orders`.
+   *
+   * **`syncedSystems`** (issue #3841) — passed for a sent order only: the systems with a `synced`
+   * external reference on it. An allocation {@link InventoryReservationApplyPort.consumeForOrderItems}
+   * leaves to a stock run is then not released either, and counted in `leftToStockRun`: that
+   * system's figure already lacks the pieces, and its next completed run releases the allocation.
+   * Absent, every allocation still held is released, as before.
    */
   releaseForOrderItems(
     em: EntityManager,
@@ -276,8 +322,48 @@ export interface InventoryReservationApplyPort {
         productId: string;
         variantId: string | null;
       }>;
+      syncedSystems?: readonly string[];
     },
-  ): Promise<{ released: number }>;
+  ): Promise<{ released: number; leftToStockRun?: number }>;
+  /**
+   * Take the pieces of every un-released allocation of the named orders off the stock, because
+   * they left the warehouse with the order (issue #3841): `onHand` and `reserved` both go down by
+   * the allocation's quantity, each clamped at 0 as the release clamps, and the allocation is
+   * stamped `consumed_at` and `released_at` with one instant. What can be ordered,
+   * `max(0, onHand − reserved)`, therefore never rises.
+   *
+   * Once per allocation: an allocation already released — by a cancellation or a stock
+   * synchronisation — or already consumed is not touched, and a second run takes nothing.
+   *
+   * **Left to the stock run.** An allocation is not consumed when its order has a `synced`
+   * external reference from a system that has completed a stock synchronisation of the
+   * allocation's warehouse: that system's figure already accounts for the order, and its next run
+   * releases the allocation.
+   *
+   * `reserved` comes off the row the allocation was reserved on, and `onHand` off the row the
+   * product's stock mode counts — the product's own row while its variants share it — so an order
+   * reserved on a variant's row before the upgrade is taken off the stock that counts.
+   *
+   * **`em` must be inside an open transaction.** The products' stock mode is held shared first, as
+   * a placement holds it, then the allocations are locked ascending by id, then the stock rows
+   * ascending by (product, variant, warehouse) — the order a placement and a synchronisation's
+   * completion take them in. Several orders may be passed at once; the locks are still taken in one
+   * statement each.
+   *
+   * `changes` holds one entry per product whose on-hand changed; pass it to
+   * {@link InventoryReservationApplyPort.announceConsumed} once the transaction has committed.
+   */
+  consumeForOrderItems(
+    em: EntityManager,
+    input: { orders: readonly StockConsumeOrder[] },
+  ): Promise<{ orders: StockConsumeOrderResult[]; changes: ConsumedStockChange[] }>;
+  /**
+   * Announce what a committed {@link InventoryReservationApplyPort.consumeForOrderItems} changed:
+   * one `inventory.adjusted.v1` per product, with what counted before, so a product's low-stock
+   * alert fires once for a sending however many allocations it had. Back in stock cannot fire on
+   * a decrease.
+   */
+  announceConsumed(input: { changes: readonly ConsumedStockChange[] }): Promise<void>;
   /**
    * Tells whoever waits for one of these products that an order can take it again (issue #377).
    *

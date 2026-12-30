@@ -171,6 +171,73 @@ describe('order.status_transition (186 US4)', () => {
     expect(order.completedAt).toBeInstanceOf(Date);
   });
 
+  // Issue #3841 — the first entry into a sent status is stamped, and owes taking its pieces off.
+  it('stamps sentAt and records stock.consume when the order first enters a sent status', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBeInstanceOf(Date);
+    const [, , owed] = h.effects.record.mock.calls[0] as unknown as [unknown, unknown, Array<{ effect: string; reason: string }>];
+    expect(owed).toEqual([{ effect: 'stock.consume', reason: 'order_sent' }]);
+    // The audit entry stays `{ status }`.
+    expect(h.entries[0]?.stateAfter).toEqual({ status: 'shipment_sent' });
+  });
+
+  // The coordinator's ruling B: every entry from a status that is not sent owes the consume, which
+  // takes nothing twice; `sentAt` keeps its first stamp.
+  it('keeps sentAt and owes the consume again when an order already seen sent enters a sent status again', async () => {
+    const h = harness();
+    const sentAt = new Date('2026-12-01T10:00:00Z');
+    const order = seedOrder(h.em, { status: 'processing', sentAt } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'processing', to: 'shipment_sent' }),
+      ),
+    );
+
+    expect(order.sentAt).toBe(sentAt);
+    const [, , owed] = h.effects.record.mock.calls[0] as unknown as [unknown, unknown, Array<{ effect: string; reason: string }>];
+    expect(owed).toEqual([{ effect: 'stock.consume', reason: 'order_sent' }]);
+  });
+
+  it('leaves an order sent before the upgrade unstamped, and owes nothing, when it moves on to completed', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'shipment_sent' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand({ effects: h.effects }, { orderId: order.id, from: 'shipment_sent', to: 'completed' }),
+      ),
+    );
+
+    expect(order.sentAt ?? null).toBeNull();
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
+  it('follows the sent statuses the caller read from the setting', async () => {
+    const h = harness();
+    const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);
+
+    await asAdmin(() =>
+      h.commandBus.run(
+        makeOrderStatusTransitionCommand(
+          { effects: h.effects },
+          { orderId: order.id, from: 'processing', to: 'shipment_sent', sentStatusCodes: new Set(['dispatched', 'completed']) },
+        ),
+      ),
+    );
+
+    expect(order.sentAt ?? null).toBeNull();
+    expect(h.effects.record).not.toHaveBeenCalled();
+  });
+
   it('refuses an order that moved since the caller read it, recording nothing', async () => {
     const h = harness();
     const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);

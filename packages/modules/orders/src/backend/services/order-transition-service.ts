@@ -12,6 +12,7 @@ import {
 } from '../commands/order-status-transition.command.js';
 import { Order } from '../entities/order.entity.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
+import { DEFAULT_ORDER_STOCK_SETTINGS, type OrderStockSettings } from './order-stock-settings.js';
 import type { OrderTransitionEffectService } from './order-transition-effect-service.js';
 import {
   emitOrderStatusAfter,
@@ -101,6 +102,11 @@ export class OrderTransitionService {
      */
     private readonly effects?: OrderTransitionEffectService,
     private readonly log?: PlatformLogger,
+    /**
+     * Issue #3841 — which statuses count as sent (`orders.stock.sent_status`), read before each
+     * transition. The seeded pair when absent.
+     */
+    private readonly stockSettings: Pick<OrderStockSettings, 'sentStatusCodes'> = DEFAULT_ORDER_STOCK_SETTINGS,
   ) {}
 
   /**
@@ -186,11 +192,12 @@ export class OrderTransitionService {
       // order somebody moved between the read above and the lock is refused
       // by the Command with nothing written; the caller re-evaluates from the
       // top.
+      const sentStatusCodes = await this.stockSettings.sentStatusCodes();
       let applied: Order;
       try {
         applied = await this.commandBus.run(
           withCallerOptions(
-            makeOrderStatusTransitionCommand({ effects: this.effects }, { orderId, from, to }),
+            makeOrderStatusTransitionCommand({ effects: this.effects }, { orderId, from, to, sentStatusCodes }),
             caller,
           ),
         );

@@ -23,6 +23,7 @@ const NEEDS_ATTENTION_FROM_ATTEMPTS = 5;
 const EFFECT_LABEL_KEYS: Record<OrderPendingEffect['effect'], string> = {
   'stock.release': 'pendingEffects.effect.stockRelease',
   'credit.release': 'pendingEffects.effect.creditRelease',
+  'stock.consume': 'pendingEffects.effect.stockConsume',
 };
 
 /** The modules a release can wait for, by the id the response carries. */

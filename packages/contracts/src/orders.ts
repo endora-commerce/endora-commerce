@@ -139,9 +139,11 @@ export type NextAction = z.infer<typeof nextActionSchema>;
  *
  * A closed set: cancelling an order owes the release of its stock allocations
  * and, for an order placed against a credit limit, of its credit reservation;
- * marking such an order paid owes the credit release alone.
+ * marking such an order paid owes the credit release alone; an order's first
+ * entry into a sent status owes taking its sold pieces off the stock
+ * (`stock.consume`, issue #3841).
  */
-export const ORDER_TRANSITION_EFFECTS = ['stock.release', 'credit.release'] as const;
+export const ORDER_TRANSITION_EFFECTS = ['stock.release', 'credit.release', 'stock.consume'] as const;
 export type OrderTransitionEffectKind = (typeof ORDER_TRANSITION_EFFECTS)[number];
 
 /**
@@ -160,6 +162,27 @@ export const orderPendingEffectSchema = z.object({
   lastAttemptAt: isoDateTimeSchema.nullable(),
 });
 export type OrderPendingEffect = z.infer<typeof orderPendingEffectSchema>;
+
+/**
+ * Issue #3841 — what an administrator adds back to the stock by hand when the parcel of a sent order
+ * returns: cancelling a sent order gives nothing back, because its pieces have left the warehouse.
+ * One entry per order line, with the pieces that line took off the stock.
+ *
+ * `unlisted: true`, with no lines, when the order was sent but which of its pieces left this stock
+ * is not known here — an order a system confirmed whose consume has not run, or whose consume left
+ * everything to that system's stock run. The dialog then says in one sentence that the pieces do
+ * not come back by themselves, and lists nothing.
+ */
+export const orderStockOnCancelSchema = z.object({
+  lines: z.array(
+    z.object({
+      orderItemId: uuidSchema,
+      units: z.number().int().positive(),
+    }),
+  ),
+  unlisted: z.boolean().optional(),
+});
+export type OrderStockOnCancel = z.infer<typeof orderStockOnCancelSchema>;
 
 // --- External references (issue #1030) ----------------------------------------
 
@@ -480,6 +503,12 @@ export const orderSchema = z.object({
    * operator's concern and changes nothing a buyer can do.
    */
   pendingEffects: z.array(orderPendingEffectSchema).optional(),
+  /**
+   * Issue #3841 — present on the **admin** order reads of a sent order whose cancellation gives
+   * nothing back to the stock, with the pieces to add by hand when the parcel returns. Absent on
+   * every other order and on the buyer-facing reads.
+   */
+  stockOnCancel: orderStockOnCancelSchema.optional(),
   /**
    * `specs/182-related-payers/` — the payer, or `null` when the buyer pays. On the
    * buyer-facing and admin order reads. Additive: a reply without the key parses

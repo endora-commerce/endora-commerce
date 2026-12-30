@@ -140,7 +140,7 @@ describe('idle worker ticks write no escape-hatch audit row (issue #120)', () =>
     const service = (): OrderTransitionEffectService =>
       new OrderTransitionEffectService({
         emFactory,
-        handlers: { 'stock.release': stock, 'credit.release': credit },
+        handlers: { 'stock.release': stock, 'credit.release': credit, 'stock.consume': stock },
         isPresent: (moduleId) => !absent.has(moduleId),
         log: quiet,
       });

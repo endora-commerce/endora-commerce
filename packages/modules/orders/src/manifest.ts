@@ -27,6 +27,10 @@ export const ORDERS_SETTING_CODES = {
   REORDER_ENABLED: 'orders.reorder_enabled',
   /** Feature 038 — extra emails CC'd on every order confirmation in scope. */
   CONFIRMATION_RECIPIENTS: 'orders.confirmation_recipients',
+  /** Issue #3841 — the order status in which the goods have left the warehouse; `completed` always counts. */
+  STOCK_SENT_STATUS: 'orders.stock.sent_status',
+  /** Issue #3841 — whether a sent order's sold pieces are taken off the stock. */
+  STOCK_CONSUME_ON_SENT: 'orders.stock.consume_on_sent',
 } as const;
 
 const settings = defineModuleSettingsManifest({
@@ -77,6 +81,28 @@ const settings = defineModuleSettingsManifest({
       groupCode: 'orders',
       valueType: 'string_list',
       defaultValue: [],
+    },
+    // Issue #3841 — the sold pieces of an order leave the stock when the order is sent.
+    // Platform-wide: whether goods left the warehouse is no channel's to decide.
+    {
+      code: ORDERS_SETTING_CODES.STOCK_SENT_STATUS,
+      name: 'Order status in which the goods are sent',
+      description:
+        "Reaching this status takes an order's pieces off the stock. Completed always counts, also when this status is gone.",
+      groupCode: 'orders',
+      valueType: 'string',
+      // Chosen from the configured statuses, as the review request's trigger is (issue #3133).
+      referenceSource: 'orders.status',
+      defaultValue: 'shipment_sent',
+    },
+    {
+      code: ORDERS_SETTING_CODES.STOCK_CONSUME_ON_SENT,
+      name: 'Take sent pieces off the stock',
+      description:
+        "A sent order's pieces leave on hand and reserved; a cancellation gives nothing back. No effect while Inventory is off.",
+      groupCode: 'orders',
+      valueType: 'boolean',
+      defaultValue: true,
     },
   ],
 });

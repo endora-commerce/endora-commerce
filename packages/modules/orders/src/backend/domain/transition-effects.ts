@@ -1,6 +1,7 @@
 import type { OrderTransitionEffectKind } from '@endora-commerce/contracts';
 import type { OrderTransitionEffectReason } from '../entities/order-transition-effect.entity.js';
 import { mayHoldCreditLimitReservation } from './credit-limit-reservation.js';
+import { sentStatusCodes } from './sent-statuses.js';
 
 /**
  * Which follow-ups a transition owes — decided from state `orders` owns, and
@@ -25,6 +26,8 @@ export interface OwedEffect {
 /** The order facts the rule reads. An `Order` entity satisfies it. */
 export interface EffectSubject {
   paymentMethodSnapshot?: { kind?: string } | null;
+  /** When the order first entered a sent status here (issue #3841); `null` or absent = not yet. */
+  sentAt?: Date | null;
 }
 
 /**
@@ -34,10 +37,42 @@ export interface EffectSubject {
 const EFFECT_OWNERS: Readonly<Record<OrderTransitionEffectKind, string>> = {
   'stock.release': 'inventory',
   'credit.release': 'credit_limits',
+  'stock.consume': 'inventory',
 };
 
 export function ownerOfEffect(effect: OrderTransitionEffectKind): string {
   return EFFECT_OWNERS[effect];
+}
+
+/** Where a lifecycle transition starts and ends, and which statuses count as sent. */
+export interface StatusTransitionContext {
+  /** The status the order leaves. */
+  readonly from?: string;
+  /** `orders.stock.sent_status` and `completed`; the seeded pair when absent. */
+  readonly sentStatusCodes?: ReadonlySet<string>;
+}
+
+/**
+ * Issue #3841 — whether this transition enters a sent status from one that is not. That entry, and
+ * only that one, owes taking the order's pieces off the stock: an order that moves between sent
+ * statuses or leaves one owes nothing. So an order already in a sent status without having entered
+ * it here — sent before the upgrade, or placed straight into a sent status — is left as it is
+ * until it is sent again from a status that is not sent; the orders sent before the upgrade are
+ * settled by #3898. Entering again after going back owes the consume again, and `inventory` takes
+ * nothing twice: an allocation already consumed is not consumed again.
+ */
+export function entersSentStatus(to: string, context: StatusTransitionContext = {}): boolean {
+  const sent = context.sentStatusCodes ?? sentStatusCodes();
+  return sent.has(to) && !(context.from !== undefined && sent.has(context.from));
+}
+
+/**
+ * Whether the transition stamps `sentAt`: at the first entry that owes the consume. An order that
+ * only moves between sent statuses stays unstamped, which is how the settling of #3898 tells an
+ * order sent before the upgrade.
+ */
+export function stampsSentAt(order: EffectSubject, to: string, context: StatusTransitionContext = {}): boolean {
+  return order.sentAt == null && entersSentStatus(to, context);
 }
 
 /**
@@ -50,12 +85,23 @@ export function ownerOfEffect(effect: OrderTransitionEffectKind): string {
  * nothing — because `orders` cannot know what `inventory` holds without asking
  * it. The credit release is owed only by an order that can hold a reservation.
  *
+ * Entering a sent status from one that is not ({@link entersSentStatus}) owes taking the order's
+ * sold pieces off the stock (`stock.consume`, issue #3841) — whether or not the operator's switch
+ * is on, which the follow-up reads when it runs. A cancellation owes only the release; the one
+ * stock handler consumes first what a consume still owes.
+ *
  * The lifecycle status `paid` owes nothing: only the *payment* status releases
  * credit, and this feature keeps that asymmetry rather than widening it.
  */
-export function effectsOwedByStatusTransition(order: EffectSubject, to: string): OwedEffect[] {
-  if (to !== 'cancelled') return [];
-  const owed: OwedEffect[] = [{ effect: 'stock.release', reason: 'order_cancelled' }];
+export function effectsOwedByStatusTransition(
+  order: EffectSubject,
+  to: string,
+  context: StatusTransitionContext = {},
+): OwedEffect[] {
+  const owed: OwedEffect[] = [];
+  if (entersSentStatus(to, context)) owed.push({ effect: 'stock.consume', reason: 'order_sent' });
+  if (to !== 'cancelled') return owed;
+  owed.push({ effect: 'stock.release', reason: 'order_cancelled' });
   if (mayHoldCreditLimitReservation(order)) {
     owed.push({ effect: 'credit.release', reason: 'order_cancelled' });
   }

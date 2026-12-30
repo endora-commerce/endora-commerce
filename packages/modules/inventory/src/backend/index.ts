@@ -74,6 +74,7 @@ import { WarehouseChannelAssignment } from './entities/warehouse-channel-assignm
 import { Warehouse } from './entities/warehouse.entity.js';
 import { StockSync } from './entities/stock-sync.entity.js';
 import { StockSyncItem } from './entities/stock-sync-item.entity.js';
+import { StockSyncSource } from './entities/stock-sync-source.entity.js';
 import { RETIRED_VARIANTS_REASON, retireAllDeletedVariants, retireDeletedVariants } from './services/retired-variants.js';
 
 /**
@@ -376,10 +377,15 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InventoryReservationApplyPort>(
     'inventoryReservationApplyPort',
+    // Issue #3841 — the bus a consumption announces its on-hand changes on, after its caller's
+    // commit; issue #377 — who waits for a product a release lets an order take again.
     ctx
       .asFunction(
-        ({ stockImportNotifier }: InventoryCradle) =>
-          new InventoryReservationApplyService((productIds) => stockImportNotifier.announceProducts(productIds)),
+        ({ eventBus, stockImportNotifier }: InventoryCradle) =>
+          new InventoryReservationApplyService({
+            eventBus,
+            announceProducts: (productIds) => stockImportNotifier.announceProducts(productIds),
+          }),
       )
       .singleton(),
   );
@@ -738,6 +744,7 @@ export const entities = [
   PerVariantProduct,
   StockSync,
   StockSyncItem,
+  StockSyncSource,
 ];
 
 /**

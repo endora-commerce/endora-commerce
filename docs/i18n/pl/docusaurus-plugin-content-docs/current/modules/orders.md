@@ -490,8 +490,20 @@ pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić 
 
 Anulowanie zamówienia zwalnia to, co zamówienie trzymało: jego **rezerwacje stanów magazynowych**
 oraz — w przypadku zamówienia złożonego w ramach limitu kredytowego — jego **rezerwację limitu**.
-Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Te zwolnienia to
-*działania następcze* przejścia.
+Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Gdy zamówienie wejdzie
+w status wysłania ze statusu, który nim nie jest, jego sztuki są **zdejmowane ze stanu**
+(`stock.consume`). To są *działania następcze* przejścia.
+
+**Wysłane zamówienie nie oddaje stanu.** Anulowanie zamówienia, którego sztuki zdjęto ze stanu —
+także takiego, które najpierw cofnięto z wysłanego — niczego nie oddaje, a okno anulowania
+wymienia, co dodać ręcznie, gdy przesyłka wróci. Zamówienie w statusie wysłania, którego sztuk
+nigdy nie zdjęto — wysłane przed aktualizacją, utworzone od razu w statusie wysłania albo wysłane
+przy wyłączonym przełączniku — przy anulowaniu zwalnia rezerwację, jak dotąd, a jego okno mówi
+jednym zdaniem, by potem sprawdzić stan. To, który status liczy się jako
+wysłany, przypadek ERP i przełącznik, który to wyłącza, opisuje strona modułu Magazyn, w części
+*Kiedy stan maleje*. Oba ustawienia, **Status zamówienia, w którym towar jest wysłany** i **Zdejmuj
+wysłane sztuki ze stanu**, należą do tego modułu. Odpowiedź panelu administracyjnego dla takiego
+zamówienia zawiera `stockOnCancel`, czyli pozycje zamówienia i ich sztuki.
 
 Działanie następcze jest zapisywane **w tej samej transakcji co status**, jako wiersz w tabeli
 `order_transition_effects`, i wykonywane zaraz potem, w tym samym żądaniu. W zwykłym przypadku
@@ -529,7 +541,8 @@ zwolnienie następuje w ciągu jednego przebiegu zadania w tle (minuty) od ponow
 modułu.
 
 - Przy wyłączonym `inventory` anulowane zamówienie zachowuje swoje rezerwacje do czasu powrotu
-  modułu.
+  modułu, a sztuki wysłanego zamówienia są wtedy zdejmowane ze stanu. Anulowanie, które czeka za
+  zdjęciem sztuk tego samego zamówienia, nigdy ich nie oddaje.
 - Przy wyłączonym `credit_limits` zamówienie złożone w ramach limitu nadal można anulować albo
   oznaczyć jako opłacone; jego rezerwacja zostanie zwolniona po powrocie modułu. Złożenie nowego
   zamówienia w ramach limitu kredytowego jest przy wyłączonym module nadal odrzucane.
@@ -539,7 +552,10 @@ modułu.
 Strona zamówienia w panelu administracyjnym pokazuje komunikat, dopóki zamówienie ma zaległe
 działania następcze: które zwolnienie, czy czeka na moduł i ile prób się nie powiodło. Odpowiedź
 administracyjna z zamówieniem zawiera te same informacje w polu `pendingEffects` — obecnym tylko
-wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego.
+wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego. Gdy moduł
+Magazyn jest wyłączony, zdjęcie sztuk wysłanego zamówienia ze stanu czeka na moduł i nie jest
+pokazywane: nie jest zaległą pracą, dopóki moduł nie wróci, a okno anulowania nie wymienia wtedy
+też żadnego stanu.
 
 ### Naprawa zamówień pozostawionych przez wcześniejszą wersję
 
