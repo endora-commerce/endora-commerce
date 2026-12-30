@@ -14,7 +14,7 @@ import {
   type RecordSelectionAssignRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { makeReassignQuoteRequestCommand } from '../commands/reassign-quote-request-command.js';
 import { assigneeNotEligible } from './assignee-eligibility.js';
 import { holdsRfqHandle, isActiveAdministrator } from './notifications/recipients.js';
@@ -71,7 +71,7 @@ export class QuoteBulkAssignService {
     const operator = RfqAdminService.operatorOf(ctx);
     const answers: ReassignmentRecordResult[] = [];
     const moved: Array<{ recordType: string; recordId: string; replacedAdminUserIds: string[] }> = [];
-    for (const record of body.records) {
+    for (const [index, record] of body.records.entries()) {
       try {
         const answer = await admin.runWrite(
           makeReassignQuoteRequestCommand(admin.commandDeps, {
@@ -96,7 +96,18 @@ export class QuoteBulkAssignService {
           });
         }
       } catch (err) {
-        rethrowIfModuleDisabled(err);
+        if (err instanceof ModuleDisabledError) {
+          // Nothing moved yet: the request ends as a single assignment would. Once a quote has moved
+          // and committed, failing the request would hide it: this record and every one after it
+          // could not be changed, and the people concerned hear about the quotes that moved.
+          if (moved.length === 0) throw err;
+          this.deps.log?.warn(
+            { err, quoteRequestId: record.id, operationId, notTried: body.records.length - index },
+            'quote_requests: a module was switched off during a bulk assignment; the rest of it was not changed',
+          );
+          for (const rest of body.records.slice(index)) answers.push({ id: rest.id, outcome: 'skipped', reason: 'could_not_change' });
+          break;
+        }
         answers.push({ id: record.id, outcome: 'skipped', reason: this.#reasonFor(err, record.id) });
       }
     }
@@ -107,8 +118,8 @@ export class QuoteBulkAssignService {
 
   /**
    * A refusal of the Command as a reason. `404` is the one path of a hidden, a deleted and an
-   * unknown quote. A switched-off owner of a port the Command needed is not a record's problem:
-   * it ends the request, as it would a single assignment. Anything else is logged in full and
+   * unknown quote. A switched-off module is not a record's problem and never reaches here: it ends
+   * the request, or what is left of it (see the loop). Anything else is logged in full and
    * reported as "could not be changed, try again"; the quote was not written, because the Command
    * decides every refusal before it writes and rolls back on a throw.
    */
@@ -122,7 +133,8 @@ export class QuoteBulkAssignService {
    * The bell entries of the action. The recipient's count is every quote that moved: each was
    * given to them only after the assignee rule found that they reach its customer, under the row
    * lock, and as its assignee they see it under either visibility setting. Nothing here names a
-   * quote, and a failure to write the entries is logged: the quotes have moved and committed.
+   * quote. **Nothing here fails the request**: the quotes have moved and committed, so a failure —
+   * reading the people included — is logged in full and the answer still goes out.
    */
   async #tell(
     actorAdminUserId: string,
@@ -130,6 +142,21 @@ export class QuoteBulkAssignService {
     moved: ReadonlyArray<{ recordType: string; recordId: string; replacedAdminUserIds: readonly string[] }>,
   ): Promise<void> {
     if (moved.length === 0) return;
+    try {
+      await this.#tellUnguarded(actorAdminUserId, recipientAdminUserId, moved);
+    } catch (err) {
+      this.deps.log?.warn(
+        { err, operationKind: QUOTE_BULK_ASSIGN_NOTIFICATION_KIND, moved: moved.length },
+        'quote_requests: the bell entries of a bulk assignment were not written',
+      );
+    }
+  }
+
+  async #tellUnguarded(
+    actorAdminUserId: string,
+    recipientAdminUserId: string,
+    moved: ReadonlyArray<{ recordType: string; recordId: string; replacedAdminUserIds: readonly string[] }>,
+  ): Promise<void> {
     if (!this.deps.isPresent('admin_notifications')) return;
     const replacedIds = [...new Set(moved.flatMap((record) => record.replacedAdminUserIds))];
     const people = await this.deps.adminUsers.findByIds([recipientAdminUserId, ...replacedIds]);
@@ -183,7 +210,7 @@ export function recipientText(quotes: number) {
 /** The entry of a person replaced: how many went, and to whom; never which. */
 export function replacedText(quotes: number, recipient: string) {
   return {
-    title: 'Quote requests were reassigned',
+    title: 'Your quote requests were reassigned',
     titleMessage: message('replaced.title', {}),
     body: `Quote requests: ${quotes}, now assigned to ${recipient}`,
     bodyMessage: message('replaced.body', { quotes, recipient }),

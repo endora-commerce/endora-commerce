@@ -79,7 +79,7 @@ import {
   QUOTE_REQUEST_MERGE_PARTICIPATION_KEYS,
   QuoteRequestMergeParticipant,
 } from './merge/organization-merge-participant.js';
-import type { AdminContext } from './services/rfq-admin-service.js';
+import { adminRoleLabel, type AdminContext } from './services/rfq-admin-service.js';
 import { NegotiationPolicyService } from './services/negotiation-policy-service.js';
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
@@ -574,6 +574,7 @@ export function registerModule(ctx: ModuleContext): void {
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           // `specs/228-bulk-owner-reassignment/` (R-12) — the platform-owned audit log, read per call.
           assignmentLog: { findByObjectIds: (input) => ctx.cradle<{ auditLogService: AuditPort }>().auditLogService.findByObjectIds(input) },
+          adminRoles: lazyPort<AdminRolePort>(ctx, 'adminRolePort'),
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           // `specs/219-quote-base-document/` (research R-06) — acknowledged beside `orderReadPort`.
           orderQuoteSource: lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),
@@ -1164,11 +1165,6 @@ async function rfqAdminContextFor(
   return {
     adminUserId,
     isPlatformAdmin: role?.code === 'platform_admin',
-    roleLabel:
-      role?.code === 'platform_admin'
-        ? 'Platform administrator'
-        : role?.code === 'sales_representative'
-          ? 'Sales representative'
-          : (role?.name ?? 'Administrator'),
+    roleLabel: adminRoleLabel(role),
   };
 }

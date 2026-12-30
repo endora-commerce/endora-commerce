@@ -28,12 +28,14 @@ type Row = Record<string, unknown>;
 /** One table of quotes; `execute` is the row lock, answering the row as it is stored. */
 class FakeEm {
   readonly rows: QuoteRequest[] = [];
+  /** How many writes another transaction committed between the read and the lock. */
+  drift = 0;
   async findOne(_entity: unknown, where: Row): Promise<QuoteRequest | null> {
     return this.rows.find((row) => row.id === where['id']) ?? null;
   }
   async execute(_sql: string, [id]: [string]): Promise<Row[]> {
     const row = this.rows.find((r) => r.id === id);
-    return row ? [{ version: row.version, status: row.status, assigned_admin_user_id: row.assignedAdminUserId ?? null }] : [];
+    return row ? [{ version: row.version + this.drift, status: row.status, assigned_admin_user_id: row.assignedAdminUserId ?? null }] : [];
   }
   async flush(): Promise<void> {}
   async transactional<T>(fn: (em: FakeEm) => Promise<T>): Promise<T> {
@@ -129,6 +131,25 @@ describe('quote_request.assign as a reassignment (R-10)', () => {
 
     expect(answer).toEqual({ outcome: 'moved', previousAdminUserId: null });
     expect(quote).toMatchObject({ assignedAdminUserId: B, version: 4 });
+  });
+
+  it('hands the journal a closed quote as closed, so a return can tell it was', async () => {
+    const h = harness();
+    const quote = h.seed({ status: 'Completed' });
+
+    expect(await h.reassign(quote)).toEqual({ outcome: 'moved', previousAdminUserId: A });
+    expect(h.journal).toHaveBeenCalledWith(h.em, { recordId: quote.id, restore: { wasClosed: true, previousHolder: A } });
+  });
+
+  it('writes nothing when it changed between the read and the lock, though the expected person still holds it', async () => {
+    const h = harness();
+    const quote = h.seed();
+    h.em.drift = 1;
+
+    expect(await h.reassign(quote)).toEqual({ outcome: 'skipped', reason: 'no_longer_held' });
+    expect(quote).toMatchObject({ assignedAdminUserId: A, version: 3 });
+    expect(h.entries).toEqual([]);
+    expect(h.journal).not.toHaveBeenCalled();
   });
 
   it.each([

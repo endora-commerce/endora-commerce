@@ -1,3 +1,4 @@
+import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   adminApproveQuoteRequestSchema,
   adminAssignQuoteRequestSchema,
@@ -7,6 +8,7 @@ import {
   aggregateCommandSourceSchema,
   ERROR_CODES,
   quoteRequestPdfSendRequestSchema,
+  canonicalUuidSchema,
   uuidSchema,
   type AdminApproveQuoteRequest,
   type AdminCreateQuoteRequest,
@@ -77,11 +79,14 @@ export interface QuoteRequestCommandServiceDeps {
 /** `assign`'s input: the route's body, where a `null` id clears the assignee. */
 const assignInputSchema = adminAssignQuoteRequestSchema.extend({ adminUserId: uuidSchema.nullable() });
 
-/** `reassign`'s ids, refused as the route's body would refuse them. */
+/**
+ * `reassign`'s ids, refused as the route's body would refuse them and read lower-case as it reads
+ * them: the Command compares holders as strings, so an id in another case would name another person.
+ */
 const reassignInputSchema = z.object({
-  toAdminUserId: uuidSchema,
-  operationId: uuidSchema,
-  expectedAdminUserId: uuidSchema.nullable(),
+  toAdminUserId: canonicalUuidSchema,
+  operationId: canonicalUuidSchema,
+  expectedAdminUserId: canonicalUuidSchema.nullable(),
   orUnassigned: z.boolean().optional(),
   requireOpen: z.boolean().optional(),
 });
@@ -157,7 +162,7 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
     return toQuoteRequestRecord(rfq);
   }
 
-  async reassign(
+  async reassign<EM = unknown>(
     id: string,
     input: {
       toAdminUserId: string;
@@ -165,7 +170,7 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
       expectedAdminUserId: string | null;
       orUnassigned?: boolean;
       requireOpen?: boolean;
-      journal?: HandoverJournal;
+      journal?: HandoverJournal<EM>;
     },
     options: AggregateCommandOptions = {},
   ): Promise<HandoverMoveResult> {
@@ -180,7 +185,9 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
         extensions,
         quoteRequestId: id,
         ...parsed,
-        journal: input.journal,
+        // The one EntityManager this port's Commands run on is MikroORM's: `EM` is how a caller
+        // outside this package names it without an `@mikro-orm` import in contracts.
+        journal: input.journal as HandoverJournal<EntityManager> | undefined,
       }),
       { notifies: false },
     );

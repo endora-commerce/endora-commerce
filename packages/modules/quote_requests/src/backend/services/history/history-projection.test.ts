@@ -753,12 +753,16 @@ describe('228 — assignments in the admin history (FR-029, research R-12; T020)
   it('shows who was replaced by whom and who did it, in time order among the events', () => {
     const created = event('created', { admin: ADMIN });
     const note = event('note-added', { admin: ADMIN }, { note: 'later' });
-    const entries = withAssignments([created, note], [assignment(new Date(created.createdAt.getTime() + 500))]);
+    const entries = withAssignments(
+      [created, note],
+      [assignment(new Date(created.createdAt.getTime() + 500), { actorRoleLabel: 'Sales representative' })],
+    );
 
     expect(entries.map((entry) => entry.kind)).toEqual(['created', 'assigned', 'note_added']);
     const assigned = entries[1]!;
     expect(assigned).toMatchObject({
-      actor: { kind: 'admin', adminUserId: ADMIN, name: 'Carol Rep' },
+      // Name and role, as the neighbouring entries show their author.
+      actor: { kind: 'admin', adminUserId: ADMIN, name: 'Carol Rep', recordedRole: 'Sales representative' },
       assignment: {
         from: { adminUserId: FROM, name: 'Ann Former' },
         to: { adminUserId: TO, name: 'Ben Next' },
@@ -776,6 +780,16 @@ describe('228 — assignments in the admin history (FR-029, research R-12; T020)
     );
 
     expect(assigned).toMatchObject({ kind: 'assigned', assignment: { from: null, to: { adminUserId: TO }, operationId: OPERATION } });
+  });
+
+  it('shows an assignment no person made as made by the system', () => {
+    const created = event('created', { admin: ADMIN });
+    const [, assigned] = withAssignments(
+      [created],
+      [assignment(new Date(created.createdAt.getTime() + 500), { actorAdminUserId: null, actorRoleLabel: null })],
+    );
+
+    expect(assigned).toMatchObject({ kind: 'assigned', actor: { kind: 'system' } });
   });
 
   it('leaves out an assignment older than the oldest event of a cut window', () => {

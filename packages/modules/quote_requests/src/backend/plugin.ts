@@ -4,6 +4,7 @@ import type { EventBus } from '@endora-commerce/platform/events';
 import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
+  AdminRolePort,
   AdminTenantScopePort,
   AdminUserReadPort,
   BuyerLinePricePort,
@@ -175,6 +176,8 @@ export interface QuoteRequestsModuleOptions {
   adminUsers: AdminUserReadPort;
   /** `specs/228-bulk-owner-reassignment/` (R-12) — the assignments the admin history shows. */
   assignmentLog: Pick<AuditPort, 'findByObjectIds'>;
+  /** `specs/228-bulk-owner-reassignment/` — the roles an assignment's author is shown with. */
+  adminRoles: Pick<AdminRolePort, 'list'>;
   orders: OrderReadPort;
   /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
   orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
@@ -463,6 +466,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     organizations: options.organizations,
     adminUsers: options.adminUsers,
     assignmentLog: options.assignmentLog,
+    adminRoles: options.adminRoles,
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,

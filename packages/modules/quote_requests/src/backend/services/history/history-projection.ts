@@ -122,6 +122,11 @@ export interface HistoryAssignmentInput {
   readonly occurredAt: Date;
   /** `null` for the system. */
   readonly actorAdminUserId: string | null;
+  /**
+   * The author's role label, as the neighbouring entries show it: the audit log records none, so the
+   * reader supplies the role the author holds now. `null` = none known.
+   */
+  readonly actorRoleLabel?: string | null;
   readonly fromAdminUserId: string | null;
   readonly toAdminUserId: string | null;
   /** The bulk change it was part of; `null` for a single assignment. */
@@ -296,7 +301,7 @@ function mergeProjected(
           {
             actorAdminUserId: entry.actorAdminUserId,
             actorCustomerAccountId: null,
-            actorRoleLabel: entry.actorAdminUserId === null ? 'System' : null,
+            actorRoleLabel: entry.actorAdminUserId === null ? 'System' : (entry.actorRoleLabel ?? null),
           },
           directory,
         ),

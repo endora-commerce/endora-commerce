@@ -13,6 +13,9 @@ import {
   type QuoteRequestSource,
   type QuoteRequestSummary,
   customFieldFilterUnavailable,
+  type AdminRolePort,
+  type AdminRoleRecord,
+  type AdminUserRecord,
   type AdminUserReadPort,
   type CatalogProductAvailabilityPort,
   type CatalogProductReadPort,
@@ -276,6 +279,11 @@ export interface RfqAdminServiceDeps {
    * only in a unit test that reads no history.
    */
   assignmentLog?: Pick<AuditPort, 'findByObjectIds'>;
+  /**
+   * `specs/228-bulk-owner-reassignment/` — the roles, read once per history, for the role an
+   * assignment's author is shown with. Absent only in a unit test that reads no history.
+   */
+  adminRoles?: Pick<AdminRolePort, 'list'>;
   /**
    * Issue #1906 — the one assignee rule (`assignee-eligibility.ts`): asked of
    * the target of `quote_request.assign` and of every representative the
@@ -766,6 +774,9 @@ export class RfqAdminService {
       ),
     ]);
 
+    // `specs/228-bulk-owner-reassignment/` — the role each assignment's author is shown with, as the
+    // derived quotes' are (`derivedRoles`): one read for every entry, never one per entry.
+    const assignmentRoles = await this.#assignmentRoles(assignments, admins);
     const adminDirectory = adminActorDirectory(admins);
     const customerDirectory = customerActorDirectory(customers);
     // `specs/199-quote-request-parties/` T036 — the names of the parties the party entries
@@ -809,7 +820,10 @@ export class RfqAdminService {
           derived,
           readable: chain.readable,
           windowStart: truncated ? (events[0]?.createdAt ?? null) : null,
-          assignments,
+          assignments: assignments.map((entry) => ({
+            ...entry,
+            actorRoleLabel: entry.actorAdminUserId === null ? null : (assignmentRoles.get(entry.actorAdminUserId) ?? null),
+          })),
         },
       ),
       truncated,
@@ -1443,6 +1457,35 @@ export class RfqAdminService {
     }
     return answer;
   }
+
+  /**
+   * `specs/228-bulk-owner-reassignment/` — the role label of each administrator who made one of
+   * `assignments`, by their role now: an assignment is an audit entry, which records no role. One
+   * read of the roles, and none at all when no administrator made one.
+   */
+  async #assignmentRoles(
+    assignments: ReadonlyArray<{ actorAdminUserId: string | null }>,
+    admins: readonly AdminUserRecord[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const authors = new Set(assignments.flatMap((entry) => (entry.actorAdminUserId === null ? [] : [entry.actorAdminUserId])));
+    if (authors.size === 0 || !this.deps.adminRoles) return new Map();
+    const roles = new Map((await this.deps.adminRoles.list()).map((role) => [role.id, role]));
+    const labels = new Map<string, string>();
+    for (const admin of admins) {
+      if (authors.has(admin.id)) labels.set(admin.id, adminRoleLabel(admin.adminRoleId ? roles.get(admin.adminRoleId) : null));
+    }
+    return labels;
+  }
+}
+
+/**
+ * What the event records call an administrator of `role` — the label beside their name in the
+ * history (`rfqAdminContextFor`, and an assignment's author).
+ */
+export function adminRoleLabel(role: Pick<AdminRoleRecord, 'code' | 'name'> | null | undefined): string {
+  if (role?.code === 'platform_admin') return 'Platform administrator';
+  if (role?.code === 'sales_representative') return 'Sales representative';
+  return role?.name ?? 'Administrator';
 }
 
 /** An identifier stored under `key` of an audit state, else `null`. */
