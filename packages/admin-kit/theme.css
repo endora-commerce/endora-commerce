@@ -1618,6 +1618,11 @@ body,
   gap: 8px;
   align-items: center;
 }
+/* A headline led by a structural item (a selection box): the item keeps its
+   place and size, and the rest of the headline wraps beside it. */
+.b2b-responsive-card__headline--structural {
+  flex-wrap: nowrap;
+}
 .b2b-responsive-card__meta {
   font-size: 12px;
   color: var(--fg-muted);

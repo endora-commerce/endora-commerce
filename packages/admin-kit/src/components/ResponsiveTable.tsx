@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
 import {
   Table,
@@ -41,6 +41,15 @@ export interface ResponsiveColumn<T> {
    * round. A column with `headerHidden` never sorts.
    */
   sortKey?: string;
+  /**
+   * A column the table needs rather than one the list shows, such as row
+   * selection (`selectionColumn`, spec 228): on a phone card it is drawn first
+   * in the headline, without its header, and it never stands in for a
+   * headline. No column list a layout can hide, reorder or save holds it
+   * (spec 227, FR-008). A click anywhere in its cell, or header cell, stays
+   * there and never opens the row; one beside the cell's control presses it.
+   */
+  structural?: boolean;
 }
 
 /** What a list is sorted by, and which way. */
@@ -94,12 +103,14 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
   } = props;
   const selectedState = (row: T): 'selected' | undefined => (isRowSelected?.(row) ? 'selected' : undefined);
   const tier = useViewportTier();
-  const primaryColumns = columns.filter((c) => c.primary);
+  const structuralColumns = columns.filter((c) => c.structural);
+  const contentColumns = columns.filter((c) => !c.structural);
+  const primaryColumns = contentColumns.filter((c) => c.primary);
   const displayColumns: ResponsiveColumn<T>[] =
     primaryColumns.length > 0
       ? primaryColumns
-      : columns[0] != null
-        ? [columns[0]]
+      : contentColumns[0] != null
+        ? [contentColumns[0]]
         : [];
 
   if (data.length === 0) {
@@ -116,7 +127,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
                 return <SortableHead key={col.id} column={col} sortKey={col.sortKey} sort={sort ?? null} onSortChange={onSortChange} />;
               }
               return (
-                <TableHead key={col.id} className={col.className}>
+                <TableHead key={col.id} className={col.className} onClick={col.structural ? pressCellControl : undefined}>
                   {col.headerHidden ? <span className="sr-only">{col.header}</span> : col.header}
                 </TableHead>
               );
@@ -133,7 +144,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
               onClick={onRowClick ? (): void => onRowClick(row) : undefined}
             >
               {columns.map((col) => (
-                <TableCell key={col.id} className={col.className}>
+                <TableCell key={col.id} className={col.className} onClick={col.structural ? pressCellControl : undefined}>
                   {col.render(row)}
                 </TableCell>
               ))}
@@ -171,11 +182,29 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
               : undefined
           }
         >
-          <div className="b2b-responsive-card__headline">
-            {displayColumns.map((col) => (
-              <span key={col.id}>{col.render(row)}</span>
-            ))}
-          </div>
+          {structuralColumns.length === 0 ? (
+            <div className="b2b-responsive-card__headline">
+              {displayColumns.map((col) => (
+                <span key={col.id}>{col.render(row)}</span>
+              ))}
+            </div>
+          ) : (
+            // The structural items keep their size; the rest of the headline
+            // wraps beside them, so a long name never pushes the box onto a
+            // line of its own.
+            <div className="b2b-responsive-card__headline b2b-responsive-card__headline--structural">
+              {structuralColumns.map((col) => (
+                <span key={col.id} className="shrink-0">
+                  {col.render(row)}
+                </span>
+              ))}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                {displayColumns.map((col) => (
+                  <span key={col.id}>{col.render(row)}</span>
+                ))}
+              </span>
+            </div>
+          )}
           {displayColumns.some((col) => col.meta) ? (
             <div className="b2b-responsive-card__meta">
               {displayColumns.map((col) =>
@@ -183,7 +212,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
               )}
             </div>
           ) : null}
-          {columns
+          {contentColumns
             .filter((c) => !c.primary && !c.hideOnMobile)
             .map((col) => (
               <div key={col.id} className="text-sm text-muted-foreground">
@@ -198,6 +227,17 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
       ))}
     </div>
   );
+}
+
+/**
+ * A click in a structural cell stays in it, so it never opens the row; one on
+ * the cell itself, beside its control, presses that control (a near miss on a
+ * selection box ticks it).
+ */
+function pressCellControl(event: MouseEvent<HTMLTableCellElement>): void {
+  event.stopPropagation();
+  if (event.target !== event.currentTarget) return;
+  event.currentTarget.querySelector<HTMLElement>('input:not(:disabled), button:not(:disabled)')?.click();
 }
 
 /**

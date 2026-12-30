@@ -22,6 +22,12 @@ export { PaginationFooter } from './PaginationFooter.js';
 export type { CursorPaginationFooterProps, PaginationFooterProps } from './PaginationFooter.js';
 export { ResponsiveTable } from './ResponsiveTable.js';
 export type { ResponsiveColumn, ResponsiveTableProps, TableSort } from './ResponsiveTable.js';
+export { useRowSelection } from './row-selection/use-row-selection.js';
+export type { RowSelection, UseRowSelectionOptions } from './row-selection/use-row-selection.js';
+export { SELECTION_COLUMN_ID, SelectAllCheckbox, selectionColumn } from './row-selection/selection-column.js';
+export type { SelectionColumnOptions } from './row-selection/selection-column.js';
+export { SelectionBar } from './row-selection/SelectionBar.js';
+export type { SelectionBarProps } from './row-selection/SelectionBar.js';
 export { RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from './RowActionMenu.js';
 export type {
   RowActionMenuActionItemProps,
