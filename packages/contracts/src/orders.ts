@@ -22,6 +22,7 @@ import {
   customFieldValuesSchema,
 } from './custom-fields.js';
 import { vatStatusSchema } from './organizations.js';
+import type { CartWithItems } from './carts.js';
 import type { ProductAudience } from './catalog.js';
 import {
   savedListViewColumnsSchema,
@@ -2620,6 +2621,38 @@ export interface OrderCommandPort {
    * account belongs to the Organization and may order for it.
    */
   place(ctx: OrderCustomerContext, request: PlaceOrderRequest, options?: OrderPlaceOptions): Promise<PlacedOrderRecord>;
+  /**
+   * Issue #3892 — what {@link place} would charge for an order from `basket`, gross, computed by the
+   * code that places it. `basket` need not be stored (`CartWritePort.previewItem`), and its lines are
+   * priced again. Nothing is written or reserved. Refused as the checkout's own preview is; stock,
+   * the credit limit and the minimum order value are judged by the placement alone. Who may call it
+   * is as for {@link place}.
+   */
+  previewTotal(
+    ctx: OrderCustomerContext,
+    basket: CartWithItems,
+    request: OrderTotalPreviewRequest,
+    options?: Pick<OrderPlaceOptions, 'language' | 'languageTag'>,
+  ): Promise<OrderTotalPreview>;
+}
+
+/** The methods and the billing address {@link OrderCommandPort.previewTotal} is computed for. */
+export interface OrderTotalPreviewRequest {
+  readonly deliveryMethodId: string;
+  readonly paymentMethodId: string;
+  /** Decides the tax country. */
+  readonly billingAddressId: string;
+  readonly salesChannelId: string;
+}
+
+/** `subtotalGross − discountTotal + deliveryTotal + paymentSurcharge = total`, all gross. */
+export interface OrderTotalPreview {
+  readonly subtotalGross: number;
+  readonly discountTotal: number;
+  readonly deliveryTotal: number;
+  readonly paymentSurcharge: number;
+  readonly total: number;
+  readonly currency: string;
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   type CartWritePort,
   type CatalogProductReadPort,
   type OrderCommandPort,
+  type QuickOrderOneClickEligibility,
 } from '@endora-commerce/contracts';
 import {
   buyerChannelIds,
@@ -240,6 +241,96 @@ describe('POST /api/v1/quick-order/one-click — placement', () => {
     );
     const items = await em.find(OrderItem, { orderId: order.id });
     expect(items.map((i) => [i.productId, i.quantity])).toEqual([[SEED_PRODUCT_101_ID, 2]]);
+  });
+
+  /** Issue #3892 — the total beside the button is the one the order is placed at. */
+  describe('the total shown before the order', () => {
+    const rows = async (table: string) =>
+      Number((await h.em().getConnection().execute(`select count(*)::int as n from ${table}`))[0]!.n);
+    const written = async () => ({
+      carts: await rows('carts'),
+      items: await rows('cart_items'),
+      orders: await rows('orders'),
+      audit: await rows('audit_log_entries'),
+    });
+    const ask = async (query: string) => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/quick-order/one-click/eligibility?productId=${SEED_PRODUCT_101_ID}${query}`,
+        cookies: COOKIE,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: QuickOrderOneClickEligibility }).data;
+    };
+    const place = (payload: Record<string, unknown>) =>
+      h.app.inject({
+        method: 'POST',
+        url: '/api/v1/quick-order/one-click',
+        cookies: COOKIE,
+        payload: { productId: SEED_PRODUCT_101_ID, ...payload },
+      });
+
+    beforeAll(async () => {
+      const sql = h.em().getConnection();
+      await sql.execute("update delivery_methods set cost = '15.50' where id = ?", [SEED_DELIVERY_METHOD_ID]);
+      await sql.execute("update payment_methods set additional_price = '2.25', currency = 'PLN' where id = ?", [SEED_PAYMENT_METHOD_ID]);
+    });
+    afterAll(async () => {
+      const sql = h.em().getConnection();
+      await sql.execute("update delivery_methods set cost = '0.00' where id = ?", [SEED_DELIVERY_METHOD_ID]);
+      await sql.execute("update payment_methods set additional_price = '0.00', currency = null where id = ?", [SEED_PAYMENT_METHOD_ID]);
+    });
+
+    it.each([1, 3])('is what an order of %i pieces is placed at, and writes nothing', async (quantity) => {
+      const before = await written();
+      const { total, ...offered } = await ask(`&quantity=${quantity}`);
+      expect(offered).toEqual({ enabled: true, reason: null });
+      expect(await written()).toEqual(before);
+
+      const res = await place({
+        quantity,
+        expectedTotal: { amount: total!.total.toFixed(2), currency: total!.currency },
+      });
+      expect(res.statusCode, res.body).toBe(201);
+      const { order } = (res.json() as { data: { order: { id: string; currency: string } } }).data;
+      const stored = await h.em().findOneOrFail(Order, { id: order.id });
+      expect(total!.total.toFixed(2)).toBe(Number(stored.total).toFixed(2));
+      expect((total!.goods - total!.discount + total!.delivery + total!.paymentSurcharge).toFixed(2)).toBe(
+        total!.total.toFixed(2),
+      );
+      expect(total).toMatchObject({ delivery: 15.5, paymentSurcharge: 2.25, currency: order.currency });
+    });
+
+    it('refuses an order that costs more than was shown, naming the new total, and leaves nothing behind', async () => {
+      const { total } = await ask('&quantity=2');
+      const before = await written();
+      const res = await place({
+        quantity: 2,
+        expectedTotal: { amount: (total!.total - 0.01).toFixed(2), currency: total!.currency },
+      });
+      expect(res.statusCode, res.body).toBe(409);
+      expect((res.json() as { error: unknown }).error).toMatchObject({
+        code: ERROR_CODES.ORDER_TOTAL_INCREASED,
+        details: { total: total!.total.toFixed(2), currency: total!.currency },
+      });
+      const after = await written();
+      expect([after.carts, after.items, after.orders]).toEqual([before.carts, before.items, before.orders]);
+    });
+
+    it('says why there is no total, and still offers the button', async () => {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/quick-order/one-click/eligibility?productId=00000000-0000-4000-8000-00000000dead&quantity=1',
+        cookies: COOKIE,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json().data).toEqual({
+        enabled: true,
+        reason: null,
+        total: null,
+        totalRefusal: ERROR_CODES.PRODUCT_NOT_FOUND,
+      });
+    });
   });
 
   /**

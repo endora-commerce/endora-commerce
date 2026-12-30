@@ -1001,6 +1001,24 @@ export class CartService {
     };
   }
 
+  /**
+   * Issue #3892 — the line a working basket of just this one would hold, priced: resolved, judged
+   * and planned as {@link addItems} does it, and not written.
+   */
+  async previewItem(
+    actor: CartActor & { customer: CustomerContext },
+    input: CartBatchLineInput,
+    options: { language?: string } = {},
+  ): Promise<Extract<CartLineAddPlan, { kind: 'create' }>> {
+    const line = { index: 0, input, resolved: await this.#resolveLine(actor, input) };
+    const rejections = await this.#judgeBatch({ sourceQuoteRequestId: null }, [], [line], this.#basketChannelOf(actor));
+    await this.#throwIfBelowMinimum(actor, rejections, [line], { ...options, onBelowMinimum: 'throw' });
+    // A basket nobody has: the plan reads no line of it, so it is always a new line.
+    const plan = await this.#planLine({ id: randomUUID() }, actor, input, line.resolved, { createdAt: new Date() });
+    if (plan.kind !== 'create') throw new Error('[carts] previewItem: a basket without lines has none to add to.');
+    return plan;
+  }
+
   async #soldOutLines(
     basket: Parameters<CartLineStock['shortagesFor']>[0],
     lines: Parameters<CartLineStock['shortagesFor']>[1],

@@ -7,7 +7,7 @@ import {
   type AddToCartResult,
   nextAddToCartToken,
 } from '../../../../lib/cartAddState';
-import { type OneClickResult } from '../../../../lib/oneClickState';
+import type { OneClickPurchase, OneClickResult, OneClickTotalAnswer } from '../../../../lib/oneClickState';
 import { Breadcrumbs } from '../../../../components/Breadcrumbs';
 import { ProductGallery } from '../../../../components/ProductGallery';
 import { GallerySwitcher } from '../../../../components/GallerySwitcher';
@@ -589,6 +589,9 @@ export default async function ProductPage({
                       {...(oneClickOffered
                         ? {
                             oneClickAction,
+                            oneClickTotalAction,
+                            // Issue #3892 — a private customer does not order before seeing the total.
+                            oneClickNeedsTotal: !isKnownCompany(member?.organization),
                             oneClickLabel: t(placeOrderLabelKey(member?.organization, 'commerce.pdp.oneClick')),
                             oneClickNote: isKnownCompany(member?.organization) ? undefined : t('commerce.pdp.oneClickNote'),
                           }
@@ -813,6 +816,9 @@ async function oneClickAction(
     };
   }
 
+  const shownTotal = ((formData.get('expectedTotal') as string) ?? '').trim();
+  const shownCurrency = ((formData.get('expectedTotalCurrency') as string) ?? '').trim();
+
   let result;
   try {
     const { ctx } = await getServerContext();
@@ -823,6 +829,7 @@ async function oneClickAction(
         ...(variantId ? { variantId } : {}),
         ...(packagingUnitId ? { packagingUnitId } : {}),
         quantity,
+        ...(shownTotal && shownCurrency ? { expectedTotal: { amount: shownTotal, currency: shownCurrency } } : {}),
       },
       ctx,
     );
@@ -839,6 +846,23 @@ async function oneClickAction(
   // Issue #3286 — the order page thanks only for an order placed a moment ago.
   await localeRedirect(justPlacedOrderHref(result!.order.id));
   return _prevState;
+}
+
+/** Issue #3892 — what the one-click order of `purchase` would cost now; nothing is ordered or written. */
+async function oneClickTotalAction(purchase: OneClickPurchase): Promise<OneClickTotalAnswer> {
+  'use server';
+  const session = await getSessionCookie();
+  if (!session) return { total: null, refusal: null };
+  try {
+    const { ctx } = await getServerContext();
+    const { total, totalRefusal } = await getOneClickEligibility(
+      session, purchase.productId, ctx, purchase.variantId,
+      { quantity: purchase.quantity, packagingUnitId: purchase.packagingUnitId },
+    );
+    return total ? { total } : { total: null, refusal: totalRefusal ?? null };
+  } catch {
+    return { total: null, refusal: null };
+  }
 }
 
 async function addGroupedToCartAction(formData: FormData): Promise<void> {

@@ -15,6 +15,7 @@ import {
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
+  type CartWithItems,
   type FulfilmentStrategy,
   type InventoryFulfilmentPlanningPort,
   type InventoryStockReadPort,
@@ -1873,6 +1874,8 @@ export class OrderService {
        * channel language `language` names, else the channel's default.
        */
       languageTag?: string | undefined;
+      /** Issue #3892 — preview the order placed from this basket, not from the active one. */
+      basket?: CartWithItems | undefined;
     } = {},
   ): Promise<ReturnType<typeof orderSummaryNumbers> & {
     currency: string;
@@ -1905,11 +1908,13 @@ export class OrderService {
     if (!basketChannel) throw new NoSystemDefaultChannel();
     const basketChannelId = basketChannel.id;
     const orderCurrency = basketChannel.defaultCurrency;
-    const basket = await this.neighbours.cartRead.findActiveForCustomer({
-      customerAccountId: ctx.customerAccountId,
-      organizationId: null,
-      salesChannelId: basketChannelId,
-    });
+    const basket =
+      options.basket ??
+      (await this.neighbours.cartRead.findActiveForCustomer({
+        customerAccountId: ctx.customerAccountId,
+        organizationId: null,
+        salesChannelId: basketChannelId,
+      }));
     const cart = basket?.cart ?? null;
     const items = basket?.items ?? [];
     if (!cart || items.length === 0) {
