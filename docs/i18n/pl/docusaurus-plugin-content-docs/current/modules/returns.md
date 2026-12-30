@@ -61,6 +61,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `PUT\|DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark` | administrator (`returns:write`) | Oznaczenie zwrotu jako odstąpienia konsumenta albo poprawienie oznaczenia / jego cofnięcie (zob. *Oznaczanie zwrotu jako odstąpienia konsumenta*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
+| `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` | administrator (`returns:read`) | W ilu sprawach konta zostałby numer rachunku do zwrotu, gdyby konto usunięto teraz (zob. *Rachunek do zwrotu pieniędzy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/withdrawal-readiness` | administrator | Czy klienci prywatni mogą zamawiać, choć żaden produkt nie jest oznaczony jako podlegający zwrotowi (zob. *Produkty podlegające zwrotowi*) |
@@ -453,7 +454,7 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, komentarz wysłany z odstąpieniem, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
+a tracą dane kontaktowe, komentarz wysłany z odstąpieniem, adres zwrotny, numer rachunku do zwrotu (chyba że może jeszcze nastąpić przelew; zob. *Rachunek do zwrotu pieniędzy*), wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
 terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
 ze zwrotu oznaczonego jako odstąpienie konsumenta, i
@@ -1439,8 +1440,9 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, komentarz wysłany razem z nim, numer rachunku do zwrotu pieniędzy, a także ten adres w
-  dzienniku wysłanych e-maili, chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
+  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku wysłanych e-maili, chyba
+  że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
+  przelew (zob. *Rachunek do zwrotu pieniędzy*). Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
@@ -1459,6 +1461,11 @@ odstąpienia może więc poprosić o numer rachunku bankowego i o zgodę na zwro
 Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 /api/v1/orders/:orderId/withdrawal` podaje to w `refundDetails`.
 
+Gdy do zamówienia nie zarejestrowano jeszcze płatności, według tej samej zasady, której używa
+rozliczenie, formularz nie mówi, że pieniądze wrócą. Mówi, że sklep nie odnotował płatności i że
+klient może mimo to podać numer rachunku, na wypadek gdyby przelew był w drodze. Numer pozostaje
+nieobowiązkowy. Ta sama odpowiedź podaje to w `nothingPaid`.
+
 - **Nic z tego nie wstrzymuje odstąpienia.** Oba pola są nieobowiązkowe. Nieprawidłowy numer nie
   jest zapisywany; odstąpienie jest przyjęte, a odpowiedź i e-mail z potwierdzeniem mówią, że numeru
   nie zapisano i że klient powinien skontaktować się ze sklepem. E-mail podaje adres obsługi klienta
@@ -1468,8 +1475,11 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 - **To, co klient poda e-mailem lub telefonicznie,** operator z uprawnieniem `returns:write` zapisuje
   w panelu **Odstąpienie konsumenta od umowy** w szczegółach sprawy: numer i, jeśli klient jej
   udzielił, zgodę z datą i dowodem. Zgoda dotyczy numeru, dla którego jej udzielono: inny numer bez
-  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Zamknięta sprawa przyjmuje numer tylko
-  wtedy, gdy rozliczono ją zwrotem pieniędzy.
+  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Numer można zapisać lub zmienić tylko
+  wtedy, gdy zwrot jest należny lub może jeszcze być należny: odstąpienie nie jest jeszcze rozliczone,
+  a sprawa nie jest oznaczona jako taka, w której nic nie jest należne, albo jego zwrot wysyła
+  człowiek i nie oznaczono go jeszcze jako wypłaconego. W pozostałych sprawach panel nie proponuje
+  numeru, a API odpowiada `409`, kod `no_refund_owed`; **Usuń numer i zgodę** nadal działa.
 - **Kto widzi numer.** Każdy, kto może czytać sprawę, oraz klient widzą kraj i cztery ostatnie znaki.
   **Pokaż cały numer** wymaga `returns:write`, a dziennik audytu zapisuje, kto i w której sprawie go
   odczytał. Współpracownik klienta nie widzi ani numeru, ani zgody.
@@ -1480,8 +1490,42 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   jest wyciąg bankowy sklepu, a nie ten numer. Gdy cogodzinne zadanie nie zdoła usunąć numeru, którego
   czas minął, próbuje ponownie przy następnym przebiegu, a administratorzy, którzy mogą przeglądać
   zwroty, dostają powiadomienie w panelu o tej sprawie, jeden raz.
-- **Po usunięciu danych klienta** rozliczona lub zamknięta sprawa przyjmuje numer tylko wtedy, gdy zwrot
-  pieniędzy trzeba jeszcze wypłacić: `409 INVALID_TRANSITION`, kod `customer_erased`.
+- **Po usunięciu konta przez klienta.** Numer zostaje do 30 dni po wypłacie zwrotu, i tylko tam, gdzie
+  może jeszcze nastąpić przelew: odstąpienie nie jest jeszcze rozliczone, a sprawa nie jest oznaczona
+  jako taka, w której nic nie jest należne, albo jego zwrot wysyła
+  człowiek i nie oznaczono go jeszcze jako wypłaconego, albo wypłacono go mniej niż 30 dni temu. W
+  każdej innej sprawie numer znika razem z resztą danych klienta: sprawa zakończyła się bez zwrotu
+  pieniędzy, rozliczono ją inaczej albo nic nie jest należne. Imię, nazwisko, adres i notatki znikają
+  od razu w każdej sprawie, podobnie jak skrót potwierdzenia. 30 dni liczy się od samej wypłaty, bez
+  względu na to, czy sprawa jest zamknięta. Sprawa, która kończy się bez niczego do wypłaty, traci
+  numer przy następnym przebiegu cogodzinnego zadania, tak samo jak sprawa, której wypłata ma więcej
+  niż 30 dni. Sprawa oznaczona jako taka, w której nic nie jest należne, bo do zamówienia nie
+  zarejestrowano płatności, traci numer od razu, a jeśli zostanie tak oznaczona później, przy
+  następnym przebiegu cogodzinnego zadania; jeśli pieniądze wpłyną potem, numer nie wraca i prosisz
+  klienta o niego. Zadanie znajduje takie numery po stanie sprawy, także po okresie, gdy moduł był wyłączony.
+- **W takiej sprawie nikt nie może dodać ani zmienić numeru**, nawet gdy pieniądze są jeszcze
+  należne: `409 INVALID_TRANSITION`, kod `customer_erased`. Sprawa pokazuje, że klient usunął konto i
+  do kiedy numer jest przechowywany, a dopóki wypłata jest przed nami: *do 30 dni po wypłacie zwrotu*.
+  **Usuń numer i zgodę** nadal działa. Nadal możesz wykonać przelew i oznaczyć zwrot jako wypłacony bez
+  zapisywania numeru.
+- **Nazwa odbiorcy przelewu** znika razem z danymi klienta. Zamówienie zachowuje swoje adresy po
+  anonimizacji konta, więc nazwą odbiorcy przelewu jest odbiorca podany w zamówieniu, i sprawa o tym
+  mówi. Jeśli rachunek należał do kogoś innego, zapytaj klienta.
+- **Cofnięcie dawnego potwierdzenia wypłaty.** W takiej sprawie, w której numeru już nie ma, **Cofnij potwierdzenie**
+  najpierw pyta i mówi, że numeru nie ma już w sprawie: żeby wysłać zwrot ponownie, poproś klienta o
+  numer.
+- **Klient się o tym dowiaduje.** Gdy klientowi należy się jeszcze zwrot, okno usuwania jego konta
+  prosi operatora, żeby powiedział, że numer jest przechowywany do 30 dni po wypłacie. Okno pyta
+  `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`
+  (`returns:read`), które liczy sprawy, w których numer zostałby, gdyby konto usunięto teraz. Operator,
+  który nie może przeglądać zwrotów, tej informacji nie widzi.
+- **Dwie rzeczy naraz.** Usunięcie danych konta blokuje jego sprawy i ich zwroty, zanim zapadnie
+  decyzja. Rozliczenie albo potwierdzanie lub cofanie wypłaty kończy się najpierw, a usunięcie decyduje
+  na podstawie jego wyniku, albo czeka na usunięcie. Jeśli usunięcie zachowało numer dla rozliczenia,
+  które potem go nie potrzebowało, usuwa go następny przebieg cogodzinnego zadania.
+- Numery usunięte przed aktualizacją do tego działania nie wracają. Do przelewu, który jest jeszcze
+  należny w takiej sprawie, poproś klienta o numer rachunku; sprawa go nie przyjmie, a przelew można
+  oznaczyć jako wypłacony bez niego.
 
 ## Produkty podlegające zwrotowi
 
@@ -1572,7 +1616,8 @@ zapisane.
 Reklamacja bez zamówienia na platformie rozliczona poza platformą zapisuje `offPlatform: true` i to,
 czy podano notatkę, nigdy samą notatkę. Złożenie sprawy (`return_case.create`), dodanie pliku i
 zmiana klauzuli są zapisywane bez tekstu klienta i klauzuli. Usunięcie danych konta
-(`return_case.erase_personal_data`) zapisuje liczbę spraw i plików oraz nazwy usuniętych pól.
+(`return_case.erase_personal_data`) zapisuje liczbę spraw i plików, nazwy usuniętych pól i liczbę
+spraw, w których został numer rachunku do zwrotu (`refundAccountsKept`), nigdy sam numer.
 
 Rachunek do zwrotu pieniędzy dla konsumenta (`return_case.refund_account.record`, `.clear` i
 `.read`) zapisuje, czy numer jest i czy jest inny niż poprzednio oraz kiedy i jak udzielono zgody:

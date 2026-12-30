@@ -62,6 +62,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `PUT\|DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark` | admin (`returns:write`) | Mark a return as a consumer's withdrawal, or correct the mark / undo it (see *Mark a return as a consumer's withdrawal*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | admin | Record / revoke the consumer's consent to a resolution other than a refund (see *Consumer withdrawal*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | admin (`returns:write`) | Read the whole number of the account a consumer's refund goes to / record it, with or without the consent to a transfer / delete both (see *The account of the refund*) |
+| `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` | admin (`returns:read`) | How many of the account's cases would keep their refund account number if it were erased now (see *The account of the refund*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | admin | List / add comment (visibility + notify; see *Notifications*) |
 | `GET /api/v1/admin/returns/notification-health` | admin | Where the new-case e-mail goes to nobody (see *Notifications*) |
 | `GET /api/v1/admin/returns/withdrawal-readiness` | admin | Whether private customers can order while no product is marked as returnable (see *Returnable products*) |
@@ -493,7 +494,7 @@ moves the case to *Resolved* from any open status.
 ## Erasing personal data
 
 When a customer account is anonymised, its cases keep their lines, purchase data
-and comments, and lose the contact details, the comment sent with a withdrawal, the return address, the account number of a refund, every file, the
+and comments, and lose the contact details, the comment sent with a withdrawal, the return address, the account number of a refund (except where a transfer can still follow; see *The account of the refund*), every file, the
 reason an operator gave for an amount withheld on a line, the notes an operator wrote
 about a withdrawal (how it was received, why it was taken out of the refund deadline, and the
 evidence of the consumer's consent; the dates, who and what was agreed stay), the reason
@@ -1603,9 +1604,10 @@ A consumer can withdraw from the contract on their own, without an operator
   effective without the shop's consent. An operator can still do it, for example
   at the customer's request, and the e-mail then says that the shop did.
 - **Personal data.** Erasing a customer's personal data clears the name and the
-  e-mail address of the statement, the comment sent with it, the account number of
-  the refund, and that address in the log of sent e-mails unless another account uses
-  it. The rest is kept as the shop's evidence.
+  e-mail address of the statement, the comment sent with it, and that address in the log
+  of sent e-mails unless another account uses it. The account number of the refund goes
+  too, unless a transfer can still follow (see *The account of the refund*). The rest is
+  kept as the shop's evidence.
 - **`returns.enabled` switched off** takes the function away with the module. A
   shop that sells to consumers online must then provide it another way.
 
@@ -1625,6 +1627,11 @@ the consent to a refund by bank transfer:
 While the payments module is off, the form asks for both. `GET
 /api/v1/orders/:orderId/withdrawal` answers it in `refundDetails`.
 
+When no payment is recorded for the order yet, by the rule the settlement uses, the
+form does not say that money comes back. It says that the shop has not recorded a
+payment and that the customer can still give an account number, in case a transfer
+is on its way. The number stays optional. The same answer says so in `nothingPaid`.
+
 - **Nothing here holds a withdrawal back.** Both are optional. A number that is not
   valid is not kept; the withdrawal is accepted, and the answer and the
   acknowledgement e-mail say that the number was not kept and that the customer
@@ -1636,8 +1643,12 @@ While the payments module is off, the form asks for both. `GET
   records in the **Consumer withdrawal** panel of the case: the number and, if it was
   given, the consent with its date and an evidence note. The consent belongs to the
   number it was given for: another number without a new consent has none, and
-  **Delete the number and the consent** removes both. A closed case takes a number
-  only when it was settled as a refund.
+  **Delete the number and the consent** removes both. A number is recorded or changed
+  only while a refund is owed or can still be: the withdrawal is not settled yet and
+  the case is not marked as owing nothing, or its refund is one a person sends and is
+  not marked as paid out yet. Anywhere else the panel offers no number, and the API
+  answers `409`, code `no_refund_owed`; **Delete the number and the consent** still
+  works.
 - **Who sees the number.** Everybody who may read the case, and the customer, see its
   country and its last four characters. **Show the whole number** needs
   `returns:write`, and the audit log records who read it and on which case. A colleague
@@ -1650,8 +1661,41 @@ While the payments module is off, the form asks for both. `GET
   case. The shop's bank statement is the proof of the transfer, not this number. When the
   hourly pass cannot delete a number that is due, it tries again at the next pass, and the
   administrators who may read returns get a bell entry for the case, once.
-- **After the customer's data was erased**, a settled or closed case takes a number only while its
-  refund still has to be paid: `409 INVALID_TRANSITION`, code `customer_erased`.
+- **After the customer deleted their account.** The number stays until 30 days after the refund is
+  paid out, and only where a transfer can still follow: the withdrawal is not settled yet and the
+  case is not marked as owing nothing, or its refund is one a person sends and is not marked as paid out yet, or it was paid out less than 30
+  days ago. On every other case the number goes with the rest of the customer's data: the case ended
+  without a refund, was settled another way, or nothing is owed. Their name, address and notes go at
+  once in every case, and so does the digest of their confirmation. The 30 days count from the
+  payout alone, whether the case is closed or not. A case that ends with nothing to pay out loses the
+  number at the next hourly pass, and so does a case whose payout is more than 30 days old. A case
+  marked as owing nothing, because no payment was recorded for the order, loses the number at once,
+  or at the next hourly pass if it is marked later; if the money arrives afterwards, the number does
+  not come back and you ask the customer for it. The pass finds such numbers by the state of the
+  case, also after the module was off.
+- **On such a case nobody can add or change the number**, even while money is still owed:
+  `409 INVALID_TRANSITION`, code `customer_erased`. The case shows that the customer deleted their
+  account and until when the number is kept, or *until 30 days after the refund is paid out* while
+  the payout is still to come. **Delete the number and the consent** still works. You can still make
+  the transfer and mark the refund as paid out without recording a number.
+- **The name for the transfer** goes with the customer's data. The order keeps its addresses when the
+  account is anonymised, so the recipient's name on the order is the name for the transfer, and the
+  case says so. If the account belonged to somebody else, ask the customer.
+- **Taking back an old payout confirmation.** On such a case whose number is already gone, **Take back
+  the confirmation** asks first and says that the number is no longer on the case: to send the refund again, ask
+  the customer for it.
+- **The customer is told.** When a refund is still owed to a customer, the dialog that deletes their
+  account tells the operator to say that the number is kept until 30 days after the payout. The
+  dialog asks `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`
+  (`returns:read`), which counts the cases that would keep their number if the account were erased
+  now. An operator who may not read returns does not see this note.
+- **Two things at once.** Erasing an account locks its cases and their refunds before it decides.
+  A settlement, or a payout being confirmed or taken back, either finishes first, and the erasure
+  decides on its result, or waits for the erasure. If the erasure kept a number for a settlement
+  that then needed none, the next hourly pass clears it.
+- Numbers cleared before the upgrade to this behaviour do not come back. For a transfer still owed
+  on such a case, ask the customer for the account number; the case does not take it, and the
+  transfer can be marked as paid out without it.
 
 ## Returnable products
 
@@ -1755,8 +1799,9 @@ A complaint without a platform order settled outside the platform records
 `offPlatform: true` and whether a note was given, never the note. Filing a case
 (`return_case.create`), adding a file and changing a clause are recorded without the
 customer's or the clause's text. Erasing an account's data
-(`return_case.erase_personal_data`) records the number of cases and files and the
-names of the fields erased.
+(`return_case.erase_personal_data`) records the number of cases and files, the
+names of the fields erased, and how many cases kept the account number of a refund
+(`refundAccountsKept`), never the number.
 
 The account of a consumer's refund (`return_case.refund_account.record`, `.clear` and
 `.read`) is recorded by whether there is a number and whether it is another one than

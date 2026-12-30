@@ -91,6 +91,38 @@ describe('the form', () => {
     expect(await form()).not.toContain('transferConsent');
   });
 
+  it('does not say that money comes back when nothing was paid, and still takes an optional account (#905)', async () => {
+    const neutral = 'The shop has not recorded a payment for this order yet.';
+    const neutralPl = 'Sklep nie odnotował jeszcze płatności za to zamówienie.';
+    for (const refundDetails of ['account', 'account_and_consent'] as const) {
+      available({ refundDetails, nothingPaid: true });
+      locale = 'en-US';
+      const html = await form();
+      expect(html).toContain(neutral);
+      expect(html).toContain('name="accountNumber"');
+      expect(html).not.toContain('You paid by bank transfer');
+      expect(html).not.toContain('return your money');
+      locale = 'pl-PL';
+      const pl = await form();
+      expect(pl).toContain(neutralPl);
+      expect(pl).not.toContain('Płatność była przelewem');
+      expect(pl).not.toContain('mają wrócić pieniądze');
+    }
+    // Otherwise the form says what it said before.
+    locale = 'en-US';
+    for (const nothingPaid of [false, undefined]) {
+      available({ refundDetails: 'account', ...(nothingPaid === undefined ? {} : { nothingPaid }) });
+      const html = await form();
+      expect(html).toContain('You paid by bank transfer. Give the account the refund should go to.');
+      expect(html).not.toContain(neutral);
+    }
+    available({ refundDetails: 'account_and_consent' });
+    expect(await form()).toContain('The shop may not be able to return your money the way you paid.');
+    locale = 'pl-PL';
+    available({ refundDetails: 'account' });
+    expect(await form()).toContain('Płatność była przelewem. Podaj konto, na które mają wrócić pieniądze.');
+  });
+
   it('can be used before the period has started and in the days of grace, and says so', async () => {
     available({ periodStartsAt: null, periodEndsAt: null, availableUntil: null });
     expect(await form()).toContain('You can withdraw now.');

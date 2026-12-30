@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { Migration } from '@mikro-orm/migrations';
-import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, ReturnCaseSummary, SettlementPrefill, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { AdminReturnRow, OrderCommandPort, ReturnCaseDetail, ReturnCaseSummary, SettlementPrefill, SubmitWithdrawalResult, WithdrawalAvailability } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import {
@@ -396,6 +396,41 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     });
     expect(settled.statusCode, settled.body).toBe(200);
     expect((await deadline(await withdrawFrom(orderId)))!.nothingOwed).toBeUndefined();
+  });
+
+  it('tells the withdrawal form when nothing was paid for the order, by the same rule (#905)', async () => {
+    const availability = async (orderId: string) => {
+      const res = await asMember(h, consumer, 'GET', `/api/v1/orders/${orderId}/withdrawal`);
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { data: WithdrawalAvailability }).data;
+    };
+    const unpaid = await seedReturnableOrder(h.em(), {
+      organizationId: consumer.organizationId,
+      placedByCustomerAccountId: consumer.id,
+      paymentStatus: 'awaiting_payment',
+    });
+    expect((await availability(unpaid.orderId)).nothingPaid).toBe(true);
+    // The money arrives: the form says that it comes back again.
+    await h.em().getConnection().execute('update "orders" set "payment_status" = ? where "id" = ?', ['paid', unpaid.orderId]);
+    expect(await availability(unpaid.orderId)).not.toHaveProperty('nothingPaid');
+    const paid = await seedReturnableOrder(h.em(), { organizationId: consumer.organizationId, placedByCustomerAccountId: consumer.id });
+    expect(await availability(paid.orderId)).not.toHaveProperty('nothingPaid');
+    // A refund of another case of the order was paid out: the operator said that the money had arrived.
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), {
+      organizationId: consumer.organizationId,
+      placedByCustomerAccountId: consumer.id,
+      paymentStatus: 'awaiting_payment',
+    });
+    const first = await withdrawFrom(orderId, [{ orderItemId: itemIds[1]!, quantity: 1 }]);
+    await received(first);
+    const settled = await admin('POST', at(first, '/settlement'), {
+      resolutionType: 'refund',
+      refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
+      paymentNotRecorded: 'payment_received',
+      lines: [],
+    });
+    expect(settled.statusCode, settled.body).toBe(200);
+    expect(await availability(orderId)).not.toHaveProperty('nothingPaid');
   });
 
   it('receives nothing when nothing ever left the shop, and still takes goods that come after all (#905)', async () => {
