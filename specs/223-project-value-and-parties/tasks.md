@@ -150,12 +150,12 @@ Files both S2 and S3 touch, and the rule for each, are in plan.md § *Files two 
 
 ### Phase 4: backend, the list
 
-- [ ] T019 [S3] Contracts of admin-api.md §2 in `CT/projects.ts` with the error code
+- [x] T019 [S3] Contracts of admin-api.md §2 in `CT/projects.ts` with the error code
   (FR-026, FR-029, FR-033)
-- [ ] T020 [S3] Migration `projects_organization_roles` (DM-2), `P/entities/project-organization-role.entity.ts`,
+- [x] T020 [S3] Migration `projects_organization_roles` (DM-2), `P/entities/project-organization-role.entity.ts`,
   `roleId` on `P/entities/project-organization.entity.ts`. In `BT/integration/projects/migration.test.ts`: up, down
   and up keep Organizations and links; the list is empty (FR-027)
-- [ ] T021 [S3] `P/services/organization-role-service.ts`, the widened unions of `dictionary-service.ts`, the
+- [x] T021 [S3] `P/services/organization-role-service.ts`, the widened unions of `dictionary-service.ts`, the
   routes and the `projects:read` list; a foreign-key refusal becomes "in use". Test: new
   `BT/contract/projects/organization-roles.contract.test.ts` on `dictionary-contract.ts`; a table entry in
   `dictionary-concurrency.test.ts` (FR-026, FR-048)
@@ -165,27 +165,27 @@ Files both S2 and S3 touch, and the rule for each, are in plan.md § *Files two 
 
 ### Phase 5: backend, the project
 
-- [ ] T022 [S3] `roles` in `applyOrganizations` and `createProject` of `P/services/project-service.ts`, child action
+- [x] T022 [S3] `roles` in `applyOrganizations` and `createProject` of `P/services/project-service.ts`, child action
   `organization_role_set`, names in `project_value_changes`. **A change of roles alone opens the same locked Command**
   (today it is skipped when the set is unchanged, `project-service.ts:927`): version checked and raised,
   `assertMergeWritable` for the project and the Organization. New `BT/integration/projects/organization-roles.test.ts`:
   kept when unnamed, on the route and on the port; cleared by `null`; archived only where held; a role-only
   change with a stale version, during a merge, and by a caller without `projects:write` is refused; a refused
   request writes nothing (FR-028, FR-029, FR-033, FR-048)
-- [ ] T023 [S3] `role` in `#summaries` of `project-read-service.ts`; one statement for a page of projects,
+- [x] T023 [S3] `role` in `#summaries` of `project-read-service.ts`; one statement for a page of projects,
   asserted in the T022 file (FR-030)
-- [ ] T024 [S3] History keeps the role's old name after a rename. For an Organization out of reach, `withinReach` in
+- [x] T024 [S3] History keeps the role's old name after a rename. For an Organization out of reach, `withinReach` in
   `P/services/history-service.ts` drops the id **and the role name stored beside it**; cases in `history.test.ts` for
   a single change and for a create with two Organizations, and an entry in `audit-sentinels.test.ts` (FR-034)
-- [ ] T025 [P] [S3] Project merge: `P/commands/project-merge-structure.command.ts` fills missing roles; case in
+- [x] T025 [P] [S3] Project merge: `P/commands/project-merge-structure.command.ts` fills missing roles; case in
   `project-merge-participants.test.ts`: both have a role, only the duplicate has one, run in batches of
   one (FR-035)
-- [ ] T026 [P] [S3] Organization merge: `P/commands/project-merge-reassign-organization.command.ts`; the same
+- [x] T026 [P] [S3] Organization merge: `P/commands/project-merge-reassign-organization.command.ts`; the same
   three cases in `organization-merge-participant.test.ts` (FR-035)
-- [ ] T027 [S3] One case in `roles-grant-nothing.test.ts`: a role changes neither visibility nor rights
+- [x] T027 [S3] One case in `roles-grant-nothing.test.ts`: a role changes neither visibility nor rights
   (FR-031, FR-032)
-- [ ] T028 [S3] Off-state: roles refused while off and unchanged after, in `off-state.test.ts` (FR-047)
-- [ ] T029 [S3] OpenAPI baseline (FR-050)
+- [x] T028 [S3] Off-state: roles refused while off and unchanged after, in `off-state.test.ts` (FR-047)
+- [x] T029 [S3] OpenAPI baseline (FR-050)
 
 **Verification**: `be` on the integration files named and `audit-coverage` · `chk off-state-coverage` · `be test/contract/kernel/openapi-baseline.test.ts`
 · `chk merge-participation` · `chk command-coverage` · `chk error-translations`
@@ -194,19 +194,19 @@ Files both S2 and S3 touch, and the rule for each, are in plan.md § *Files two 
 
 ### Phase 6: admin, texts, release
 
-- [ ] T030 [P] [S3] `PA/pages/OrganizationRolesPage.tsx`, the tab, the path and the palette action in
+- [x] T030 [P] [S3] `PA/pages/OrganizationRolesPage.tsx`, the tab, the path and the palette action in
   `packages/modules/projects/src/manifest.ts`. A case in `configuration.test.tsx`; the screen and the action
   absent in `AT/modules/projects/off-state.test.tsx`; the entry in
   `BT/contract/projects/palette-actions.test.ts` (FR-026, FR-047, FR-049)
-- [ ] T031 [S3] `PA/components/ProjectOrganizations.tsx` on `OverviewTab.tsx`, outside the declared form. New
+- [x] T031 [S3] `PA/components/ProjectOrganizations.tsx` on `OverviewTab.tsx`, outside the declared form. New
   `AT/modules/projects/ProjectOrganizations.test.tsx`: add, set a role, remove, notice, refusal keeps the
   draft, stale version, reader sees no controls (FR-028, FR-030, FR-032)
-- [ ] T032 [S3] Role choice and notice in `PA/pages/ProjectCreate.tsx`; case in `ProjectCreate.test.tsx`: no
+- [x] T032 [S3] Role choice and notice in `PA/pages/ProjectCreate.tsx`; case in `ProjectCreate.test.tsx`: no
   choice while no role is active, body sent (FR-028, FR-032)
-- [ ] T033 [P] [S3] The role in `PA/zones/OrganizationProjects.tsx`; case in its test (FR-030, SC-004)
-- [ ] T034 [P] [S3] History wording in `ProjectHistory.tsx`; `PI` (FR-034, FR-049)
-- [ ] T035 [P] [S3] `projects.md`, `PLDOC/projects.md`, cache (FR-049)
-- [ ] T036 [S3] (release) Changesets for contracts and mod-projects
+- [x] T033 [P] [S3] The role in `PA/zones/OrganizationProjects.tsx`; case in its test (FR-030, SC-004)
+- [x] T034 [P] [S3] History wording in `ProjectHistory.tsx`; `PI` (FR-034, FR-049)
+- [x] T035 [P] [S3] `projects.md`, `PLDOC/projects.md`, cache (FR-049)
+- [x] T036 [S3] (release) Changesets for contracts and mod-projects
 
 **Verification**: `ad` on the six test files · `chk module-docs` · `be test/contract/projects/palette-actions.test.ts` ·
 `chk admin-surface` · `chk admin-forms` · `chk bundle-pairing` · `chk docs-translations` · `chk release-intent`

@@ -58,7 +58,7 @@ const EXPECTED: readonly ExpectedAction[] = [
     route: '/projects/settings/roles',
     permission: 'projects:configure',
     icon: 'Users',
-    label: { en: 'Project roles', pl: 'Role projektowe' },
+    label: { en: 'Project roles', pl: 'Role w projekcie' },
   },
   {
     id: 'open-project-loss-reasons',
@@ -66,6 +66,14 @@ const EXPECTED: readonly ExpectedAction[] = [
     permission: 'projects:configure',
     icon: 'Tag',
     label: { en: 'Project loss reasons', pl: 'Powody utraty projektów' },
+  },
+  // `specs/223-project-value-and-parties/` FR-026, FR-049 — the Organization roles.
+  {
+    id: 'open-project-organization-roles',
+    route: '/projects/settings/organization-roles',
+    permission: 'projects:configure',
+    icon: 'Building2',
+    label: { en: 'Project organization roles', pl: 'Role organizacji w projektach' },
   },
   // `specs/192-organization-merge/` US6, FR-082 — the merge flow and the merges list.
   {
@@ -95,7 +103,7 @@ describe('projects palette actions (163 FR-041, T130)', () => {
     await teardownBackendServer(h);
   });
 
-  it('declares the four actions of §4, the two of issue #516 and the two of the Project merge', () => {
+  it('declares the four actions of §4, the two of issue #516, the two of the Project merge and the Organization roles', () => {
     expectDeclared('projects', EXPECTED);
   });
 
@@ -107,18 +115,19 @@ describe('projects palette actions (163 FR-041, T130)', () => {
     const result = actionRouteFindings('projects');
     expect(result.violations).toEqual([]);
     expect(result.stale).toEqual([]);
-    // The Templates, Roles and Loss-reasons screens are `projects:configure` in
-    // the admin, while the list each lands on is read-gated: other project
-    // screens read it to offer its entries. The check's ledger records those
-    // three disagreements, and only them.
+    // The Templates, Roles, Loss-reasons and Organization roles screens are
+    // `projects:configure` in the admin, while the list each lands on is
+    // read-gated: other project screens read it to offer its entries. The
+    // check's ledger records those four disagreements, and only them.
     expect(result.ledgered.map((finding) => finding.actionId).sort()).toEqual([
       'open-project-loss-reasons',
+      'open-project-organization-roles',
       'open-project-roles',
       'open-project-templates',
     ]);
   });
 
-  it('serves the eight, labelled in English and Polish', async () => {
+  it('serves the nine, labelled in English and Polish', async () => {
     await expectLabels(h, 'projects', EXPECTED);
   });
 });

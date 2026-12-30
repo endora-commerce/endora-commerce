@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ProjectReadPort } from '@endora-commerce/contracts';
+import type { ProjectDetail, ProjectReadPort } from '@endora-commerce/contracts';
 import { enterSystemScope, ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { servedActions } from '../../contract/projects/palette-actions-shared.js';
 import {
@@ -198,6 +198,8 @@ describe('projects off-state (Constitution XVII)', () => {
       'open-project-analytics',
       'open-project-loss-reasons',
       'open-project-merges',
+      // `specs/223-project-value-and-parties/` FR-047, FR-049.
+      'open-project-organization-roles',
       'open-project-roles',
       'open-project-templates',
       'open-projects',
@@ -432,6 +434,96 @@ describe('projects off-state (Constitution XVII)', () => {
         expect(
           await sql(`select 1 from "project_links" where "record_kind" = 'order' and "record_id" = ?`, [placed.id]),
         ).toEqual([]);
+      },
+    );
+  });
+
+  /**
+   * `specs/223-project-value-and-parties/` FR-047 — Organization roles follow the
+   * module's switch: their list and its writes are absent while off, a role cannot
+   * be given or taken through the Project's Organizations, and the role a Project's
+   * Organization holds is there, unchanged, when the module is back.
+   */
+  describe('Organization roles (223 FR-047)', () => {
+    const ROLES = `${API}/organization-roles`;
+    let projectId = '';
+    let roleId = '';
+    let otherRoleId = '';
+
+    beforeAll(async () => {
+      for (const name of ['Off-state role', 'Off-state other role']) {
+        const response = await h.app.inject({
+          method: 'POST',
+          url: ROLES,
+          cookies: admin,
+          payload: { defaultName: `${name} ${Date.now()}`, name: { en: name } },
+        });
+        expect(response.statusCode, response.body).toBe(201);
+        const id = (response.json() as { data: { id: string } }).data.id;
+        if (roleId === '') roleId = id;
+        else otherRoleId = id;
+      }
+      const project = await createProject(h, {
+        title: 'Roles while off',
+        organizationIds: [TEST_ORGANIZATION_ID],
+        roles: [{ organizationId: TEST_ORGANIZATION_ID, roleId }],
+      });
+      projectId = project.id;
+    });
+
+    afterAll(async () => {
+      await deleteProjects(h, [projectId]);
+      await h
+        .em()
+        .getConnection()
+        .execute(`delete from "project_organization_roles" where "id" = any(?::uuid[])`, [`{${roleId},${otherRoleId}}`]);
+    });
+
+    const heldRole = async (): Promise<string | null> =>
+      (
+        (await h
+          .em()
+          .getConnection()
+          .execute(`select "role_id" from "project_organizations" where "project_id" = ?`, [projectId])) as Array<{ role_id: string | null }>
+      )[0]!.role_id;
+
+    it('the list and its writes are absent while off, and restored after', async () => {
+      const write = (method: 'POST' | 'PATCH' | 'DELETE', url: string, payload: unknown = {}) => ({ method, url, cookies: admin, payload });
+      await expectModuleAbsent(h, 'projects', {
+        routes: [
+          { url: ROLES, cookies: admin },
+          write('POST', ROLES, { defaultName: '' }),
+          write('PATCH', `${ROLES}/${ID}`, { defaultName: 'x' }),
+          write('POST', `${ROLES}/${ID}/archive`),
+          write('POST', `${ROLES}/${ID}/restore`),
+          write('DELETE', `${ROLES}/${ID}`, undefined),
+        ],
+        adminPresence: { cookies: admin },
+        settingWrite: { code: 'projects.visibility', value: 'everyone', cookies: admin },
+      });
+    });
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'a role is neither given nor taken while %s, and the one held is there after',
+      async (axis) => {
+        await withModuleOff('projects', axis, async () => {
+          for (const given of [otherRoleId, null]) {
+            const response = await h.app.inject({
+              method: 'PUT',
+              url: `${API}/${projectId}/organizations`,
+              cookies: admin,
+              payload: { organizationIds: [TEST_ORGANIZATION_ID], roles: [{ organizationId: TEST_ORGANIZATION_ID, roleId: given }] },
+            });
+            expect(response.statusCode, response.body).toBe(503);
+            expect((response.json() as { error: { code: string } }).error.code).toBe('MODULE_DISABLED');
+            expect(await heldRole()).toBe(roleId);
+          }
+        });
+        const back = await h.app.inject({ method: 'GET', url: `${API}/${projectId}`, cookies: admin });
+        expect(back.statusCode, back.body).toBe(200);
+        expect((back.json() as { data: ProjectDetail }).data.organizations).toEqual([
+          expect.objectContaining({ id: TEST_ORGANIZATION_ID, role: expect.objectContaining({ id: roleId }) }),
+        ]);
       },
     );
   });

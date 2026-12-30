@@ -84,6 +84,10 @@ export const PROJECT_ACCESS_READERS: Readonly<Record<string, string>> = {
     'Deleting a loss reason asks whether any Project was lost for it: one `exists` across every ' +
     'Project, answered as a yes or no to a `projects:configure` holder, who learns no Project, id ' +
     'or count from it.',
+  'services/organization-role-service.ts':
+    'Deleting an Organization role asks whether any Project’s Organization holds it ' +
+    '(`specs/223-project-value-and-parties/` FR-026): one `exists` across every Project, answered as a ' +
+    'yes or no to a `projects:configure` holder, who learns no Project, id or count from it.',
   'services/link-service.ts':
     'Every read and write starts from `loadVisible`; links and Organizations are read by that ' +
     'Project’s id. The holder of an already-linked record is looked up by record to name it, and is ' +

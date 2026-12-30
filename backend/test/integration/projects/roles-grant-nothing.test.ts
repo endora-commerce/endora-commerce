@@ -5,7 +5,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
-import { seedCrmAdmin } from '../../helpers/seed-crm.js';
+import { seedCrmAdmin, seedCrmOrganization, seedCrmSalesRep } from '../../helpers/seed-crm.js';
 import { callProjects, createProject, deleteProjects, dictionaryIds } from './helpers.js';
 
 /**
@@ -77,5 +77,53 @@ describe('projects — a Project Role grants no permission (FR-009)', () => {
       payload: { defaultName: 'Self-made', name: {} },
     });
     expect(configure.statusCode, configure.body).toBe(403);
+  });
+  /**
+   * `specs/223-project-value-and-parties/` FR-031, FR-032 — an Organization role is
+   * a label on a Project's Organization too: it widens nobody's sight of the
+   * Project and nobody's permissions. A representative reaching Organization A
+   * sees a Project of A in any role, and no Project that also has an Organization
+   * out of their reach, whatever role it holds.
+   */
+  it('an Organization role changes neither who sees the Project nor anybody’s permissions (223)', async () => {
+    const orgA = await seedCrmOrganization(h.em(), 'Role reach A');
+    const orgB = await seedCrmOrganization(h.em(), 'Role reach B');
+    const rep = await seedCrmSalesRep(h.em(), [orgA], ['projects:read']);
+    const added = await callProjects(h, 'POST', '/organization-roles', {
+      payload: { defaultName: `Lead partner ${Date.now()}`, name: { en: 'Lead partner' } },
+    });
+    expect(added.statusCode, added.body).toBe(201);
+    const roleId = ProjectRoleResponseSchema.parse(added.json()).data.id;
+    try {
+      const permissions = [...(await h.permissionService.listPermissions(rep.adminUserId))].sort();
+      const inReach = await createProject(h, {
+        title: 'In reach, in a role',
+        visibility: 'everyone',
+        organizationIds: [orgA],
+        roles: [{ organizationId: orgA, roleId }],
+      });
+      const outOfReach = await createProject(h, {
+        title: 'Out of reach, in a role',
+        visibility: 'everyone',
+        organizationIds: [orgA, orgB],
+        roles: [
+          { organizationId: orgA, roleId },
+          { organizationId: orgB, roleId },
+        ],
+      });
+      projects.push(inReach.id, outOfReach.id);
+      expect((await callProjects(h, 'GET', `/${inReach.id}`, { cookies: rep.cookies })).statusCode).toBe(200);
+      expect((await callProjects(h, 'GET', `/${outOfReach.id}`, { cookies: rep.cookies })).statusCode).toBe(404);
+      expect([...(await h.permissionService.listPermissions(rep.adminUserId))].sort()).toEqual(permissions);
+      const write = await callProjects(h, 'PUT', `/${inReach.id}/organizations`, {
+        cookies: rep.cookies,
+        payload: { organizationIds: [orgA], roles: [{ organizationId: orgA, roleId: null }] },
+      });
+      expect(write.statusCode, write.body).toBe(403);
+    } finally {
+      rep.undo();
+      await deleteProjects(h, projects.splice(-2));
+      await h.em().getConnection().execute(`delete from "project_organization_roles" where "id" = ?`, [roleId]);
+    }
   });
 });

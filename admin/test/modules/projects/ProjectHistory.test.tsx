@@ -354,6 +354,73 @@ describe('Project change history — names and nested changes (issue #460)', () 
     }
   });
 
+  // `specs/223-project-value-and-parties/` FR-034: a role by the names stored with the entry — never
+  // today's dictionary — in the reader's language, and an Organization out of reach named by nobody.
+  it('says which Organization’s role changed, from what to what, by the names it had then', async () => {
+    const stored = (en: string, pl: string) => ({ name: { en, pl }, defaultName: en });
+    const OTHER = '00000000-0000-4000-8000-0000000000a9';
+    entries = [
+      // First: the screen waits for the first entry's heading, which must be one.
+      entry(3, 'projects.project.create', null, {
+        title: 'Warehouse fit-out',
+        organizationIds: [ORGANIZATION_ID],
+        organizationRoles: { [ORGANIZATION_ID]: stored('Installer', 'Wykonawca') },
+      }),
+      entry(
+        1,
+        'projects.project.organization_role_set',
+        { organizationId: ORGANIZATION_ID, roleId: OTHER, organizationRole: stored('Designer', 'Projektant') },
+        { organizationId: ORGANIZATION_ID, roleId: null, organizationRole: null },
+      ),
+      entry(
+        2,
+        'projects.project.organization_role_set',
+        { organizationId: null, roleId: null, organizationRole: null },
+        { organizationId: null, roleId: null, organizationRole: null },
+      ),
+    ];
+    await renderHistory('pl');
+    const [change, hidden] = screen
+      .getAllByRole('heading', { name: pl('auditLog.projects.project.organization_role_set') })
+      .map((heading) => heading.closest('li') as HTMLElement);
+    expect(change).toHaveTextContent(pl('history.lead.organization').replace('{organization}', 'Acme'));
+    expect(within(change!).getByText('Projektant')).toBeInTheDocument();
+    expect(within(change!).getByText(pl('organizations.noRole'))).toBeInTheDocument();
+    expect(hidden).toHaveTextContent(pl('history.lead.organizationOutOfReach'));
+    const create = entryOf('projects.project.create', pl);
+    expect(create).toHaveTextContent(
+      pl('history.organizationRoles.given').replace('{organization}', 'Acme').replace('{role}', 'Wykonawca'),
+    );
+    for (const shown of [change!, create]) expect(shown).not.toHaveTextContent(ORGANIZATION_ID);
+  });
+
+  // Issue #2583 — a stored role name is read through `pickOperatorText`: the reader's language,
+  // a name of the same primary language (`pl-PL` for `pl`), the default name, then English.
+  it('names a role by a name of the reader’s primary language, else by its default name before English', async () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000a9';
+    entries = [
+      entry(
+        1,
+        'projects.project.organization_role_set',
+        {
+          organizationId: ORGANIZATION_ID,
+          roleId: OTHER,
+          organizationRole: { name: { en: 'Fitter', 'pl-PL': 'Monter', de: 'Monteur' }, defaultName: 'Installer' },
+        },
+        {
+          organizationId: ORGANIZATION_ID,
+          roleId: ROLE_MANAGER,
+          organizationRole: { name: { en: 'Planner', de: 'Planer' }, defaultName: 'Designer' },
+        },
+      ),
+    ];
+    await renderHistory('pl');
+    const change = entryOf('projects.project.organization_role_set', pl);
+    expect(within(change).getByText('Monter')).toBeInTheDocument();
+    expect(within(change).getByText('Designer')).toBeInTheDocument();
+    expect(change).not.toHaveTextContent('Planner');
+  });
+
   it('ships every new sentence in both languages', () => {
     const keys = [
       'history.field.members',
@@ -386,5 +453,22 @@ describe('Project change history — names and nested changes (issue #460)', () 
       expect(en(key), key).not.toBe('');
       expect(pl(key), key).not.toBe('');
     }
+  });
+});
+
+describe('a project merge entry (check, spec 223 review)', () => {
+  it('does not show the raw ids of the records a merge moved', async () => {
+    const moved = ['00000000-0000-4000-8000-0000000007a1', '00000000-0000-4000-8000-0000000007a2'];
+    entries = [
+      entry(1, 'projects.project.merge_reassign', null, {
+        mergeId: '00000000-0000-4000-8000-0000000007f1',
+        loserId: '00000000-0000-4000-8000-0000000007f2',
+        moved: 2,
+        ids: moved,
+      }),
+    ];
+    await renderHistory();
+    const text = entryOf('projects.project.merge_reassign').textContent ?? '';
+    for (const id of moved) expect(text).not.toContain(id);
   });
 });

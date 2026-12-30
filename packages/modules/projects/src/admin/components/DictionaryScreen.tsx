@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Plus, ThumbsDown, UsersRound } from 'lucide-react';
+import { Building2, Plus, ThumbsDown, UsersRound } from 'lucide-react';
 import { LANGUAGE_FALLBACK, PROJECT_DICTIONARY_NAME_MAX, type ProjectRole } from '@endora-commerce/contracts';
 import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState } from '@endora-commerce/admin-kit/ui';
 import {
@@ -23,29 +23,51 @@ import { projectsApi, type ProjectDictionaryKind } from '../api.js';
 import { errorMessage } from '../lib/labels.js';
 import { ProjectConfigurationTabs } from './ProjectConfigurationTabs.js';
 
-/** A Project Role or a loss reason — one shape (`contracts/src/projects.ts`). */
+/** A Project Role, a loss reason or an Organization role — one shape (`contracts/src/projects.ts`). */
 type Entry = ProjectRole;
 
 /** The i18n key prefix of each dictionary's own sentences. */
-const PREFIX: Record<ProjectDictionaryKind, 'roles' | 'lossReasons'> = {
+const PREFIX: Record<ProjectDictionaryKind, 'roles' | 'lossReasons' | 'organizationRoles'> = {
   roles: 'roles',
   'loss-reasons': 'lossReasons',
+  'organization-roles': 'organizationRoles',
 };
 
 /**
  * A page description only where it states a rule the screen does not show:
- * a project role grants no permission. The loss reasons need none (UX audit
- * WORK-11).
+ * a project role grants no permission, and neither does an Organization role
+ * (`specs/223-project-value-and-parties/` FR-031). The loss reasons need none
+ * (UX audit WORK-11).
  */
-const DESCRIPTION: Record<ProjectDictionaryKind, 'roles.description' | null> = {
+const DESCRIPTION: Record<ProjectDictionaryKind, 'roles.description' | 'organizationRoles.description' | null> = {
   roles: 'roles.description',
   'loss-reasons': null,
+  'organization-roles': 'organizationRoles.description',
+};
+
+/**
+ * What the empty list is for and what changes once an entry exists, where the
+ * title alone does not say it (`specs/223-project-value-and-parties/`
+ * `contracts/admin-surfaces.md` §2): the Organization roles start empty (FR-027).
+ */
+const EMPTY_DESCRIPTION: Record<ProjectDictionaryKind, 'organizationRoles.empty.description' | null> = {
+  roles: null,
+  'loss-reasons': null,
+  'organization-roles': 'organizationRoles.empty.description',
 };
 
 /** The decorative icon of each dictionary's empty state. */
 const EMPTY_ICON: Record<ProjectDictionaryKind, ReactNode> = {
   roles: <UsersRound size={20} />,
   'loss-reasons': <ThumbsDown size={20} />,
+  'organization-roles': <Building2 size={20} />,
+};
+
+/** Each dictionary's list, read whole. */
+const LIST: Record<ProjectDictionaryKind, (options: { active: boolean }) => Promise<Entry[]>> = {
+  roles: (options) => projectsApi.listRoles(options),
+  'loss-reasons': (options) => projectsApi.listLossReasons(options),
+  'organization-roles': (options) => projectsApi.listOrganizationRoles(options),
 };
 
 /**
@@ -66,8 +88,8 @@ export interface DictionaryScreenProps {
 }
 
 /**
- * The screen of one configuration dictionary of `projects` — Project Roles or
- * loss reasons (`specs/163-projects-and-tasks/`, User Story 4;
+ * The screen of one configuration dictionary of `projects` — Project Roles,
+ * loss reasons or Organization roles (`specs/163-projects-and-tasks/`, User Story 4;
  * `contracts/admin-surfaces.md` §2, "Dictionary screens").
  *
  * Every row with its name in each enabled translation language; built-in rows
@@ -105,7 +127,7 @@ export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
     setError(null);
     try {
       const options = { active: !showArchived };
-      const entries = await (kind === 'roles' ? projectsApi.listRoles(options) : projectsApi.listLossReasons(options));
+      const entries = await LIST[kind](options);
       if (current !== sequence.current) return;
       setRows(entries);
       setLoaded(true);
@@ -239,7 +261,14 @@ export function DictionaryScreen({ kind }: DictionaryScreenProps): ReactNode {
               </RowActionMenuItem>
             </RowActionMenu>
           )}
-          emptyState={<EmptyState icon={EMPTY_ICON[kind]} title={t(`${prefix}.empty.title`)} action={add} />}
+          emptyState={
+            <EmptyState
+              icon={EMPTY_ICON[kind]}
+              title={t(`${prefix}.empty.title`)}
+              description={EMPTY_DESCRIPTION[kind] ? t(EMPTY_DESCRIPTION[kind]) : undefined}
+              action={add}
+            />
+          }
         />
       </ListPage>
 

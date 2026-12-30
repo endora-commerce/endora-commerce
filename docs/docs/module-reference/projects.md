@@ -71,6 +71,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `open-project-analytics` | `/projects/analytics` | `projects:analytics` |
 | `open-project-loss-reasons` | `/projects/settings/loss-reasons` | `projects:configure` |
 | `open-project-merges` | `/projects/merges` | `projects:merge` |
+| `open-project-organization-roles` | `/projects/settings/organization-roles` | `projects:configure` |
 | `open-project-roles` | `/projects/settings/roles` | `projects:configure` |
 | `open-project-templates` | `/projects/settings` | `projects:configure` |
 | `open-projects` | `/projects` | `projects:read` |

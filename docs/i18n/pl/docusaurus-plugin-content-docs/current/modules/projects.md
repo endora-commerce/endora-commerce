@@ -37,9 +37,10 @@ przez operatora w ten sam sposób.
 Projekty są w menu bocznym w sekcji **Projekty i zadania → Projekty**
 (`/projects`), dla administratorów, którzy mogą przeglądać projekty. Ich
 konfiguracja to jedna pozycja tej samej sekcji, **Konfiguracja projektów**, dla
-administratorów, którzy mogą konfigurować projekty: trzy karty, **Szablony**
-(`/projects/settings`), **Role** (`/projects/settings/roles`) i **Powody
-utraty** (`/projects/settings/loss-reasons`). Dotychczasowe adresy,
+administratorów, którzy mogą konfigurować projekty: cztery karty, **Szablony**
+(`/projects/settings`), **Role w projekcie** (`/projects/settings/roles`), **Powody
+utraty** (`/projects/settings/loss-reasons`) i **Role organizacji**
+(`/projects/settings/organization-roles`). Dotychczasowe adresy,
 `/projects/templates`, `/projects/roles` i `/projects/loss-reasons`, nadal
 otwierają te same karty. Jest tam też
 **Analityka** (`/projects/analytics`), dla administratorów, którzy mogą
@@ -114,6 +115,22 @@ Jego zakładki:
   wpisano, i o tym informuje, a ponowne **Zapisz** zapisuje twoją wartość
   w miejsce cudzej — bez odświeżania strony. Pole dodane do *Przeglądu* przez
   inny moduł zmienia się tak samo.
+  Sekcja **Organizacje** wymienia organizacje projektu, każdą z jej rolą — albo
+  *Bez roli*, chyba że nie ma żadnej roli organizacji — i informuje, gdy ta rola
+  jest zarchiwizowana. Administrator,
+  który może tworzyć i prowadzić projekty, zmienia je na miejscu: ołówek
+  otwiera cały zestaw, w którym dodaje się organizację przez wyszukiwarkę
+  (podpowiada tylko organizacje z Twojego zasięgu), wybiera rolę albo jej brak
+  przy każdej i usuwa organizację; **Zapisz** wysyła cały zestaw naraz. Gdy
+  tylko dodasz organizację, sekcja informuje, że administratorzy bez dostępu do
+  niej nie zobaczą projektu. Odmowa — organizacja, do której wciąż należy
+  podpięty dokument — zachowuje Twoje zmiany i podaje powód; rola zarchiwizowana
+  w międzyczasie nie jest już oferowana. Gdy ktoś inny zmienił projekt
+  wcześniej, sekcja wczytuje go ponownie i nanosi na jego zestaw tylko Twoje
+  zmiany — dodane i usunięte organizacje oraz zmienione role: to, co dodała ta
+  osoba, zostaje, a to, co usunęła, nie wraca, chyba że to Twój dodatek; gdzie
+  rolę tej samej organizacji zmieniła też ta osoba, widać Twoją, z nazwą
+  organizacji, i decyzja należy do Ciebie. Sprawdź i **Zapisz** ponownie.
 - **Etapy** — jeden wiersz na etap, z planowanym czasem trwania, rolami
   odpowiedzialnymi i terminem. *Edytuj* otwiera jeden etap naraz: nazwę, kolor,
   planowany czas trwania, role odpowiedzialne, dni alertów, blokadę zakończenia,
@@ -157,7 +174,10 @@ Jego zakładki:
   jak zostały zapisane. Organizacja spoza Twojego zasięgu, do której projekt kiedyś
   należał, nie jest w niej wymieniana. Osoby, organizacje, etapy i role są
   podawane z nazwy, nigdy jako identyfikatory: zmiana członków wymienia, kogo
-  dodano, kogo usunięto i komu zmieniono role; zmiana przebiegu wymienia
+  dodano, kogo usunięto i komu zmieniono role; zmiana roli organizacji podaje
+  organizację oraz rolę przed zmianą i po niej, pod nazwami, jakie rola miała
+  w tamtej chwili, więc późniejsza zmiana nazwy roli nie zmienia historii;
+  zmiana przebiegu wymienia
   przejścia, które dopuściła i wycofała; zmiana zadań etapu wymienia zadania
   dodane, zmienione i usunięte. Osoba, której nie ma już w projekcie, albo etap,
   którego projekt już nie ma, są opisane właśnie tak.
@@ -178,8 +198,8 @@ ma, gdy projektu nie da się odczytać.
 **Na ekranie organizacji** sekcja **Projekty** na karcie **Sprzedaż** wymienia projekty tej organizacji,
 które możesz zobaczyć, od najnowszych — dziesięć najnowszych; gdy jest ich
 więcej, panel podaje, ile ich jest, i prowadzi odnośnikiem *Wszystkie projekty*
-do listy projektów zawężonej do tej organizacji — każdy z numerem jako odnośnikiem, tytułem, stanem i
-bieżącym etapem. Administratorzy, którzy mogą tworzyć projekty, mają tam
+do listy projektów zawężonej do tej organizacji — każdy z numerem jako odnośnikiem, tytułem, rolą
+organizacji w tym projekcie (albo *Bez roli*), stanem i bieżącym etapem. Administratorzy, którzy mogą tworzyć projekty, mają tam
 przycisk *Nowy projekt*, który otwiera formularz z wybraną już organizacją.
 
 **Paleta poleceń** (⌘K / Ctrl+K) proponuje pozycje *Projekty*, *Nowy projekt*,
@@ -204,8 +224,10 @@ kopię i ją otwiera; *Archiwizuj* usuwa szablon z wyboru w *Nowym projekcie*, a
 
 **Tworzenie projektu.** Projekt tworzy się z tytułem i etapami, w kolejności;
 opcjonalnie z opisem, wartością z walutą, datą rozpoczęcia (dzisiejszą, jeśli
-jej nie podano), organizacjami, członkami z ich rolami oraz ustawieniem, kto go
-widzi. Projekt dostaje numer, jest **otwarty** i zaczyna od **pierwszego
+jej nie podano), organizacjami — każdą z rolą, wybieraną obok niej, o ile
+jest dostępna choć jedna rola organizacji — członkami z ich rolami oraz
+ustawieniem, kto go widzi. Gdy wybierzesz organizację, formularz informuje, że
+administratorzy bez dostępu do niej nie zobaczą projektu. Projekt dostaje numer, jest **otwarty** i zaczyna od **pierwszego
 etapu**. Każda wskazana organizacja musi być dostępna dla osoby tworzącej
 projekt, a każdy członek i każda dopisana osoba musi być aktywnym
 administratorem. Członek może pełnić dowolną liczbę ról, także żadnej.
@@ -348,7 +370,7 @@ istnieje.
 można zmieniać bez wpływu na oryginał. **Archiwizacja** szablonu usuwa go z
 wyboru dla nowych projektów; szablon zostaje zachowany i można go przywrócić.
 
-## Role projektowe
+## Role w projekcie
 
 **Rola projektowa** mówi, co członek robi w jednym projekcie — *Handlowiec*,
 *Kierownik Projektu* albo własna rola, na przykład *Projektant*, *Instalator*
@@ -364,7 +386,7 @@ uprawnieniami oraz reguły z sekcji *Kto widzi projekt*. Bycie członkiem
 projektu, w dowolnej roli, jest jednym ze sposobów, by projekt *widzieć*, ale
 nigdy sposobem, by go zmieniać.
 
-**Role** (`/projects/settings/roles`) wymieniają wszystkie role z nazwą w
+Karta **Role w projekcie** (`/projects/settings/roles`) wymienia wszystkie role z nazwą w
 każdym języku włączonym na ekranie Języki. *Handlowiec* i *Kierownik Projektu*
 są dostępne od początku i oznaczone jako **Wbudowana**.
 
@@ -394,11 +416,33 @@ są dostępne od początku i oznaczone jako **Wbudowana**.
 zostać zamknięty jako utracony; jeden z nich trzeba wybrać przy zamykaniu
 projektu. *Cena*, *Wybór konkurencji*, *Anulowany przez klienta*, *Brak
 decyzji* i *Inny powód* są dostępne od początku i oznaczone jako **Wbudowany**.
-Ekran działa tak samo jak *Role projektowe*: powód dodaje się z nazwą w każdym
+Ekran działa tak samo jak *Role w projekcie*: powód dodaje się z nazwą w każdym
 języku, można zmienić jego nazwę, zarchiwizować go i przywrócić, a usunąć taki,
 z którego nie utracono żadnego projektu. Zarchiwizowany powód nie jest już
 oferowany przy zamykaniu projektu i zostaje w projektach utraconych z jego
 powodu.
+
+## Role organizacji
+
+**Rola organizacji** mówi, co organizacja robi w jednym projekcie —
+*Projektant*, *Wykonawca*, *Generalny wykonawca*. Każda organizacja projektu
+ma najwyżej jedną rolę, a rola jest zawsze opcjonalna. Lista na początku jest
+pusta: platforma nie dostarcza żadnej roli, a dopóki nie dodasz pierwszej,
+*Nowy projekt* i sekcja *Organizacje* nie proponują żadnej roli.
+
+**Role organizacji to wyłącznie etykiety.** Nie nadają ani nie odbierają
+uprawnień, a każda organizacja projektu, z rolą czy bez, liczy się przy tym,
+kto widzi projekt, dokładnie tak jak dotąd (zob. *Kto widzi projekt*).
+
+Ekran **Role organizacji** (`/projects/settings/organization-roles`) działa
+tak samo jak *Role w projekcie*: dodajesz rolę z nazwą w każdym języku,
+zmieniasz jej nazwę, archiwizujesz ją i przywracasz oraz usuwasz rolę, której
+nie używa żaden projekt. Zarchiwizowana rola nie jest już proponowana;
+organizacja, która ją ma, zachowuje ją — oznaczoną jako zarchiwizowana — dopóki
+ktoś nie wybierze innej. Każda zmiana roli organizacji trafia do *Historii
+zmian* projektu z nazwą roli z tamtej chwili. Przy scalaniu dwóch projektów lub
+dwóch organizacji role są przenoszone tak, jak opisują *Scalanie zduplikowanych
+projektów* i *Po scaleniu organizacji*.
 
 ## Kto widzi projekt
 
@@ -457,8 +501,8 @@ włącza ponownie na ekranie **Moduły** panelu administracyjnego
 
 Gdy moduł jest wyłączony:
 
-- pozycje *Projekty*, *Analityka*, *Szablony*, *Role projektowe* i *Powody
-  utraty* oraz wszystkie ich ekrany znikają z panelu administracyjnego, podobnie
+- pozycje *Projekty*, *Analityka*, *Szablony*, *Role w projekcie*, *Powody
+  utraty* i *Role organizacji* oraz wszystkie ich ekrany znikają z panelu administracyjnego, podobnie
   jak panel *Projekt* na ekranach zamówień, zapytań ofertowych, szans
   sprzedażowych i zadań, panel *Projekty* na ekranie organizacji, pozycje palety
   poleceń i projekty w wyszukiwaniu globalnym;
@@ -492,12 +536,12 @@ sprzed wyłączenia.
 | `projects:read` | Przeglądanie projektów — listy, pojedynczego projektu i jego historii etapów — z zastrzeżeniem obu reguł z sekcji *Kto widzi projekt*; także nazw, z których wybierają filtry listy i pola formularzy (organizacji w granicach swojego dostępu, administratorów). |
 | `projects:write` | Tworzenie, edycja i usuwanie projektów; ustawianie ich organizacji, członków, etapów i przebiegu; przenoszenie, zamykanie i ponowne otwieranie; podpinanie i odpinanie dokumentów — dokument danego rodzaju wymaga też uprawnienia do przeglądania tego rodzaju (zob. *Podpinanie dokumentów*); razem z `tasks:write` dodawanie zadania do projektu, wyjmowanie go z projektu i usuwanie jego zadań. Wymaga `projects:read`. |
 | `projects:see_all` | Wgląd we wszystkie projekty w granicach swojego dostępu, niezależnie od ustawienia modułu i wyboru samego projektu (zob. *Kto widzi projekt*). Wymaga `projects:read`; nigdy nie poszerza dostępu do organizacji. |
-| `projects:configure` | Tworzenie, edycja, duplikowanie, archiwizacja i przywracanie szablonów; dodawanie, zmiana nazwy, archiwizacja, przywracanie i usuwanie ról projektowych i powodów utraty. Wymaga `projects:read`; każdy, kto może przeglądać projekty, może odczytać szablony, role i powody utraty, aby użyć ich w projekcie. |
+| `projects:configure` | Tworzenie, edycja, duplikowanie, archiwizacja i przywracanie szablonów; dodawanie, zmiana nazwy, archiwizacja, przywracanie i usuwanie ról projektowych, powodów utraty i ról organizacji. Wymaga `projects:read`; każdy, kto może przeglądać projekty, może odczytać szablony, role i powody utraty, aby użyć ich w projekcie. |
 | `projects:analytics` | Przeglądanie analityki projektów (zob. *Analityka*) — każdy wskaźnik liczony spośród projektów, które możesz zobaczyć. Wymaga `projects:read`. |
 | `projects:merge` | Scalanie zduplikowanego projektu z innym oraz wznawianie i anulowanie takiego scalania (zob. *Scalanie zduplikowanych projektów*). Musisz też widzieć oba projekty i mieć `projects:write`. Wymaga `projects:write`; nie ma go żadna predefiniowana rola. |
 
 Rola projektowa nie jest jednym z tych uprawnień: jej pełnienie nie nadaje
-żadnego uprawnienia (zob. *Role projektowe*).
+żadnego uprawnienia (zob. *Role w projekcie*).
 
 ## Podpinanie dokumentów
 
@@ -897,7 +941,7 @@ Co dzieje się z rekordami duplikatu:
 | Komentarze (notatki i wiadomości) i ich odwołania | Przechodzą do projektu, który zostaje, i pojawiają się w jego wątku w kolejności napisania. Przeczytane wiadomości pozostają przeczytane. |
 | Załączniki | Przechodzą; plik, który projekt, który zostaje, już ma, nie jest dołączany drugi raz. |
 | Podpięte zamówienia, zapytania ofertowe i szanse sprzedaży | Przechodzą — dokument należy do jednego projektu. |
-| Organizacje, członkowie i osoby z dostępem | Dodawane do projektu, który zostaje, tam gdzie ich brakuje; osoba będąca członkiem obu zachowuje rolę z projektu, który zostaje. |
+| Organizacje, członkowie i osoby z dostępem | Dodawane do projektu, który zostaje, tam gdzie ich brakuje, organizacja z rolą, którą miała; osoba będąca członkiem obu zachowuje rolę z projektu, który zostaje. Organizacja obu projektów zachowuje rolę z projektu, który zostaje, albo przejmuje rolę z duplikatu, gdy nie ma żadnej. |
 | Zadania | Przechodzą do projektu, który zostaje, do jego etapu o tej samej nazwie; zadanie z etapu, którego tam nie ma, trafia do bieżącego etapu. |
 | Odwołania do duplikatu w tekstach innych projektów, zadań i szans sprzedaży | Prowadzą do projektu, który zostaje. Same teksty nie są zmieniane: wzmianka o duplikacie jest wyświetlana jako projekt, który zostaje. |
 | Etapy, historia etapów, przejścia, zmiany wartości i alerty o terminach | Zostają przy duplikacie. |
@@ -945,7 +989,7 @@ odczytaj projekt ponownie.
 | `GET /api/v1/admin/projects/lookups/organizations` | `projects:read` | `{ data: { id, name }[] }` — organizacje, do których wywołujący ma dostęp, według nazwy (`q`) albo jedna według `id`; najwyżej `limit` (50). |
 | `GET /api/v1/admin/projects/lookups/admin-users` | `projects:read` | `{ data: { id, name, email }[] }` — aktywni administratorzy według imienia i nazwiska lub adresu e-mail (`q`) albo jeden według `id`; najwyżej `limit` (50). |
 | `GET /api/v1/admin/projects/visibility-setting` | `projects:read` | `{ data: { setting } }` — bieżąca wartość ustawienia modułu `projects.visibility`. |
-| `PUT /api/v1/admin/projects/:id/organizations` | `projects:write` | Cały zestaw, z opcjonalnym `configurationVersion`, w jednej transakcji → szczegóły projektu albo `{ data: { id, outOfReach: true } }`, gdy wywołujący ograniczony do części organizacji usunął je wszystkie — projekt jest wewnętrzny i poza jego zasięgiem; `422` `PROJECT_ORGANIZATION_OUT_OF_SCOPE`; `409` `PROJECT_ORGANIZATION_IN_USE` przy usuwaniu organizacji, do której należy podpięty dokument. Dziennik zdarzeń nadal wymienia każdą dodaną i usuniętą organizację (`projects.project.organization_add`, `projects.project.organization_remove`); błąd w połowie zostawia zestaw bez zmian. |
+| `PUT /api/v1/admin/projects/:id/organizations` | `projects:write` | Cały zestaw, z opcjonalnym `configurationVersion`, w jednej transakcji → szczegóły projektu albo `{ data: { id, outOfReach: true } }`, gdy wywołujący ograniczony do części organizacji usunął je wszystkie — projekt jest wewnętrzny i poza jego zasięgiem; `422` `PROJECT_ORGANIZATION_OUT_OF_SCOPE`; `409` `PROJECT_ORGANIZATION_IN_USE` przy usuwaniu organizacji, do której należy podpięty dokument. `roles` (`{ organizationId, roleId }[]`, każda organizacja spośród `organizationIds`) ustawia rolę każdej z nich, a `roleId: null` ją odbiera; organizacja, której `roles` nie wymienia, albo żądanie bez `roles` zachowuje rolę, którą ma. Podana rola musi być dostępna — zarchiwizowana tylko tam, gdzie już jest przypisana — w przeciwnym razie `422` `PROJECT_ORGANIZATION_ROLE_INVALID`; sama zmiana ról podlega `configurationVersion` i go zwiększa. Dziennik zdarzeń nadal wymienia każdą dodaną i usuniętą organizację (`projects.project.organization_add`, `projects.project.organization_remove`) oraz każdą zmianę roli (`projects.project.organization_role_set`); błąd w połowie zostawia zestaw bez zmian. `POST /api/v1/admin/projects` przyjmuje te same `roles`. |
 | `PUT /api/v1/admin/projects/:id/members` | `projects:write` | Cały zestaw członków i ich ról, z opcjonalnym `configurationVersion`; `422` `PROJECT_MEMBER_INVALID`. |
 | `POST /api/v1/admin/projects/:id/stages` | `projects:write` | Z opcjonalnym `configurationVersion` → `201` `{ data: ProjectStage }`, dodany na końcu. Projekt, który ma już 50 etapów, dostaje `422` `PROJECT_STAGE_LIMIT` (`details`: `projectId`, `maximum`); do zgłoszenia #634 była to odpowiedź `422` `VALIDATION_FAILED`. |
 | `PATCH /api/v1/admin/projects/:id/stages/:stageId` | `projects:write` | Dowolny atrybut, z opcjonalnym `version` etapu; `deadlineOn` ustawia termin ręcznie, `null` przywraca termin liczony jako początek + czas trwania. |
@@ -974,11 +1018,11 @@ odczytaj projekt ponownie.
 | `GET /api/v1/admin/projects/:id/history` | `projects:read` | `RecordHistoryPage` — dziennik zmian projektu, od najnowszych, `limit` i nieprzezroczysty `cursor`, sięgający 499 wpisów wstecz (`truncated` na ostatniej stronie, gdy jest ich więcej). Zapis, który zmienił tytuł, wartość lub pola niestandardowe, jest zwracany z nimi przed zmianą i po niej — `title`, `valueAmount` (dwa miejsca po przecinku, tak jak przechowuje ją projekt) / `valueCurrency` i `customFieldValues` zmienionych pól, z własnej tabeli projektu `project_value_changes` — a jego wpis w dzienniku zdarzeń tylko je wymienia (`changedFields` / `changedCustomFields` oraz `valueChangeId`, którego odpowiedź nie zawiera). Ta sama tabela przechowuje to, co wpisy dotyczące elementów projektu nazywają tylko identyfikatorem lub miejscem: `name` etapu (zwracane we wpisach `projects.project.stage_create`, `stage_update` — gdy się zmieniła — i `stage_delete`), tytuły zadań etapu (zwracane jako `title` każdego z `tasks`, według miejsca, gdy się zmieniły) oraz `fileName` załącznika (`projects.project.attachment_add`). Pola niestandardowe, przez wartość lub nazwę, tylko dla posiadacza `custom_fields:read`; żadnej organizacji spoza zasięgu czytelnika ani dokumentu podpięcia, które ją wskazywało. |
 | `GET /api/v1/admin/projects/lookups/mentionable` | `projects:write` | `?projectId=&q=` → `{ data: { id, name, email }[] }` — aktywni administratorzy z `projects:read`, którzy mogą widzieć projekt (bez `projectId` — każdy posiadacz `projects:read`); najwyżej 20. |
 | `GET /api/v1/admin/projects/lookups/documents` | `projects:write` | `?projectId=&q=` → `RecordDocumentLookupResponse` (`{ groups: { kind, items }[] }`, bez opakowania w `data`) — lista `@@`, w schemacie, który odpowiada też `GET /crm/lookups/documents` w CRM; grupa tylko z jej uprawnieniem do odczytu i włączonym modułem, najwyżej 10 w grupie. Zanim projekt powstanie, `organizationIds` (powtarzalny) wskazuje organizacje, których zamówienia i zapytania ofertowe są oferowane — liczą się tylko te w zasięgu wywołującego, a organizacja poza zasięgiem jest pomijana bez słowa; obok `projectId` jest ignorowany. |
-| `GET /api/v1/admin/projects/roles`, `…/loss-reasons` | `projects:read` | Słowniki z polem `label` w języku czytającego; `active=true` pomija zarchiwizowane wiersze. |
-| `POST /api/v1/admin/projects/roles`, `…/loss-reasons` | `projects:configure` | `{ defaultName, name }` (`name`: nazwa dla każdego języka) → `201` `{ data }`. `code` powstaje z `defaultName` — rozdzielany `_`, z `_2`, `_3`…, gdy inny wiersz już go ma — i nigdy się nie zmienia. `409` `PROJECT_DICTIONARY_NAME_TAKEN` dla nazwy domyślnej, którą ma inny wiersz tego samego słownika, bez względu na wielkość liter — także gdy dwa takie żądania przychodzą w tej samej chwili: jedno dodaje wiersz, drugie dostaje `409`, nigdy drugiego wiersza. |
-| `PATCH /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id` | `projects:configure` | `defaultName` i/lub `name`, które zastępuje nazwy we wszystkich językach → `{ data }`; `404` `PROJECT_DICTIONARY_ENTRY_NOT_FOUND`, `409` `PROJECT_DICTIONARY_NAME_TAKEN`. |
-| `POST …/roles/:id/archive`, `…/restore` (i to samo pod `loss-reasons`) | `projects:configure` | `{ data }`. |
-| `DELETE /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id` | `projects:configure` | `204`; `409` `PROJECT_DICTIONARY_ENTRY_SYSTEM` dla wiersza wbudowanego, `409` `PROJECT_DICTIONARY_ENTRY_IN_USE` dla wiersza, którego używa projekt lub szablon. Usunięcie roli i zapis, który ją wskazuje (etap, zadania etapu, szablon, nowy projekt lub członkowie projektu), nigdy nie przechodzą oba: drugi z nich czeka na pierwszy, więc albo zapis się udaje, a usunięcie odpowiada `409` `PROJECT_DICTIONARY_ENTRY_IN_USE`, albo usunięcie się udaje, a zapis odpowiada `422` — `PROJECT_MEMBER_INVALID` dla roli członka, w pozostałych przypadkach `VALIDATION_FAILED`. |
+| `GET /api/v1/admin/projects/roles`, `…/loss-reasons`, `…/organization-roles` | `projects:read` | Słowniki z polem `label` w języku czytającego; `active=true` pomija zarchiwizowane wiersze. |
+| `POST /api/v1/admin/projects/roles`, `…/loss-reasons`, `…/organization-roles` | `projects:configure` | `{ defaultName, name }` (`name`: nazwa dla każdego języka) → `201` `{ data }`. `code` powstaje z `defaultName` — rozdzielany `_`, z `_2`, `_3`…, gdy inny wiersz już go ma — i nigdy się nie zmienia. `409` `PROJECT_DICTIONARY_NAME_TAKEN` dla nazwy domyślnej, którą ma inny wiersz tego samego słownika, bez względu na wielkość liter — także gdy dwa takie żądania przychodzą w tej samej chwili: jedno dodaje wiersz, drugie dostaje `409`, nigdy drugiego wiersza. |
+| `PATCH /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id`, `…/organization-roles/:id` | `projects:configure` | `defaultName` i/lub `name`, które zastępuje nazwy we wszystkich językach → `{ data }`; `404` `PROJECT_DICTIONARY_ENTRY_NOT_FOUND`, `409` `PROJECT_DICTIONARY_NAME_TAKEN`. |
+| `POST …/roles/:id/archive`, `…/restore` (i to samo pod `loss-reasons` i `organization-roles`) | `projects:configure` | `{ data }`. |
+| `DELETE /api/v1/admin/projects/roles/:id`, `…/loss-reasons/:id`, `…/organization-roles/:id` | `projects:configure` | `204`; `409` `PROJECT_DICTIONARY_ENTRY_SYSTEM` dla wiersza wbudowanego, `409` `PROJECT_DICTIONARY_ENTRY_IN_USE` dla wiersza, którego używa projekt lub szablon. Usunięcie roli i zapis, który ją wskazuje (etap, zadania etapu, szablon, nowy projekt lub członkowie projektu), nigdy nie przechodzą oba: drugi z nich czeka na pierwszy, więc albo zapis się udaje, a usunięcie odpowiada `409` `PROJECT_DICTIONARY_ENTRY_IN_USE`, albo usunięcie się udaje, a zapis odpowiada `422` — `PROJECT_MEMBER_INVALID` dla roli członka, w pozostałych przypadkach `VALIDATION_FAILED`. |
 | `GET /api/v1/admin/projects/templates` | `projects:read` | `{ data: ProjectTemplateSummary[] }` według nazwy; `active=true` pomija zarchiwizowane szablony. |
 | `GET /api/v1/admin/projects/templates/:id` | `projects:read` | `{ data: ProjectTemplateDetail }` albo `404` `PROJECT_TEMPLATE_NOT_FOUND`. |
 | `POST /api/v1/admin/projects/templates`, `PUT …/templates/:id` | `projects:configure` | Cały szablon w jednym body (`ProjectTemplateBody`: nazwa, opis, `roleIds`, `stages` — każdy z `key` i swoimi `tasks`, `moves` wskazujące etapy po kluczu — pominięte oznacza przejście każdego etapu do następnego) → `201` / `200` `{ data: ProjectTemplateDetail }`. Klucz, który jest identyfikatorem jednego z etapów szablonu, zachowuje identyfikator tego etapu. Zarchiwizowana rola, której szablon jeszcze nie ma, daje `422` `PROJECT_TEMPLATE_ROLE_ARCHIVED` (`details`: `roleId`; do zgłoszenia #634 `VALIDATION_FAILED`). |
@@ -1552,5 +1596,7 @@ projekty przez nią.
 
 Projekty, w których uczestniczy duplikat, wymieniają w zamian organizację, która zostaje, bez
 powtórzeń, a powiązania z zamówieniami, zapytaniami ofertowymi i szansami sprzedaży duplikatu
-przechodzą razem z nią. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu
+przechodzą razem z nią. Gdy organizacja, która zostaje, nie ma w takim projekcie roli, przejmuje
+rolę duplikatu; rolę, którą ma, zachowuje. Rola uzyskana w ten sposób trafia do historii zmian
+projektu. Zobacz *Scalanie zduplikowanych organizacji* w dokumentacji modułu
 Organizacje.

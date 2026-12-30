@@ -198,6 +198,12 @@ export const ACTION_PERMISSION_DISAGREEMENTS: Readonly<Record<string, string>> =
     '/projects/settings/loss-reasons screen is gated on; GET /api/v1/admin/projects/loss-reasons is ' +
     '`projects:read` because the project screens read the dictionary to offer its active ' +
     'entries. Same shape as `projects:open-project-templates`; retire it on the same answer.',
+  'projects:open-project-organization-roles':
+    '"Project organization roles" (`specs/223-project-value-and-parties/` FR-026) declares ' +
+    '`projects:configure`, the code the /projects/settings/organization-roles screen is gated on; ' +
+    'GET /api/v1/admin/projects/organization-roles is `projects:read` because the project screens ' +
+    'read the dictionary to offer its active entries and name the roles held. Same shape as ' +
+    '`projects:open-project-templates`; retire it on the same answer.',
   'newsletter:open-newsletter-provider':
     '"Newsletter sending provider" (issue #516) declares `newsletter:write`, the code the ' +
     '/newsletter/provider screen, its save (PUT) and its test send (POST …/provider/test) are ' +

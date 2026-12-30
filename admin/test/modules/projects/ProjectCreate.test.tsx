@@ -7,6 +7,8 @@ import { setMobileViewport } from '../../setup';
 import {
   ADMIN_ID,
   ORGANIZATION_ID,
+  ORGANIZATION_ROLES,
+  ORGANIZATION_ROLE_DESIGNER,
   PROJECT_ID,
   ROLES,
   ROLE_MANAGER,
@@ -34,6 +36,8 @@ import {
 
 const getSpy = vi.fn();
 const postSpy = vi.fn();
+/** The Organization roles `GET /projects/organization-roles` answers; none by default, as on installation. */
+let organizationRoles: typeof ORGANIZATION_ROLES = [];
 const PIOTR_ID = '00000000-0000-4000-8000-000000000c02';
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
@@ -59,10 +63,12 @@ beforeEach(() => {
   setMobileViewport(false);
   getSpy.mockReset();
   postSpy.mockReset();
+  organizationRoles = [];
   getSpy.mockImplementation((path: string) => {
     // Every Role: a Template may offer one archived since (User Story 3); the form offers the active ones.
     if (path === '/api/v1/admin/projects/roles') return Promise.resolve({ data: ROLES });
     if (path === '/api/v1/admin/projects/templates?active=true') return Promise.resolve({ data: [] });
+    if (path === '/api/v1/admin/projects/organization-roles') return Promise.resolve({ data: organizationRoles });
     if (path.startsWith('/api/v1/admin/projects/lookups/organizations')) {
       return Promise.resolve({ data: [{ id: ORGANIZATION_ID, name: 'Acme' }] });
     }
@@ -252,6 +258,66 @@ describe('ProjectCreate', () => {
     expect((postSpy.mock.calls[0] as [string, Record<string, unknown>])[1]).toMatchObject({ organizationIds: [ORGANIZATION_ID] });
     expect(requested().some((path) => path.startsWith('/api/v1/admin/projects/lookups/organizations'))).toBe(true);
     expect(requested().filter((path) => /^\/api\/v1\/admin\/(organizations|admin-users)/.test(path))).toEqual([]);
+  });
+
+  // `specs/223-project-value-and-parties/` FR-028, FR-032: a role beside each Organization only while
+  // one is offered, the notice once an Organization is chosen, and the role chosen in the body.
+  it.each([
+    { label: 'only an archived role exists: no choice, no role sent', roles: () => ORGANIZATION_ROLES.filter((role) => role.archivedAt !== null), choose: null },
+    { label: 'an active role exists: chosen and sent', roles: () => ORGANIZATION_ROLES, choose: ORGANIZATION_ROLE_DESIGNER },
+  ])('a role for an Organization — $label', async ({ roles, choose }) => {
+    organizationRoles = roles();
+    await renderForm();
+    await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Fit-out');
+    await userEvent.type(within(stagesSection()).getByLabelText(en('stage.name', { position: 1 })), 'Design');
+    expect(screen.queryByText(en('organizations.addedNotice'))).toBeNull();
+    await pick(screen.getByLabelText(en('field.organizations')), 'Acme');
+    expect(screen.getByText(en('organizations.addedNotice'))).toBeTruthy();
+    const choice = en('organizations.roleOf', { name: 'Acme' });
+    if (choose) await userEvent.selectOptions(await screen.findByLabelText(choice), choose);
+    else await waitFor(() => expect(requested()).toContain('/api/v1/admin/projects/organization-roles'));
+    expect(screen.queryByLabelText(choice) === null).toBe(choose === null);
+    await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    const body = (postSpy.mock.calls[0] as [string, Record<string, unknown>])[1];
+    expect(body.roles).toEqual(choose ? [{ organizationId: ORGANIZATION_ID, roleId: choose }] : undefined);
+  });
+
+  it('a role archived meanwhile: the refusal reads the roles again and keeps the form; the next create sends no such role', async () => {
+    organizationRoles = ORGANIZATION_ROLES;
+    await renderForm();
+    await userEvent.type(screen.getByLabelText(new RegExp(en('field.title'))), 'Fit-out');
+    await userEvent.type(within(stagesSection()).getByLabelText(en('stage.name', { position: 1 })), 'Design');
+    await pick(screen.getByLabelText(en('field.organizations')), 'Acme');
+    const choice = en('organizations.roleOf', { name: 'Acme' });
+    await userEvent.selectOptions(await screen.findByLabelText(choice), ORGANIZATION_ROLE_DESIGNER);
+    organizationRoles = ORGANIZATION_ROLES.map((role) =>
+      role.id === ORGANIZATION_ROLE_DESIGNER ? { ...role, archivedAt: '2026-12-01T00:00:00.000Z' } : role,
+    );
+    postSpy.mockRejectedValueOnce(
+      new ApiError(422, { error: { code: 'PROJECT_ORGANIZATION_ROLE_INVALID', message: 'Choose an organization role from the list.' } }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
+    await waitFor(() => expect(requested().filter((path) => path === '/api/v1/admin/projects/organization-roles')).toHaveLength(2));
+    await waitFor(() => expect(within(screen.getByLabelText(choice)).queryByRole('option', { name: 'Designer' })).toBeNull());
+    expect((screen.getByLabelText(new RegExp(en('field.title'))) as HTMLInputElement).value).toBe('Fit-out');
+
+    await userEvent.click(screen.getByRole('button', { name: en('create.submit') }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2));
+    expect((postSpy.mock.calls[1] as [string, Record<string, unknown>])[1].roles).toBeUndefined();
+  });
+
+  it('says who will not see the Project through a live region mounted before it has text, and gives the focus back to the field', async () => {
+    await renderForm();
+    const live = screen.getByTestId('organizations-added-notice');
+    expect(live).toHaveAttribute('role', 'status');
+    expect(live.textContent).toBe('');
+    const field = screen.getByLabelText(en('field.organizations'));
+    await pick(field, 'Acme');
+    expect(screen.getByTestId('organizations-added-notice')).toBe(live);
+    expect(live.textContent).toBe(en('organizations.addedNotice'));
+    await waitFor(() => expect(field).toHaveFocus());
   });
 
   it('starts with the Organization the address names — the Organization screen’s "New project" (T133)', async () => {

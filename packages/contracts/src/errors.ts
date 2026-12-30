@@ -1971,6 +1971,8 @@ export const ERROR_CODES = {
   PROJECT_LOSS_REASON_INVALID: 'PROJECT_LOSS_REASON_INVALID',
   /** A Member or listed person is not an active administrator, or a Role is unknown. */
   PROJECT_MEMBER_INVALID: 'PROJECT_MEMBER_INVALID',
+  /** The Organization role is unknown, or archived and not already held by that Organization on that Project. */
+  PROJECT_ORGANIZATION_ROLE_INVALID: 'PROJECT_ORGANIZATION_ROLE_INVALID',
   /** A Stage that holds Tasks cannot be deleted. */
   PROJECT_STAGE_HAS_TASKS: 'PROJECT_STAGE_HAS_TASKS',
   /** The Stage's completion gate is closed; `details.openTaskCount` counts the open Tasks, `details.openTasks` names them to a reader of Tasks. */

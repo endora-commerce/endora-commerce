@@ -54,6 +54,7 @@ import { ProjectAttachment } from './entities/project-attachment.entity.js';
 import { ProjectComment } from './entities/project-comment.entity.js';
 import { ProjectLink } from './entities/project-link.entity.js';
 import { ProjectLossReason } from './entities/project-loss-reason.entity.js';
+import { ProjectOrganizationRole } from './entities/project-organization-role.entity.js';
 import { ProjectMember } from './entities/project-member.entity.js';
 import { ProjectMemberRole } from './entities/project-member-role.entity.js';
 import { ProjectMessageRead } from './entities/project-message-read.entity.js';
@@ -99,6 +100,7 @@ import { createLinkedRecordStatusNames } from './services/linked-record-status.j
 import { createLinkedRecordOwners, type LinkedRecordOwners } from './services/linked-records.js';
 import { ProjectLookupService } from './services/lookup-service.js';
 import { createLossReasonService } from './services/loss-reason-service.js';
+import { createOrganizationRoleService } from './services/organization-role-service.js';
 import { ProjectMentionService } from './services/mention-service.js';
 import { MoveService } from './services/move-service.js';
 import { createOwnerReadChecks, type OwnerReadChecks } from './services/owner-read-permissions.js';
@@ -165,6 +167,7 @@ interface ProjectsCradle {
   readonly projectsTranslate: ProjectsTranslate;
   readonly projectsRoleService: DictionaryService;
   readonly projectsLossReasonService: DictionaryService;
+  readonly projectsOrganizationRoleService: DictionaryService;
   readonly projectsLookupService: ProjectLookupService;
   readonly projectsOwnerReadChecks: OwnerReadChecks;
   readonly projectsLinkedRecordOwners: LinkedRecordOwners;
@@ -373,6 +376,11 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     projectsLossReasonService: ctx
       .asFunction(({ emFactory, commandBus }: ProjectsCradle) => createLossReasonService({ emFactory, commandBus }))
+      .singleton(),
+    // `specs/223-project-value-and-parties/` FR-026 — Organization roles: a label on
+    // a Project's Organization, no permission (FR-031).
+    projectsOrganizationRoleService: ctx
+      .asFunction(({ emFactory, commandBus }: ProjectsCradle) => createOrganizationRoleService({ emFactory, commandBus }))
       .singleton(),
   });
   // --- end of Project Roles and loss reasons ------------------------------------------------
@@ -1012,6 +1020,7 @@ export function registerModule(ctx: ModuleContext): void {
     await registerDictionaryRoutes(app, {
       roleService: cradle.projectsRoleService,
       lossReasonService: cradle.projectsLossReasonService,
+      organizationRoleService: cradle.projectsOrganizationRoleService,
       requireAdmin: cradle.requireAdmin,
     });
     await registerAnalyticsRoutes(app, {
@@ -1141,16 +1150,18 @@ export function registerModule(ctx: ModuleContext): void {
  * the package is installed; a missing array is answered with zero entities
  * registered and no error anywhere.
  *
- * Twenty-five classes, the whole schema of the module
- * (`specs/163-projects-and-tasks/data-model.md` §2): the configuration is
- * `@GlobalEntity`, everything a Project owns is `@RuleScoped` and read only
- * through `ProjectAccess`. The twenty-fifth, `ProjectListSavedView`, holds the
- * list's saved views (issue #1734): an administrator's own row, `@GlobalEntity`.
+ * The whole schema of the module (`specs/163-projects-and-tasks/data-model.md`
+ * §2): the configuration is `@GlobalEntity`, everything a Project owns is
+ * `@RuleScoped` and read only through `ProjectAccess`. `ProjectListSavedView`
+ * holds the list's saved views (issue #1734): an administrator's own row,
+ * `@GlobalEntity`. `ProjectOrganizationRole` is the list of Organization roles
+ * (`specs/223-project-value-and-parties/` data-model §2), configuration.
  */
 export const entities = [
   // Configuration (`@GlobalEntity`).
   ProjectRole,
   ProjectLossReason,
+  ProjectOrganizationRole,
   ProjectTemplate,
   ProjectTemplateRole,
   ProjectTemplateStage,

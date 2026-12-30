@@ -266,4 +266,110 @@ describe('projects — history (US7)', () => {
       expect(full.body).toContain(orgB);
     });
   });
+  /**
+   * `specs/223-project-value-and-parties/` FR-034 — a change of an Organization's
+   * role is in the history with the role's name **as it was**, from the Project's
+   * store; a rename afterwards does not rewrite it. For a reader who does not reach
+   * the Organization, its id goes and the role stored beside it goes with it.
+   */
+  describe('Organization roles (223 FR-034)', () => {
+    let orgA: string;
+    let orgB: string;
+    let rep: Person;
+    let project: ProjectDetail;
+    const roles: Record<'kept' | 'given' | 'hiddenFirst' | 'hiddenNext', { id: string; name: string }> = {} as never;
+
+    async function role(key: keyof typeof roles, name: string): Promise<void> {
+      const response = await callProjects(h, 'POST', '/organization-roles', { payload: { defaultName: name, name: { en: name } } });
+      expect(response.statusCode, response.body).toBe(201);
+      roles[key] = { id: (response.json().data as { id: string }).id, name };
+    }
+
+    async function history(who?: Person) {
+      const response = await callProjects(h, 'GET', `/${project.id}/history?limit=50`, who ? { cookies: who.cookies } : {});
+      expect(response.statusCode, response.body).toBe(200);
+      return { body: response.body, entries: RecordHistoryPageSchema.parse(response.json()).data };
+    }
+
+    beforeAll(async () => {
+      const tag = randomUUID().slice(0, 8);
+      orgA = await seedCrmOrganization(h.em(), `Role history A ${tag}`);
+      orgB = await seedCrmOrganization(h.em(), `Role history B ${tag}`);
+      rep = await seedCrmSalesRep(h.em(), [orgA], ['projects:read']);
+      await role('kept', `Surveyor ${tag}`);
+      await role('given', `Fitter ${tag}`);
+      await role('hiddenFirst', `Undisclosed first ${tag}`);
+      await role('hiddenNext', `Undisclosed next ${tag}`);
+      project = await createProject(h, {
+        title: 'Role history',
+        visibility: 'everyone',
+        organizationIds: [orgA, orgB],
+        roles: [
+          { organizationId: orgA, roleId: roles.kept.id },
+          { organizationId: orgB, roleId: roles.hiddenFirst.id },
+        ],
+      });
+      created.push(project.id);
+      const changed = await callProjects(h, 'PUT', `/${project.id}/organizations`, {
+        payload: {
+          organizationIds: [orgA, orgB],
+          roles: [
+            { organizationId: orgA, roleId: roles.given.id },
+            { organizationId: orgB, roleId: roles.hiddenNext.id },
+          ],
+        },
+      });
+      expect(changed.statusCode, changed.body).toBe(200);
+      // Renamed after the change: the history keeps the name of the time.
+      const renamed = await callProjects(h, 'PATCH', `/organization-roles/${roles.kept.id}`, {
+        payload: { defaultName: `Renamed ${tag}`, name: { en: `Renamed ${tag}` } },
+      });
+      expect(renamed.statusCode, renamed.body).toBe(200);
+      // Organization B goes: the Project is now in the representative's reach.
+      const narrowed = await callProjects(h, 'PUT', `/${project.id}/organizations`, { payload: { organizationIds: [orgA] } });
+      expect(narrowed.statusCode, narrowed.body).toBe(200);
+    });
+
+    afterAll(async () => {
+      rep?.undo();
+      await deleteProjects(h, [project.id]);
+      await h
+        .em()
+        .getConnection()
+        .execute(`delete from "project_organization_roles" where "id" = any(?::uuid[])`, [`{${Object.values(roles).map((r) => r.id).join(',')}}`]);
+    });
+
+    const named = (name: string) => ({ name: { en: name }, defaultName: name });
+
+    it('a change of role names the role as it was then, through a rename', async () => {
+      const { entries } = await history();
+      const change = entries.find(
+        (entry) => entry.action === 'projects.project.organization_role_set' && (entry.after as { organizationId?: string }).organizationId === orgA,
+      );
+      expect(change?.before).toEqual({ organizationId: orgA, roleId: roles.kept.id, organizationRole: named(roles.kept.name) });
+      expect(change?.after).toEqual({ organizationId: orgA, roleId: roles.given.id, organizationRole: named(roles.given.name) });
+      const create = entries.find((entry) => entry.action === 'projects.project.create');
+      expect((create?.after as { organizationRoles?: unknown }).organizationRoles).toEqual({
+        [orgA]: named(roles.kept.name),
+        [orgB]: named(roles.hiddenFirst.name),
+      });
+    });
+
+    it('a reader out of an Organization’s reach is served neither its id nor the role it held, in a change or a create', async () => {
+      const { body, entries } = await history(rep);
+      for (const hidden of [orgB, roles.hiddenFirst.id, roles.hiddenFirst.name, roles.hiddenNext.id, roles.hiddenNext.name]) {
+        expect(body).not.toContain(hidden);
+      }
+      const change = entries.find(
+        (entry) => entry.action === 'projects.project.organization_role_set' && (entry.before as { organizationId?: string | null }).organizationId === null,
+      );
+      expect(change?.after).toEqual({ organizationId: null, roleId: null, organizationRole: null });
+      const create = entries.find((entry) => entry.action === 'projects.project.create');
+      expect((create?.after as { organizationRoles?: unknown }).organizationRoles).toEqual({ [orgA]: named(roles.kept.name) });
+      // Positive control: an administrator reaching both is served both.
+      const full = await history();
+      expect(full.body).toContain(roles.hiddenNext.name);
+      expect(full.body).toContain(orgB);
+    });
+  });
 });

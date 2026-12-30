@@ -11,6 +11,7 @@ import {
   type ProjectCreateHookData,
   type ProjectCustomFieldsUpdateHookData,
   type ProjectOrganizationHookData,
+  type ProjectOrganizationRoleInput,
   type ProjectUpdateHookData,
   type ProjectDetail,
   type ProjectMemberInput,
@@ -36,6 +37,7 @@ import { ProjectStageMove } from '../entities/project-stage-move.entity.js';
 import { ProjectStageTask } from '../entities/project-stage-task.entity.js';
 import { ProjectValueChange, type ProjectValueState } from '../entities/project-value-change.entity.js';
 import { projectSnapshot } from './project-audit-state.js';
+import { organizationRoleChangeState, organizationRoleNames, type OrganizationRoleNames } from './organization-role-history.js';
 import { ProjectViewer } from '../entities/project-viewer.entity.js';
 import { isDeepStrictEqual } from 'node:util';
 import { newlyMentioned, type ProjectMentionService, type SavedProjectMentions } from './mention-service.js';
@@ -325,10 +327,11 @@ function recordValueChange(
   projectId: string,
   value: { before: ValueSide | null; after: ValueSide } | null,
   customFields: { before: Record<string, unknown>; after: Record<string, unknown> } | null,
+  extraAfter: ProjectValueState = {},
 ): { changedFields?: string[]; changedCustomFields?: string[]; valueChangeId?: string } {
   const created = value !== null && value.before === null;
   const keys = changedValueKeys(value && { before: value.before ?? NO_VALUE, after: value.after }, customFields);
-  if (!keys.changedFields && !keys.changedCustomFields) return keys;
+  if (!keys.changedFields && !keys.changedCustomFields && Object.keys(extraAfter).length === 0) return keys;
   const before: ProjectValueState = {};
   const after: ProjectValueState = {};
   if (keys.changedFields?.includes('title') && value) {
@@ -347,7 +350,7 @@ function recordValueChange(
     before.customFieldValues = side(customFields.before);
     after.customFieldValues = side(customFields.after);
   }
-  const row = em.create(ProjectValueChange, { projectId, before: created ? null : before, after });
+  const row = em.create(ProjectValueChange, { projectId, before: created ? null : before, after: { ...after, ...extraAfter } });
   return { ...keys, valueChangeId: row.id };
 }
 
@@ -373,7 +376,12 @@ export class ProjectService {
    * is refused 403 before anything is read (R-22.2); it runs under
    * `withSystemScopeActingFor` instead.
    */
-  async createProject(body: CreateProjectBody, caller: CallerOptions = {}): Promise<string> {
+  async createProject(given: CreateProjectBody, caller: CallerOptions = {}): Promise<string> {
+    const body: CreateProjectBody = {
+      ...given,
+      organizationIds: lowerIds(given.organizationIds),
+      ...(given.roles === undefined ? {} : { roles: lowerRoles(given.roles) }),
+    };
     if (actingAdminUserId() === null) {
       throw new HttpError(
         403,
@@ -400,6 +408,12 @@ export class ProjectService {
       throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'A project needs at least one stage.');
     }
     await this.#assertOrganizations(body.organizationIds);
+    // `specs/223-project-value-and-parties/` FR-028 — a new Project's Organizations hold nothing
+    // yet, so every role given must be one that is offered.
+    const givenRoles = new Map(
+      (body.roles ?? []).flatMap((role) => (role.roleId === null ? [] : [[role.organizationId, role.roleId] as const])),
+    );
+    await assertOrganizationRolesOffered(this.deps.emFactory(), [...givenRoles.values()]);
     const members = body.members ?? [];
     await this.#assertMembers(members, new Map(), new Set(template?.roleIds ?? []));
     const viewerIds = body.viewerIds ?? [];
@@ -497,7 +511,11 @@ export class ProjectService {
             }),
           );
         });
-        for (const organizationId of body.organizationIds) em.create(ProjectOrganization, { projectId: id, organizationId });
+        // The roles again, held against a delete until the commit (`for key share`).
+        const roleNames = await lockOrganizationRolesOffered(em as EntityManager, [...givenRoles.values()]);
+        for (const organizationId of body.organizationIds) {
+          em.create(ProjectOrganization, { projectId: id, organizationId, roleId: givenRoles.get(organizationId) ?? null });
+        }
         const memberRows = members.map((member) =>
           em.create(ProjectMember, { projectId: id, adminUserId: member.adminUserId }),
         );
@@ -525,12 +543,26 @@ export class ProjectService {
           after: {
             ...projectSnapshot(project),
             organizationIds: body.organizationIds,
+            // FR-034 — the roles by id; their names as they are now go to the Project's store.
+            ...(givenRoles.size > 0 ? { organizationRoles: Object.fromEntries(givenRoles) } : {}),
             members: members.map((m) => ({ adminUserId: m.adminUserId, roleIds: m.roleIds })),
             viewerIds,
             // The Stages by id: a Stage's name is a value (#1226).
             stageIds: rows.map((stage) => stage.id),
             templateId: template?.id ?? null,
-            ...recordValueChange(em as EntityManager, id, { before: null, after: project }, { before: {}, after: customFieldValues }),
+            ...recordValueChange(
+              em as EntityManager,
+              id,
+              { before: null, after: project },
+              { before: {}, after: customFieldValues },
+              givenRoles.size > 0
+                ? {
+                    organizationRoles: Object.fromEntries(
+                      [...givenRoles].map(([organizationId, roleId]) => [organizationId, roleNames.get(roleId)!]),
+                    ),
+                  }
+                : {},
+            ),
           },
         };
       },
@@ -888,8 +920,9 @@ export class ProjectService {
     organizationIds: readonly string[],
     language: string,
     version?: number,
+    roles?: readonly ProjectOrganizationRoleInput[],
   ): Promise<ProjectDetail | ProjectOutOfReachAfterWrite> {
-    const visible = await this.applyOrganizations(id, organizationIds, version);
+    const visible = await this.applyOrganizations(id, organizationIds, version, {}, roles);
     if (!(await this.deps.access.inReachAfterWrite(visible.id))) return { id: visible.id, outOfReach: true };
     return this.deps.read.afterWrite(visible.id, language);
   }
@@ -903,28 +936,51 @@ export class ProjectService {
    * into it (#1986). `caller` reaches each child
    * Command, the hookable `organization_add` / `organization_remove`, and not
    * the parent, which records nothing and is not hookable (R-22.5).
+   *
+   * **Roles** (`specs/223-project-value-and-parties/` FR-028, FR-029, FR-033,
+   * research R-7): `roles` absent, or an Organization absent from it, leaves
+   * the role an Organization holds; `roleId: null` takes it away. A change of
+   * role is one more child Command, `projects.project.organization_role_set`,
+   * and **a change of roles alone opens the same locked parent** — held to the
+   * version, moving it, refused during a merge. A role given must be offered
+   * (`422 PROJECT_ORGANIZATION_ROLE_INVALID`); one the Organization already holds
+   * here, archived or not, is no change. An Organization whose role changes
+   * must be in the caller's reach, with the one refusal an Organization out of
+   * reach has always had.
    */
   async applyOrganizations(
     id: string,
-    organizationIds: readonly string[],
+    givenOrganizationIds: readonly string[],
     token?: ConfigurationToken,
     caller: CallerOptions = {},
+    givenRoles: readonly ProjectOrganizationRoleInput[] = [],
   ): Promise<VisibleProjectRow> {
+    // The schema takes an id in either case; the stored ids are lower case.
+    const organizationIds = lowerIds(givenOrganizationIds);
+    const roles = lowerRoles(givenRoles);
     const visible = await this.deps.access.loadVisible(id);
     const version = heldConfigurationVersion(visible, token);
     assertConfigurationReadAt(visible, version);
-    const current = (
-      (await this.deps.emFactory().execute(
-        `select po."organization_id" from "project_organizations" po where po."project_id" = ?`,
-        [visible.id],
-      )) as Array<{ organization_id: string }>
-    ).map((row) => row.organization_id);
+    const held = new Map(
+      (
+        (await this.deps.emFactory().execute(
+          `select po."organization_id", po."role_id" from "project_organizations" po where po."project_id" = ?`,
+          [visible.id],
+        )) as Array<{ organization_id: string; role_id: string | null }>
+      ).map((row) => [row.organization_id, row.role_id]),
+    );
+    const current = [...held.keys()];
     const added = organizationIds.filter((orgId) => !current.includes(orgId));
     const removed = current.filter((orgId) => !organizationIds.includes(orgId));
-    await this.#assertOrganizations(added);
+    const roleChanges = roles.filter((role) => (held.get(role.organizationId) ?? null) !== role.roleId);
+    await this.#assertOrganizations([...new Set([...added, ...roleChanges.map((role) => role.organizationId)])]);
+    await assertOrganizationRolesOffered(
+      this.deps.emFactory(),
+      roleChanges.flatMap((role) => (role.roleId === null ? [] : [role.roleId])),
+    );
     if (await hasLinksOf(this.deps.emFactory(), visible.id, removed)) throw organizationInUse();
 
-    if (added.length > 0 || removed.length > 0) {
+    if (added.length > 0 || removed.length > 0 || roleChanges.length > 0) {
       await this.deps.commandBus.run({
         action: 'projects.project.organizations_set',
         objectType: 'project',
@@ -986,6 +1042,19 @@ export class ProjectService {
                 return { result: null, before: { organizationId }, after: null };
               },
             }, caller));
+          }
+          for (const change of roleChanges) {
+            await ctx.run(withCallerOptions<null>({
+              action: 'projects.project.organization_role_set',
+              objectType: 'project',
+              objectId: visible.id,
+              run: async ({ em: tx }) => {
+                // `specs/192-organization-merge/` FR-047: SQL the flush guard cannot see.
+                assertMergeWritable('project', visible.id);
+                assertMergeWritable('organization', change.organizationId);
+                return setOrganizationRole(tx as EntityManager, visible.id, change);
+              },
+            }, caller.source === undefined ? {} : { source: caller.source }));
           }
           return { result: null, skipAudit: true };
         },
@@ -1158,6 +1227,101 @@ function organizationInUse(): HttpError {
     ERROR_CODES.PROJECT_ORGANIZATION_IN_USE,
     'A record of this organization is linked to the project. Unlink it before removing the organization.',
   );
+}
+
+function organizationRoleInvalid(): HttpError {
+  return new HttpError(
+    422,
+    ERROR_CODES.PROJECT_ORGANIZATION_ROLE_INVALID,
+    'An organization role does not exist, or is archived and no longer handed out.',
+  );
+}
+
+/**
+ * Ids as the database writes them. The contracts take a UUID in either case and
+ * compare Organizations without it; every comparison here is of strings, so the
+ * ids are lowered once where a set or a role enters the service.
+ */
+function lowerIds(ids: readonly string[]): string[] {
+  return ids.map((id) => id.toLowerCase());
+}
+
+function lowerRoles(roles: readonly ProjectOrganizationRoleInput[]): ProjectOrganizationRoleInput[] {
+  return roles.map((role) => ({
+    organizationId: role.organizationId.toLowerCase(),
+    roleId: role.roleId === null ? null : role.roleId.toLowerCase(),
+  }));
+}
+
+/**
+ * The roles `roleIds` names, each existing and not archived — what may be
+ * handed out (FR-028). `lock` reads them `for key share`, which a delete's row
+ * lock waits for: inside a Command, a role read here cannot go before the commit.
+ */
+async function offeredOrganizationRoles(
+  em: EntityManager,
+  roleIds: readonly string[],
+  lock: boolean,
+): Promise<Map<string, OrganizationRoleNames>> {
+  const ids = [...new Set(roleIds)];
+  if (ids.length === 0) return new Map();
+  const rows = (await em.execute(
+    `select r."id", r."name", r."default_name", r."archived_at" from "project_organization_roles" r
+      where r."id" = any(?::uuid[]) order by r."id" ${lock ? 'for key share' : ''}`,
+    [`{${ids.join(',')}}`],
+  )) as Array<{ id: string; name: Record<string, string>; default_name: string; archived_at: Date | null }>;
+  if (rows.length !== ids.length || rows.some((row) => row.archived_at !== null)) throw organizationRoleInvalid();
+  return new Map(rows.map((row) => [row.id, { name: row.name, defaultName: row.default_name }]));
+}
+
+/** Before a Command: every role given is offered — else `422 PROJECT_ORGANIZATION_ROLE_INVALID`. */
+async function assertOrganizationRolesOffered(em: EntityManager, roleIds: readonly string[]): Promise<void> {
+  await offeredOrganizationRoles(em, roleIds, false);
+}
+
+/** Inside a Command: the same, held against a delete until the commit; answers their names. */
+async function lockOrganizationRolesOffered(
+  em: EntityManager,
+  roleIds: readonly string[],
+): Promise<Map<string, OrganizationRoleNames>> {
+  return offeredOrganizationRoles(em, roleIds, true);
+}
+
+/**
+ * `projects.project.organization_role_set` — one Organization's role on a
+ * Project locked by the parent. The audit entry carries the role ids; the
+ * names of the time go to the Project's store (FR-034), so a renamed role does
+ * not rewrite the history. The role the Organization held is only named: it is
+ * referenced, so it cannot be deleted under the write.
+ */
+async function setOrganizationRole(
+  em: EntityManager,
+  projectId: string,
+  change: ProjectOrganizationRoleInput,
+): Promise<{ result: null; skipAudit: true } | { result: null; before: Record<string, unknown>; after: Record<string, unknown> }> {
+  const [row] = (await em.execute(
+    `select po."role_id" from "project_organizations" po where po."project_id" = ? and po."organization_id" = ?`,
+    [projectId, change.organizationId],
+  )) as Array<{ role_id: string | null }>;
+  // The parent's lock holds the set; the pair is there unless the request is stale.
+  if (!row) throw projectChanged();
+  if (row.role_id === change.roleId) return { result: null, skipAudit: true };
+  const given = await lockOrganizationRolesOffered(em, change.roleId === null ? [] : [change.roleId]);
+  // The role held is only named: it is referenced, so it cannot be deleted under the write.
+  const held = await organizationRoleNames(em, [row.role_id]);
+  await em.execute(
+    `update "project_organizations" set "role_id" = ? where "project_id" = ? and "organization_id" = ?`,
+    [change.roleId, projectId, change.organizationId],
+  );
+  return {
+    result: null,
+    ...organizationRoleChangeState(
+      em,
+      projectId,
+      { organizationId: change.organizationId, before: row.role_id, after: change.roleId },
+      new Map([...held, ...given]),
+    ),
+  };
 }
 
 /** Whether a record of any of `organizationIds` is linked to the Project (spec edge case, FR-021). */

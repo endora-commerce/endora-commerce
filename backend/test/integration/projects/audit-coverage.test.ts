@@ -104,6 +104,35 @@ describe('projects — audit coverage of User Story 1 (XIII)', () => {
       );
     }));
 
+  it('organization roles — a change of role alone is one organization_role_set (223 FR-034)', async () =>
+    withTasksOff(async () => {
+      const response = await callProjects(h, 'POST', '/organization-roles', {
+        payload: { defaultName: `Audited role ${Date.now()}`, name: { en: 'Audited role' } },
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      const roleId = (response.json() as { data: { id: string } }).data.id;
+      try {
+        expectOne(
+          await added(() =>
+            callProjects(h, 'PUT', `/${project.id}/organizations`, {
+              payload: { organizationIds: [orgB], roles: [{ organizationId: orgB, roleId }] },
+            }),
+          ),
+          'projects.project.organization_role_set',
+        );
+        expectOne(
+          await added(() =>
+            callProjects(h, 'PUT', `/${project.id}/organizations`, {
+              payload: { organizationIds: [orgB], roles: [{ organizationId: orgB, roleId: null }] },
+            }),
+          ),
+          'projects.project.organization_role_set',
+        );
+      } finally {
+        await h.em().getConnection().execute(`delete from "project_organization_roles" where "id" = ?`, [roleId]);
+      }
+    }));
+
   it('members — projects.project.member_set', async () =>
     withTasksOff(async () => {
       expectOne(

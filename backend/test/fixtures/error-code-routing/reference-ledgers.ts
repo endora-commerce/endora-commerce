@@ -1146,6 +1146,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'confirm every Organization the survivor gains from the duplicate (422). The noun is the Project merge; the one ' +
       'raise site is `ProjectMergeService.start` of `projects`.',
   },
+  PROJECT_ORGANIZATION_ROLE_INVALID: {
+    to: 'projects',
+    reason:
+      'Minted by `specs/223-project-value-and-parties/` FR-028 (contracts/admin-api.md §2) for an Organization role ' +
+      'that is unknown, or archived and not already held by that Organization on that Project (422). The noun is the ' +
+      'Project; the raise site is `ProjectService` of `projects`.',
+  },
   TASK_VIEW_NAME_TAKEN: {
     to: 'tasks',
     reason:
