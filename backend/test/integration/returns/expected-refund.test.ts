@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ReturnCaseDetail, ReturnCaseSummary } from '@endora-commerce/contracts';
-import { ReturnReason } from '../../helpers/package-entities.js';
+import { Refund, ReturnReason } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
 
@@ -34,15 +34,18 @@ describe('returns — the expected refund and the chosen reason', () => {
     (await call<ReturnCaseSummary[]>('GET', '/api/v1/returns', CUSTOMER_COOKIE)).find((r) => r.id === id),
     (await call<{ rows: ReturnCaseSummary[] }>('GET', '/api/v1/admin/returns?pageSize=200', ADMIN_COOKIE)).rows.find((r) => r.id === id),
   ];
-  const fileCase = async (): Promise<{ id: string; reasonId: string }> => {
-    const { orderId, itemIds } = await seedReturnableOrder(h.em(), { lines: [{ quantity: 2 }, { quantity: 1 }] });
+  const fileCase = async (
+    order: { paymentStatus?: 'awaiting_payment' | 'failed'; paymentMethodKind?: 'credit_limit' } = {},
+    kind: 'return' | 'complaint' = 'return',
+  ): Promise<{ id: string; orderId: string; itemIds: string[]; reasonId: string }> => {
+    const { orderId, itemIds } = await seedReturnableOrder(h.em(), { lines: [{ quantity: 2 }, { quantity: 1 }], ...order });
     const reasonId = await anyReasonId(h.em());
     const { id } = await call<{ id: string }>('POST', '/api/v1/returns', CUSTOMER_COOKIE, {
       orderId,
-      kind: 'return',
+      kind,
       lines: itemIds.map((orderItemId) => ({ orderItemId, quantity: 1, reasonId })),
     });
-    return { id, reasonId };
+    return { id, orderId, itemIds, reasonId };
   };
 
   it('sums the lines of an open case on both lists, and drops it once the case is closed', async () => {
@@ -58,6 +61,45 @@ describe('returns — the expected refund and the chosen reason', () => {
       expect(row).toMatchObject({ resolutionType: null });
       expect(row).not.toHaveProperty('expectedRefundAmount');
     }
+  });
+
+  it('names no expected amount while no payment is recorded for the order, of a return and of a complaint', async () => {
+    const cases = [
+      await fileCase({ paymentStatus: 'awaiting_payment' }),
+      await fileCase({ paymentStatus: 'failed' }, 'complaint'),
+    ];
+    const shown = async (id: string) => [...(await rowsOf(id)), await call<ReturnCaseDetail>('GET', `/api/v1/returns/${id}`, CUSTOMER_COOKIE)];
+    for (const { id } of cases) {
+      for (const row of await shown(id)) {
+        expect(row).toMatchObject({ nothingOwed: true });
+        expect(row).not.toHaveProperty('expectedRefundAmount');
+      }
+    }
+    // The money arrives after all.
+    const { id, orderId } = cases[0]!;
+    await h.em().getConnection().execute(`update "orders" set "payment_status" = 'paid' where "id" = ?`, [orderId]);
+    for (const row of await shown(id)) {
+      expect(row!.expectedRefundAmount).toBeGreaterThan(0);
+      expect(row).not.toHaveProperty('nothingOwed');
+    }
+  });
+
+  it('names the amount when a credit limit stands for the payment', async () => {
+    const { id } = await fileCase({ paymentStatus: 'awaiting_payment', paymentMethodKind: 'credit_limit' });
+    for (const row of await rowsOf(id)) expect(row!.expectedRefundAmount).toBeGreaterThan(0);
+  });
+
+  it('names the amount when a refund of another case of the order was paid out', async () => {
+    const { id, orderId, itemIds } = await fileCase({ paymentStatus: 'awaiting_payment' });
+    const other = await call<{ id: string }>('POST', '/api/v1/returns', CUSTOMER_COOKIE, {
+      orderId,
+      kind: 'return',
+      lines: [{ orderItemId: itemIds[0], quantity: 1, reasonId: await anyReasonId(h.em()) }],
+    });
+    const em = h.em().fork();
+    em.persist(em.create(Refund, { returnCaseId: other.id, amount: '5.00', currency: 'PLN', resolutionType: 'refund', settlementState: 'issued' } as never));
+    await em.flush();
+    for (const row of await rowsOf(id)) expect(row!.expectedRefundAmount).toBeGreaterThan(0);
   });
 
   it('gives a settled case its resolution and no expected amount', async () => {

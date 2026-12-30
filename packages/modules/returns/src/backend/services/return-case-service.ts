@@ -64,7 +64,7 @@ import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
-import { nothingIsOwed, nothingIsOwedFor } from './money-owed.js';
+import { nothingIsOwed, ordersOwingNothing } from './money-owed.js';
 import { ReturnRefundReadService } from './return-refund-read-service.js';
 import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
@@ -1307,7 +1307,16 @@ export class ReturnCaseService {
     );
     const graph = await this.deps.graphService.loadGraph();
     const lines = await caseLinesOf(em, cases.map((rc) => rc.id));
-    return cases.map((rc) => this.toSummary(rc, buyerLabelOf(graph, rc, language), lines.get(rc.id), graph.isTerminal(rc.statusCode)));
+    const owingNothing = await ordersOwingNothing(em, cases, this.deps.orderContext);
+    return cases.map((rc) =>
+      this.toSummary(
+        rc,
+        buyerLabelOf(graph, rc, language),
+        lines.get(rc.id),
+        graph.isTerminal(rc.statusCode),
+        rc.orderId != null && owingNothing.has(rc.orderId),
+      ),
+    );
   }
 
   /**
@@ -1441,7 +1450,7 @@ export class ReturnCaseService {
     statusLabel: string,
     lines: CaseLinesSummary | undefined,
     closed: boolean,
-    nothingOwed?: boolean,
+    nothingOwed: boolean,
   ): ReturnCaseSummary {
     return {
       id: rc.id,
@@ -1501,8 +1510,13 @@ export class ReturnCaseService {
     const byComplaints = opts.customerView ? await loweredByComplaints(em, rc, items) : null;
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
+    // Feature 155 (owner ruling R1) — each line's returnable-at-purchase record,
+    // read through the port that already carries it, so the admin case view can
+    // mark a complaint line that was not returnable when bought. A case without a
+    // platform order reads no order (180 research R-10).
+    const orderContext = rc.orderId == null ? null : await this.deps.orderContext.getReturnContext(rc.orderId);
     // As it is now: the column is judged again only every hour.
-    const nothingOwed = rc.consumerWithdrawal === true && !rc.resolutionType && (await nothingIsOwedFor(em, rc, this.deps.orderContext));
+    const nothingOwed = rc.orderId != null && !rc.resolutionType && (await nothingIsOwed(em, rc.orderId, orderContext));
     const reimbursement = opts.customerView
       ? null
       : await reimbursementDetailOf(
@@ -1523,11 +1537,6 @@ export class ReturnCaseService {
       opts.customerView || !this.deps.adminUsers
         ? null
         : ((await resolveAuthorizers(this.deps.adminUsers, [rc])).get(rc.id) ?? null);
-    // Feature 155 (owner ruling R1) — each line's returnable-at-purchase record,
-    // read through the port that already carries it, so the admin case view can
-    // mark a complaint line that was not returnable when bought. A case without a
-    // platform order reads no order (180 research R-10).
-    const orderContext = rc.orderId == null ? null : await this.deps.orderContext.getReturnContext(rc.orderId);
     const returnableAtPurchase = new Map(
       (orderContext?.lines ?? []).map((l) => [l.orderItemId, l.returnableAtPurchase] as const),
     );
@@ -1799,7 +1808,8 @@ export function summaryExtras(
   rc: ReturnCase,
   lines: CaseLinesSummary | undefined,
   closed: boolean,
-  nothingOwed = rc.nothingOwed,
+  /** Whether the shop received nothing for the order, as it is now ({@link ordersOwingNothing}). */
+  nothingOwed: boolean,
 ): Pick<
   ReturnCaseSummary,
   'offPlatform' | 'productLabel' | 'lineCount' | 'purchaseDate' | 'guest' | 'resolutionType' | 'expectedRefundAmount' | 'nothingOwed' | 'refundLowered'
