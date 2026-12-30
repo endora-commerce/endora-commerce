@@ -41,6 +41,14 @@ export interface ResponsiveColumn<T> {
    * round. A column with `headerHidden` never sorts.
    */
   sortKey?: string;
+  /**
+   * A column the table needs rather than one the list shows, such as row
+   * selection (`selectionColumn`, spec 228): on a phone card it is drawn first
+   * in the headline, without its header, and it never stands in for a
+   * headline. No column list a layout can hide, reorder or save holds it
+   * (spec 227, FR-008).
+   */
+  structural?: boolean;
 }
 
 /** What a list is sorted by, and which way. */
@@ -94,12 +102,14 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
   } = props;
   const selectedState = (row: T): 'selected' | undefined => (isRowSelected?.(row) ? 'selected' : undefined);
   const tier = useViewportTier();
-  const primaryColumns = columns.filter((c) => c.primary);
+  const structuralColumns = columns.filter((c) => c.structural);
+  const contentColumns = columns.filter((c) => !c.structural);
+  const primaryColumns = contentColumns.filter((c) => c.primary);
   const displayColumns: ResponsiveColumn<T>[] =
     primaryColumns.length > 0
       ? primaryColumns
-      : columns[0] != null
-        ? [columns[0]]
+      : contentColumns[0] != null
+        ? [contentColumns[0]]
         : [];
 
   if (data.length === 0) {
@@ -172,6 +182,9 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
           }
         >
           <div className="b2b-responsive-card__headline">
+            {structuralColumns.map((col) => (
+              <span key={col.id}>{col.render(row)}</span>
+            ))}
             {displayColumns.map((col) => (
               <span key={col.id}>{col.render(row)}</span>
             ))}
@@ -183,7 +196,7 @@ export function ResponsiveTable<T>(props: ResponsiveTableProps<T>): ReactNode {
               )}
             </div>
           ) : null}
-          {columns
+          {contentColumns
             .filter((c) => !c.primary && !c.hideOnMobile)
             .map((col) => (
               <div key={col.id} className="text-sm text-muted-foreground">
