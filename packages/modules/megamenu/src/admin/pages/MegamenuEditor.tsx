@@ -28,6 +28,7 @@ import {
 } from '../components/MenuItemConfigPanel.js';
 import { MenuItemTree } from '../components/MenuItemTree.js';
 import { megamenuClient } from '../api/megamenu-client.js';
+import { missingLabels } from '../lib/missing-labels.js';
 
 function indexItems(items: MegamenuItem[]): IndexedItem[] {
   return items
@@ -300,7 +301,7 @@ export function MegamenuEditor(): ReactNode {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <BindingsPanel menuId={menu.id} bindings={menu.bindings} onChanged={() => void load({ keepDrafts: true })} />
+              <BindingsPanel menuId={menu.id} bindings={menu.bindings} items={menu.items} onChanged={() => void load({ keepDrafts: true })} />
             </CardContent>
           </Card>
         </div>
@@ -313,7 +314,14 @@ export function MegamenuEditor(): ReactNode {
             <CardHeader>
               <CardTitle>{t('sections.items')}</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {missingLabels(items, languages, t('tree.noLabel')).map((missing) => (
+                <Alert key={missing.language} variant="warning">
+                  <AlertDescription>
+                    {t('missingLabels.warning', { language: missing.language, items: missing.items.join(', ') })}
+                  </AlertDescription>
+                </Alert>
+              ))}
               <MenuItemTree
                 items={items}
                 selectedItemId={selectedItemId}

@@ -466,6 +466,17 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // Issue #3859 — what the settlement would come to. It writes nothing, and asks for the settlement's
+  // permission because it takes the settlement's body.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/settlement/preview',
+    { preHandler: requireAdmin('returns:write'), schema: { body: settlementRequestSchema } },
+    async (request) => {
+      const data = await settlementService.preview(request.params.id, settlementRequestSchema.parse(request.body));
+      return { data };
+    },
+  );
+
   // Issue #3419 — a refund nothing confirms, on a case that has ended since: what
   // is known of it, and the operator's one statement of its outcome. The write is
   // `payments`' Command, `payment.refund_stated_made` or `…_not_made`.

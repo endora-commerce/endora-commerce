@@ -503,6 +503,7 @@
   "detail.tax.title": "Dane podatkowe",
   "detail.tax.noTaxId": "Konto prywatne nie ma numeru NIP.",
   "restrictions.noneConfigured": "Nic nie skonfigurowano.",
+  "restrictions.warehousesLeaveNothing": "Na {channels} nie da się zamówić nic, co ma stan magazynowy: nie przypisano żadnego magazynu kanału.",
   "salesReps.unassign": "Odłącz: {name}",
   "salesReps.column.actions": "Akcje",
   "members.add": "Dodaj członka",

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #905, PR 2 (design D1, §6) — the settlement form of a consumer
@@ -20,11 +21,13 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: (...args: unknown[]) => postSpy(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
       delete: (...args: unknown[]) => deleteSpy(...args),
@@ -292,6 +295,8 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
     await userEvent.type(input, OTHER_METHOD);
     expect(screen.getByText('settlement.refundMethodNeedsConsent')).toBeInTheDocument();
     expect(screen.getAllByText('refundAccount.title')).toHaveLength(before + 1);
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
     expect(await screen.findByText('errors.RETURN_REFUND_METHOD_CONSENT_REQUIRED')).toBeInTheDocument();
     expect(input).toHaveFocus();
@@ -307,6 +312,8 @@ describe('ReturnDetail — a consumer withdrawal settles as a refund unless cons
     await userEvent.clear(input);
     await userEvent.type(input, OTHER_METHOD);
     expect(screen.getByText('settlement.refundMethodConsented')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(

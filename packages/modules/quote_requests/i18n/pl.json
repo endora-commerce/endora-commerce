@@ -1,4 +1,8 @@
 {
+  "orderQuote.title": "Zapytanie ofertowe",
+  "orderQuote.none": "To zamówienie nie powstało z oferty.",
+  "orderQuote.failed": "Nie udało się odczytać oferty tego zamówienia.",
+  "detail.order.link": "Otwórz zamówienie złożone z tej oferty",
   "module.name": "Zapytania ofertowe",
   "actions.openInbox.label": "Otwórz skrzynkę zapytań",
   "actions.openInbox.description": "Przejrzyj oczekujące zapytania ofertowe",

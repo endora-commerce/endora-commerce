@@ -54,6 +54,7 @@ settlement form is shown for is resolved by settling it: neither has a *Move to 
 | `POST /api/v1/admin/returns/:id/reject` | admin | Reject with a mandatory reason |
 | `POST /api/v1/admin/returns/:id/transition` | admin | Guarded status transition |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | admin | Prefill / execute settlement |
+| `POST /api/v1/admin/returns/:id/settlement/preview` | admin | What a settlement would come to; nothing is written |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | admin | Mark a return's parcel refused and never delivered, or clear the mark, before settlement (see *A parcel refused and never delivered*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | admin (`returns:write`) | Enter, or correct, the number and date of the document that replaces a corrective invoice still to be issued (see *A settlement started and not finished*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | admin (`returns:write`) | Confirm that a refund sent by hand was paid out (`paidOut: true`), or take that back (`false`; see *A refund that a person pays out*) |
@@ -577,7 +578,9 @@ from it only the files that no row of `return_case_attachments` still names.
   after it the column holds the whole settled amount. In the API, `resolutionType` is `null` and `expectedRefundAmount`
   carries the amount; `totalRefundAmount` is 0 until then.
 - **The buyer's case** (issue #3800) — each product has the reason the buyer chose, in
-  their language, the serial number and the description they gave.
+  their language, the serial number and the description they gave. Under the lines stands the
+  total, before the settlement the expected one. A line of a return that an earlier complaint
+  lowered says by how much and names the complaint (`earlierComplaints`).
 - **Settlement** — per-line refund defaults to the amount paid for the returned
   quantity and may never exceed it. For an order placed under the per-rate VAT
   method that amount is the drop in the value of the goods the buyer keeps: what
@@ -595,11 +598,12 @@ from it only the files that no row of `return_case_attachments` still names.
   resolution is on record (see *Consumer withdrawal*). For an order bought on a
   credit limit and not marked as paid, a credit or a refund first lowers what is
   owed for the order. Only what the return is worth above that is paid out, or
-  raises the limit. The form shows both amounts, offers no payment method when
-  nothing is paid out, and never the credit limit itself, and the buyer's page
-  says the same once the case is settled. When the order is paid for between the
-  decision and the payout, nothing moves: the settlement is refused with
-  `RETURN_PAYOUT_MISMATCH` and the operator decides again with the new amounts.
+  raises the limit. The form shows both amounts (see [The sum before you settle](#settlement-sum)),
+  offers no payment method when nothing is paid out, and never the credit limit
+  itself, and the buyer's page says the same once the case is settled. When the
+  order is paid for between the decision and the payout, nothing moves: the
+  settlement is refused with `RETURN_PAYOUT_MISMATCH` and the operator decides
+  again with the new amounts.
   Money withheld stays owed. A refund of an order that is not paid asks what
   becomes of the money (see [An order with no recorded payment](#order-not-paid)). While
   `credit_limits` is switched off, neither resolution is possible: switch it on, or
@@ -1182,6 +1186,34 @@ Through the API, `GET /api/v1/admin/returns/:id/settlement` answers `paymentNotR
 an order, and `POST` takes `paymentNotRecorded`: `amount_due_lowered` or `payment_received`. A refund
 or a credit without it is refused with `422 RETURN_PAYMENT_NOT_RECORDED`. The order's reads carry
 `amountDue` (`lowered`, `due`, and for the admin `overpaid`), and the case `amountDueLowered`.
+
+## The sum before you settle {#settlement-sum}
+
+The settlement form shows what the settlement comes to above *Settle case*: the goods, the delivery and the
+payment surcharge given back, their total, what is withheld, what lowers a debt on a credit limit or the
+amount to pay for the order, and what is paid out, by the payment gateway or by hand. A credit shows
+what is credited to the customer. The server works the sum out, by the same rules as the settlement
+itself (issue #3859).
+
+- Each change of the form asks for a new sum. Until it arrives, while the form is refused, or while an amount
+  is not a number, no sum is shown and *Settle case* settles nothing.
+- What is still missing, such as a payment method, is listed below the sum.
+- When the order changes after the sum was shown and a refund would pay out another amount, the
+  settlement is refused with `RETURN_PAYOUT_MISMATCH`, and the form shows the new sum.
+- A replacement, a repair and a case settled outside the platform move no money and show no sum.
+- A failed payout and a document that cannot be issued are not foreseen: they are known only when you
+  settle.
+
+Through the API, `POST /api/v1/admin/returns/:id/settlement/preview` takes the body of the settlement and
+needs the same permission, `returns:write`. It writes nothing, sends nothing and leaves no audit entry.
+It answers `currency`, `resolutionType`, `total`, `goods`, `delivery`, `surcharge`, `withheld`,
+`debtLowered`, `amountDueLowered`, `credited`, `paidOut`, `paidOutBy` (`gateway`, `hand`, or `null` when
+nothing is paid out) and `missing`. What is only missing stands in `missing` beside the figures:
+`payment_method`, `refund_method_consent`, `deduction_reason` (with `returnCaseItemId`),
+`payment_not_recorded`, `nothing_done_earlier` and `resolution_note`. What is wrong, such as more than was
+paid, is refused as the settlement refuses it. Send `paidOut` back as the settlement's `payoutAmount`, so
+that it is refused when the figure has changed.
+
 ## A refund that a person pays out {#refund-payout}
 
 A settlement records a refund at once, but only a payment gateway sends the money by
@@ -1293,7 +1325,7 @@ unchanged. The status code travels as `details.statusCode`, because
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | the settlement route — the stored decision cannot be read | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | the settlement route — a case filed before the upgrade may hold an earlier attempt, and a module that would know is switched off; send `nothingDoneEarlier: true` to state that nothing was done | `code` (`payments`, `credit_limits` or `invoices`, the first of them), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | the settlement route with `withoutCorrectiveInvoice`, and the replacement route — the case cannot go without its corrective invoice | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
-| `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out; the rest lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | the settlement route — `payoutAmount`, what the request expects a refund to pay out, is not what is to be paid out: the order has changed since, or a part lowers a debt on a credit limit | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_PAYMENT_NOT_RECORDED` | `422` | the settlement route — a refund or a credit of an order with no recorded payment, without `paymentNotRecorded`; a credit needs `payment_received` | `code`: `refund` or `credit` |
 | `RETURN_PAYMENT_RECORDED` | `409` | the settlement route — nothing was to be paid out, and the order has been paid since | `returnCaseId` |
 | `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | the settlement route — damages withheld while nothing is paid out | — |

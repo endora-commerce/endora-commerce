@@ -47,7 +47,7 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
-import { caseLinesOf, dayIn, reasonLabelsOf, refundLoweredOf, type CaseLinesSummary } from './case-lines.js';
+import { caseLinesOf, dayIn, loweredByComplaints, reasonLabelsOf, refundLoweredOf, type CaseLinesSummary } from './case-lines.js';
 import { ReturnReason } from '../entities/return-reason.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { creditDebtOf } from '../domain/credit-debt.js';
@@ -1498,6 +1498,7 @@ export class ReturnCaseService {
       em.findOne(Refund, { returnCaseId: id }),
     ]);
     const reasonLabels = opts.customerView ? await reasonLabelsOf(em, items, opts.language ?? 'en') : new Map<string, string>();
+    const byComplaints = opts.customerView ? await loweredByComplaints(em, rc, items) : null;
     const creditDebt = creditDebtOf(refund);
     const refundPayout = opts.customerView ? null : await refundPayoutOf(refund, this.deps.adminUsers);
     // As it is now: the column is judged again only every hour.
@@ -1598,6 +1599,7 @@ export class ReturnCaseService {
               },
             }
           : {}),
+        ...(byComplaints?.has(it.id) ? { earlierComplaints: byComplaints.get(it.id)! } : {}),
       })),
       comments: visibleComments.map((c) => ({
         id: c.id,

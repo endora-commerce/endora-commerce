@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CMS_PAGE_BUILDER_SETTING_CODES } from '../../../../packages/modules/cms/src/manifest.js';
 import {
   setupBackendServer,
   teardownBackendServer,
@@ -70,5 +71,25 @@ describe('admin CMS page-builder colour palette (072 T093)', () => {
       cookies: adminCookie,
     });
     expect(config.statusCode).toBe(200);
+  });
+
+  // Issue #3849 — the palette is written for all channels, so it is read for all channels too:
+  // read through the default channel, that channel's own list was offered here and then stored
+  // for every other one.
+  it('offers the palette of all channels, not one the default channel has of its own', async () => {
+    const shared = [{ id: randomUUID(), name: 'Shared', hex: '#1a2b3c' }];
+    const own = [{ id: randomUUID(), name: 'One channel', hex: '#ffcc00' }];
+    const channel = await h.salesChannels.resolver.getSystemDefault();
+    const code = CMS_PAGE_BUILDER_SETTING_CODES.COLOR_PALETTE;
+    const actor = { actorAdminUserId: null };
+    await h.settings.adminService.setValueForAllChannels(code, shared, null, actor);
+    await h.settings.adminService.setValueForSubset(code, [channel.code], own, null, actor);
+
+    const config = await h.app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/cms/page-builder/config',
+      cookies: adminCookie,
+    });
+    expect(config.json().data.colorPalette).toEqual(shared);
   });
 });

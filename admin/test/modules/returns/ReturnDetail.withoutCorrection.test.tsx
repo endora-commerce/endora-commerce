@@ -17,11 +17,13 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
-      post: (...args: unknown[]) => api.post(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
       delete: (...args: unknown[]) => api.delete(...args),

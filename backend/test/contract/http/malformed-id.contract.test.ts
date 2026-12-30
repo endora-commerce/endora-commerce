@@ -109,7 +109,7 @@ function sample(schema: Json | undefined, document: Json, depth = 0): unknown {
 }
 
 interface NamedRoute {
-  readonly method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   /** The path, with `:id` where the malformed value goes. */
   readonly path: string;
   readonly cookies: Record<string, string>;

@@ -149,9 +149,32 @@ describe('invoice refusals carry their own code and sentence (issue #633)', () =
         422,
         'INVOICE_SELLER_DATA_MISSING',
       );
-      expect(error.details).toEqual({ setting: 'invoices.seller.company_data' });
+      expect(error.details).toEqual({ setting: 'invoices.seller.company_data', fields: expect.any(Array) });
       expect(error.message).toBe(SENTENCE[language]);
       if (language === 'pl') expect(error.message).not.toBe(SENTENCE.en);
+    });
+  });
+
+  describe('INVOICE_SELLER_DATA_MISSING — one field short (issue #3838)', () => {
+    const stored: Record<string, unknown> = {
+      'invoices.seller.tax_id': '5250000000',
+      'invoices.seller.company_data': { legalName: 'Shop', addressLine1: 'Prosta 1', postalCode: '00-001', city: 'Warszawa' },
+    };
+    const noCountry = new SellerSettingsResolver({ get: async <T,>(code: string) => stored[code] as T });
+
+    it.each([
+      ['en', "Fill in the seller's country in the invoice settings before issuing invoices."],
+      ['pl', 'Przed wystawieniem faktur uzupełnij kraj sprzedawcy w ustawieniach faktur.'],
+    ] as const)('%s names it', async (language, sentence) => {
+      const error = await refusal(
+        `seller-country-${language}`,
+        () => noCountry.resolve(CH),
+        language,
+        422,
+        'INVOICE_SELLER_DATA_MISSING',
+      );
+      expect(error.details).toMatchObject({ code: 'country', fields: ['country'] });
+      expect(error.message).toBe(sentence);
     });
   });
 

@@ -21,6 +21,7 @@ const client = {
   listCountries: vi.fn(),
   listCurrencies: vi.fn(),
   listTranslations: vi.fn(),
+  listTranslatedLanguages: vi.fn(),
   setDefaultLanguage: vi.fn(),
   setDefaultCountry: vi.fn(),
   setDefaultCurrency: vi.fn(),
@@ -95,6 +96,7 @@ beforeEach(() => {
   client.listCountries.mockResolvedValue({ data: [country] });
   client.listCurrencies.mockResolvedValue({ data: [currency] });
   client.listTranslations.mockResolvedValue({ data: [] });
+  client.listTranslatedLanguages.mockResolvedValue({ data: {} });
 });
 
 const successBanners = (): Element[] =>

@@ -7,6 +7,14 @@ import { isPolishLocale } from '../render/order-labels.js';
  * is: a footer an operator wrote is never recognised here and stays as saved.
  */
 export const DEFAULT_FOOTER_TEXT =
+  'This is an automatic message from our store.\n' +
+  '<a href="{{var unsubscribeUrl}}">Unsubscribe</a>';
+
+/**
+ * The default until 0.118.0, for reading only: a shop set up before then has it stored, so it is
+ * still the untouched default there (issue #3822).
+ */
+const FORMER_DEFAULT_FOOTER_TEXT =
   'You are receiving this email because of activity related to your account.\n' +
   '<a href="{{var unsubscribeUrl}}">Unsubscribe</a>';
 
@@ -29,13 +37,13 @@ export interface EmailLayoutTexts {
 
 /** A footer's text in `language` when it is the untouched default, else as it is. */
 export function footerTextFor(text: string, language: string, texts: EmailLayoutTexts): string {
-  if (text !== DEFAULT_FOOTER_TEXT) return text;
+  if (text !== DEFAULT_FOOTER_TEXT && text !== FORMER_DEFAULT_FOOTER_TEXT) return text;
   const polish = isPolishLocale(language);
   const reason =
     texts.footerReason ??
     (polish
-      ? 'Otrzymujesz tę wiadomość w związku z aktywnością na Twoim koncie.'
-      : 'You are receiving this email because of activity related to your account.');
+      ? 'To automatyczna wiadomość z naszego sklepu.'
+      : 'This is an automatic message from our store.');
   const unsubscribe = texts.footerUnsubscribe ?? (polish ? 'Wypisz się' : 'Unsubscribe');
   return `${reason}\n<a href="{{var unsubscribeUrl}}">${unsubscribe}</a>`;
 }

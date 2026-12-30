@@ -797,6 +797,19 @@ export interface InventoryStockReadPort {
    */
   listChannelWarehouses(salesChannelId: string): Promise<ChannelWarehouse[]>;
   /**
+   * The warehouses an order of `organizationId` on this channel may take stock from (issue #3840):
+   * {@link listChannelWarehouses}, in its order, narrowed to the warehouses assigned to the
+   * organization. An organization with none assigned, and `null` for a visitor who belongs to none,
+   * leaves the channel's as they are.
+   *
+   * **The empty answer means that nothing which tracks stock can be ordered**, not "no limit": the
+   * organization's list names none of the channel's warehouses.
+   *
+   * Ask this, and not {@link listChannelWarehouses}, wherever a buyer is told what an order can
+   * take, so that the product page, the basket and the placement agree.
+   */
+  listOrderWarehouses(salesChannelId: string, organizationId: string | null): Promise<ChannelWarehouse[]>;
+  /**
    * Candidate warehouses for one product line on one channel, ordered by
    * warehouse code, with `available = onHand - reserved`. An empty answer
    * means the line cannot be allocated anywhere, which is not the same as an

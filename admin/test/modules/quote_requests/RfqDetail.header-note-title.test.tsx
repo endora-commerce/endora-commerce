@@ -95,7 +95,11 @@ function rfqPayload(createdByAdminUserId: string | null): Record<string, unknown
   };
 }
 
-function renderDetail(payload: Record<string, unknown>, language: Language): void {
+function renderDetail(
+  payload: Record<string, unknown>,
+  language: Language,
+  permissions: string[] = ['rfqs:handle'],
+): void {
   getSpy.mockImplementation((url: string) =>
     url === `/api/v1/admin/quote-requests/${RFQ_ID}` ? Promise.resolve({ data: payload }) : Promise.resolve({ data: [] }),
   );
@@ -107,7 +111,7 @@ function renderDetail(payload: Record<string, unknown>, language: Language): voi
         </Routes>
       </MemoryRouter>,
       {
-        session: adminSession({ permissions: ['rfqs:handle'] }),
+        session: adminSession({ permissions }),
         presence: modulePresence({ present: ['quote_requests'] }),
         contributions: [],
       },
@@ -137,4 +141,25 @@ describe('RfqDetail — the header note is titled after who created the request 
       expect(screen.queryByText(TITLE.forCustomer[language])).toBeNull();
     });
   }
+});
+
+describe('RfqDetail — the order placed from the quote', () => {
+  const ORDER = '00000000-0000-4000-8000-0000000000f1';
+  const ordered = { ...rfqPayload(null), status: 'Completed', convertedOrderId: ORDER };
+  const link = (): HTMLElement | null => screen.queryByRole('link', { name: QUOTE.en['detail.order.link']! });
+
+  it('is one click away for a role that reads orders', async () => {
+    renderDetail(ordered, 'en', ['rfqs:handle', 'orders:read']);
+    await screen.findByText(NOTE);
+    expect(link()).toHaveAttribute('href', `/orders/${ORDER}`);
+  });
+
+  it.each([
+    ['the role may not read orders', ordered, ['rfqs:handle']],
+    ['there is no order yet', rfqPayload(null), ['rfqs:handle', 'orders:read']],
+  ])('is not offered when %s', async (_why, payload, permissions) => {
+    renderDetail(payload, 'en', permissions);
+    await screen.findByText(NOTE);
+    expect(link()).toBeNull();
+  });
 });

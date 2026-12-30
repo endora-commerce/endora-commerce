@@ -3626,6 +3626,15 @@
         }
       }
     },
+    "/api/v1/admin/dictionary/translations/{entryType}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/dictionary/translations/{entryType}/{entryCode}": {
       "get": {
         "responses": {
@@ -9197,6 +9206,15 @@
           }
         }
       },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/settlement/preview": {
       "post": {
         "responses": {
           "200": {

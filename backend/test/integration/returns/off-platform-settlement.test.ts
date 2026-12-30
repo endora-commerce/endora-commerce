@@ -3,7 +3,7 @@ import { ERROR_CODES, type CorrectiveInvoicePort, type CreditTopupPort, type Pay
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Refund, ReturnCase } from '../../helpers/package-entities.js';
-import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
 import { allowOffPlatform, complaintReasonId, file, noOrderBody } from './off-platform-fixtures.js';
 
 /**
@@ -45,7 +45,7 @@ describe('returns — settling a case without a platform order', () => {
     return (res.json() as { data: { resolutionOptions: string[]; defaultResolution: string } }).data;
   };
   const settle = (id: string, body: Record<string, unknown>) =>
-    admin('POST', `/api/v1/admin/returns/${id}/settlement`, { lines: [], ...body });
+    settleAsPreviewed(h, id, { lines: [], ...body });
 
   it('offers repair, replacement and settled_outside from received, repair first', async () => {
     const id = await offPlatformCase('received');
