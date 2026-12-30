@@ -6,6 +6,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { withoutDeductionReasons } from '../domain/settlement-decision.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.js';
+import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
 import type { RefundStatementErasure } from './refund-statement-erasure.js';
@@ -24,6 +25,7 @@ export const ERASED_FIELDS = [
   'reimbursementExcludedReason',
   'goodsNotExpectedReason',
   'alternativeConsentNote',
+  'withdrawalComment',
 ] as const;
 
 /**
@@ -34,10 +36,11 @@ export const ERASED_FIELDS = [
  * ship-back address and the files of a case — so it is what makes it take part in the
  * customer anonymisation: on every case **filed by** the account the contact and the
  * address are nulled, the operator's reason for an amount withheld on a line cleared (issue
- * #2787, ruling Q-7 — an issued debit note keeps its own snapshot), and
+ * #2787, ruling Q-7 — an issued debit note keeps its own snapshot), the comment sent with a
+ * withdrawal deleted (issue #905), and
  * `personal_data_erased_at` stamped, and every file of those cases
  * and every pending upload of the account goes, bytes first, then the row. Lines,
- * purchase data and comments stay, so the case remains workable. One audited Command per
+ * purchase data and the other comments stay, so the case remains workable. One audited Command per
  * account run, names and counts only. The event erases at once; the maintenance sweep
  * reconciles what was missed while the module was off.
  *
@@ -262,6 +265,7 @@ export function eraseReturnPersonalDataCommand(
           { returnCaseId: { $in: caseIds } },
           { consumerName: null, confirmationEmail: null, submissionDigest: null },
         );
+        await eraseWithdrawalComments(em, caseIds, customerAccountId);
       }
       if (fileIds.length > 0) await em.nativeDelete(ReturnCaseAttachment, { id: { $in: fileIds } });
       return {
@@ -272,6 +276,31 @@ export function eraseReturnPersonalDataCommand(
     },
   };
 }
+
+/**
+ * Issue #905 — the comment a consumer sent with the withdrawal function
+ * is free text of theirs, so it goes with the name and the address. It is stored as the case's first
+ * comment, written by the account in the Command that wrote the statement, before the statement: the
+ * account's comments on the case up to the statement's own creation. Later replies, and the comment of
+ * a return filed through the returns form, stay as every other comment does.
+ */
+export async function eraseWithdrawalComments(em: EntityManager, caseIds: readonly string[], customerAccountId: string): Promise<void> {
+  const statements = await em.find(
+    ReturnWithdrawalStatement,
+    { returnCaseId: { $in: [...caseIds] }, channel: { $in: [...WITHDRAWAL_FUNCTION_CHANNELS] } },
+    { fields: ['returnCaseId', 'createdAt'] },
+  );
+  for (const statement of statements) {
+    await em.nativeDelete(ReturnCaseComment, {
+      returnCaseId: statement.returnCaseId,
+      authorCustomerAccountId: customerAccountId,
+      createdAt: { $lte: statement.createdAt },
+    });
+  }
+}
+
+/** The doors of the withdrawal function, whose statement can carry a comment (`withdrawalChannelSchema`). */
+const WITHDRAWAL_FUNCTION_CHANNELS = ['withdrawal_function', 'withdrawal_function_public'] as const;
 
 /**
  * Issue #2903 — the same reasons inside the decision of an unfinished

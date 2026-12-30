@@ -1028,7 +1028,9 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 )}
               />
 
-              {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. */}
+              {/* Feature 026 US4 — per-Organization payment / delivery / warehouse allow-lists. Like the price
+                  lists below, read with `customers:manage`, so a role without it is not offered them. */}
+              {canManage ? (
               <RestrictionsPanel
                 organizationId={org.id}
                 value={edits.restrictions ?? restrictionsStored}
@@ -1041,12 +1043,13 @@ function OrganizationDetailScreen({ id }: { id: string }): ReactNode {
                 refused={restrictionsRefusedFor === org.id}
                 disabled={busy || !canManage}
               />
+              ) : null}
 
               {/* Org-level warehouse-picking (fulfilment) strategy override. */}
               <DeclaredFormSection section="fulfilment" />
 
               {/* Feature 026 US5 — read-only "what price lists apply to this org". */}
-              <ApplicablePriceListsPanel organizationId={org.id} />
+              {canManage ? <ApplicablePriceListsPanel organizationId={org.id} /> : null}
 
               {/* Feature 091 / P7b — the place where a module that has something to say about an
                   organization says it. **One mount, and that is a rule rather than a layout

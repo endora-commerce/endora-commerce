@@ -40,7 +40,7 @@ describe('returnContextFrom', () => {
     ['bank_transfer', 'pending', false],
   ])('says whether an order bought by %s and %s is owed on a credit limit (issue #3377)', (kind, paymentStatus, owed) => {
     const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentMethodSnapshot: { kind }, paymentStatus } as never;
-    expect(returnContextFrom(bought, []).owedOnCreditLimit).toBe(owed);
+    expect(returnContextFrom(bought, [])).toMatchObject({ owedOnCreditLimit: owed, paymentMethodKind: kind });
   });
 
   it.each([

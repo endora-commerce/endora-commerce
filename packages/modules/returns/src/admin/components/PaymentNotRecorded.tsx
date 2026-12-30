@@ -1,6 +1,5 @@
 import type { ReactNode, Ref } from 'react';
 import { Link } from 'react-router-dom';
-import { formatMoney } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { paymentNotRecordedChoiceSchema, type PaymentNotRecordedChoice } from '@endora-commerce/contracts';
@@ -18,8 +17,7 @@ export function PaymentNotRecorded({
   resolution,
   value,
   onChange,
-  total,
-  currency,
+  lowered,
   orderHref,
   missing,
   focusRef,
@@ -27,9 +25,8 @@ export function PaymentNotRecorded({
   resolution: 'refund' | 'credit';
   value: PaymentNotRecordedChoice | null;
   onChange: (choice: PaymentNotRecordedChoice) => void;
-  /** What the return is settled at now. */
-  total: number;
-  currency: string;
+  /** What the return lowers the amount to pay by; `null` until it is worked out. */
+  lowered: string | null;
   /** The order's page, for an operator who may open it. */
   orderHref: string | null;
   /** Settling was pressed without a choice. */
@@ -62,8 +59,8 @@ export function PaymentNotRecorded({
         hint={(option) =>
           option === 'payment_received'
             ? tr('detail.paymentMissing.payment_received.hint')
-            : resolution === 'refund'
-              ? tr('detail.paymentMissing.amount_due_lowered.hint', { amount: formatMoney(total, currency) })
+            : resolution === 'refund' && lowered !== null
+              ? tr('detail.paymentMissing.amount_due_lowered.hint', { amount: lowered })
               : undefined
         }
         closed={resolution === 'credit' ? ONLY_REFUND : NONE}

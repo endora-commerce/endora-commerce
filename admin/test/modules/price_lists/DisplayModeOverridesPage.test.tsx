@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactElement, ReactNode } from 'react';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
@@ -213,3 +213,64 @@ describe('DisplayModeOverridesPage — no overrides vs no results (#1448)', () =
 });
 
 const CORE_EN = coreBundle('en').core as Record<string, string>;
+
+// Issue #3854 — the two selects showed the shipped mode whatever was stored.
+describe('DisplayModeOverridesPage — the default display modes', () => {
+  const DEFAULT = '/api/v1/admin/settings/pricing.default_display_mode';
+  let stored: Record<string, unknown>;
+
+  beforeEach(() => {
+    stored = {};
+    getSpy.mockReset();
+    getSpy.mockImplementation(async (url: string) =>
+      url.includes('/admin/settings/') ? { defaultValue: 'gross_only', globalValue: stored[url] ?? null } : answer(url),
+    );
+    putSpy.mockReset();
+    putSpy.mockImplementation(async (url: string, body: { value: unknown }) => {
+      stored[url.replace(/\/value$/, '')] = body.value;
+    });
+  });
+
+  const signedIn = (): Promise<HTMLSelectElement> => screen.findByRole('combobox', { name: /signed-in customers/ });
+  const visitors = (): Promise<HTMLSelectElement> => screen.findByRole('combobox', { name: /anonymous visitors/ });
+
+  it('shows the stored mode after the page is opened again, and lets the shipped one be chosen', async () => {
+    const user = userEvent.setup();
+    mount('en');
+    expect((await signedIn()).value).toBe('gross_only');
+    await user.selectOptions(await signedIn(), 'both');
+    await screen.findByText('Setting saved.');
+
+    cleanup();
+    mount('en');
+    expect((await signedIn()).value).toBe('both');
+    expect((await visitors()).value).toBe('gross_only');
+
+    await user.selectOptions(await signedIn(), 'gross_only');
+    await waitFor(() => expect(stored[DEFAULT]).toBe('gross_only'));
+    cleanup();
+    mount('en');
+    expect((await signedIn()).value).toBe('gross_only');
+  });
+
+  it('shows the mode still in force after a failed save', async () => {
+    stored[DEFAULT] = 'net_only';
+    putSpy.mockRejectedValue(new Error('down'));
+    mount('en');
+    await userEvent.selectOptions(await signedIn(), 'both');
+    await screen.findByText('Save failed.');
+    expect((await signedIn()).value).toBe('net_only');
+  });
+
+  it('shows no mode after a failed read, and reads again on Retry', async () => {
+    stored[DEFAULT] = 'net_only';
+    const reads = getSpy.getMockImplementation()!;
+    getSpy.mockImplementation(async (url: string) => {
+      if (url.includes('/admin/settings/')) throw new Error('down');
+      return reads(url) as unknown;
+    });
+    mount('en');
+    await userEvent.click(await screen.findByRole('button', { name: 'Retry' }).finally(() => getSpy.mockImplementation(reads)));
+    expect((await signedIn()).value).toBe('net_only');
+  });
+});

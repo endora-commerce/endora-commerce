@@ -32,6 +32,17 @@ export interface DebtSplit {
   readonly rest: string;
 }
 
+/**
+ * Issue #3859 — how the case's own unfinished attempt is read before the operator's statement that its
+ * refund was not made is recorded: as it will stand once it is.
+ */
+export interface AttemptAsStated {
+  /** Its refund counts as not made. */
+  readonly refundNotMade?: boolean;
+  /** Its decision is taken back, and with it the debt that it lowered is owed again. */
+  readonly takenBack?: boolean;
+}
+
 const lower = (a: string, b: string): string => (compareDecimals(a, b) < 0 ? a : b);
 
 /** What an unfinished settlement left behind in the modules that move money and issue documents (issue #2903). */
@@ -42,10 +53,10 @@ export class SettlementAttempts {
    * What an attempt that stored no decision made, or `null` when nothing
    * recorded one. A refund confirmed as not made is none.
    */
-  async withoutDecision(returnCaseId: string): Promise<EarlierAttempt | null> {
+  async withoutDecision(returnCaseId: string, stated: AttemptAsStated = {}): Promise<EarlierAttempt | null> {
     const { isPresent, refundRecords, creditTopups, issuedCorrections } = this.deps;
-    const refund = isPresent('payments') ? await refundRecords.findByIdempotencyKey(returnCaseId) : null;
-    const credit = isPresent('credit_limits') ? await creditTopups.findForReturnCase(returnCaseId) : null;
+    const refund = isPresent('payments') && !stated.refundNotMade ? await refundRecords.findByIdempotencyKey(returnCaseId) : null;
+    const credit = isPresent('credit_limits') && !stated.takenBack ? await creditTopups.findForReturnCase(returnCaseId) : null;
     const correction = isPresent('invoices') ? await issuedCorrections.findByIdempotencyKey(returnCaseId) : null;
     const moved =
       refund && refund.state !== 'failed'
@@ -132,10 +143,17 @@ export class SettlementAttempts {
    * and what is left. What it lowered already is taken as recorded; before that,
    * it is what is owed now. `null` while `credit_limits` cannot say.
    */
-  async debtSplit(returnCaseId: string, order: { id: string; owed: boolean }, amount: string, currency: string): Promise<DebtSplit | null> {
+  async debtSplit(
+    returnCaseId: string,
+    order: { id: string; owed: boolean },
+    amount: string,
+    currency: string,
+    stated: AttemptAsStated = {},
+  ): Promise<DebtSplit | null> {
     if (!this.deps.isPresent('credit_limits')) return null;
     const done = await this.deps.creditTopups.findForReturnCase(returnCaseId);
-    const lowered = done ? done.reservationLowered : lower(await this.#owedNow(order, currency), amount);
+    const owed = async () => moneySum([await this.#owedNow(order, currency), done?.reservationLowered ?? '0.00']);
+    const lowered = done && !stated.takenBack ? done.reservationLowered : lower(await owed(), amount);
     return { lowered, rest: moneyDifference(amount, lowered) };
   }
 

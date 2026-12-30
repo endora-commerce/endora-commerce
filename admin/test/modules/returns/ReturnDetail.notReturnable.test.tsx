@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Feature 155, owner ruling R1 — a complaint may name a line that was not
@@ -27,11 +28,13 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: (...args: unknown[]) => postSpy(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
       delete: vi.fn(),
@@ -156,6 +159,8 @@ describe('ReturnDetail — a complaint line not returnable at purchase (R1)', ()
     await waitFor(() =>
       expect(screen.getByText('returns.detail.settlement.settle')).toBeInTheDocument(),
     );
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith(

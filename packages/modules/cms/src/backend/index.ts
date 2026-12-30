@@ -98,9 +98,8 @@ import { CmsTemplate } from './entities/cms-template.entity.js';
  * `settingsChannelResolver` — the system-default sales channel, falling back to
  * that same env value. Constitution XII says channel-scoped reads go through
  * the sanctioned accessor rather than a hand-rolled one, and the raw env read
- * is exactly the hand-rolled form. The palette is written with
- * `setValueForAllChannels`, so both spellings find the value; this makes the
- * read agree with the rest of the platform.
+ * is exactly the hand-rolled form. The palette is the exception: it is written
+ * with `setValueForAllChannels`, so it is read platform-wide (issue #3849).
  *
  * **The asset resolver stayed a contribution, and no longer does**
  * (`specs/110-instance-repository/` T118c). The reasoning written here was that
@@ -438,12 +437,13 @@ export function registerModule(ctx: ModuleContext): void {
         });
 
         result.handle.setColorPaletteResolver(async (): Promise<CmsColorPalette> => {
-          const { settingsReadPort, settingsChannelResolver } = ctx.cradle<CmsCradle>();
+          const { settingsReadPort } = ctx.cradle<CmsCradle>();
           try {
-            const channelId = await settingsChannelResolver();
+            // Platform-wide, as the writer below stores it (issue #3849): read through a channel,
+            // that channel's own list would be offered and then saved for all of them.
             return await settingsReadPort.get(
               CMS_PAGE_BUILDER_SETTING_CODES.COLOR_PALETTE,
-              channelId,
+              null,
               cmsColorPaletteSchema,
             );
           } catch (err) {
