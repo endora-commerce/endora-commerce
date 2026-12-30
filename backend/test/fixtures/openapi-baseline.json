@@ -8507,6 +8507,15 @@
         }
       }
     },
+    "/api/v1/admin/quote-requests/bulk/assign": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/quote-requests/create-defaults": {
       "get": {
         "responses": {

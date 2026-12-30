@@ -103,7 +103,8 @@ describe.skipIf(!shouldRun)('quote_requests — bulk assignment of 200 quotes (T
       expect(res.statusCode, res.body).toBe(200);
       expect((res.json() as { data: ReassignmentResult }).data.counts.moved).toBe(SELECTION);
     }
-    console.log(`[perf] bulk assign of ${SELECTION} quotes: ${samples.map((ms) => Math.round(ms)).join(' / ')} ms`);
+    // eslint-disable-next-line no-console -- the bench's report is its output
+    console.info(`[perf] bulk assign of ${SELECTION} quotes: ${samples.map((ms) => Math.round(ms)).join(' / ')} ms`);
     expect(Math.max(...samples)).toBeLessThan(budget);
   }, 300_000);
 });

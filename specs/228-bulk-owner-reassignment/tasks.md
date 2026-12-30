@@ -142,7 +142,7 @@ FR-019, FR-024, FR-027, FR-028, SC-003.
   `BT/integration/quote_requests/audit-state-sentinels.test.ts:317` stays green unchanged.
 - [x] T024 [P] Off-state: extend the module's off-state test with the new route (`503 MODULE_DISABLED`).
 - [x] T025 Perf case `BT/perf/quote_requests/bulk-assign.bench.ts`: 200 quotes under 10 s.
-- [ ] T026 Close (contracts, quote_requests). "After upgrading:" assignments now appear in a quote's history, earlier
+- [x] T026 Close (contracts, quote_requests). "After upgrading:" assignments now appear in a quote's history, earlier
   ones included (finding F-2).
 
 **Verification**: the history page, unit layer for the projection, integration for expiry and the customer's view.

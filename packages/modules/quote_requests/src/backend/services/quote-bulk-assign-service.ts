@@ -14,7 +14,7 @@ import {
   type RecordSelectionAssignRequest,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
-import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { ModuleDisabledError, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { makeReassignQuoteRequestCommand } from '../commands/reassign-quote-request-command.js';
 import { assigneeNotEligible } from './assignee-eligibility.js';
 import { holdsRfqHandle, isActiveAdministrator } from './notifications/recipients.js';
@@ -96,6 +96,7 @@ export class QuoteBulkAssignService {
           });
         }
       } catch (err) {
+        rethrowIfModuleDisabled(err);
         answers.push({ id: record.id, outcome: 'skipped', reason: this.#reasonFor(err, record.id) });
       }
     }
@@ -112,7 +113,6 @@ export class QuoteBulkAssignService {
    * decides every refusal before it writes and rolls back on a throw.
    */
   #reasonFor(err: unknown, quoteRequestId: string): HandoverReason {
-    if (err instanceof ModuleDisabledError) throw err;
     if (err instanceof HttpError && err.statusCode === 404 && err.code === ERROR_CODES.NOT_FOUND) return 'not_available';
     this.deps.log?.warn({ err, quoteRequestId }, 'quote_requests: a quote of a bulk assignment could not be changed');
     return 'could_not_change';
