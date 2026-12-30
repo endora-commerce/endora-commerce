@@ -1718,7 +1718,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(done.statusCode, done.body).toBe(200);
       const summary = stockSyncSummarySchema.parse((done.json() as { data: unknown }).data);
       expect(summary.counts.releasedAllocations).toBe(0);
-      expect(summary.variantStock.variantsNotInRun.skus).toEqual([`${shirt.sku}-B`]);
+      expect(summary.variantStock?.variantsNotInRun.skus).toEqual([`${shirt.sku}-B`]);
       // Left out counts as 0; the later order keeps its reservation, and the sent one is not touched again.
       expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 0, reserved: 1, orderable: 0 });
       expect(await allocationsOf(sent)).toEqual([taken]);
