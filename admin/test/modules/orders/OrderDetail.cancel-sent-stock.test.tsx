@@ -170,8 +170,9 @@ describe('OrderDetail — cancelling a sent order (#3841)', () => {
     expect(rows[0]).toHaveTextContent('3');
   });
 
-  // A sent order whose pieces the server cannot list — an ERP-confirmed order whose consume has
-  // not run — still gets one general sentence, and no list.
+  // A sent order whose pieces the server cannot list — one sent before the upgrade, sent while the
+  // switch was off or placed straight into a sent status, whose cancel releases as on master, or an
+  // ERP-confirmed order whose consume has not run — still gets one general sentence, and no list.
   it.each([
     ['English', en, 'Cancelled', 'en'],
     ['Polish', pl, 'Anulowane', 'pl'],

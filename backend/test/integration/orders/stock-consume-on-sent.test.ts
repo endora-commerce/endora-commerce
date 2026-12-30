@@ -169,7 +169,11 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
 
     expect(await stock()).toEqual(afterSending);
     expect(await sentAt(orderId)).toEqual(firstSentAt);
-    expect((await effects(orderId)).filter((e) => e.effect === 'stock.consume')).toHaveLength(1);
+    // The entry from on_hold owes a consume again, and it finds nothing left to take.
+    expect((await effects(orderId)).filter((e) => e.effect === 'stock.consume').map((e) => e.result)).toEqual([
+      expect.objectContaining({ consumed: 1, units: 3 }),
+      expect.objectContaining({ consumed: 0, units: 0 }),
+    ]);
   });
 
   it('gives nothing back when a sent order is cancelled, also after it went back from sent', async () => {
@@ -189,7 +193,9 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     expect(release).toMatchObject({ completed: true, result: { released: 0 } });
   });
 
-  it('consumes, once, an order sent before the upgrade when it enters completed', async () => {
+  // The coordinator's ruling B: the consume is owed only when an order enters a sent status from one
+  // that is not. An order sent before the upgrade is left to the settling of #3898.
+  it('takes nothing when an order sent before the upgrade moves on to completed, and leaves it unstamped', async () => {
     await place(2);
     const orderId = await place(4);
     await sentBeforeTheUpgrade(orderId);
@@ -197,27 +203,63 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
 
     await move(orderId, 'completed');
 
-    expect(await stock()).toEqual({ onHand: before.onHand - 4, reserved: before.reserved - 4 });
-    expect(await sentAt(orderId)).not.toBeNull();
-    // A second attempt of the same follow-up takes nothing.
-    const settle = h.container.resolve('orderTransitionEffectService') as { drainForOrder(orderId: string): Promise<unknown> };
-    await withSystemScope('issue 3841 test — second drain', () => settle.drainForOrder(orderId));
-    expect(await stock()).toEqual({ onHand: before.onHand - 4, reserved: before.reserved - 4 });
+    expect(await stock()).toEqual(before);
+    expect(await sentAt(orderId)).toBeNull();
+    expect(await effects(orderId)).toEqual([]);
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: false, consumed: false })]);
   });
 
-  it('consumes the allocations of an order sent before the upgrade when it is cancelled from a sent status', async () => {
+  it('releases, as on master, an order sent before the upgrade and cancelled from its sent status, and says so in one sentence', async () => {
     await place(2);
     const orderId = await place(4);
     await sentBeforeTheUpgrade(orderId);
     const before = await stock();
 
-    // The dialog already lists what to add by hand.
-    expect((await adminOrder(orderId)).stockOnCancel?.lines.map((line) => line.units)).toEqual([4]);
+    expect((await adminOrder(orderId)).stockOnCancel).toEqual({ lines: [], unlisted: true });
 
     await move(orderId, 'cancelled');
 
+    expect(await stock()).toEqual({ onHand: before.onHand, reserved: before.reserved - 4 });
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: true, consumed: false })]);
+    expect((await effects(orderId)).map((e) => e.effect)).toEqual(['stock.release']);
+  });
+
+  it('consumes, once, an order sent before the upgrade that goes back to processing and is sent again', async () => {
+    await place(2);
+    const orderId = await place(4);
+    await sentBeforeTheUpgrade(orderId);
+    const before = await stock();
+
+    await move(orderId, 'processing');
+    expect(await stock()).toEqual(before);
+    await send(orderId);
     expect(await stock()).toEqual({ onHand: before.onHand - 4, reserved: before.reserved - 4 });
-    expect(await allocations(orderId)).toEqual([expect.objectContaining({ consumed: true })]);
+    expect(await sentAt(orderId)).not.toBeNull();
+
+    await move(orderId, 'completed');
+    expect(await stock()).toEqual({ onHand: before.onHand - 4, reserved: before.reserved - 4 });
+    expect((await effects(orderId)).filter((e) => e.effect === 'stock.consume')).toHaveLength(1);
+  });
+
+  it.each([
+    ['moves on to completed', 'completed'],
+    ['is cancelled', 'cancelled'],
+  ] as const)('takes nothing from an order sent while the switch was off when, the switch on again, it %s; a cancel releases', async (_label, to) => {
+    await place(2);
+    await setSetting('orders.stock.consume_on_sent', false);
+    const orderId = await place(3);
+    await send(orderId);
+    await setSetting('orders.stock.consume_on_sent', true);
+    const before = await stock();
+    expect((await adminOrder(orderId)).stockOnCancel).toEqual({ lines: [], unlisted: true });
+
+    await move(orderId, to);
+
+    expect(await stock()).toEqual(to === 'cancelled' ? { onHand: before.onHand, reserved: before.reserved - 3 } : before);
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: to === 'cancelled', consumed: false })]);
+    expect((await effects(orderId)).filter((e) => e.effect === 'stock.consume').map((e) => e.result)).toEqual([
+      { consumed: 0, switchedOff: true },
+    ]);
   });
 
   it('releases, as before, an order sent before the upgrade and moved back before it is cancelled', async () => {
@@ -370,17 +412,13 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
   // The coordinator's condition (b): the ERP's own figure already lacks the pieces, so a cancel
   // neither consumes nor releases the allocation; it stays held, as the send left it, until the
   // ERP's next run releases it (`backend/test/contract/inventory/stock-sync.contract.test.ts`).
-  it.each([
-    ['sent here', false],
-    ['sent before the upgrade', true],
-  ] as const)('neither consumes nor releases, on a cancel, what an ERP-confirmed order left to the run: %s', async (_label, beforeUpgrade) => {
+  it('neither consumes nor releases, on a cancel, what an ERP-confirmed order left to the run', async () => {
     await place(2);
     const orderId = await place(3);
     await confirmedByAnErpOfItsWarehouse(orderId);
     const before = await stock();
 
-    if (beforeUpgrade) await sentBeforeTheUpgrade(orderId);
-    else await send(orderId);
+    await send(orderId);
     expect(await stock()).toEqual(before);
     // The dialog lists nothing to add by hand, since nothing was taken off here; it says in one
     // sentence that the order was sent.
@@ -394,6 +432,20 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
       completed: true,
       result: { released: 0, leftToStockRun: 1 },
     });
+  });
+
+  it('releases, as on master, an ERP-confirmed order sent before the upgrade when it is cancelled', async () => {
+    await place(2);
+    const orderId = await place(3);
+    await confirmedByAnErpOfItsWarehouse(orderId);
+    await sentBeforeTheUpgrade(orderId);
+    const before = await stock();
+
+    expect((await adminOrder(orderId)).stockOnCancel).toEqual({ lines: [], unlisted: true });
+    await move(orderId, 'cancelled');
+
+    expect(await stock()).toEqual({ onHand: before.onHand, reserved: before.reserved - 3 });
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: true, consumed: false })]);
   });
 
   it('still releases, on a cancel with the switch off, an ERP-confirmed sent order as before', async () => {

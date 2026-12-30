@@ -7,7 +7,7 @@ const items = [
   { id: A, quantity: 2 },
   { id: B, quantity: 5 },
 ];
-const base = { sent: true, switchedOn: true, consumed: null, hasSyncedReference: false, items };
+const base = { sent: true, switchedOn: true, consumed: [], consumePending: false, hasSyncedReference: false, items };
 
 /** Issue #3841 — what the cancel dialog of a sent order lists to add back by hand. */
 describe('stockOnCancelLines', () => {
@@ -19,34 +19,44 @@ describe('stockOnCancelLines', () => {
     expect(stockOnCancelLines({ ...base, switchedOn: false })).toBeNull();
   });
 
-  it('lists what the completed consume took off, line by line', () => {
+  // The coordinator's ruling B: a cancel consumes first only what a consume still owes.
+  const UNLISTED = { lines: [], unlisted: true };
+
+  it('lists what the completed consumes took off, line by line, added up over every entry into sent', () => {
     expect(
-      stockOnCancelLines({ ...base, consumed: { consumed: 1, units: 2, leftToStockRun: 1, lines: [{ orderItemId: A, units: 2 }] } }),
+      stockOnCancelLines({
+        ...base,
+        consumed: [
+          { consumed: 1, units: 2, leftToStockRun: 1, lines: [{ orderItemId: A, units: 2 }] },
+          { consumed: 0, units: 0, leftToStockRun: 0, lines: [] },
+        ],
+      }),
     ).toEqual({ lines: [{ orderItemId: A, units: 2 }] });
   });
 
-  // The coordinator's ruling: a sent order still gets a note when there is nothing to list.
-  const UNLISTED = { lines: [], unlisted: true };
-
   it('says the order was sent, with no list, when the consume left every allocation to the ERP', () => {
-    expect(stockOnCancelLines({ ...base, consumed: { consumed: 0, units: 0, leftToStockRun: 2, lines: [] } })).toEqual(UNLISTED);
+    expect(stockOnCancelLines({ ...base, consumed: [{ consumed: 0, units: 0, leftToStockRun: 2, lines: [] }] })).toEqual(UNLISTED);
   });
 
-  it('lists the order lines when nothing was consumed yet — an order sent before the upgrade, or a consume still waiting', () => {
-    expect(stockOnCancelLines(base)).toEqual({ lines: [{ orderItemId: A, units: 2 }, { orderItemId: B, units: 5 }] });
-  });
-
-  it('reads a consume completed while the switch was off as nothing consumed yet', () => {
-    expect(stockOnCancelLines({ ...base, consumed: { consumed: 0, switchedOff: true } })).toEqual({
+  it('lists the order lines while a consume is still owed: the cancel takes them off first', () => {
+    expect(stockOnCancelLines({ ...base, consumePending: true })).toEqual({
       lines: [{ orderItemId: A, units: 2 }, { orderItemId: B, units: 5 }],
     });
   });
 
-  it('says the order was sent, with no list, when a system confirmed it and nothing is recorded: its runs may keep the stock', () => {
-    expect(stockOnCancelLines({ ...base, hasSyncedReference: true })).toEqual(UNLISTED);
+  it('says the order was sent, with no list, while a consume is owed for an order a system confirmed: its runs may keep the stock', () => {
+    expect(stockOnCancelLines({ ...base, consumePending: true, hasSyncedReference: true })).toEqual(UNLISTED);
+  });
+
+  it('says the order was sent, with no list, when no consume was owed: sent before the upgrade, or placed sent; the cancel releases', () => {
+    expect(stockOnCancelLines(base)).toEqual(UNLISTED);
+  });
+
+  it('says the order was sent, with no list, when its consume ran while the switch was off; the cancel releases', () => {
+    expect(stockOnCancelLines({ ...base, consumed: [{ consumed: 0, switchedOff: true }] })).toEqual(UNLISTED);
   });
 
   it('says the order was sent, with no list, when it has no line left to name', () => {
-    expect(stockOnCancelLines({ ...base, items: [] })).toEqual(UNLISTED);
+    expect(stockOnCancelLines({ ...base, consumePending: true, items: [] })).toEqual(UNLISTED);
   });
 });

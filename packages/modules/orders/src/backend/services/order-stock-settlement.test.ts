@@ -11,7 +11,7 @@ const ORDER_ID = '00000000-0000-4000-8000-000000003841';
 const ITEM = { id: '00000000-0000-4000-8000-0000000038a1', product_id: 'p1', variant_id: null };
 
 function harness(
-  order: { sentAt: Date | null; synced?: string[]; items?: unknown[] },
+  order: { sentAt: Date | null; synced?: string[]; items?: unknown[]; consumeInCharge?: boolean },
   switchedOn = true,
   released = 0,
 ) {
@@ -23,6 +23,8 @@ function harness(
       if (sql.includes('from "orders"')) return [{ sent_at: order.sentAt }];
       if (sql.includes('from "order_items"')) return order.items ?? [ITEM];
       if (sql.includes('from "order_external_references"')) return (order.synced ?? []).map((system) => ({ system }));
+      // A `stock.consume` still owed, or one that ran with the switch on.
+      if (sql.includes('from "order_transition_effects"')) return order.consumeInCharge ? [{ one: 1 }] : [];
       throw new Error(`unexpected statement: ${sql}`);
     }),
   };
@@ -76,12 +78,26 @@ describe('settleOrderStock', () => {
   });
 
   it('consumes before it releases when a sent order is cancelled, whichever follow-up is claimed first', async () => {
-    const h = harness({ sentAt: new Date() });
+    const h = harness({ sentAt: new Date(), consumeInCharge: true });
 
     const result = await settleOrderStock(h.deps, ORDER_ID, 'release');
 
     expect(h.calls).toEqual(['begin', 'consume', 'release', 'commit', 'announce']);
     expect(result).toMatchObject({ released: 0, consumedFirst: { consumed: 1, units: 2 } });
+  });
+
+  // The coordinator's ruling B: an order whose consume is not owed — sent before the upgrade, sent
+  // while the switch was off, or placed straight into a sent status — is released as on master.
+  it('only releases a sent order no consume was ever owed for, or ran for with the switch on', async () => {
+    // Stamped, as an order sent while the switch was off is; one sent before the upgrade is not.
+    const h = harness({ sentAt: new Date(), synced: ['erp'] });
+
+    expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0 });
+
+    expect(h.calls).toEqual(['begin', 'release', 'commit']);
+    expect(h.reservationApply.releaseForOrderItems.mock.calls[0]![1]).toEqual({
+      items: [{ orderItemId: ITEM.id, productId: 'p1', variantId: null }],
+    });
   });
 
   it('only releases an order never seen sent', async () => {
@@ -128,7 +144,7 @@ describe('settleOrderStock', () => {
   });
 
   it('leaves to the stock run, on the release of a sent order, what it left to the run when consuming', async () => {
-    const h = harness({ sentAt: new Date(), synced: ['erp'] });
+    const h = harness({ sentAt: new Date(), synced: ['erp'], consumeInCharge: true });
 
     await settleOrderStock(h.deps, ORDER_ID, 'release');
 
@@ -171,7 +187,7 @@ describe('settleOrderStock', () => {
   });
 
   it('tells nobody when a release gave nothing back, as when a sent order was consumed first', async () => {
-    const h = harness({ sentAt: new Date() });
+    const h = harness({ sentAt: new Date(), consumeInCharge: true });
 
     await settleOrderStock(h.deps, ORDER_ID, 'release');
 

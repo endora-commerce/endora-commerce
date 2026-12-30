@@ -3,6 +3,7 @@ import {
   effectsOwedByPaymentStatusChange,
   effectsOwedByStatusTransition,
   ownerOfEffect,
+  stampsSentAt,
 } from './transition-effects.js';
 
 /**
@@ -53,21 +54,37 @@ describe('effectsOwedByStatusTransition', () => {
       expect(effectsOwedByStatusTransition(onTransfer, 'completed', { from: 'dispatched', sentStatusCodes: new Set(['completed']) })).toEqual([consume]);
     });
 
-    it('is owed once: an order already seen sent owes nothing on entering sent again', () => {
+    // The coordinator's ruling B: owed only when the order enters a sent status from one that is not.
+    it('is owed at each entry from a status that is not sent, also by an order already stamped', () => {
       const sentBefore = { ...onTransfer, sentAt: new Date('2026-12-01T00:00:00Z') };
-      expect(effectsOwedByStatusTransition(sentBefore, 'shipment_sent', { from: 'processing' })).toEqual([]);
+      // Inventory takes nothing twice: an allocation already consumed is not consumed again.
+      expect(effectsOwedByStatusTransition(sentBefore, 'shipment_sent', { from: 'processing' })).toEqual([consume]);
+      expect(effectsOwedByStatusTransition(onTransfer, 'shipment_sent', { from: 'on_hold' })).toEqual([consume]);
+    });
+
+    it('is not owed while the order moves between sent statuses, stamped or not: an order sent before the upgrade is left to the settling', () => {
+      const sentBefore = { ...onTransfer, sentAt: new Date('2026-12-01T00:00:00Z') };
       expect(effectsOwedByStatusTransition(sentBefore, 'completed', { from: 'shipment_sent' })).toEqual([]);
+      expect(effectsOwedByStatusTransition(onTransfer, 'completed', { from: 'shipment_sent' })).toEqual([]);
     });
 
-    it('is owed by an order sent before the upgrade the first time it leaves the sent status', () => {
-      expect(effectsOwedByStatusTransition(onTransfer, 'on_hold', { from: 'shipment_sent' })).toEqual([consume]);
+    it('is not owed when an order leaves a sent status', () => {
+      expect(effectsOwedByStatusTransition(onTransfer, 'on_hold', { from: 'shipment_sent' })).toEqual([]);
     });
 
-    it('is owed beside the release when an order is cancelled from a sent status', () => {
+    it('is not owed by a cancellation from a sent status: the release consumes first only what a consume still owes', () => {
       expect(effectsOwedByStatusTransition(onTransfer, 'cancelled', { from: 'shipment_sent' })).toEqual([
-        consume,
         { effect: 'stock.release', reason: 'order_cancelled' },
       ]);
+    });
+
+    it('stamps sentAt at the entry that owes the consume, and only while it is unstamped', () => {
+      const stamped = { sentAt: new Date('2026-12-01T00:00:00Z') };
+      expect(stampsSentAt({}, 'shipment_sent', { from: 'processing' })).toBe(true);
+      expect(stampsSentAt(stamped, 'shipment_sent', { from: 'processing' })).toBe(false);
+      // An order sent before the upgrade, moving between sent statuses, stays unstamped.
+      expect(stampsSentAt({}, 'completed', { from: 'shipment_sent' })).toBe(false);
+      expect(stampsSentAt({}, 'on_hold', { from: 'shipment_sent' })).toBe(false);
     });
 
     it('is not owed by a cancellation of an order never seen sent', () => {
@@ -76,7 +93,7 @@ describe('effectsOwedByStatusTransition', () => {
       ]);
     });
 
-    it('is not owed again by a cancellation of an order already seen sent: the release consumes first', () => {
+    it('is not owed by a cancellation of an order already seen sent', () => {
       const sentBefore = { ...onTransfer, sentAt: new Date('2026-12-01T00:00:00Z') };
       expect(effectsOwedByStatusTransition(sentBefore, 'cancelled', { from: 'on_hold' })).toEqual([
         { effect: 'stock.release', reason: 'order_cancelled' },
