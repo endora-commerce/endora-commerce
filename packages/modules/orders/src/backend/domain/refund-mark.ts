@@ -33,7 +33,7 @@ export interface RefundMarkInput {
     readonly status: string;
     readonly paymentStatus: string;
     readonly paymentKind: string | null;
-    /** When the order was first seen sent (issue #3841); absent or `null` = not seen sent. */
+    /** The order's first entry into a sent status (issue #3841); absent or `null` = none recorded. */
     readonly sentAt?: Date | null;
   };
   readonly lines: readonly { readonly id: string; readonly quantity: number }[];

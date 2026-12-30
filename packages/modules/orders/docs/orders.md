@@ -587,7 +587,10 @@ The admin order page shows a notice while an order has follow-ups outstanding:
 which release, whether it is waiting for a module, and how many attempts have
 failed. The admin order response carries the same information as
 `pendingEffects` — present only when something is outstanding, and never on the
-buyer-facing order responses.
+buyer-facing order responses. While the Inventory module is off, a sent order's
+taking-off of its pieces waits for the module without being shown: it is no
+work outstanding until the module is back, and the cancel dialog then names no
+stock either.
 
 ### Repairing orders stranded by an earlier version
 

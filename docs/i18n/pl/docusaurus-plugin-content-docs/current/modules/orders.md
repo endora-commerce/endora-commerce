@@ -552,7 +552,10 @@ modułu.
 Strona zamówienia w panelu administracyjnym pokazuje komunikat, dopóki zamówienie ma zaległe
 działania następcze: które zwolnienie, czy czeka na moduł i ile prób się nie powiodło. Odpowiedź
 administracyjna z zamówieniem zawiera te same informacje w polu `pendingEffects` — obecnym tylko
-wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego.
+wtedy, gdy coś jest zaległe, i nigdy w odpowiedziach przeznaczonych dla kupującego. Gdy moduł
+Magazyn jest wyłączony, zdjęcie sztuk wysłanego zamówienia ze stanu czeka na moduł i nie jest
+pokazywane: nie jest zaległą pracą, dopóki moduł nie wróci, a okno anulowania nie wymienia wtedy
+też żadnego stanu.
 
 ### Naprawa zamówień pozostawionych przez wcześniejszą wersję
 

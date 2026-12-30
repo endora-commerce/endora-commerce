@@ -171,7 +171,7 @@ describe('order.status_transition (186 US4)', () => {
     expect(order.completedAt).toBeInstanceOf(Date);
   });
 
-  // Issue #3841 — the first time an order is seen sent is stamped, and owes taking its pieces off.
+  // Issue #3841 — the first entry into a sent status is stamped, and owes taking its pieces off.
   it('stamps sentAt and records stock.consume when the order first enters a sent status', async () => {
     const h = harness();
     const order = seedOrder(h.em, { status: 'processing' } as Partial<Order>);

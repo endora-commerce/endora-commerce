@@ -291,11 +291,12 @@ export class Order {
   completedAt?: Date | null;
 
   /**
-   * Issue #3841 — the moment the platform first saw the order sent: its first entry into a sent
-   * status (`orders.stock.sent_status`, and `completed`), or, for an order sent before the column
-   * existed, the first transition out of one. Stamped once by `order.status_transition` and never
-   * rewritten, so an order sent and then moved back still counts as sent: its pieces left the
-   * warehouse, and a cancellation gives nothing back to the stock. `null` = not seen sent.
+   * Issue #3841 — the order's first entry into a sent status (`orders.stock.sent_status`, and
+   * `completed`) from a status that is not sent: the entry that owes taking its pieces off the
+   * stock. Stamped once by `order.status_transition` and never rewritten, so an order sent and then
+   * moved back still counts as sent. `null` = never entered a sent status here: an order sent
+   * before the column existed keeps `null` while it moves between sent statuses, which is how the
+   * settling of #3898 finds it.
    */
   @Property({ type: 'datetime', nullable: true })
   sentAt?: Date | null;

@@ -200,8 +200,8 @@ export class OrderReadService implements OrderReadPort {
    * order, so that is the line's scope too. No buyer read asks it, so a customer's context reaches
    * no line rather than the own-orders rule being restated here.
    *
-   * An order is sent when it was seen sent (`sent_at`, issue #3841) — also after it went back —
-   * or holds a sent status, which an order sent before `sent_at` existed does.
+   * An order is sent when it entered a sent status here (`sent_at`, issue #3841) — also after it
+   * went back — or holds a sent status, which an order sent before `sent_at` existed does.
    */
   async listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]> {
     const ids = [...new Set(productIds.filter((id) => isUuidShape(id)).map((id) => id.toLowerCase()))];

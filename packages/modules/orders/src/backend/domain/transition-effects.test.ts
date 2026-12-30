@@ -38,7 +38,7 @@ describe('effectsOwedByStatusTransition', () => {
     }
   });
 
-  // Issue #3841 — the sold pieces leave the stock the first time the order is seen sent.
+  // Issue #3841 — the sold pieces leave the stock when the order enters a sent status from one that is not.
   describe('stock.consume', () => {
     const consume = { effect: 'stock.consume', reason: 'order_sent' };
 

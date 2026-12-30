@@ -2,8 +2,8 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type { ConsumedStockChange, InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
 
 /**
- * Issue #3841 — the one handler of an order's two stock follow-ups: `stock.consume`, owed the
- * first time the order is seen sent, and `stock.release`, owed by a cancellation.
+ * Issue #3841 — the one handler of an order's two stock follow-ups: `stock.consume`, owed when
+ * the order enters a sent status from one that is not, and `stock.release`, owed by a cancellation.
  *
  * **They are settled in one order, whichever is claimed first.** Both take the order row `for
  * update`, so two attempts of one order never overlap. Under that lock an order whose consume is
