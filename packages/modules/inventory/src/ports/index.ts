@@ -340,10 +340,15 @@ export interface InventoryReservationApplyPort {
    * allocation's warehouse: that system's figure already accounts for the order, and its next run
    * releases the allocation.
    *
-   * **`em` must be inside an open transaction.** The allocations are locked ascending by id, then
-   * the stock rows ascending by (product, variant, warehouse) — the order a release, a placement
-   * and a synchronisation's completion take them in. No product lock is taken. Several orders may
-   * be passed at once; the locks are still taken in one statement each.
+   * `reserved` comes off the row the allocation was reserved on, and `onHand` off the row the
+   * product's stock mode counts — the product's own row while its variants share it — so an order
+   * reserved on a variant's row before the upgrade is taken off the stock that counts.
+   *
+   * **`em` must be inside an open transaction.** The products' stock mode is held shared first, as
+   * a placement holds it, then the allocations are locked ascending by id, then the stock rows
+   * ascending by (product, variant, warehouse) — the order a placement and a synchronisation's
+   * completion take them in. Several orders may be passed at once; the locks are still taken in one
+   * statement each.
    *
    * `changes` holds one entry per product whose on-hand changed; pass it to
    * {@link InventoryReservationApplyPort.announceConsumed} once the transaction has committed.

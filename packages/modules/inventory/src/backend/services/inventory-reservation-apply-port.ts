@@ -485,6 +485,12 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     });
     if (lineByItem.size === 0) return answer([]);
 
+    // 0. The products' stock mode, held as it is (`stock-scope.ts`): which row counts a variant's
+    //    pieces is read below, and a switch to per-variant stock must not move under it. Shared, as
+    //    a placement takes it, and first: products, then allocations, then stock rows is the one
+    //    order every writer takes (a completion takes products before allocations as well).
+    await lockProductsForReading(em, [...new Set([...lineByItem.values()].map((line) => line.productId.toLowerCase()))]);
+
     // 1. The allocations, `for update`, ascending by id: the order a release and a stock
     //    synchronisation's completion take them in. Waiting on that lock re-reads `released_at`,
     //    so an allocation either of them ended meanwhile is not consumed.
@@ -515,17 +521,33 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     if (affected.length === 0) return answer([]);
 
     // 2. The stock rows, `for update`, ascending by (product, variant, warehouse) — the release's
-    //    read, and the order placement and a completion take them in. No product lock: a
-    //    completion takes products before allocations, so one taken here, after them, would
-    //    invert that order.
+    //    read, and the order placement and a completion take them in. Two rows per allocation,
+    //    which are often one:
+    //    - `reserved` comes off the row the pieces were reserved on: the one the allocation names,
+    //      or, for one made before that was recorded, the row of its line's own key — as the
+    //      release takes it;
+    //    - `on_hand` comes off the row the product's stock mode counts (`countedRows`): the
+    //      product's own row while the variants share it, the variant's row otherwise. An order
+    //      placed before the upgrade reserved a variant line on the variant's row, opened at 0,
+    //      and the upgrade left most such products shared: taking `on_hand` off that row would
+    //      clamp at 0, and what can be ordered would rise by the order's pieces.
+    const perVariant = await perVariantProducts(em, affected.map(({ line }) => line.productId));
+    const isPerVariant = (productId: string): boolean =>
+      [...perVariant].some((id) => id.toLowerCase() === productId.toLowerCase());
+    const countedKey = (line: { productId: string; variantId: string | null }, warehouseId: string) => ({
+      productId: line.productId,
+      variantId: line.variantId !== null && isPerVariant(line.productId) ? line.variantId : null,
+      warehouseId,
+    });
     const levels = await em.find(
       StockLevel,
       {
-        $or: affected.map(({ allocation, line }) =>
+        $or: affected.flatMap(({ allocation, line }) => [
           allocation.stockLevelId
             ? { id: allocation.stockLevelId }
             : { productId: line.productId, variantId: line.variantId, warehouseId: allocation.warehouseId },
-        ),
+          countedKey(line, allocation.warehouseId),
+        ]),
       },
       {
         lockMode: LockMode.PESSIMISTIC_WRITE,
@@ -540,20 +562,26 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     const countedBefore = await this.#countedOnHand(em, productIds);
 
     const now = new Date();
-    /** The first row touched per product: the warehouse and variant its announcement names. */
+    /** The first counted row taken off per product: the warehouse and variant its announcement names. */
     const firstRow = new Map<string, StockLevel>();
     for (const { allocation, line } of affected) {
-      const row = allocation.stockLevelId
+      const reservedOn = allocation.stockLevelId
         ? levelById.get(allocation.stockLevelId)
         : levelByKey.get(levelKey(line.productId, line.variantId, allocation.warehouseId));
-      if (row) {
-        // Both clamped at 0, as the release clamps `reserved` (`stock-consumption.ts`).
-        const left = consumeFromLevel(row, allocation.quantity);
-        row.onHand = left.onHand;
-        row.reserved = left.reserved;
-        const product = row.productId.toLowerCase();
-        if (!firstRow.has(product)) firstRow.set(product, row);
+      const counted = countedKey(line, allocation.warehouseId);
+      const countedRow = levelByKey.get(levelKey(counted.productId, counted.variantId, counted.warehouseId));
+      // Both clamped at 0, as the release clamps `reserved` (`stock-consumption.ts`). A row that is
+      // missing holds nothing to take off.
+      const left = consumeFromLevel(
+        { onHand: countedRow?.onHand ?? 0, reserved: reservedOn?.reserved ?? 0 },
+        allocation.quantity,
+      );
+      if (countedRow) {
+        countedRow.onHand = left.onHand;
+        const product = countedRow.productId.toLowerCase();
+        if (!firstRow.has(product)) firstRow.set(product, countedRow);
       }
+      if (reservedOn) reservedOn.reserved = left.reserved;
       allocation.releasedAt = now;
       allocation.consumedAt = now;
       const result = results.get(line.orderId)!;
