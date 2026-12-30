@@ -37,7 +37,7 @@ export interface OrderStockSettlementDeps {
   readonly emFactory: () => EntityManager;
   readonly reservationApply: Pick<
     InventoryReservationApplyPort,
-    'consumeForOrderItems' | 'releaseForOrderItems' | 'announceConsumed'
+    'consumeForOrderItems' | 'releaseForOrderItems' | 'announceConsumed' | 'announceRelease'
   >;
   /** `orders.stock.consume_on_sent`, read per attempt. */
   readonly consumeOnSent: () => Promise<boolean>;
@@ -70,6 +70,7 @@ export async function settleOrderStock(
   if (kind === 'consume' && !switchedOn) return { consumed: 0, switchedOff: true };
 
   let changes: ConsumedStockChange[] = [];
+  let productIds: string[] = [];
   const result = await deps.emFactory().transactional(async (tx): Promise<StockSettlementResult> => {
     // One stock settlement per order at a time: the lock `releaseOrderAllocations` takes, on a row
     // this module owns, held for this short transaction only. `tx.execute`, never the knex
@@ -84,6 +85,7 @@ export async function settleOrderStock(
       [orderId],
     );
     const items = itemRows.map((r) => ({ orderItemId: r.id, productId: r.product_id, variantId: r.variant_id ?? null }));
+    productIds = [...new Set(itemRows.map((r) => r.product_id))];
 
     let consumed: StockConsumeOutcome | null = null;
     /** The systems that confirmed a sent order, while the switch is on; `null` otherwise. */
@@ -124,5 +126,8 @@ export async function settleOrderStock(
   });
   // After the commit, as every other on-hand change is announced: one event per product.
   if (changes.length > 0) await deps.reservationApply.announceConsumed({ changes });
+  // Committed: whoever waits for one of the products can be told that an order can take it again
+  // (issue #377), as `releaseOrderAllocations` tells them. Nothing given back, nobody told.
+  if ('released' in result && result.released > 0) await deps.reservationApply.announceRelease({ productIds });
   return result;
 }
