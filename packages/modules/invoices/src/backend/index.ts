@@ -24,6 +24,7 @@ import type {
   InvoiceReadPort,
   IssuedCorrectionReadPort,
   OrderEmailLanguagePort,
+  OrderAmountDueReadPort,
   OrderReadPort,
   OrganizationPermissionPort,
   PaymentAttemptStatus,
@@ -319,10 +320,12 @@ export function registerModule(ctx: ModuleContext): void {
                 (p) => CAPTURED.has(p.status),
               );
               if (captured.length === 0) return null;
+              const amountDue = await lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort').findByOrderId(orderId);
               // Each captured attempt once, and what was refunded from it (review of PR #423).
               return {
                 captured: moneySum(captured.map((p) => p.amount)),
                 refunded: moneySum(captured.map((p) => p.refundedAmount)),
+                returnedOutside: moneySum([amountDue?.overpaymentReturned ?? 0]),
               };
             },
           },

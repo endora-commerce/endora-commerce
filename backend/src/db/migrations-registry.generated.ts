@@ -400,6 +400,7 @@ import { Migration20261226T013100OrdersOrderItemDiscounts } from '@endora-commer
 import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -575,6 +576,7 @@ import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-co
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T104500ReturnsGoodsNotExpected } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from '@endora-commerce/mod-returns/migrations';
@@ -1003,6 +1005,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261226T081306OrdersOrderLanguage),
   migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
   migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
+  migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -1178,6 +1181,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
   migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
   migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
+  migration('returns', Migration20261229T094500ReturnsRefundPaymentStatedReceived),
   migration('returns', Migration20261229T104500ReturnsGoodsNotExpected),
   migration('returns', Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries),
   migration('returns', Migration20261229T111505ReturnsRefundAccountClearFailureNotified),

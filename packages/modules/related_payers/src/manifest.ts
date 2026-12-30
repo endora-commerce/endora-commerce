@@ -278,6 +278,7 @@ export const manifest = defineModuleManifest({
         { key: 'payer.name', label: 'Paying organization', sampleValue: 'Acme Holding S.A.' },
         { key: 'order.number', label: 'Order number', sampleValue: 'ORD-2026-000182' },
         { key: 'order.total', label: 'Order total', sampleValue: '1230.00 PLN' },
+        { key: 'order.amountDue', label: 'Amount to pay, only when returns lowered it', sampleValue: '980.00 PLN' },
         { key: 'order.url', label: 'Link to the order in the customer account', sampleValue: 'https://shop.example.com/paid-orders/…' },
       ],
     },

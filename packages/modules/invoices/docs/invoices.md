@@ -169,6 +169,8 @@ Every refund counts once, whichever way it was made:
   through a gateway — the operator makes the transfer) or with a **credit to
   the credit limit**, as the return recorded it. A refund still waiting for a
   person to make it is not counted;
+- the difference an operator recorded on the order as returned to a customer who paid more than the amount
+  their returns had lowered, less what the gateway has reported of it;
 - an order an operator marked as **refunded** was refunded everything that was
   received for it: its whole total when nothing was captured, and what was
   captured otherwise — a refund settled by hand, for example after the gateway

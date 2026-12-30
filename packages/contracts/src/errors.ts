@@ -620,6 +620,11 @@ export const ERROR_CODES = {
    */
   ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED',
   /**
+   * 409 — a returned overpayment is not recorded (issue #3765): token `nothing_owed`,
+   * `more_than_owed` (with `details.owed`, `details.currency`) or `future_date`.
+   */
+  ORDER_OVERPAYMENT_RETURN_REFUSED: 'ORDER_OVERPAYMENT_RETURN_REFUSED',
+  /**
    * 422 — the external API intake refused one or more lines; `details` stays the
    * per-line array of `{ path, issue, sku }` (`SKU_NOT_IN_ASSORTMENT`, `PRICE_UNAVAILABLE`).
    */
@@ -861,6 +866,11 @@ export const ERROR_CODES = {
   RETURN_PAYMENT_NOT_RECORDED: 'RETURN_PAYMENT_NOT_RECORDED',
   /** 409 — issue #3757: nothing was to be paid out, and the order has been paid since. The case is settled again. */
   RETURN_PAYMENT_RECORDED: 'RETURN_PAYMENT_RECORDED',
+  /**
+   * 409 — issue #3765: nothing was to be paid out, and another return of the order was settled on the
+   * statement that the money did arrive. `returnCaseId` and `reference` name that return.
+   */
+  RETURN_PAYMENT_STATED_RECEIVED: 'RETURN_PAYMENT_STATED_RECEIVED',
   /** 422 — issue #3757: damages are deducted from a refund that is paid out, and this one pays nothing out. */
   RETURN_DAMAGES_WITHOUT_PAYOUT: 'RETURN_DAMAGES_WITHOUT_PAYOUT',
   /**

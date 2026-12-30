@@ -2,14 +2,14 @@ import { mayHoldCreditLimitReservation } from '../domain/credit-limit-reservatio
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ORDER_STATUS_COMPLETED } from '../domain/order-status-graph.js';
 import { Order } from '../entities/order.entity.js';
-import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod } from '@endora-commerce/contracts';
+import type { OrderChargeLine, OrderReturnContext, OrderReturnContextPort, OrderVatMethod, PaymentReadPort } from '@endora-commerce/contracts';
 import { movedOnlyByPayment } from '../domain/status-authorship.js';
 import { ORDER_STATUS_TRANSITION_ACTION } from '../commands/order-status-transition.command.js';
 import type { OrderStatusGraphService } from './order-status-graph-service.js';
 import { statusTransitionRecordOf, type OrderTransitionHistoryReader } from './order-transition-history.js';
 import { loadArrangedOrderLines } from './order-line-order.js';
 import { orderDiscountNet, type DiscountedLine } from './order-money.js';
-import { decimalDifference, decimalSum, lineNameWithVariant, quotientHalfUp, roundHalfUp, isUuidShape } from '@endora-commerce/contracts';
+import { decimalDifference, decimalSum, lineNameWithVariant, quotientHalfUp, roundHalfUp, isUuidShape, unmatchedPaymentsOf } from '@endora-commerce/contracts';
 
 /**
  * Orders-side implementation of `OrderReturnContextPort` (feature 046, R4).
@@ -43,6 +43,8 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
       readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
       readonly history: OrderTransitionHistoryReader;
     },
+    /** `null` while `payments` is off. */
+    private readonly payments: () => Pick<PaymentReadPort, 'listByOrderId'> | null = () => null,
   ) {}
 
   async getReturnContext(orderId: string): Promise<OrderReturnContext | null> {
@@ -53,7 +55,10 @@ export class OrderReturnContextProvider implements OrderReturnContextPort {
     // Feature 159 — the lines in the order's display order.
     const items = (await loadArrangedOrderLines(em, orderId)).lines;
 
-    return { ...returnContextFrom(order, items), notStartedByShop: await this.#notStarted(order) };
+    const context = { ...returnContextFrom(order, items), notStartedByShop: await this.#notStarted(order) };
+    if (context.paymentRecorded !== false) return context;
+    const unmatchedPayments = unmatchedPaymentsOf((await this.payments()?.listByOrderId(order.id)) ?? []);
+    return unmatchedPayments.length > 0 ? { ...context, unmatchedPayments } : context;
   }
 
   async #notStarted(order: Order): Promise<boolean> {

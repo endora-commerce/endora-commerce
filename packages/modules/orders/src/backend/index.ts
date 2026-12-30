@@ -58,7 +58,7 @@ import type {
   ShippingEmailRendererPort,
   TransactionalEmailSender,
 } from '@endora-commerce/contracts';
-import { createProductTypeRateReader, ERROR_CODES, storefrontPagePathFor } from '@endora-commerce/contracts';
+import { createProductTypeRateReader, ERROR_CODES, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor, storefrontPagePathFor } from '@endora-commerce/contracts';
 import { createMinOrderValueValidator } from './services/min-order-value-write-validator.js';
 /**
  * Two owners' own published interfaces, each on that owner's `./ports` subpath
@@ -147,6 +147,7 @@ import {
 } from './email-templates/adapter-line-baselines.js';
 import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity.js';
 import { OrderComment } from './entities/order-comment.entity.js';
+import { OrderOverpaymentReturn } from './entities/order-overpayment-return.entity.js';
 import { OrderItem } from './entities/order-item.entity.js';
 import { OrderItemGroup } from './entities/order-item-group.entity.js';
 import { OrderListSavedView } from './entities/order-list-saved-view.entity.js';
@@ -646,6 +647,8 @@ export function registerModule(ctx: ModuleContext): void {
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
             refundMarkFacts,
+            channelTimeZone: (salesChannelId) =>
+              salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
             log: ctx.log,
             translate: (key, language, params, options) =>
               lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
@@ -1008,6 +1011,7 @@ export function registerModule(ctx: ModuleContext): void {
           new PaidOrderReadService({
             emFactory,
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            amountDue: new OrderAmountDueService({ emFactory, facts: refundMarkFacts }),
             invoiceRead: () =>
               effectiveState.isPresent('invoices') ? lazyPort<InvoiceReadPort>(ctx, 'invoiceReadPort') : null,
             lineLinks: {
@@ -1228,10 +1232,14 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(
         ({ emFactory, auditLogService }: OrdersCradle) =>
-          new OrderReturnContextProvider(emFactory, {
-            graph: () => requireExposed(exposed.orderStatusGraphService, 'the order status graph'),
-            history: auditLogService,
-          }),
+          new OrderReturnContextProvider(
+            emFactory,
+            {
+              graph: () => requireExposed(exposed.orderStatusGraphService, 'the order status graph'),
+              history: auditLogService,
+            },
+            refundMarkFacts.payments,
+          ),
       )
       .singleton(),
   );
@@ -1443,6 +1451,7 @@ export const entities = [
   OrderItem,
   OrderItemGroup,
   OrderListSavedView,
+  OrderOverpaymentReturn,
   OrderPlacementIntent,
   OrderStatusTransition,
   OrderTransitionEffect,

@@ -208,6 +208,27 @@ describe('ReturnDetail — the sum of a settlement (#3859)', () => {
     expect(region).toHaveFocus();
   });
 
+  it('reads the form again when another return of the order was settled as paid for meanwhile (#3765)', async () => {
+    answers((_path, body) =>
+      body.paymentNotRecorded === 'amount_due_lowered'
+        ? Promise.reject(new ApiError(409, { error: { code: 'RETURN_PAYMENT_STATED_RECEIVED', message: 'The money did arrive.' } } as never))
+        : Promise.resolve({ data: previewAnswer(body) }),
+    );
+    let reads = 0;
+    const unpaid = { ...PREFILL, paymentNotRecorded: true };
+    render(unpaid);
+    const get = api.get.getMockImplementation()!;
+    api.get.mockImplementation((path: string) => {
+      if (path !== '/api/v1/admin/returns/r1/settlement') return get(path);
+      reads += 1;
+      return Promise.resolve({ data: reads === 1 ? unpaid : { ...unpaid, paymentStatedReceivedBy: 'RMA-7' } });
+    });
+    expect(await screen.findByText(/RMA-7/)).toBeInTheDocument();
+    await waitFor(() => expect(asked().at(-1)![1]).toMatchObject({ paymentNotRecorded: 'payment_received' }));
+    expect(await shown()).toContainEqual(expect.stringMatching(/^Refund.*100[.,]00/));
+    expect(reads).toBe(2);
+  });
+
   it('asks again when the sum could not be read', async () => {
     answers((_path, body) => (asked().length === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve({ data: previewAnswer(body) })));
     render();

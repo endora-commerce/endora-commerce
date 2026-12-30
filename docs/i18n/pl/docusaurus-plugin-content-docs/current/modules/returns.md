@@ -1034,6 +1034,13 @@ zmieniają się.
 - **Co liczy się jako zapłacone.** Faktura i kwoty przy oznaczeniu zamówienia jako *zwrócone* nigdy
   nie liczą tego rozliczenia jako zwrotu pieniędzy. Dla zamówienia oznaczonego jako opłacone, bez
   zaksięgowanej płatności, liczą sumę zamówienia pomniejszoną o obniżenie.
+- **Inny zwrot mówi już, że pieniądze wpłynęły.** Gdy któryś zwrot tego zamówienia rozliczono jako
+  *Pieniądze wpłynęły, więc są zwracane*, późniejszy można tylko wypłacić: formularz podaje, który to był zwrot, a API
+  odrzuca `amount_due_lowered` z kodem `409 RETURN_PAYMENT_STATED_RECEIVED`. W odwrotnej kolejności wolno:
+  wypłata po zwrocie, który obniżył kwotę.
+- **Pieniądze zgłoszone, ale niezaksięgowane.** Wpłaty, którą operator płatności zgłosił w kwocie innej niż
+  należna, system nie księguje (zob. stronę `payments`). Formularz rozliczenia pokazuje takie kwoty przy
+  pytaniu o pieniądze, więc przed wyborem sprawdź je u operatora płatności.
 - **Opłacone w międzyczasie.** Gdy zamówienie zostanie oznaczone jako opłacone między otwarciem
   formularza a końcem rozliczenia, nic nie jest rozliczane: `409 RETURN_PAYMENT_RECORDED`, a operator
   rozlicza sprawę ponownie jak przy opłaconym zamówieniu. Sprawa już rozliczona zachowuje swój wynik,
@@ -1041,19 +1048,26 @@ zmieniają się.
 - **Reszty nie można zapłacić online.** Nowa płatność online objęłaby pełną sumę, więc *Zapłać
   ponownie* nie jest dostępne, a `payments` jej odmawia (`PAYMENT_AMOUNT_LOWERED`); sklep uzgadnia z
   klientem, jak zapłacić resztę. Płatność otwarta przed rozliczeniem może jeszcze objąć pełną sumę.
-  Strona sprawy i strona zamówienia mówią wtedy, ile klient zapłacił i ile mu się należy, według
-  kwoty samej płatności. Zwróć tę kwotę poza platformą. Zamówienie oznaczone przez operatora jako
-  opłacone nie pokazuje takiej kwoty, bo nikt nie zapisał, ile wpłynęło.
+  Strona zamówienia mówi wtedy, ile klient zapłacił i ile mu się należy, według kwoty samej płatności, i tam
+  zapisujesz, że różnicę oddano (zob. [Kwota do zapłaty po
+  zwrocie](orders.md#the-amount-to-pay-after-a-return)). Strona sprawy mówi tylko, że klientowi należy się
+  różnica, i prowadzi do zamówienia. Zamówienie oznaczone przez operatora jako opłacone nie pokazuje takiej
+  kwoty, bo nikt nie zapisał, ile wpłynęło: system liczy je tak, jakby różnicę już oddano, więc jeśli klient
+  zapłacił pełną sumę, oddaj mu ją samodzielnie.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
   *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- **Zanim wyłączysz moduł `returns`.** Gdy jest wyłączony, nic nie wie, o ile zwrot obniżył kwotę:
+  nieopłacone zamówienie pokazuje jako kwotę do zapłaty pełną sumę, *Zapłać ponownie* pobiera pełną sumę, a
+  faktura ją podaje. Najpierw zakończ nieopłacone zamówienia z obniżoną kwotą: odbierz resztę albo oznacz je
+  jako opłacone.
 - **Zamówienie pozostaje otwarte.** Rozliczenie zwrotu niczego nie anuluje. Gdy zwrot objął wszystko z
   zamówienia, nic nie wskazuje na wysłanie towaru, a zamówienie nie jest zakończone ani zamknięte,
   strona sprawy mówi, że zamówienie trzeba jeszcze anulować, aby zwolnić towar, i prowadzi do niego
   (`orderToCancel` w API). Dotyczy to także zamówienia opłaconego.
-- Gdy moduł `returns` jest wyłączony, zamówienie pokazuje jako kwotę do zapłaty swoją pełną sumę.
 
 W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
-`paymentNotRecorded: true`, a `POST` przyjmuje `paymentNotRecorded`: `amount_due_lowered` albo
+`paymentNotRecorded: true`, a w sytuacjach opisanych wyżej także `paymentStatedReceivedBy` i
+`unmatchedPayments`. `POST` przyjmuje `paymentNotRecorded`: `amount_due_lowered` albo
 `payment_received`. Zwrot pieniędzy lub kredyt bez tego pola jest odrzucany z kodem
 `422 RETURN_PAYMENT_NOT_RECORDED`. Odczyty zamówienia niosą `amountDue` (`lowered`, `due`, a dla
 administratora także `overpaid`), a sprawa `amountDueLowered`.
@@ -1196,6 +1210,7 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty: zamówienie zmieniło się od tego czasu albo część obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
 | `RETURN_PAYMENT_NOT_RECORDED` | `422` | trasa rozliczenia — zwrot pieniędzy lub kredyt za zamówienie bez zapisanej wpłaty, bez pola `paymentNotRecorded`; kredyt wymaga `payment_received` | `code`: `refund` albo `credit` |
 | `RETURN_PAYMENT_RECORDED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a zamówienie zostało w międzyczasie opłacone | `returnCaseId` |
+| `RETURN_PAYMENT_STATED_RECEIVED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a inny zwrot tego zamówienia rozliczono ze stwierdzeniem, że pieniądze wpłynęły | `returnCaseId`, `reference` tamtego zwrotu |
 | `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | trasa rozliczenia — potrącone odszkodowanie, gdy nic nie jest wypłacane | — |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`), `POST …/refund-statement` i `PUT …/refund-payout` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` albo `reported_after_statement`), `returnCaseId`, przy `partly_reported` i `reported_after_statement` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |

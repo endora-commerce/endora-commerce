@@ -43,6 +43,7 @@ const order: OrderSummary = {
 };
 
 let currentOrder: OrderSummary = order;
+let transfer: object;
 const ACCOUNT = { kind: 'account', bankAccount: 'PL61', bankName: null, swift: null, title: 'ORD-2001-2026' };
 
 vi.mock('../../lib/session', () => ({
@@ -67,7 +68,7 @@ vi.mock('../../lib/api/orders', async () => {
 });
 vi.mock('../../lib/api/returns', () => ({ getWithdrawalAvailability: async () => ({ available: false }), getReturnable: async () => ({ eligible: false }) }));
 vi.mock('../../lib/api/invoices', () => ({
-  getOrderTransferDetails: async () => ACCOUNT,
+  getOrderTransferDetails: async () => transfer,
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',
 }));
@@ -88,7 +89,8 @@ async function renderOrderPage(searchParams: Record<string, string> = {}): Promi
   return renderToString(element as React.ReactElement);
 }
 
-const textOf = async (over: Partial<OrderSummary>): Promise<string> => {
+const textOf = async (over: Partial<OrderSummary>, details: object = ACCOUNT): Promise<string> => {
+  transfer = details;
   currentOrder = { ...order, ...over };
   return (await renderOrderPage()).replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/[\s\u00a0]+/g, ' ');
 };
@@ -100,6 +102,14 @@ describe('order page — a return lowered what is left to pay (issue #3757)', ()
     expect(text).toContain('Returned goods lowered what you have to pay by PLN 23.00. Left to pay: PLN 100.00.');
     expect(text).toMatch(/Amount PLN 100\.00/);
     expect(text).not.toMatch(/Amount PLN 123\.00/);
+  });
+
+  it('says that the amount is lower than a proforma may say (#3765)', async () => {
+    const proforma = { kind: 'proforma', number: 'PF 1/2026' };
+    expect(await textOf({ ...byTransfer, amountDue: { lowered: 23, due: 100 } }, proforma)).toContain(
+      'A return has lowered the amount: pay PLN 100.00, even if the proforma says more.',
+    );
+    expect(await textOf(byTransfer, proforma)).not.toContain('A return has lowered');
   });
 
   it('asks for nothing once everything came back', async () => {

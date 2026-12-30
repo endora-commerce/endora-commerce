@@ -39,6 +39,8 @@ export interface RefundMarkInput {
   /** What the order's settled returns refunded and took back; empty with `returns` off. */
   readonly refunds: readonly OrderReturnRefund[];
   readonly returned: readonly OrderReturnedQuantity[];
+  /** What an operator gave back of a payment above the lowered amount (`OrderAmountDue.overpaymentReturned`, issue #3765). */
+  readonly overpaymentReturned?: number | undefined;
 }
 
 /**
@@ -59,6 +61,7 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
   const refunded = moneySum([
     ...captured.map((payment) => payment.refundedAmount),
     refundsOutsidePayments(input.refunds, input.order.paymentKind),
+    input.overpaymentReturned ?? 0,
   ]);
   const left = moneyDifference(received, refunded);
 

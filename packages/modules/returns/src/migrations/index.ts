@@ -46,6 +46,7 @@ import { Migration20261227T193000ReturnsReimbursementDeadline } from './20261227
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from './20261228T120000_returns_withdrawal_statement_sends.js';
 import { Migration20261229T001718ReturnsWithdrawalMark } from './20261229T001718_returns_withdrawal_mark.js';
 import { Migration20261229T031041ReturnsRefundAmountDueLowered } from './20261229T031041_returns_refund_amount_due_lowered.js';
+import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from './20261229T094500_returns_refund_payment_stated_received.js';
 import { Migration20261229T104500ReturnsGoodsNotExpected } from './20261229T104500_returns_goods_not_expected.js';
 import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from './20261229T105542_returns_withdrawal_acknowledgement_retries.js';
 import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from './20261229T111505_returns_refund_account_clear_failure_notified.js';
@@ -77,6 +78,7 @@ export const migrations = [
   Migration20261228T120000ReturnsWithdrawalStatementSends,
   Migration20261229T001718ReturnsWithdrawalMark,
   Migration20261229T031041ReturnsRefundAmountDueLowered,
+  Migration20261229T094500ReturnsRefundPaymentStatedReceived,
   Migration20261229T104500ReturnsGoodsNotExpected,
   Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries,
   Migration20261229T111505ReturnsRefundAccountClearFailureNotified,
@@ -109,6 +111,7 @@ export {
   Migration20261228T120000ReturnsWithdrawalStatementSends,
   Migration20261229T001718ReturnsWithdrawalMark,
   Migration20261229T031041ReturnsRefundAmountDueLowered,
+  Migration20261229T094500ReturnsRefundPaymentStatedReceived,
   Migration20261229T104500ReturnsGoodsNotExpected,
   Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries,
   Migration20261229T111505ReturnsRefundAccountClearFailureNotified,

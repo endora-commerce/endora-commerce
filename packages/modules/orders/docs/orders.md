@@ -28,6 +28,8 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that the difference a customer paid above the lowered amount was returned: `amount`, `returnedOn` (`orders:write`, audited) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -456,11 +458,29 @@ operator's targets; for a refunded order it offers none.
 ### The amount to pay after a return
 
 A return of an unpaid order may be settled without a payout; it then lowers what the customer has
-to pay (see *An order with no recorded payment* on the `returns` page). The order keeps its total. Its page
-shows *Lowered by returns* and *Amount to pay* under it, the dialog that marks it as paid says how much has
-to arrive, and a customer whose payment took more is shown with the amount owed to them. Other
+to pay (see *An order with no recorded payment* on the `returns` page). The order keeps its total. Until it is
+paid, its page shows *Lowered by returns* and *Amount to pay* under it, and the dialog that marks it as paid says how much has
+to arrive. An organization that pays for the order sees the lowered amount too. Other
 modules read it from the `orderAmountDueReadPort` port. With `returns` switched off, the order shows its full
 total only.
+
+A payment opened before the return can still take the full total. The order page then says how much the customer
+paid and how much is **owed to them**. Return it outside the platform, and record it there:
+
+- the form proposes the whole amount owed. A lower one leaves the rest owed; a higher one, or a day that has not
+  come yet, is refused (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`, `future_date`, or
+  `nothing_owed` when the order owes nothing);
+- the record counts as given back on an invoice issued afterwards and in the figures of the *refunded* mark. When
+  the payment provider reports a refund of the same difference, that refund is counted and the record only for the
+  rest, so the money is counted once;
+- a record made by mistake is withdrawn, and the amount is owed again. Both are in the order's history
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+An order that an operator marked as paid shows nothing owed: nobody recorded how much arrived.
+
+Before an unpaid order is marked as paid, the dialog also lists the money a payment provider reported that was not
+booked, because it differs from the amount due.
+
 ### The refunded mark
 
 An operator who marks an order **refunded** states that the whole amount

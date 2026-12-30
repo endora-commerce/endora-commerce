@@ -10,10 +10,12 @@ import { TableScroll } from '../TableScroll';
  * the order's page. A proforma is named only when one is ready; else the shop's account is shown,
  * with the order's number as the title; else the page says that the shop sends the details.
  */
-export function TransferDetails({ details, total, currency, locale }: {
+export function TransferDetails({ details, total, lowered = false, currency, locale }: {
   details: OrderTransferDetails;
   /** What the order comes to, less what returns took off it (issue #3757). */
   total: number;
+  /** A return lowered `total`, which a proforma issued before it does not say (issue #3765). */
+  lowered?: boolean;
   currency: string;
   locale: string;
 }): ReactNode {
@@ -24,6 +26,9 @@ export function TransferDetails({ details, total, currency, locale }: {
         {details.kind === 'proforma'
           ? format(t('checkout.transfer.proforma'), { number: details.number })
           : t('checkout.transfer.sentByShop')}{' '}
+        {lowered && details.kind === 'proforma'
+          ? `${format(t('checkout.transfer.lowered'), { amount: formatMoney(total, currency, locale) })} `
+          : null}
         {t('checkout.transfer.afterwards')}
       </p>
     );

@@ -41,15 +41,15 @@ interface PaymentRow {
   failureReason: string | null;
   attemptNo: number;
   /**
-   * A settlement that was not applied because its amount or currency differs
-   * from what the attempt was owed; the attempt stays pending.
+   * Settlements that were not applied because their amount or currency differs
+   * from what the attempt was owed, oldest first; the attempt stays pending.
    */
-  settlementMismatch: {
+  settlementMismatches: {
     expectedAmount: string;
     expectedCurrency: string;
     notifiedAmount: string | null;
     notifiedCurrency: string | null;
-  } | null;
+  }[];
 }
 
 /** The order's own payment status, which an operator can change without any attempt. */
@@ -86,7 +86,7 @@ interface LedgerEntry {
   at: string | null;
   reference: string | null;
   failure: string | null;
-  mismatch: PaymentRow['settlementMismatch'];
+  mismatches: PaymentRow['settlementMismatches'];
 }
 
 function toLedger(payments: PaymentRow[]): LedgerEntry[] {
@@ -105,7 +105,7 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
       failure: p.failureReason,
       // Shown only while the attempt is unsettled: a later matching settlement
       // supersedes it.
-      mismatch: wasPaid ? null : (p.settlementMismatch ?? null),
+      mismatches: wasPaid ? [] : p.settlementMismatches,
     });
     if (p.refundedAmount > 0) {
       entries.push({
@@ -119,7 +119,7 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
         at: p.refundedAt ?? p.updatedAt,
         reference: p.refundReference ?? p.externalReference,
         failure: null,
-        mismatch: null,
+        mismatches: [],
       });
     }
   }
@@ -300,22 +300,22 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
                   <TableCell className="font-mono text-xs">{e.reference ?? '—'}</TableCell>
                   <TableCell className="text-destructive">
                     {e.failure ?? ''}
-                    {e.mismatch ? (
-                      <span className="block">
+                    {e.mismatches.map((mismatch, i) => (
+                      <span key={i} className="block">
                         {tp('orderPayments.settlementMismatch', {
                           notified: exactAmount(
-                            e.mismatch.notifiedAmount,
-                            e.mismatch.notifiedCurrency,
-                            e.mismatch.expectedCurrency,
+                            mismatch.notifiedAmount,
+                            mismatch.notifiedCurrency,
+                            mismatch.expectedCurrency,
                           ),
                           expected: exactAmount(
-                            e.mismatch.expectedAmount,
-                            e.mismatch.expectedCurrency,
-                            e.mismatch.expectedCurrency,
+                            mismatch.expectedAmount,
+                            mismatch.expectedCurrency,
+                            mismatch.expectedCurrency,
                           ),
                         })}
                       </span>
-                    ) : null}
+                    ))}
                   </TableCell>
                 </TableRow>
               ))}
