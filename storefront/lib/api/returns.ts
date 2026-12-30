@@ -84,6 +84,10 @@ export interface ReturnCaseComment {
 export interface ReturnCaseDetail extends ReturnCaseSummary {
   /** Issue #905 — an open withdrawal from goods that never left the shop. */
   nothingToSendBack?: true;
+  /** Issue #905 — `POST /api/v1/returns/:id/cancel` takes the case from this reader now. Absent reads as `false`. */
+  customerCancellable?: boolean;
+  /** Issue #905 — the case is a consumer's withdrawal from the contract. */
+  consumerWithdrawal?: boolean | null;
   resolutionType: 'refund' | 'credit' | 'replacement' | 'repair' | 'settled_outside' | null;
   rejectionReason: string | null;
   freeReturnEligible: boolean;
@@ -168,6 +172,18 @@ export async function listMyReturns(sessionCookie: string, ctx?: RequestContext)
 
 export async function getMyReturn(sessionCookie: string, id: string, ctx?: RequestContext): Promise<ReturnCaseDetail> {
   return apiGetAuthed<ReturnCaseDetail>({ path: `/api/v1/returns/${id}`, sessionCookie, ...(ctx ? { ctx } : {}) });
+}
+
+/** `POST /api/v1/returns/:id/cancel` (issue #905) — the filer takes their case back; the API decides whether it may. */
+export async function cancelMyReturn(sessionCookie: string, id: string, ctx?: RequestContext): Promise<ReturnCaseDetail> {
+  const result = await apiMutate<ReturnCaseDetail>({
+    method: 'POST',
+    path: `/api/v1/returns/${id}/cancel`,
+    body: {},
+    sessionCookie,
+    ...(ctx ? { ctx } : {}),
+  });
+  return result.data!;
 }
 
 export async function getReturnable(sessionCookie: string, orderId: string): Promise<ReturnableResponse> {

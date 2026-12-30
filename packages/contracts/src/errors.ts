@@ -786,6 +786,9 @@ export const ERROR_CODES = {
   // id that names no payment method.
   RETURN_REFUND_METHOD_CONSENT_REQUIRED: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED',
   RETURN_REFUND_METHOD_UNKNOWN: 'RETURN_REFUND_METHOD_UNKNOWN',
+  // Issue #905 — a consumer withdrawal refunded to a credit limit while the order
+  // was not paid by one.
+  RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE: 'RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE',
   // Returns — business-state refusals raised as `VALIDATION_FAILED` until issue
   // #625 (#86): the buyer's request, the closed case, settlement and the
   // admin's return-status configuration. The status code travels as
