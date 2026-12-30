@@ -15,10 +15,13 @@ import { returnsClient } from '../api/returns-client.js';
 export function WithdrawalAcknowledgementCard({
   caseId,
   statement,
+  timeZone,
   onChanged,
 }: {
   caseId: string;
   statement: WithdrawalStatement;
+  /** The zone the case's times are shown in, as the line that says when the withdrawal was received. */
+  timeZone?: string | undefined;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
 }): ReactNode {
@@ -105,7 +108,7 @@ export function WithdrawalAcknowledgementCard({
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {sentAt !== null ? (
-          <p>{tr('detail.acknowledgement.sent', { at: formatDateTime(sentAt, language) })}</p>
+          <p>{tr('detail.acknowledgement.sent', { at: formatDateTime(sentAt, language, timeZone) })}</p>
         ) : (
           <>
             <p className="font-medium">{tr('detail.acknowledgement.notSent')}</p>
@@ -117,7 +120,7 @@ export function WithdrawalAcknowledgementCard({
             {delivery && delivery.attempts > 0 && delivery.lastAttemptAt && (
               <p>
                 {tPlural('returns', 'detail.acknowledgement.tried', delivery.attempts, {
-                  at: formatDateTime(delivery.lastAttemptAt, language),
+                  at: formatDateTime(delivery.lastAttemptAt, language, timeZone),
                 })}
               </p>
             )}

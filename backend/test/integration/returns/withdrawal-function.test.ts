@@ -242,6 +242,11 @@ describe('905 — the withdrawal function', () => {
       const opened = await asMember(h, placer, 'GET', `/api/v1/returns/${id}`);
       expect(opened.statusCode, opened.body).toBe(200);
       expect(opened.body).not.toContain('reimbursement');
+      // Issue #905 — nothing was sent, so the acknowledgement does not say the refund may wait for the goods.
+      await processReturnsNotification(h, jobsOf(id)[0]!);
+      const [ack] = mails('return_withdrawal_acknowledgement', id);
+      expect(ack!.text).toMatch(/14 (days|dni)/);
+      expect(ack!.text).not.toMatch(/We may wait with the refund|Możemy wstrzymać się ze zwrotem/);
     });
 
     it('does not reach the orders placed for a company left behind', async () => {
@@ -421,6 +426,8 @@ describe('905 — the withdrawal function', () => {
       const id = dataOf<SubmitWithdrawalResult>(res).returnCase.id;
       await processReturnsNotification(h, jobsOf(id)[0]!);
       expect(mails('return_withdrawal_acknowledgement', id)[0]!.text).toMatch(/part of the order: 2 × Chair[\s\S]*cannot be returned: 1 × Gift card/);
+      // Issue #905 — a completed order: the goods are expected back, and the refund may wait for them.
+      expect(mails('return_withdrawal_acknowledgement', id)[0]!.text).toContain('We may wait with the refund until the goods');
     });
 
     it('refuses a submission id another order’s case has', async () => {

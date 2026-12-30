@@ -265,6 +265,13 @@ export default async function ReturnDetailPage({
           t={t}
         />
       ) : null}
+      {/* Issue #905 — the account the refund goes to, masked as on the receipt, while the shop keeps it. */}
+      {detail.refundAccount?.accountNumberMasked && !isColleaguesCase ? (
+        <dl className="b2b-stacked__dl mt-3">
+          <dt>{t('account.withdraw.refund.number')}</dt>
+          <dd>{detail.refundAccount.accountNumberMasked}</dd>
+        </dl>
+      ) : null}
       {detail.withdrawalStatement && !isColleaguesCase ? (
         <p className="mt-3">
           <LocalizedLink

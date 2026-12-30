@@ -14,6 +14,7 @@ const VARIABLES = {
   partOfOrder: 'yes',
   withdrawnItems: '2 × Widget',
   refundAccountRejected: '',
+  goodsExpected: 'yes',
   notIncludedItems: '',
   confirmationEmail: 'ewa@example.test',
   caseReference: 'RMA-7',
@@ -42,6 +43,19 @@ describe('the text of an acknowledgement, for the shop to send itself', () => {
       expect(out.text.split('\n')[0]).toBe('We received your withdrawal from the contract');
       expect(out.text).toContain('You withdraw from the whole order: 2 × Widget');
       expect(out.text).not.toContain('part of the order');
+    }
+  });
+
+  // Issue #905 — an order that was never shipped: no goods are waited for, so the refund is not either.
+  it('says the refund may wait for the goods only when goods are expected back', () => {
+    const waits = { 'en-US': 'We may wait with the refund until the goods', 'pl-PL': 'Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru' } as const;
+    const within = { 'en-US': 'We refund your payment within 14 days of receiving the statement.', 'pl-PL': 'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia.' } as const;
+    for (const language of ['en-US', 'pl-PL'] as const) {
+      expect(acknowledgementPlainText(language, VARIABLES).text).toContain(waits[language]);
+      const none = acknowledgementPlainText(language, { ...VARIABLES, goodsExpected: '' }).text;
+      expect(none).toContain(within[language]);
+      expect(none).not.toContain(waits[language]);
+      expect(none).not.toContain('{{');
     }
   });
 });

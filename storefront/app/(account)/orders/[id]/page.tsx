@@ -209,7 +209,7 @@ export default async function OrderConfirmationPage({
   if (modules.isPresent('returns')) {
     const [returnable, availability] = await Promise.all([
       getReturnable(session, id).catch(() => null),
-      getWithdrawalAvailability(session, id).catch(() => null),
+      getWithdrawalAvailability(session, id, ctx).catch(() => null),
     ]);
     returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
     withdrawal = availability?.available ? availability : null;
