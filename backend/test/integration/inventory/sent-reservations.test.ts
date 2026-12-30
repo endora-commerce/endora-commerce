@@ -159,9 +159,10 @@ describe('reserved pieces of sent orders (issue #3841) [integration]', () => {
     expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 10, reserved: 3, reservedNotSent: 0, reservedSent: 3, available: 7 });
   });
 
-  // Since issue #3841's consumption: cancelling from a sent status takes the pieces off the stock,
-  // because they have left the warehouse, rather than giving the reservation back.
-  it('drops the pieces of a sent order that is cancelled, and takes them off on hand', async () => {
+  // The coordinator's ruling B (issue #3841): an order sent before the upgrade was never taken off,
+  // so cancelling it from its sent status gives the reservation back, as on master, and leaves on
+  // hand alone; #3898 settles such orders.
+  it('drops the pieces of a sent order that is cancelled, and leaves on hand alone', async () => {
     const { warehouse, shirt } = await shelf(10);
     const kept = await order(shirt, 1);
     const cancelled = await order(shirt, 2);
@@ -171,7 +172,7 @@ describe('reserved pieces of sent orders (issue #3841) [integration]', () => {
 
     const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${cancelled}/status`, payload: { to: 'cancelled' }, cookies: ADMIN });
     expect(res.statusCode, res.body).toBe(200);
-    expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 8, reserved: 1, reservedNotSent: 0, reservedSent: 1, available: 7 });
+    expect(await figures(shirt, warehouse.id)).toEqual({ onHand: 10, reserved: 1, reservedNotSent: 0, reservedSent: 1, available: 9 });
   });
 
   it('shows nothing as sent, not yet taken off, once the lifecycle has sent the order', async () => {
