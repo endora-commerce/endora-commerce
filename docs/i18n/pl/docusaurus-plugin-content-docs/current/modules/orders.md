@@ -490,13 +490,16 @@ pokazuje przycisku. Gdy `payments` jest wyłączone, nie można tego sprawdzić 
 
 Anulowanie zamówienia zwalnia to, co zamówienie trzymało: jego **rezerwacje stanów magazynowych**
 oraz — w przypadku zamówienia złożonego w ramach limitu kredytowego — jego **rezerwację limitu**.
-Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Gdy zamówienie zostanie
-wysłane po raz pierwszy, jego sztuki są **zdejmowane ze stanu** (`stock.consume`). To są
-*działania następcze* przejścia.
+Oznaczenie takiego zamówienia jako opłaconego zwalnia rezerwację limitu. Gdy zamówienie wejdzie
+w status wysłania ze statusu, który nim nie jest, jego sztuki są **zdejmowane ze stanu**
+(`stock.consume`). To są *działania następcze* przejścia.
 
-**Wysłane zamówienie nie oddaje stanu.** Anulowanie zamówienia, które zostało wysłane — także
-takiego, które najpierw cofnięto z wysłanego — zdejmuje jego sztuki ze stanu zamiast je zwalniać, a
-okno anulowania wymienia, co dodać ręcznie, gdy przesyłka wróci. To, który status liczy się jako
+**Wysłane zamówienie nie oddaje stanu.** Anulowanie zamówienia, którego sztuki zdjęto ze stanu —
+także takiego, które najpierw cofnięto z wysłanego — niczego nie oddaje, a okno anulowania
+wymienia, co dodać ręcznie, gdy przesyłka wróci. Zamówienie w statusie wysłania, którego sztuk
+nigdy nie zdjęto — wysłane przed aktualizacją, utworzone od razu w statusie wysłania albo wysłane
+przy wyłączonym przełączniku — przy anulowaniu zwalnia rezerwację, jak dotąd, a jego okno mówi
+jednym zdaniem, by potem sprawdzić stan. To, który status liczy się jako
 wysłany, przypadek ERP i przełącznik, który to wyłącza, opisuje strona modułu Magazyn, w części
 *Kiedy stan maleje*. Oba ustawienia, **Status zamówienia, w którym towar jest wysłany** i **Zdejmuj
 wysłane sztuki ze stanu**, należą do tego modułu. Odpowiedź panelu administracyjnego dla takiego

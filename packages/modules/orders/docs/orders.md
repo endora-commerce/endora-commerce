@@ -519,13 +519,17 @@ switched off that record cannot be asked, and the withdrawal is allowed.
 Cancelling an order gives back what the order was holding: its **stock
 allocations**, and — for an order placed against a credit limit — its **credit
 reservation**. Marking such an order paid gives back the credit reservation.
-The first time an order is sent, its pieces are **taken off the stock**
-(`stock.consume`). These are the transition's *follow-ups*.
+When an order enters a sent status from a status that is not sent, its pieces
+are **taken off the stock** (`stock.consume`). These are the transition's
+*follow-ups*.
 
-**A sent order gives no stock back.** Cancelling an order that was sent —
-also one moved back from sent first — takes its pieces off the stock instead
-of releasing them, and the cancel dialog lists what to add back by hand when
-the parcel returns. Which status counts as sent, the ERP case and the switch
+**A sent order gives no stock back.** Cancelling an order whose pieces were
+taken off — also one moved back from sent first — gives nothing back, and the
+cancel dialog lists what to add back by hand when the parcel returns. An order
+in a sent status whose pieces were never taken off — sent before the upgrade,
+created straight in a sent status, or sent while the switch was off — is
+released on cancel, as before, and its dialog says in one sentence to check
+the stock afterwards. Which status counts as sent, the ERP case and the switch
 that turns this off are described by the Inventory module's page, under
 *When the stock goes down*. The two settings,
 **Order status in which the goods are sent** and **Take sent pieces off the
