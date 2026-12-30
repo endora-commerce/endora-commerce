@@ -78,6 +78,8 @@ export function SelectAllCheckbox(props: {
     >
       <Checkbox
         ref={attach}
+        // In the bar, the box stands over the boxes of the cards below it.
+        className={inBar ? 'ml-4' : undefined}
         aria-label={t('common.rowSelection.selectAll')}
         checked={allState === true}
         disabled={selection.selectableCount === 0}
