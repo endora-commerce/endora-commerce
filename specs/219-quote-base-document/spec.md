@@ -105,7 +105,7 @@ Measured on `origin/master` `eecfc594df` (2026-12-16). Module paths are relative
   A: It keeps its status; only the link is added.
 - Q2: Which quotes allow derivation? → A: Any status, shared or not; any number of derived quotes.
 - Q3: What is copied beyond the lines? → A: Agreed prices and discounts (not the customer's proposed
-  prices), groups, header note, custom-field values and the Project link. The assignee is the
+  prices), groups, header note (only one an operator wrote), custom-field values and the Project link. The assignee is the
   deriving representative.
 - Q4: Who may derive? → A: Administrators only. A customer's "ask for changes" is a later feature.
 - Q5: What does the customer see on the base quote? → A: A link to the derived quote and a history
@@ -199,8 +199,8 @@ number, and A as its base document. A is unchanged.
 5. **Given** B was saved unshared, **Then** it behaves as any unshared quote: invisible to the
    customer, never expired automatically, shared with the existing *Share* action
    (192 FR-001 – FR-006, FR-020).
-6. **Given** A has agreed prices, customer-proposed prices, groups, a header note,
-   custom-field values and a Project link, **When** B is created unchanged, **Then** B has all of
+6. **Given** A has agreed prices, customer-proposed prices, groups, a header note an operator
+   wrote, custom-field values and a Project link, **When** B is created unchanged, **Then** B has all of
    them except the proposed prices, and its assignee is the deriving representative. The agreed prices
    are equal; the shown discount follows from B's own reference price and may differ.
 7. **Given** A is cancelled, expired, completed, superseded or an unshared draft, or already has
@@ -390,7 +390,9 @@ refused. Repeat with *Keep A open*: both quotes stay usable.
   payer (subject to 199's eligibility rules at the time of derivation), the currency, the sales
   channel, and every line with product, variant, packaging, quantity, the customer's line note, the
   representative's line description, agreed price, group and position, plus separators, the header
-  note and the custom-field values the representative may write. The customer's proposed prices MUST
+  note and the custom-field values the representative may write. The header note MUST be copied only
+  when an operator wrote the text it holds: customer remarks share the field, and the new quote would
+  give them back as the operator's note. The customer's proposed prices MUST
   NOT be copied. The agreed price is copied exactly; the shown discount follows from the derived
   quote's own reference price and may differ. If the sales channel changes the currency, copied
   prices MUST be cleared and the representative told. The assignee MUST be the deriving

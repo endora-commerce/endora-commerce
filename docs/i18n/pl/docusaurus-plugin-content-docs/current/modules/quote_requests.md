@@ -283,7 +283,8 @@ zapisywane, dopóki nie zapiszesz, a wyjście z ekranu niczego nie zapisuje przy
   wariantem, opakowaniem, ilością, notatką klienta do pozycji, Twoim opisem pozycji, miejscem na
   liście i uzgodnioną ceną. Pozycja, której produktu nie możesz już użyć, jest pomijana, a ekran ją
   wymienia.
-- **Niekopiowane**: ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
+- **Niekopiowane**: własne uwagi klienta (notatka nagłówka jest kopiowana tylko wtedy, gdy napisał
+  ją handlowiec; notatka zmieniona przez handlowca liczy się jako jego), ceny proponowane przez klienta, termin ważności (nowa oferta startuje z domyślną
   ważnością liczoną od jej własnego udostępnienia), historia zmian i ceny referencyjne. Nowa oferta
   zapisuje własne ceny referencyjne, więc jej pokazany rabat może się różnić od rabatu oferty
   bazowej przy tej samej uzgodnionej cenie. Kanał sprzedaży w innej walucie czyści skopiowane ceny,

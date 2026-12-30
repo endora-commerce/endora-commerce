@@ -6,6 +6,9 @@ import { defaultBaseQuoteOnShare } from './base-quote-choice.js';
  * prefill of the create screen for a quote based on another one. Pure: the base quote as read,
  * what is still usable, and the answer. Reads nothing and writes nothing.
  *
+ * The header note is copied only when an operator wrote it: the customer's own remarks share the
+ * field, and must not come back to them as the operator's note.
+ *
  * Never in it, not even as `null`: the customer's proposed prices, the validity (the screen uses
  * `create-defaults`, FR-005), the revision history.
  */
@@ -17,6 +20,8 @@ export interface DerivationDraftInput {
     readonly salesChannelId: string | null;
     readonly currency: string;
     readonly headerNote: string | null;
+    /** Whether an operator wrote that note (`header-note-author.ts`). */
+    readonly headerNoteIsOperators: boolean;
   };
   /** The base's groups, by position. */
   readonly groups: ReadonlyArray<{ readonly id: string; readonly name: string }>;
@@ -75,7 +80,7 @@ export function buildDerivationDraft(input: DerivationDraftInput): AdminQuoteReq
     payerOrganizationId: input.payerIsCandidate ? base.payerOrganizationId : null,
     salesChannelId: input.channelActive ? base.salesChannelId : null,
     currency: base.currency,
-    headerNote: base.headerNote,
+    headerNote: base.headerNoteIsOperators ? base.headerNote : null,
     customFieldValues: input.customFieldValues,
     groups: input.groups.map((group) => ({ key: keyOf.get(group.id)!, name: group.name })),
     lines: kept.map((line) => ({
