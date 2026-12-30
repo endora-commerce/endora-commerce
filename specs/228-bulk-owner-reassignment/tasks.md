@@ -75,7 +75,7 @@ files.
   the phone cards; clicking it does not open the row.
 - [x] T004 [US1] `KIT/components/row-selection/SelectionBar.tsx`: count, actions as children, clear; announced politely.
 - [x] T005 [US1] Export from `KIT/components/index.ts`; texts in the core admin bundle, `en` and `pl`.
-- [ ] T006 Close (admin-kit changeset). Name the follow-up in the pull request: orders, products, returns, reviews and
+- [x] T006 Close (admin-kit changeset). Name the follow-up in the pull request: orders, products, returns, reviews and
   redirects keep their own selection (R-18).
 
 **Verification**: selection behaviour, UI layer, `row-selection.test.tsx`. FR-001, FR-035.

@@ -52,7 +52,7 @@ function List(props: {
         keyExtractor={(row) => row.id}
         columns={[selectionColumn<Row>({ selection, rowId: (row) => row.id, rowLabel: (row) => row.name }), nameColumn]}
         isRowSelected={(row) => selection.isSelected(row.id)}
-        onRowClick={onRowClick}
+        {...(onRowClick ? { onRowClick } : {})}
       />
     </>
   );

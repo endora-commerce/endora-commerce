@@ -13,7 +13,7 @@ export interface UseRowSelectionOptions {
    */
   resetKey: string;
   /** The most rows one action may name (FR-035). Unset means no limit beyond the page. */
-  max?: number;
+  max?: number | undefined;
 }
 
 export interface RowSelection {
