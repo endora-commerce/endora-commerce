@@ -111,6 +111,7 @@
   "cancelSentStock.title": "Nothing comes back to the stock",
   "cancelSentStock.description": "This order was sent, so its pieces have left the warehouse. Cancelling it adds nothing back to on hand. When the parcel comes back, add these by hand:",
   "cancelSentStock.line": "{name}, SKU {sku}: {units} pcs",
+  "cancelSentStock.unlisted": "This order was already sent. Its pieces do not come back to the stock by themselves: check the stock after cancelling.",
   "pendingEffects.state.waitingForModule": "waiting for the {module} module to be switched on",
   "pendingEffects.state.retrying": "being retried; failed attempts so far: {count}",
   "pendingEffects.state.queued": "queued, will run shortly",

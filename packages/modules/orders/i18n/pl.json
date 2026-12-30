@@ -111,6 +111,7 @@
   "cancelSentStock.title": "Nic nie wraca na stan",
   "cancelSentStock.description": "To zamówienie zostało wysłane, więc jego sztuki opuściły magazyn. Anulowanie niczego nie dodaje do stanu magazynowego. Gdy przesyłka wróci, dodaj ręcznie:",
   "cancelSentStock.line": "{name}, SKU {sku}: {units} szt.",
+  "cancelSentStock.unlisted": "To zamówienie zostało już wysłane. Sztuki nie wrócą same na stan: sprawdź stan po anulowaniu.",
   "pendingEffects.state.waitingForModule": "oczekuje na włączenie modułu {module}",
   "pendingEffects.state.retrying": "ponawiane; nieudanych prób do tej pory: {count}",
   "pendingEffects.state.queued": "w kolejce, zostanie wykonane za chwilę",

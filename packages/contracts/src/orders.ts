@@ -167,6 +167,11 @@ export type OrderPendingEffect = z.infer<typeof orderPendingEffectSchema>;
  * Issue #3841 — what an administrator adds back to the stock by hand when the parcel of a sent order
  * returns: cancelling a sent order gives nothing back, because its pieces have left the warehouse.
  * One entry per order line, with the pieces that line took off the stock.
+ *
+ * `unlisted: true`, with no lines, when the order was sent but which of its pieces left this stock
+ * is not known here — an order a system confirmed whose consume has not run, or whose consume left
+ * everything to that system's stock run. The dialog then says in one sentence that the pieces do
+ * not come back by themselves, and lists nothing.
  */
 export const orderStockOnCancelSchema = z.object({
   lines: z.array(
@@ -175,6 +180,7 @@ export const orderStockOnCancelSchema = z.object({
       units: z.number().int().positive(),
     }),
   ),
+  unlisted: z.boolean().optional(),
 });
 export type OrderStockOnCancel = z.infer<typeof orderStockOnCancelSchema>;
 

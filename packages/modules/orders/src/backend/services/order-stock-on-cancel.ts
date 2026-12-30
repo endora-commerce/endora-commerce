@@ -16,7 +16,9 @@ import type { OrderStockSettings } from './order-stock-settings.js';
  *    ERP's run is not among them;
  *  - otherwise the order's lines, unless a system confirmed the order (`synced`): which of its
  *    allocations that system's runs keep is `inventory`'s to know, so nothing is listed rather
- *    than a list that may be wrong.
+ *    than a list that may be wrong;
+ *  - a sent order with nothing to list is still answered, `unlisted`, so the dialog says in one
+ *    sentence that its pieces do not come back by themselves.
  */
 export function stockOnCancelLines(input: {
   readonly sent: boolean;
@@ -27,17 +29,19 @@ export function stockOnCancelLines(input: {
   readonly items: ReadonlyArray<{ readonly id: string; readonly quantity: number }>;
 }): OrderStockOnCancel | null {
   if (!input.sent || !input.switchedOn) return null;
+  const listed = (lines: OrderStockOnCancel['lines']): OrderStockOnCancel =>
+    lines.length > 0 ? { lines } : { lines: [], unlisted: true };
   const recorded = input.consumed && input.consumed['switchedOff'] !== true ? input.consumed['lines'] : undefined;
   if (Array.isArray(recorded)) {
-    const lines = recorded.flatMap((line: unknown) => {
-      const { orderItemId, units } = (line ?? {}) as { orderItemId?: unknown; units?: unknown };
-      return typeof orderItemId === 'string' && typeof units === 'number' && units > 0 ? [{ orderItemId, units }] : [];
-    });
-    return lines.length > 0 ? { lines } : null;
+    return listed(
+      recorded.flatMap((line: unknown) => {
+        const { orderItemId, units } = (line ?? {}) as { orderItemId?: unknown; units?: unknown };
+        return typeof orderItemId === 'string' && typeof units === 'number' && units > 0 ? [{ orderItemId, units }] : [];
+      }),
+    );
   }
-  if (input.hasSyncedReference) return null;
-  const lines = input.items.filter((item) => item.quantity > 0).map((item) => ({ orderItemId: item.id, units: item.quantity }));
-  return lines.length > 0 ? { lines } : null;
+  if (input.hasSyncedReference) return listed([]);
+  return listed(input.items.filter((item) => item.quantity > 0).map((item) => ({ orderItemId: item.id, units: item.quantity })));
 }
 
 /** {@link stockOnCancelLines} for one order, read on `em` (tenant-filtered by the caller's scope). */
