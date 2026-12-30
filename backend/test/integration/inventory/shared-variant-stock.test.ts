@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type StockSyncSummary } from '@endora-commerce/contracts';
+import { DEFAULT_WAREHOUSE_ID, ERROR_CODES, productVariantLevelsResponseSchema, splitProductStockResponseSchema, stockSyncSummarySchema, storefrontProductStockSchema, type InventoryAvailabilityPort, type StockSyncSummary } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
+import { releaseOrderAllocations } from '../../../../packages/modules/orders/src/backend/services/order-allocation-release.js';
 import {
   SEED_ADDRESS_BILLING_ID,
   SEED_ADDRESS_DELIVERY_ID,
@@ -13,7 +15,7 @@ import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actor
 import { cartWritePortOf, orderServiceNeighbours } from '../../helpers/orders-neighbour-ports.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { buyerChannelIds, createMinimumProduct, createMinimumVariant, minimumFixtureRun } from '../../helpers/order-minimum-fixture.js';
-import { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
+import type { AvailabilityWorker } from '../../../../packages/modules/inventory/src/backend/services/availability-worker.js';
 import { CommandBus } from '@endora-commerce/platform/commands';
 import { InventoryStockImportService, STOCK_IMPORT_BROKE_OFF } from '../../../../packages/modules/inventory/src/backend/services/stock-import.service.js';
 import { LowStockAlertService } from '../../../../packages/modules/inventory/src/backend/services/low-stock-alert-service.js';
@@ -532,11 +534,17 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         const stock = await shown(shirt);
         const red = stock.variants?.find((variant) => variant.variantId === shirt.red) ?? stock;
         expect(red.showNotifyButton).toBe(!sold);
+        // Feeds and the external catalogue say the same as the page.
+        const { inventoryAvailabilityPort: elsewhere } = h.container.cradle as never as { inventoryAvailabilityPort: InventoryAvailabilityPort };
+        const whole = (await elsewhere.resolveAvailabilityBands([shirt.id], channelId)).get(shirt.id);
+        expect(whole).toEqual({ band: stock.displayBand, inStock: !stock.isOutOfStock });
+        const ofRed = await elsewhere.resolveVariantAvailability([{ productId: shirt.id, variantId: shirt.red }], channelId);
+        expect(ofRed.get(shirt.red)).toEqual({ inStock: !red.isOutOfStock });
         await basket(shirt, [{ variantId: shirt.red, quantity: 1 }]);
         const placed = await place();
         expect(placed.statusCode, placed.body).toBe(sold ? 201 : 409);
         // Whoever is offered the message can ask for it.
-        if (!sold && _name.startsWith('every piece')) {
+        if (!sold) {
           const asked = await h.app.inject({
             method: 'POST',
             url: '/api/v1/storefront/inventory/notify-when-available',
@@ -547,7 +555,6 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       });
     });
 
-    // The page alone: order placement does not look at the organization's list yet (#3840).
     it("counts only the organization's own warehouses, and nothing when the channel has none of them (#377)", async () => {
       const { warehouse, shirt } = await shelf(4);
       const other = await createWarehouse();
@@ -563,6 +570,27 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       try {
         expect(await soldOut(warehouse.id, other.id)).toBe(false);
         expect(await soldOut(other.id)).toBe(true);
+        const asked = await h.app.inject({
+          method: 'POST',
+          url: '/api/v1/storefront/inventory/notify-when-available',
+          cookies: CUSTOMER,
+          payload: { productId: shirt.id, email: `wait-${randomUUID().slice(0, 8)}@example.com` },
+        });
+        expect(asked.statusCode, asked.body).toBe(202);
+
+        // The external catalogue says so to a key of the organization, and the message waits for it.
+        const { inventoryAvailabilityPort, inventory } = h.container.cradle as never as {
+          inventoryAvailabilityPort: InventoryAvailabilityPort;
+          inventory: { handle: { availabilityWorker: AvailabilityWorker } };
+        };
+        const elsewhere = async (organizationId?: string) =>
+          (await inventoryAvailabilityPort.resolveAvailabilityBands([shirt.id], channelId, organizationId)).get(shirt.id)?.inStock;
+        expect(await elsewhere(TEST_ORGANIZATION_ID)).toBe(false);
+        expect(await elsewhere()).toBe(true);
+        const { availabilityWorker } = inventory.handle;
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+        expect(await soldOut(warehouse.id)).toBe(false);
+        expect(await availabilityWorker.tellWhoCanOrder(shirt.id)).toEqual({ notified: 1 });
       } finally {
         expect(await soldOut()).toBe(false);
       }
@@ -1275,7 +1303,7 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       expect(entry!.state_after.nowCountedPerVariant).toEqual([{ productId: shirt.id, movedAllocationIds: [], countedBefore: 9 }]);
     });
 
-    it('leaves a product alone while another warehouse has stock of it, and says so until that is gone', async () => {
+    it('sets the shared stock to the sum of the variants while another warehouse has stock of the product, and says so until that is gone', async () => {
       const { warehouse, shirt } = await shelf(9);
       const other = await createWarehouse();
       await setStock(shirt, other.id, null, 4);
@@ -1283,44 +1311,114 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const items = [{ sku: `${shirt.sku}-R`, quantity: 3 }, { sku: `${shirt.sku}-B`, quantity: 1 }];
       const summary = await synchronise(items, warehouse, [shirt]);
       expect(summary).toMatchObject({
-        counts: { changed: 0, zeroed: 0, releasedAllocations: 0 },
+        counts: { changed: 1, zeroed: 0, releasedAllocations: 1 },
         variantStock: { ...nothing, stockLeftElsewhere: one(shirt.sku) },
       });
-      expect(await levels(shirt, warehouse.id)).toEqual([{ variant: 'product', on_hand: 9, reserved: 2 }]);
-      expect(await roster(shirt)).toMatchObject({ stockMode: 'shared', cumulativeOnHand: 13 });
+      expect(await levels(shirt, warehouse.id)).toEqual([{ variant: 'product', on_hand: 4, reserved: 0 }]);
+      expect(await levels(shirt, other.id)).toEqual([{ variant: 'product', on_hand: 4, reserved: 0 }]);
+      expect(await roster(shirt)).toMatchObject({ stockMode: 'shared', cumulativeOnHand: 8 });
 
       await setStock(shirt, other.id, null, 0);
       expect((await synchronise(items, warehouse)).variantStock).toEqual({ ...nothing, switchedToPerVariant: one(shirt.sku) });
       expect(await roster(shirt)).toMatchObject({ stockMode: 'per_variant', cumulativeOnHand: 4 });
     });
 
-    it('leaves a product with shared stock alone when a variant is missing, and says so', async () => {
+    it('sets the shared stock to the sum of the variants named when one is missing, and says so', async () => {
       const { warehouse, shirt } = await shelf(9);
-      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
-      const summary = await synchronise([{ sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
-      expect(summary).toMatchObject({ counts: { changed: 0, zeroed: 0, releasedAllocations: 0 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
-      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 9, reserved: 2 }]);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }, { variantId: shirt.blue, quantity: 1 }]);
+      const seen: unknown[] = [];
+      const off = h.eventBus.on('inventory.adjusted.v1' as never, ((payload: { productId: string }) => {
+        if (payload.productId === shirt.id) seen.push(payload);
+      }) as never);
+      const red = [{ sku: `${shirt.sku}-R`, quantity: 3 }];
+      const summary = await synchronise(red, warehouse, [shirt]);
+      await vi.waitFor(() => expect(seen).toHaveLength(1));
+      (off as unknown as () => void)();
+      // The ERP's figure is without both orders, also without that of the variant it has no pieces of.
+      expect(summary).toMatchObject({ counts: { changed: 1, zeroed: 0, releasedAllocations: 2 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 3, reserved: 0 }]);
       expect((await roster(shirt)).stockMode).toBe('shared');
+      expect(seen).toEqual([expect.objectContaining({ variantId: null, before: 9, after: 3 })]);
 
-      // Its own quantity in the same run is used, and covers the order.
-      const both = await synchronise([{ sku: shirt.sku, quantity: 7 }, { sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
-      expect(both).toMatchObject({ counts: { changed: 1, releasedAllocations: 1 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
-      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 7, reserved: 0 }]);
+      // The next run finds the same: it writes nothing, and takes no other order's reservation.
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }]);
+      expect((await synchronise(red, warehouse)).counts).toMatchObject({ changed: 0, zeroed: 0, releasedAllocations: 0 });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 3, reserved: 1 }]);
     });
 
-    it('changes only the variants it names of a product that counts per variant, and names the others', async () => {
+    it.each([7, 0])('takes the quantity sent for the product, %i, and not the sum when a variant is missing beside it', async (quantity) => {
+      const { warehouse, shirt } = await shelf(9);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const summary = await synchronise([{ sku: shirt.sku, quantity }, { sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
+      expect(summary).toMatchObject({ counts: { changed: 1, zeroed: 0, releasedAllocations: 1 }, variantStock: { ...nothing, partialProducts: one(shirt.sku) } });
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: quantity, reserved: 0 }]);
+    });
+
+    it('opens the row of the product for the sum in a warehouse that had none, and not for 0', async () => {
+      const { warehouse, shirt } = await shelf(9);
+      const other = await createWarehouse();
+      const both = (red: number, blue: number) => [{ sku: `${shirt.sku}-R`, quantity: red }, { sku: `${shirt.sku}-B`, quantity: blue }];
+      expect((await synchronise(both(0, 0), other)).counts).toMatchObject({ changed: 0, zeroed: 0 });
+      expect(await levels(shirt, other.id)).toEqual([]);
+      const max = 2_147_483_647;
+      expect((await synchronise(both(2, 1), other)).counts).toMatchObject({ changed: 1, zeroed: 0 });
+      expect(await levels(shirt, other.id)).toEqual([{ variant: 'product', on_hand: 3, reserved: 0 }]);
+      expect(await levels(shirt, warehouse.id)).toEqual([{ variant: 'product', on_hand: 9, reserved: 0 }]);
+      // More than a row can hold is as much as it can.
+      expect((await synchronise(both(max, max), other)).counts).toMatchObject({ changed: 1 });
+      expect((await levels(shirt, other.id))[0]!.on_hand).toBe(max);
+    });
+
+    it.each([
+      ['alone', false],
+      ['beside the SKU of the product, which is not used', true],
+    ])('sets a variant it leaves out of a product that counts per variant to 0 when it names another %s, and names it', async (_name, withProduct) => {
+      const { warehouse, shirt } = await shelf(9);
+      const other = await createWarehouse();
+      await setStock(shirt, warehouse.id, shirt.red, 5);
+      await setStock(shirt, warehouse.id, shirt.blue, 6);
+      await setStock(shirt, other.id, shirt.blue, 8);
+      await order(shirt, [{ variantId: shirt.red, quantity: 1 }, { variantId: shirt.blue, quantity: 2 }]);
+      const items = [{ sku: `${shirt.sku}-R`, quantity: 4 }, ...(withProduct ? [{ sku: shirt.sku, quantity: 30 }] : [])];
+      const summary = await synchronise(items, warehouse, [shirt]);
+      expect(summary).toMatchObject({ counts: { changed: 1, zeroed: 1, releasedAllocations: 2 }, variantStock: { ...nothing, variantsNotInRun: one(`${shirt.sku}-B`) } });
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 4, reserved: 0 },
+        { variant: 'blue', on_hand: 0, reserved: 0 },
+      ]);
+      expect(await levels(shirt, other.id)).toEqual([{ variant: 'blue', on_hand: 8, reserved: 0 }]);
+      expect(await available(shirt, shirt.blue, warehouse.id)).toBe(0);
+
+      // Reported again, and nothing is left to write or to release.
+      expect(await synchronise(items, warehouse, [shirt])).toMatchObject({
+        counts: { changed: 0, zeroed: 0, releasedAllocations: 0 },
+        variantStock: { ...nothing, variantsNotInRun: one(`${shirt.sku}-B`) },
+      });
+    });
+
+    it('releases the reservation of a variant it leaves out once, and keeps one the ERP does not know', async () => {
       const { warehouse, shirt } = await shelf(9);
       await setStock(shirt, warehouse.id, shirt.red, 5);
       await setStock(shirt, warehouse.id, shirt.blue, 6);
-      await order(shirt, [{ variantId: shirt.red, quantity: 1 }, { variantId: shirt.blue, quantity: 2 }]);
-      const summary = await synchronise([{ sku: `${shirt.sku}-R`, quantity: 4 }], warehouse, [shirt]);
-      // The order of the red variant is in the new quantity; the blue one still counts in the old.
-      expect(summary).toMatchObject({ counts: { changed: 1, zeroed: 0, releasedAllocations: 1 }, variantStock: { ...nothing, variantsNotInRun: one(`${shirt.sku}-B`) } });
-      expect(await levels(shirt)).toEqual([
-        { variant: 'product', on_hand: 9, reserved: 0 },
-        { variant: 'red', on_hand: 4, reserved: 0 },
-        { variant: 'blue', on_hand: 6, reserved: 2 },
-      ]);
+      await order(shirt, [{ variantId: shirt.blue, quantity: 2 }]);
+      const { complete } = await stockSyncOf([{ sku: `${shirt.sku}-R`, quantity: 5 }], warehouse, [shirt]);
+      await order(shirt, [{ variantId: shirt.blue, quantity: 3 }]);
+      const blue = async () => (await levels(shirt)).find((level) => level.variant === 'blue');
+      expect(await blue()).toEqual({ variant: 'blue', on_hand: 6, reserved: 5 });
+      const done = await complete();
+      expect(done.statusCode, done.body).toBe(200);
+      expect(await blue()).toEqual({ variant: 'blue', on_hand: 0, reserved: 3 });
+      expect((await synchronise([{ sku: `${shirt.sku}-R`, quantity: 5 }], warehouse)).counts.releasedAllocations).toBe(0);
+      expect(await blue()).toEqual({ variant: 'blue', on_hand: 0, reserved: 3 });
+      // Cancelling both gives back the one that still counts, and the other not a second time.
+      await release(shirt);
+      expect(await blue()).toEqual({ variant: 'blue', on_hand: 0, reserved: 0 });
+      const [open] = await sql<{ n: number }>(
+        `select count(*)::int as n from stock_allocations where released_at is null and order_item_id in (select id from order_items where product_id = ?)`,
+        [shirt.id],
+      );
+      expect(open!.n).toBe(0);
     });
 
     /** A product that counts per variant in two warehouses, and an order of its red variant from the first. */
@@ -1490,8 +1588,9 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
       const after = productVariantLevelsResponseSchema.parse((await read(shirt)).json()).data;
       expect(after).toMatchObject({ stockMode: 'per_variant', movableReserved: 0 });
       expect(after.variants.map((variant) => variant.levels)).toEqual([
-        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0 }],
-        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2 }],
+        // Issue #3841 — and how many of the reserved pieces are of orders already sent: none here.
+        [{ warehouseId: warehouse.id, onHand: 4, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 4 }],
+        [{ warehouseId: warehouse.id, onHand: 0, reserved: 2, reservedNotSent: 2, reservedSent: 0, available: -2 }],
       ]);
     });
 
@@ -1781,43 +1880,102 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     });
   });
 
-  describe('back-in-stock notices', () => {
-    async function dispatchedBy(shirt: Shirt, change: { variantId: string | null; before: number; after: number }) {
-      const worker = new AvailabilityWorker(h.em, ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]));
-      const dispatch = vi.spyOn(worker, 'dispatchForStockIncrease').mockResolvedValue({ notified: 0 });
-      await worker.handleAdjusted({ productId: shirt.id, warehouseId: randomUUID(), ...change });
-      return dispatch.mock.calls.map(([input]) => input);
+  describe('back-in-stock notices, by what an order can take (#377)', () => {
+    /** One waiting request each for red, for blue and for no variant; `told` answers whose was answered. */
+    async function waiting(shirt: Shirt) {
+      const requests = new Map<string, string>();
+      for (const [name, variantId] of [['red', shirt.red], ['blue', shirt.blue], ['any', null]] as const) {
+        const id = randomUUID();
+        await sql(
+          `insert into availability_notifications (id, product_id, variant_id, email, status, sales_channel_id, language_code, requested_at)
+           values (?, ?, ?, ?, 'queued', ?, 'pl-PL', now())`,
+          [id, shirt.id, variantId, `${id}@example.test`, channelId],
+        );
+        requests.set(id, name);
+      }
+      const told = async (): Promise<string[]> =>
+        (await sql<{ id: string }>(`select id from availability_notifications where product_id = ? and status = 'notified'`, [shirt.id]))
+          .map(({ id }) => requests.get(id)!)
+          .sort();
+      return { told, toldSoon: (names: string[]) => vi.waitFor(async () => expect(await told()).toEqual(names), { timeout: 15_000, interval: 100 }) };
     }
+    const cradle = () =>
+      h.container.cradle as never as {
+        inventory: { handle: { availabilityWorker: AvailabilityWorker } };
+        inventoryReservationApplyPort: InventoryReservationApplyPort;
+      };
+    const worker = () => cradle().inventory.handle.availabilityWorker;
+    const orderIdOf = async (shirt: Shirt) =>
+      (await sql<{ order_id: string }>(`select order_id from order_items where product_id = ?`, [shirt.id]))[0]!.order_id;
 
     it('tells whoever waits for any variant when the shared stock returns', async () => {
-      const { shirt } = await shelf(5);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 0, after: 5 })).toEqual([{ productId: shirt.id, everyVariant: true }]);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 2, after: 5 })).toEqual([]);
+      const { warehouse, shirt } = await shelf(0);
+      const { toldSoon } = await waiting(shirt);
+      await setStock(shirt, warehouse.id, null, 5);
+      await toldSoon(['any', 'blue', 'red']);
     });
 
-    it('tells whoever waits for a variant that was given stock when the product was split', async () => {
+    it('tells nobody while new pieces only cover what is reserved, and everybody once one is free', async () => {
+      const { warehouse, shirt } = await shelf(7);
+      await sql(`update stock_levels set reserved = 9 where product_id = ?`, [shirt.id]);
+      const { told, toldSoon } = await waiting(shirt);
+      await setStock(shirt, warehouse.id, null, 9);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+      await setStock(shirt, warehouse.id, null, 10);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('tells them when a cancelled order gives its pieces back', async () => {
+      const { shirt } = await shelf(2);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const { told, toldSoon } = await waiting(shirt);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+      const { released } = await releaseOrderAllocations(h.em, cradle().inventoryReservationApplyPort, await orderIdOf(shirt));
+      expect(released).toBe(1);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('tells them when a stock synchronisation frees reservations and changes no quantity', async () => {
+      const { warehouse, shirt } = await shelf(2);
+      await order(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      const { toldSoon } = await waiting(shirt);
+      const done = await (await stockSync(shirt, warehouse, 2)).complete();
+      expect(done.statusCode, done.body).toBe(200);
+      expect(await levels(shirt)).toEqual([{ variant: 'product', on_hand: 2, reserved: 0 }]);
+      await toldSoon(['any', 'blue', 'red']);
+    });
+
+    it('stays silent when an order is sent: on hand and reserved fall together', async () => {
+      const { warehouse, shirt } = await shelf(7);
+      await sql(`update stock_levels set reserved = 7 where product_id = ?`, [shirt.id]);
+      const { told } = await waiting(shirt);
+      await sql(`update stock_levels set on_hand = 4, reserved = 4 where product_id = ?`, [shirt.id]);
+      await worker().handleAdjusted({ productId: shirt.id, warehouseId: warehouse.id, variantId: null, before: 7, after: 4 });
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
+    });
+
+    it('tells only those whose variant can be ordered when each has its own stock', async () => {
       const { warehouse, shirt } = await shelf(0);
-      const worker = new AvailabilityWorker(h.em, ...([{}, {}, {}, {}, {}] as unknown as [never, never, never, never, never]));
-      const dispatch = vi.spyOn(worker, 'dispatchForStockIncrease').mockResolvedValue({ notified: 0 });
+      const { toldSoon } = await waiting(shirt);
       await split(shirt, [
         { variantId: shirt.red, warehouseId: warehouse.id, onHand: 0 },
         { variantId: shirt.blue, warehouseId: warehouse.id, onHand: 2 },
       ]);
-      await worker.handleProductStockSplit({ productId: shirt.id });
-      expect(dispatch.mock.calls.map(([input]) => input)).toEqual([
-        { productId: shirt.id, variantId: shirt.blue },
-        { productId: shirt.id, variantId: null },
-      ]);
+      await toldSoon(['any', 'blue']);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      await setStock(shirt, warehouse.id, shirt.red, 1);
+      await toldSoon(['any', 'blue', 'red']);
     });
 
-    it('tells only the subscribers of the variant that returned, and not through the product quantity', async () => {
-      const { warehouse, shirt } = await shelf(5);
-      await setStock(shirt, warehouse.id, shirt.red, 3);
-      await setStock(shirt, warehouse.id, shirt.blue, 2);
-      expect(await dispatchedBy(shirt, { variantId: shirt.blue, before: 0, after: 2 })).toEqual([
-        { productId: shirt.id, variantId: shirt.blue },
-      ]);
-      expect(await dispatchedBy(shirt, { variantId: null, before: 0, after: 5 })).toEqual([]);
+    it('tells nobody of pieces in a warehouse their channel does not sell from', async () => {
+      const { shirt } = await shelf(0);
+      const { told } = await waiting(shirt);
+      await setStock(shirt, (await createWarehouse()).id, null, 4);
+      expect(await worker().tellWhoCanOrder(shirt.id)).toEqual({ notified: 0 });
+      expect(await told()).toEqual([]);
     });
   });
 

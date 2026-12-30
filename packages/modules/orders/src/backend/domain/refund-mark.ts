@@ -10,9 +10,10 @@ import {
   type OrderReturnedQuantity,
   type PaymentRecord,
 } from '@endora-commerce/contracts';
+import { sentStatusCodes } from './sent-statuses.js';
 
 /** The statuses in which the goods of an order have left the seller, as the lifecycle is seeded. */
-const SENT: ReadonlySet<string> = new Set(['shipment_sent', 'completed']);
+const SENT = sentStatusCodes();
 
 export const CAPTURED: ReadonlySet<PaymentRecord['status']> = new Set(['paid', 'partially_refunded', 'refunded']);
 

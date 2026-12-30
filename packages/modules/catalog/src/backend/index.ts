@@ -665,13 +665,14 @@ export function registerModule(ctx: ModuleContext): void {
           resolveAvailabilityBands(
             productIds: string[],
             salesChannelId: string,
+            organizationId: string | null,
           ): Promise<Map<string, ProductAvailability>>;
         }>(ctx, 'inventoryAvailabilityPort');
-        return async (productIds: string[], salesChannelId: string) => {
+        return async (productIds: string[], salesChannelId: string, organizationId: string | null) => {
           if (!effectiveState.isPresent('inventory')) {
             return new Map<string, ProductAvailability>();
           }
-          return availability.resolveAvailabilityBands(productIds, salesChannelId);
+          return availability.resolveAvailabilityBands(productIds, salesChannelId, organizationId);
         };
       })
       .singleton(),
@@ -977,8 +978,8 @@ export function registerModule(ctx: ModuleContext): void {
             requireBoundApiKey: requireBoundApiKeyGate,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               cradle().catalogAdminAuditContext(req),
-            resolveExternalAvailability: (productIds, salesChannelId) =>
-              cradle().catalogExternalAvailability(productIds, salesChannelId),
+            resolveExternalAvailability: (productIds, salesChannelId, organizationId) =>
+              cradle().catalogExternalAvailability(productIds, salesChannelId, organizationId),
             resolveProductImagePlaceholderUrl: (salesChannelCode) =>
               cradle().catalogImagePlaceholderUrl(salesChannelCode),
             reindexSearchIndexes: () => cradle().catalogSearchReindex(),

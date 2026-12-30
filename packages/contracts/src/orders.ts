@@ -1973,6 +1973,28 @@ export interface OrderReadPort {
     productId: string,
     options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]>;
+  /**
+   * Issue #3841 — the lines of these products (a variant line carries its parent product's id, so
+   * "the product or any of its variants") whose order is in a status in which the goods have left
+   * the seller: `shipment_sent` and `completed` as the lifecycle is seeded. `inventory` reads the
+   * open stock allocations of these lines, to tell the reserved pieces still on the shelf from
+   * those already sent.
+   *
+   * **The line ids are for the caller's own read inside the server**, never for an answer it
+   * gives over HTTP: `inventory` turns them into sums before anything leaves it.
+   *
+   * One statement, set-based and unordered; a malformed product id is left out. Confined to the
+   * caller's tenant context, and a customer's context reaches no line: a caller whose figure is
+   * about stock, which every organization's orders share, asks it in the system scope.
+   */
+  listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]>;
+}
+
+/** A line {@link OrderReadPort.listSentLines} answers. */
+export interface OrderSentLine {
+  orderItemId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */

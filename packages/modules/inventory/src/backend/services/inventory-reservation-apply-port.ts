@@ -64,6 +64,8 @@ const compareVariants = (a: string | null, b: string | null): number =>
  * lock and the off-state answer.
  */
 export class InventoryReservationApplyService implements InventoryReservationApplyPort {
+  constructor(private readonly announceProducts: (productIds: readonly string[]) => Promise<void> = async () => undefined) {}
+
   /**
    * The rows `lockStockForPlacement` read, per transaction `EntityManager`, so
    * `reserveForPlacement` on the same `em` writes to them without a read of its
@@ -416,5 +418,9 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     }
     await em.flush();
     return { released: allocations.length };
+  }
+
+  async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
+    await this.announceProducts(productIds);
   }
 }
