@@ -1111,6 +1111,9 @@ które nie podniosły limitu kredytowego, wysyła później człowiek. Strona sp
 - Zwrot wykonany przez bramkę niczego tu nie pokazuje i nie da się go potwierdzić
   (`409 RETURN_REFUND_STATEMENT_REFUSED`, `no_payout_due`). Rozliczenie dokończone z oświadczeniem, że
   zwrot wypłacono ręcznie, jest nim potwierdzone.
+- Zwrot liczy się jako oddany dopiero od potwierdzenia: na fakturze lub proformie wystawionej później i w
+  kwotach przy oznaczeniu zamówienia jako zwróconego. Do tego czasu sklep jest go winien. Gdy operator
+  płatności też zgłosi te pieniądze, liczą się raz.
 - Przy zwrocie pozostawionym jako `pending_manual` pierwsze potwierdzenie trafia też do modułu
   `payments` (`statePaidByHand`), więc żadna bramka nie zostanie o niego później poproszona i liczy się
   on do tego, ile można jeszcze zwrócić z płatności. Cofnięcie potwierdzenia tego nie zmienia:

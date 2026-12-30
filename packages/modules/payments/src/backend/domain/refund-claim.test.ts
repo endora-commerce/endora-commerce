@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { decideRefundClaim, excessReported,
-  refundStanding, refundableRemainder, reportedElsewhere } from './refund-claim.js';
+  refundStanding, refundableRemainder, reportedElsewhere,
+  reportedOfPaidByHand,
+} from './refund-claim.js';
 
 /**
  * Issue #1630 — what a gateway refund may still ask of a payment, decided per
@@ -253,5 +255,28 @@ describe('excessReported', () => {
     ['no paid payment', null, made, [], null],
   ])('%s', (_name, refundedAmount, record, others, accounted) => {
     expect(excessReported({ record, refundedAmount, others })).toEqual(accounted === null ? null : { refunded: refundedAmount, accounted });
+  });
+});
+
+describe('reportedOfPaidByHand (#3819)', () => {
+  const byHand = (amount: string, reportedElsewhere: string | null = '0.00') => ({
+    amount,
+    state: 'issued' as const,
+    result: { state: 'issued' as const, providerDetails: { statedByOperator: true, paidByHand: true } },
+    reportedElsewhere,
+  });
+  const gateway = (amount: string) => ({ amount, state: 'issued' as const, result: { state: 'issued' as const }, reportedElsewhere: '0.00' });
+
+  it.each([
+    ['nothing reported', '0.00', [byHand('30.00')], '0.00'],
+    ['the same money reported', '30.00', [byHand('30.00')], '30.00'],
+    ['no more than was paid by hand', '50.00', [byHand('30.00')], '30.00'],
+    ["the gateway's own refund", '20.00', [byHand('30.00'), gateway('20.00')], '0.00'],
+    ['both', '50.00', [byHand('30.00'), gateway('20.00')], '30.00'],
+    ['what was reported before it', '20.00', [byHand('30.00', '20.00')], '0.00'],
+    ['two by hand', '40.00', [byHand('30.00'), byHand('10.00')], '40.00'],
+    ['none by hand', '20.00', [gateway('20.00')], '0.00'],
+  ])('%s', (_name, refunded, records, expected) => {
+    expect(reportedOfPaidByHand(refunded, records)).toBe(expected);
   });
 });

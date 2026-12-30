@@ -138,6 +138,12 @@ export interface PaymentRecord {
   status: PaymentAttemptStatus;
   amount: string;
   refundedAmount: string;
+  /**
+   * Issue #3819 — the part of `refundedAmount` that is the provider's report of refunds an operator
+   * stated they paid by hand: the same money, so a reader counts it once. A two-place decimal
+   * string, given by `listByOrderId`. Absent: none.
+   */
+  reportedOfPaidByHand?: string;
   currency: string;
   paidAt: Date | null;
   externalReference: string | null;

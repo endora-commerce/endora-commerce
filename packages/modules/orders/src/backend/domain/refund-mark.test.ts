@@ -53,6 +53,22 @@ describe('refundMarkOf (issue #2904)', () => {
     expect(mark({ refunds, payments, overpaymentReturned: 30 })).toMatchObject({ received: '100.00', refunded: '30.00', markAdds: '70.00' });
   });
 
+  it('counts a refund that a person sends once it is confirmed, and once when the provider reports it too (#3819)', () => {
+    const payment = (refundedAmount: string, reportedOfPaidByHand?: string) =>
+      [{ status: 'paid' as const, amount: '100.00', refundedAmount, ...(reportedOfPaidByHand ? { reportedOfPaidByHand } : {}) }];
+    const refund = (payout: 'due' | 'paid_out') => [{ resolutionType: 'refund' as const, amount: '30.00', settlementState: 'pending_manual' as const, payout }];
+    const order = { paymentKind: 'gateway' };
+    expect(mark({ order, payments: payment('0.00'), refunds: refund('due') })).toMatchObject({ refunded: '0.00', markAdds: '100.00' });
+    expect(mark({ order, payments: payment('0.00'), refunds: refund('paid_out') })).toMatchObject({ refunded: '30.00', markAdds: '70.00' });
+    expect(mark({ order, payments: payment('40.00', '30.00'), refunds: refund('paid_out') }).refunded).toBe('40.00');
+    // The confirmation was taken back: the provider's report still says that the money went.
+    expect(mark({ order, payments: payment('30.00', '30.00'), refunds: refund('due') }).refunded).toBe('30.00');
+    // A bank transfer is recorded as issued by the settlement, and sent later.
+    const transfer = (payout: 'due' | 'paid_out') => [{ ...refund(payout)[0]!, settlementState: 'issued' as const }];
+    expect(mark({ refunds: transfer('due') }).refunded).toBe('0.00');
+    expect(mark({ refunds: transfer('paid_out') }).refunded).toBe('30.00');
+  });
+
   it('adds fees over the returned lines', () => {
     const row = { orderItemId: 'other', quantity: 1, discount: '0.00' };
     expect(mark({ returned: [{ ...row, retained: '5.10' }, { ...row, retained: '0.20', deliveryRefused: true }, row] }).keptFees).toBe('5.30');

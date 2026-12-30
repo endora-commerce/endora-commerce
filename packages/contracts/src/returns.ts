@@ -2491,10 +2491,11 @@ export interface OrderReturnRefund {
    */
   creditDebtLowered?: string;
   /**
-   * Issue #3765 — a person sends this money, so no payment of the order holds it as refunded.
-   * Absent: a gateway sent it, or it was settled before this was recorded.
+   * Issues #3765, #3819 — a person sends this money, so no payment of the order holds it as refunded:
+   * `due` until an operator confirms that it went out, then `paid_out`.
+   * Absent: a gateway or a credit limit took it, or it was settled before this was recorded.
    */
-  sentByHand?: true;
+  payout?: 'due' | 'paid_out';
   /**
    * Issue #2754 — the refund of a complaint settled before the order's first
    * VAT invoice, whose correction waits for that invoice (`awaiting_invoice`,
@@ -2521,26 +2522,42 @@ export interface OrderReturnRefund {
 }
 
 /**
- * What settled returns gave back outside `payments`: every issued credit-limit
- * top-up, and every issued money refund of an order whose method is not a
- * gateway. A gateway order's money refund is already on its payment, and one
- * still waiting for a person has not happened. The invoice and the figures of
- * the *refunded* mark (issue #2904) count the same refunds by this one rule.
+ * What settled returns gave back outside `payments`. A refund that a person sends counts once an
+ * operator confirmed that it went out, whatever the order's method (issue #3819). Any other counts
+ * when it was issued: a credit-limit top-up, and a money refund of an order whose method is not a
+ * gateway. A gateway order's own refund is already on its payment. The invoice and the figures of
+ * the *refunded* mark (issue #2904) count the same refunds by this one rule, together with
+ * {@link refundedThroughPayments}.
  * What only lowered the amount to pay or a debt was never given back (issues #3757, #3764).
  */
 export function refundsOutsidePayments(
-  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered'>[],
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[],
   paymentKind: string | null,
 ): string {
   return moneySum(
     refunds
-      .filter(
-        (refund) =>
-          refund.settlementState === 'issued' &&
-          (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
+      .filter((refund) =>
+        refund.payout
+          ? refund.payout === 'paid_out'
+          : refund.settlementState === 'issued' && (refund.resolutionType === 'credit' || paymentKind !== 'gateway'),
       )
       .map(amountGivenBack),
   );
+}
+
+/**
+ * What `payments` recorded as refunded, without the refunds that a person paid out by hand and the
+ * provider reported as well (issue #3819): {@link refundsOutsidePayments} counts those.
+ * `reportedOfPaidByHand` is the sum of the payments' field of that name.
+ */
+export function refundedThroughPayments(
+  refunded: string,
+  reportedOfPaidByHand: string,
+  refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[],
+): string {
+  // A confirmation that was taken back counts nowhere else, so the provider's report stands for it.
+  const byHand = moneySum(refunds.filter((refund) => refund.resolutionType === 'refund' && refund.payout === 'paid_out').map(amountGivenBack));
+  return moneyDifference(refunded, compareDecimals(byHand, reportedOfPaidByHand) < 0 ? byHand : reportedOfPaidByHand);
 }
 
 /** What a settled return lowered instead of giving it back: the amount to pay (issue #3757) or a debt on a credit limit (issue #3764). */
