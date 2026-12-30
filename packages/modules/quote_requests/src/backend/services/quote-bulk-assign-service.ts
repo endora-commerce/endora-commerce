@@ -145,8 +145,11 @@ export class QuoteBulkAssignService {
     try {
       await this.#tellUnguarded(actorAdminUserId, recipientAdminUserId, moved);
     } catch (err) {
+      // Decided here, `ModuleDisabledError` included: an owner switched off on the way (the people,
+      // the bell) is logged like any other failure and does not fail the request either, because
+      // the quotes have committed and the answer must say so.
       this.deps.log?.warn(
-        { err, operationKind: QUOTE_BULK_ASSIGN_NOTIFICATION_KIND, moved: moved.length },
+        { err, moduleDisabled: err instanceof ModuleDisabledError, operationKind: QUOTE_BULK_ASSIGN_NOTIFICATION_KIND, moved: moved.length },
         'quote_requests: the bell entries of a bulk assignment were not written',
       );
     }
