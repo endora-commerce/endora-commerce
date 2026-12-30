@@ -1569,6 +1569,189 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
     });
   });
 
+  // Issue #3841 — a sent order's pieces leave the stock when it is sent (`stock.consume`), and a full
+  // run of an ERP writes the ERP's figure and releases the orders it had. The two never take the same
+  // pieces off twice, for a product counted per variant too, in either order, and when the run leaves
+  // the variant out, so that it counts as 0 (#3888).
+  describe('a sent order and a full run of the ERP (issue #3841)', () => {
+    /** Places an order of the lines and answers its id. */
+    async function placed(shirt: Shirt, lines: Array<{ variantId: string | null; quantity: number }>): Promise<string> {
+      await basket(shirt, lines);
+      const response = await place();
+      expect(response.statusCode, response.body).toBe(201);
+      return (response.json() as { data: { id: string } }).data.id;
+    }
+
+    /** `on_hold` has an edge to every status, so it is the shortest way to the sent one. */
+    async function send(orderId: string): Promise<void> {
+      for (const to of ['on_hold', 'shipment_sent']) {
+        const moved = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/status`, cookies: ADMIN, payload: { to } });
+        expect(moved.statusCode, moved.body).toBe(200);
+      }
+    }
+
+    const allocationsOf = (orderId: string) =>
+      sql<{ variant_id: string; released_at: string | null; consumed_at: string | null }>(
+        `select a.variant_id, a.released_at::text, a.consumed_at::text from stock_allocations a
+           join order_items i on i.id = a.order_item_id where i.order_id = ? order by a.variant_id`,
+        [orderId],
+      );
+
+    const consumeOf = async (orderId: string) =>
+      (
+        await sql<{ completed: boolean; result: Record<string, unknown> | null }>(
+          `select (completed_at is not null) as completed, result from order_transition_effects where order_id = ? and effect = 'stock.consume'`,
+          [orderId],
+        )
+      )[0];
+
+    /** A product counted per variant in its own warehouse: red 5, blue 6. */
+    async function perVariant() {
+      const { warehouse, shirt } = await shelf(9);
+      await setStock(shirt, warehouse.id, shirt.red, 5);
+      await setStock(shirt, warehouse.id, shirt.blue, 6);
+      return { warehouse, shirt };
+    }
+
+    /**
+     * One variant's row and what an order can still take of it: `max(0, on hand − reserved)`. The
+     * placement's own figure goes below 0 when more is reserved than is on hand; nothing can be
+     * ordered then either.
+     */
+    const variant = async (shirt: Shirt, warehouseId: string, name: 'red' | 'blue') => ({
+      ...(await levels(shirt, warehouseId)).find((level) => level.variant === name)!,
+      orderable: Math.max(0, await available(shirt, name === 'red' ? shirt.red : shirt.blue, warehouseId)),
+    });
+
+    /**
+     * An order of 2 red, rewritten as a release before this one left it: reserved on the variant's
+     * own row, opened at 0, and with no `stock_level_id`. The upgrade then left the product shared,
+     * so the product's row is the one that counts.
+     */
+    async function legacyOrder() {
+      const { warehouse, shirt } = await shelf(9);
+      const orderId = await placed(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      await sql(`update stock_levels set reserved = reserved - 2 where product_id = ? and variant_id is null and warehouse_id = ?`, [shirt.id, warehouse.id]);
+      await sql(
+        `insert into stock_levels (id, product_id, variant_id, warehouse_id, on_hand, reserved, created_at, updated_at)
+         values (gen_random_uuid(), ?, ?, ?, 0, 2, now(), now())`,
+        [shirt.id, shirt.red, warehouse.id],
+      );
+      await sql(`update stock_allocations set stock_level_id = null where order_item_id in (select id from order_items where order_id = ?)`, [orderId]);
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 0, reserved: 2 },
+      ]);
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(7);
+      expect((await roster(shirt)).stockMode).toBe('shared');
+      return { warehouse, shirt, orderId };
+    }
+
+    // The architect's finding: the consume took `on_hand` from the allocation's own row, which for
+    // such an allocation is the variant row at 0, so the clamp hid the decrease and what can be
+    // ordered rose by the order's pieces.
+    it('takes on hand off the row that counts, and reserved off the row it was reserved on, for an order placed before the upgrade', async () => {
+      const { warehouse, shirt, orderId } = await legacyOrder();
+
+      await send(orderId);
+
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 7, reserved: 0 },
+        { variant: 'red', on_hand: 0, reserved: 0 },
+      ]);
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(7);
+      expect((await roster(shirt)).cumulativeOnHand).toBe(7);
+    });
+
+    // The release, checked for the same mismatch: it touches only `reserved`, and takes it off the
+    // row the pieces were reserved on, which is where it is counted. Cancelling gives the 2 back.
+    it('releases such an order from the row it was reserved on, and leaves on hand alone', async () => {
+      const { warehouse, shirt, orderId } = await legacyOrder();
+
+      const cancelled = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/status`, cookies: ADMIN, payload: { to: 'cancelled' } });
+      expect(cancelled.statusCode, cancelled.body).toBe(200);
+
+      expect(await levels(shirt, warehouse.id)).toEqual([
+        { variant: 'product', on_hand: 9, reserved: 0 },
+        { variant: 'red', on_hand: 0, reserved: 0 },
+      ]);
+      expect(await available(shirt, shirt.red, warehouse.id)).toBe(9);
+    });
+
+    it('takes the pieces off once when the order is sent and then the run comes', async () => {
+      const { warehouse, shirt } = await perVariant();
+      const sent = await placed(shirt, [{ variantId: shirt.red, quantity: 2 }]);
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 5, reserved: 2, orderable: 3 });
+
+      await send(sent);
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 3, reserved: 0, orderable: 3 });
+      const [taken] = await allocationsOf(sent);
+      expect(taken!.consumed_at).not.toBeNull();
+
+      // The ERP has the sent order by the snapshot; an order placed after it keeps its reservation.
+      const { complete } = await stockSyncOf([{ sku: `${shirt.sku}-R`, quantity: 4 }, { sku: `${shirt.sku}-B`, quantity: 6 }], warehouse, [shirt]);
+      await placed(shirt, [{ variantId: shirt.red, quantity: 1 }]);
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 3, reserved: 1, orderable: 2 });
+
+      const done = await complete();
+      expect(done.statusCode, done.body).toBe(200);
+      expect(stockSyncSummarySchema.parse((done.json() as { data: unknown }).data).counts.releasedAllocations).toBe(0);
+      // The ERP's figure, and only the later order's reservation: nothing of the sent order again.
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 4, reserved: 1, orderable: 3 });
+      expect(await allocationsOf(sent)).toEqual([taken]);
+    });
+
+    it('takes the pieces off once when the order is sent and then the run leaves its variant out', async () => {
+      const { warehouse, shirt } = await perVariant();
+      const sent = await placed(shirt, [{ variantId: shirt.blue, quantity: 2 }]);
+
+      await send(sent);
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 4, reserved: 0, orderable: 4 });
+      const [taken] = await allocationsOf(sent);
+      expect(taken!.consumed_at).not.toBeNull();
+
+      const { complete } = await stockSyncOf([{ sku: `${shirt.sku}-R`, quantity: 5 }], warehouse, [shirt]);
+      await placed(shirt, [{ variantId: shirt.blue, quantity: 1 }]);
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 4, reserved: 1, orderable: 3 });
+
+      const done = await complete();
+      expect(done.statusCode, done.body).toBe(200);
+      const summary = stockSyncSummarySchema.parse((done.json() as { data: unknown }).data);
+      expect(summary.counts.releasedAllocations).toBe(0);
+      expect(summary.variantStock.variantsNotInRun.skus).toEqual([`${shirt.sku}-B`]);
+      // Left out counts as 0; the later order keeps its reservation, and the sent one is not touched again.
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 0, reserved: 1, orderable: 0 });
+      expect(await allocationsOf(sent)).toEqual([taken]);
+    });
+
+    it('takes nothing when the order is sent after the run released it, named or left out', async () => {
+      const { warehouse, shirt } = await perVariant();
+      const order = await placed(shirt, [
+        { variantId: shirt.red, quantity: 2 },
+        { variantId: shirt.blue, quantity: 1 },
+      ]);
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 5, reserved: 2, orderable: 3 });
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 6, reserved: 1, orderable: 5 });
+
+      // The ERP had the order by the snapshot: red is named without its pieces, blue is left out.
+      const { complete } = await stockSyncOf([{ sku: `${shirt.sku}-R`, quantity: 3 }], warehouse, [shirt]);
+      const done = await complete();
+      expect(done.statusCode, done.body).toBe(200);
+      expect(stockSyncSummarySchema.parse((done.json() as { data: unknown }).data).counts.releasedAllocations).toBe(2);
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 3, reserved: 0, orderable: 3 });
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 0, reserved: 0, orderable: 0 });
+      const released = await allocationsOf(order);
+
+      await send(order);
+
+      expect(await variant(shirt, warehouse.id, 'red')).toEqual({ variant: 'red', on_hand: 3, reserved: 0, orderable: 3 });
+      expect(await variant(shirt, warehouse.id, 'blue')).toEqual({ variant: 'blue', on_hand: 0, reserved: 0, orderable: 0 });
+      expect(await allocationsOf(order)).toEqual(released);
+      expect(released.every((allocation) => allocation.released_at !== null && allocation.consumed_at === null)).toBe(true);
+      expect(await consumeOf(order)).toMatchObject({ completed: true, result: { consumed: 0, units: 0 } });
+    });
+  });
+
   describe('the stock of each variant in the admin', () => {
     const read = (shirt: Shirt, cookies: Record<string, string> = ADMIN) =>
       h.app.inject({ method: 'GET', url: `/api/v1/admin/inventory/products/${shirt.id}/variant-levels`, cookies });
