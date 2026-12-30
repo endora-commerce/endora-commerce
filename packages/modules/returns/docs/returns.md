@@ -569,8 +569,9 @@ from it only the files that no row of `return_case_attachments` still names.
   *Returns* and the admin's list show what it is expected to refund: its lines and, for a
   withdrawal from the whole order, the delivery and the payment surcharge, marked
   *(expected)*. A dash stands where there is no amount: a case that ended without a
-  settlement, or one that refunds nothing. A consumer's withdrawal from an order nothing was
-  paid for says so instead of an amount (`nothingOwed`). Once settled, the lists show what was
+  settlement, or one that refunds nothing. A case of an order with no recorded payment says so
+  instead of an amount (`nothingOwed`, issue #3889), unless the order is owed on a credit limit or another
+  of its cases already paid a refund out. Once settled, the lists show what was
   given back. A settlement that paid out nothing says what it lowered instead: the amount to pay
   for the order, or a debt on a credit limit. When it did both, the lists show only what was given
   back (`refundLowered`). The CSV export leaves `totalRefundAmount` empty until the settlement;

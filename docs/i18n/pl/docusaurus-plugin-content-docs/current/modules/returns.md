@@ -524,8 +524,9 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   kupującego i lista w panelu pokazują, ile sprawa ma zwrócić: jej pozycje oraz, przy odstąpieniu od
   całego zamówienia, dostawę i dopłatę za płatność, z dopiskiem *(oczekiwana)* albo *(oczekiwany)*.
   Kreska stoi tam, gdzie kwoty nie ma: w sprawie zakończonej bez rozliczenia albo takiej, która nic nie
-  zwraca. Odstąpienie od zamówienia bez zapisanej wpłaty zamiast kwoty mówi, że wpłaty nie ma
-  (`nothingOwed`). Po rozliczeniu listy pokazują, ile oddano. Jeśli nic nie wypłacono, mówią, co się
+  zwraca. Sprawa zamówienia bez zapisanej wpłaty zamiast kwoty mówi, że wpłaty nie ma
+  (`nothingOwed`, zgłoszenie #3889), chyba że zamówienie obciąża limit kredytowy albo inna jego sprawa
+  już wypłaciła zwrot. Po rozliczeniu listy pokazują, ile oddano. Jeśli nic nie wypłacono, mówią, co się
   obniżyło: kwota do zapłaty za zamówienie albo dług na limicie kredytowym. Gdy stało się jedno
   i drugie, listy pokazują tylko to, co oddano (`refundLowered`). Eksport CSV zostawia
   `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
