@@ -39,6 +39,7 @@ const AVAILABLE: WithdrawalAvailability = {
   available: true,
   periodStartsAt: '2999-01-01T00:00:00.000Z',
   periodEndsAt: '2999-01-15T22:59:59.999Z',
+  shopPeriodEndsAt: null,
   availableUntil: '2999-01-22T22:59:59.999Z',
   timeZone: 'Europe/Warsaw',
   prefill: { consumerName: 'Ewa Nowak', confirmationEmail: 'ewa@example.com', orderNumber: 'ZAM-7' },
@@ -72,7 +73,7 @@ describe('the form', () => {
   it('starts with what the shop knows, the whole order, and says until when', async () => {
     const html = await form();
     expect(html).toContain('ZAM-7');
-    expect(html).toContain('You have until January 15, 2999.');
+    expect(html).toContain('You have until January 15, 2999, counted from the day we completed the order. If you received the goods later, you have longer: contact us.');
     expect(html).toContain('value="Ewa Nowak"');
     expect(html).toMatch(/value="whole_order"[^>]*checked|checked[^>]*value="whole_order"/);
     expect(html).toContain(`action="/orders/${ORDER}/withdraw/submit"`);
@@ -90,18 +91,73 @@ describe('the form', () => {
     expect(await form()).not.toContain('transferConsent');
   });
 
+  it('does not say that money comes back when nothing was paid, and still takes an optional account (#905)', async () => {
+    const neutral = 'The shop has not recorded a payment for this order yet.';
+    const neutralPl = 'Sklep nie odnotował jeszcze płatności za to zamówienie.';
+    for (const refundDetails of ['account', 'account_and_consent'] as const) {
+      available({ refundDetails, nothingPaid: true });
+      locale = 'en-US';
+      const html = await form();
+      expect(html).toContain(neutral);
+      expect(html).toContain('name="accountNumber"');
+      expect(html).not.toContain('You paid by bank transfer');
+      expect(html).not.toContain('return your money');
+      locale = 'pl-PL';
+      const pl = await form();
+      expect(pl).toContain(neutralPl);
+      expect(pl).not.toContain('Płatność była przelewem');
+      expect(pl).not.toContain('mają wrócić pieniądze');
+    }
+    // Otherwise the form says what it said before.
+    locale = 'en-US';
+    for (const nothingPaid of [false, undefined]) {
+      available({ refundDetails: 'account', ...(nothingPaid === undefined ? {} : { nothingPaid }) });
+      const html = await form();
+      expect(html).toContain('You paid by bank transfer. Give the account the refund should go to.');
+      expect(html).not.toContain(neutral);
+    }
+    available({ refundDetails: 'account_and_consent' });
+    expect(await form()).toContain('The shop may not be able to return your money the way you paid.');
+    locale = 'pl-PL';
+    available({ refundDetails: 'account' });
+    expect(await form()).toContain('Płatność była przelewem. Podaj konto, na które mają wrócić pieniądze.');
+  });
+
   it('can be used before the period has started and in the days of grace, and says so', async () => {
     available({ periodStartsAt: null, periodEndsAt: null, availableUntil: null });
     expect(await form()).toContain('You can withdraw now.');
     available({ periodEndsAt: '2020-01-15T22:59:59.999Z' });
     const html = await form();
-    expect(html).toContain('The 14 days ended on January 15, 2020.');
+    expect(html).toContain('The 14 days, counted from the day we completed the order, ended on January 15, 2020. If you received the goods later, you have longer.');
     expect(html).toContain('Check and confirm');
+    // The shop's own longer period still runs: nobody is late in it.
+    available({ periodEndsAt: '2020-01-15T22:59:59.999Z', shopPeriodEndsAt: '2999-01-31T22:59:59.999Z' });
+    const inShopPeriod = await form();
+    expect(inShopPeriod).toContain('without giving a reason until January 31, 2999');
+    expect(inShopPeriod).not.toMatch(/ended on|in time/);
+  });
+
+  it('names what is in an open complaint and what was refunded after one, and sends to the shop (#905)', async () => {
+    const line = (over: object) => ({ productId: ORDER, purchasedQty: 2, remainingReturnableQty: 1, paidUnitAmount: 10, currency: 'PLN', returnable: true, ...over });
+    available({
+      lines: [
+        line({ orderItemId: ORDER, name: 'Drill', underComplaintQty: 1 }),
+        line({ orderItemId: OTHER, name: 'Lamp', remainingReturnableQty: 0, refundedQty: 2 }),
+      ] as never,
+    });
+    const html = await form();
+    expect(html).toContain('Drill — in a complaint that is not settled yet (1). To withdraw from it, contact the shop.');
+    expect(html).toContain('Lamp — already refunded after a complaint');
+    expect(html).not.toContain('The whole order');
+    available({ available: false, reason: 'nothing_to_withdraw', lines: [line({ orderItemId: ORDER, name: 'Drill', remainingReturnableQty: 0, underComplaintQty: 2 })] as never });
+    const none = await form();
+    expect(none).toContain('is in a complaint that is not settled yet: Drill.');
+    expect(none).toContain('mailto:help@shop.example');
   });
 
   it.each([
     ['not_consumer', 'This form is for orders placed by private customers', '/returns/new?orderId='],
-    ['period_ended', 'We accepted withdrawals from this order until January 22, 2999.', '/returns/new?orderId='],
+    ['period_ended', 'We accepted withdrawals from this order until January 22, 2999, counted from the day we completed it. If you received the goods later, contact us.', '/returns/new?orderId='],
     ['order_cancelled', 'This order is cancelled', `/orders/${ORDER}`],
     ['nothing_to_withdraw', 'nothing left to withdraw from', 'href="/returns"'],
   ] as const)('says why it is not offered (%s) and where to go', async (reason, sentence, href) => {
@@ -209,6 +265,20 @@ describe('the receipt', () => {
     const html = await received();
     expect(html).toMatch(/December 28, 2026 at 12:30\s?AM GMT\+1/);
     for (const part of ['RMA-1', 'ZAM-7', 'Drill × 1', 'Gift card × 1', 'ewa@example.com', 'was not saved', `href="/returns/${CASE}"`]) expect(html).toContain(part);
+  });
+
+  it('says the confirmation is on its way, never that it was sent: it goes out after the statement is received', async () => {
+    reads.getMyReturn.mockResolvedValue({ id: CASE, reference: 'RMA-1', withdrawalStatement: statement, refundAccount: null });
+    const html = await received();
+    expect(html).toContain('The confirmation is on its way to ewa@example.com.');
+    expect(html).not.toMatch(/has been sent|was sent|we are sending/i);
+    const { tForLocale } = await import('../../lib/i18n/messages');
+    const pl = tForLocale('pl-PL');
+    expect([pl('account.withdraw.received.email'), pl('account.withdraw.received.noEmail')]).toEqual([
+      'Potwierdzenie jest w drodze na adres {email}.',
+      'Potwierdzenie jest w drodze na Twój adres e-mail.',
+    ]);
+    expect(tForLocale('en-US')('account.withdraw.received.noEmail')).toBe('The confirmation is on its way to your e-mail address.');
   });
 
   it('is not shown for a case of another order', async () => {

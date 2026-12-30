@@ -111,7 +111,7 @@ describe('POST /api/v1/orders — suspended Organization', () => {
     // the same `preSerialization` hook that used to overwrite it.
     expect(message).toBe(
       'Your organization cannot place orders in its current status. ' +
-        'Contact your account manager to restore ordering.',
+        'Contact your account manager.',
     );
     // Stated separately, because this is the sentence the issue is about and a
     // future edit to the wording above must not quietly bring it back.

@@ -1484,6 +1484,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
+  PRODUCT_FEED_RULE_VALUES_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3808 for a selection condition whose values do not fit its operator: more ' +
+      'than the one a feed reads, other than two for *between*, or a price that is no number ' +
+      '(`details.code`). Raised by `product-feed.service.ts`.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
@@ -1503,6 +1510,23 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`returns`\' own row, and the one raise site is `return-settlement-service.ts`. ' +
       '`VALIDATION_FAILED` is not reused: the request is well formed, and the sentence has to tell ' +
       'the operator to record the consumer\'s consent first.',
+  },
+  RETURN_REFUND_METHOD_CONSENT_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted for the refusal a consumer withdrawal earns when it is refunded by another payment ' +
+      'method than the order was paid with and the customer\'s consent to that is not on record ' +
+      '(#905; Directive 2011/83 art. 13(1)). The noun is a return case\'s settlement, `returns`\' ' +
+      'own row, and the one raise site is `refund-method-consent.ts`. ' +
+      '`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` is another consent, recorded elsewhere on ' +
+      'the case, and the sentence has to say which one is missing.',
+  },
+  RETURN_REFUND_METHOD_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted for a settlement that names a payment method that does not exist (#905). The request ' +
+      'is well formed, so it is not `VALIDATION_FAILED`, and `NOT_FOUND` would name the case. The ' +
+      'one raise site is `refund-method-consent.ts` of `returns`.',
   },
   RETURN_ORDER_NOT_ELIGIBLE: {
     to: 'returns',
@@ -1589,6 +1613,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3757 for a refund or a credit of an order with no recorded payment (tokens name ' +
       'which). New with the code: such a return was paid out as if the order had been paid.',
+  },
+  RETURN_PAYMENT_STATED_RECEIVED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3765 for a settlement that pays nothing out, of an order another return of which was settled ' +
+      'on the statement that the money did arrive. New with the code.',
   },
   RETURN_PAYMENT_RECORDED: {
     to: 'returns',
@@ -2358,6 +2388,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '/api/v1/admin/orders/:id/payment-status`: anything out of `refunded` (token ' +
       '`payment_refunded`) or `refunded` from an unpaid status (token `payment_not_paid`). The ' +
       'route used to accept every move. Not `INVALID_TRANSITION`, which is the lifecycle axis\'s.',
+  },
+  ORDER_OVERPAYMENT_RETURN_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3765 for `POST /api/v1/admin/orders/:id/overpayment-returns`: nothing is owed ' +
+      'to the customer (token `nothing_owed`), less is owed than was entered (`more_than_owed`), or the ' +
+      'day has not come yet (`future_date`).',
   },
   ORDER_SALES_CHANNEL_MISMATCH: {
     to: 'orders',
@@ -3575,6 +3612,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #628 (#86) for a criterion naming a catalogue attribute that exists but ' +
       'is not flagged usable in promotion rules — configuration the operator can change, so a ' +
       'refusal; an attribute that names nothing stays `VALIDATION_FAILED`.',
+  },
+  PROMOTION_RULE_VALUES_INVALID: {
+    to: 'promotions',
+    reason:
+      'Minted by issue #3808 for a condition whose values do not fit its operator: more than the ' +
+      'one the engine reads, other than two for *between*, or a cart total that is no number ' +
+      '(`details.code`). Raised by the module\'s promotion and named-rule Commands.',
   },
   NEWSLETTER_AUTOMATION_ACTIVE: {
     to: 'newsletter',

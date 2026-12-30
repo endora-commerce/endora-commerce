@@ -204,6 +204,12 @@ inside it as `package-in-disguise`: one project compiles the whole deployment's
 overlay code. When a module grows two concerns, make two sibling modules and
 declare the dependency.
 
+An overlay module's routes are in the API description like any other. Where a
+handler parses the request by itself, name the schema on the route,
+`config: { request: { body: ticketSchema } }`, or the route is listed as one that
+may accept more than the description says; see
+[Describing a route of your module](../contracts/README.md#describing-a-route-of-your-module).
+
 **Between two overlay modules only port types cross.** A module may import a
 sibling's `ports.ts`, and nothing else of it, with `import type`, when both are
 in the same deployment and its manifest `dependencies` name the sibling; it then

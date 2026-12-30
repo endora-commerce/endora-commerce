@@ -18,7 +18,9 @@ workera oraz opcjonalne powiadomienia push za warstwą niezależną od dostawcy.
 - **Konfiguracja w ustawieniach** — nazwę aplikacji, nazwę skróconą, kolory motywu i tła, ikonę oraz
   włączenie pamięci podręcznej i powiadomień push ustawia się w **Settings → PWA**. Każda wartość
   może być globalna albo nadpisana dla kanału sprzedaży. Zmiany zaczynają obowiązywać po około
-  minucie, bez wdrożenia.
+  minucie, bez wdrożenia. W zakresie *Globalnie (wszystkie kanały)* ekran pokazuje i zapisuje tylko
+  wartości globalne oraz wymienia kanały, które zachowują własne ustawienia; liczba subskrybujących
+  urządzeń dotyczy tam wszystkich kanałów.
   Nazwę aplikacji, kolory i ikony można odczytać bez logowania, także w kanale zamkniętym dla
   niezalogowanych: przeglądarka potrzebuje ich do zainstalowania aplikacji.
 - **Szybszy storefront, odporniejszy na brak sieci** — przy włączonej pamięci podręcznej kolejne

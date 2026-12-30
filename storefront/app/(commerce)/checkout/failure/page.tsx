@@ -8,7 +8,9 @@ import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../.
 import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
 import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
-import { StorefrontApiError } from '../../../../lib/api/client';
+import { CART_UNAVAILABLE, getCart } from '../../../../lib/api/cart';
+import { cartLineNameWithVariant, cartLineUnavailableText, isShortOfStock } from '../../../../lib/cartMinimum';
+import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 import {
   checkoutSuccessUrl,
   parseReturnOutcome,
@@ -71,7 +73,7 @@ export default async function CheckoutFailurePage({
   }>;
 }): Promise<ReactNode> {
   const { reason: rawReason, id, outcome: rawOutcome, currency: rawCurrency, why, ...figures } = await searchParams;
-  const { locale } = await getServerContext();
+  const { locale, ctx } = await getServerContext();
 
   // The placement failure: no order was ever created, so there is nothing to
   // read and nothing to pay. Issue #745 — `reason` is a code, worded here; one
@@ -92,8 +94,12 @@ export default async function CheckoutFailurePage({
       : (couponText ??
         // Issue #2681 — a checkout section words its own module's refusal codes.
         urlErrorText(placementErrors(checkoutSections()), fallbackReason, { ...figures, currency }, locale));
+    // The cart was kept, so it says which lines are short and why, under the names the buyer knows:
+    // the address carries none.
+    const stockLines = reason === 'STOCK_UNAVAILABLE' ? await linesShortOfStock(locale, ctx) : [];
     return (
       <FailurePanel
+        stockLines={stockLines}
         reason={text}
         alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'}
         cartChanged={refusalChangedCart(reason)}
@@ -141,6 +147,22 @@ export default async function CheckoutFailurePage({
       locale={locale}
     />
   );
+}
+
+/** The lines of the buyer's cart the shop has too few of; none when the cart cannot be read. */
+async function linesShortOfStock(
+  locale: string,
+  ctx: RequestContext,
+): Promise<Array<{ id: string; name: string; reason: string }>> {
+  const session = await getSessionCookie();
+  if (!session) return [];
+  const result = await getCart({ session }, ctx).catch(() => CART_UNAVAILABLE);
+  if (result === CART_UNAVAILABLE) return [];
+  return result.cart.items.filter(isShortOfStock).map((item) => ({
+    id: item.id,
+    name: cartLineNameWithVariant(item, locale),
+    reason: cartLineUnavailableText(item, locale),
+  }));
 }
 
 /**

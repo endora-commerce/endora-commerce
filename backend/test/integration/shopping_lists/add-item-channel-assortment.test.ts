@@ -28,6 +28,11 @@ describe('POST /api/v1/shopping-lists/default/items — the request channel has 
   beforeAll(async () => {
     h = await setupBackendServer();
     probe = await seedProbeChannelAssortment(h.em(), 'list-assortment');
+    // Which channel sells a product is the subject here, so both are sold without stock.
+    await h
+      .em()
+      .getConnection()
+      .execute(`update products set manage_stock = false where id in (?, ?)`, [probe.soldHereId, probe.notSoldHereId]);
   }, 60_000);
 
   afterAll(async () => {

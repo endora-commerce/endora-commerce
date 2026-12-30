@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { KeyRound, Save, Send, Upload } from 'lucide-react';
 import type {
   PushAudience,
@@ -8,10 +8,10 @@ import type {
   SalesChannelListResponse,
   SalesChannelSummary,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useModulePresence, useScopeRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ConfirmDialog } from '@endora-commerce/admin-kit/components';
-import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, ColorPicker, FormField, InlineStatus, Input, PageHeader, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, AlertTitle, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, ColorPicker, FormField, InlineStatus, Input, PageHeader, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { pwaClient } from '../api/pwa-client.js';
 import { PushAudienceRuleBuilder } from '../components/PushAudienceRuleBuilder.js';
 import { displayModeLabels } from '../lib/labels.js';
@@ -51,11 +51,7 @@ function channelLabel(name: SalesChannelSummary['name'], code: string): string {
  */
 export function PwaPage(): ReactNode {
   const t = useTranslation('pwa');
-  // `refresh` reloads on a scope change only, not when the bundle arrives.
-  const tRef = useRef(t);
-  useEffect(() => {
-    tRef.current = t;
-  }, [t]);
+  const tc = useTranslation('core');
   const { language, tPlural } = useTranslationContext();
   // Quote pushes come from `quote_requests` (through `customerPushPort` since
   // `specs/179-rfq-and-customer-notifications/` WP-10): while it is absent no
@@ -96,19 +92,33 @@ export function PwaPage(): ReactNode {
   const [confirmingSend, setConfirmingSend] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
-  const refresh = useCallback(async (): Promise<void> => {
-    setError(null);
-    try {
-      const [cfg, st] = await Promise.all([
+  // Issue #3839 — *Save* sends the whole form to the chosen scope, so the form is shown only with
+  // that scope's own values, and is locked while they are read again after a write.
+  const rereadFields = useRef<ReadonlyArray<keyof PwaAdminConfig> | null>(null);
+  const read = useScopeRead(
+    selectedChannelId ?? 'all',
+    () =>
+      Promise.all([
         pwaClient.getConfig(selectedChannelId),
         pwaClient.getSubscriptionStats(selectedChannelId).catch(() => null),
-      ]);
-      setConfig(cfg);
+      ]),
+    ([cfg, st]) => {
+      const changed = rereadFields.current;
+      rereadFields.current = null;
+      // Same scope, one action: what was typed in the other fields stays.
+      setConfig((held) =>
+        held && changed && read.state === 'ready'
+          ? { ...held, ...Object.fromEntries(changed.map((field) => [field, cfg[field]])) }
+          : cfg,
+      );
       setStats(st);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tRef.current('settings.loadError'));
-    }
-  }, [selectedChannelId]);
+    },
+  );
+  /** Reads the scope again: only the fields an action changed, or all of them. */
+  const refresh = (changed: ReadonlyArray<keyof PwaAdminConfig> | null = null): void => {
+    rereadFields.current = changed;
+    read.reload();
+  };
 
   // Load the channel list once for the scope selector.
   useEffect(() => {
@@ -116,11 +126,6 @@ export function PwaPage(): ReactNode {
       .then((res) => setChannels(res.items))
       .catch(() => setChannels([]));
   }, []);
-
-  // (Re)load config + stats whenever the selected scope changes.
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   const patch = (next: Partial<PwaAdminConfig>): void => {
     setConfig((c) => (c ? { ...c, ...next } : c));
@@ -145,7 +150,7 @@ export function PwaPage(): ReactNode {
         ...(quotesPresent ? { quoteStatusPushEnabled: config.quoteStatusPushEnabled } : {}),
       });
       saveStatus.show(t('settings.saved'));
-      await refresh();
+      refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.saveError'));
     } finally {
@@ -161,7 +166,7 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.resetConfig(selectedChannelId);
       resetStatus.show(t('settings.resetDone'));
-      await refresh();
+      refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.resetError'));
     } finally {
@@ -176,7 +181,7 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.generateVapid();
       vapidStatus.show(t('settings.vapid.generated'));
-      await refresh();
+      refresh(['vapidPublicKey', 'vapidPrivateKeyIsSet']);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.vapid.error'));
     } finally {
@@ -191,13 +196,20 @@ export function PwaPage(): ReactNode {
     try {
       await pwaClient.uploadIcon(file, selectedChannelId);
       iconStatus.show(t('settings.icon.uploaded'));
-      await refresh();
+      refresh(['iconAssetId', 'channelsWithOwnValues']);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('settings.icon.uploadError'));
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
     }
+  };
+
+  /** Whether the chosen channel has settings of its own, or which channels keep theirs (issue #3849). */
+  const ownValues = (own: readonly string[]): string => {
+    if (selectedChannelId) return t(own.includes(selectedChannelId) ? 'settings.scope.channelOwn' : 'settings.scope.channelInherits');
+    const names = channels.filter((c) => own.includes(c.id)).map((c) => channelLabel(c.name, c.code));
+    return names.length > 0 ? t('settings.scope.channelsOwn', { channels: new Intl.ListFormat(language).format(names) }) : '';
   };
 
   const targeted = audienceMode === 'rule' && audienceRule.kind !== 'all';
@@ -276,11 +288,12 @@ export function PwaPage(): ReactNode {
       <div className="flex flex-wrap items-end gap-3">
         <FormField
           label={t('settings.scope')}
-          hint={selectedChannelId ? t('settings.scope.editingChannel') : t('settings.scope.editingGlobal')}
+          hint={t(selectedChannelId ? 'settings.scope.editingChannel' : 'settings.scope.editingGlobal')}
           className="w-full max-w-xs"
         >
           <Select
             value={selectedChannelId ?? ''}
+            disabled={busy}
             onChange={(e) => {
               clearResults();
               setSelectedChannelId(e.target.value === '' ? null : e.target.value);
@@ -304,14 +317,30 @@ export function PwaPage(): ReactNode {
         ) : null}
       </div>
 
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">
+        {read.state === 'ready' && config ? ownValues(config.channelsWithOwnValues) : ''}
+      </p>
+
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
 
-      {config ? (
-        <>
+      {read.error !== null ? (
+        <Alert variant="destructive">
+          <AlertTitle>{t('settings.loadError')}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{read.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={read.retry}>
+              {tc('common.action.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {read.state === 'ready' && config ? (
+        <fieldset disabled={busy || !read.current} className="min-w-0 space-y-6">
           <Card>
             <CardHeader>
               <CardTitle>{t('settings.section.identity')}</CardTitle>
@@ -495,9 +524,9 @@ export function PwaPage(): ReactNode {
               </div>
             </CardContent>
           </Card>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">{t('settings.loading')}</p>
+        </fieldset>
+      ) : read.state === 'failed' ? null : (
+        <p role="status" className="text-sm text-muted-foreground">{t('settings.loading')}</p>
       )}
       {confirmingSend ? sendConfirmation() : null}
     </div>

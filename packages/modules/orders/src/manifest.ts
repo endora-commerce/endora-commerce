@@ -802,6 +802,8 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_NOT_DELETABLE', tokens: ['initial', 'system'] },
     // Issue #1574 — the money axis's transition graph refuses the move.
     { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded'] },
+    // Issue #3765 — a returned overpayment is not recorded.
+    { code: 'ORDER_OVERPAYMENT_RETURN_REFUSED', tokens: ['nothing_owed', 'more_than_owed', 'future_date'] },
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
@@ -928,6 +930,11 @@ export const manifest = defineModuleManifest({
       group: 'orders',
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
+        {
+          key: 'order.url',
+          label: 'Link to the order’s page (empty when its address cannot be read)',
+          sampleValue: 'https://shop.example.com/orders/…',
+        },
       ],
     },
   ],

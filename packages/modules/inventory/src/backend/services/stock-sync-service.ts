@@ -32,6 +32,8 @@ import {
   type StockSyncRefusal,
 } from '../commands/stock-sync.commands.js';
 import type { LowStockAlertService } from './low-stock-alert-service.js';
+import { retireSwitchedProducts } from './retired-variants.js';
+import type { StockImportNotifier } from './stock-import-notices.js';
 
 const MINUTE_MS = 60_000;
 
@@ -78,6 +80,8 @@ export async function dispatchAdjustedEvents(
 }
 
 export interface StockSyncServiceDeps {
+  /** Tells whoever waits for a product that it can be ordered again. */
+  notifier?: Pick<StockImportNotifier, 'announceProducts'>;
   emFactory: () => EntityManager;
   commandBus: Pick<CommandBus, 'run'>;
   /** SKU → product, `catalog`'s answer (`liveOnly`: a deleted product's SKU is unknown). */
@@ -212,11 +216,18 @@ export class StockSyncService {
       }),
     );
     if (outcome.refused !== undefined) throw notOpen(outcome);
+    await retireSwitchedProducts(this.deps.emFactory, this.deps.catalogProducts, outcome.switched);
     const summary = await this.summaryOf(id);
     // After the commit, and not awaited: the answer says the stock is applied,
     // which it is; what the events trigger (back-in-stock e-mails, low-stock
     // alerts) follows, as it does after any stock change.
     if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes, id);
+    // The products of which more may be ordered now, once each: whoever waits is told from the queue.
+    await this.deps.notifier?.announceProducts([
+      ...outcome.changes.filter((change) => change.after > change.before).map((change) => change.productId),
+      ...outcome.switched,
+      ...outcome.releasedProducts,
+    ]);
     this.deps.lowStockAlerts?.sendDigest(id, [...outcome.changes.filter((change) => change.variantId === null), ...outcome.variantTotals]).catch((err: unknown) => {
       console.warn(
         JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),

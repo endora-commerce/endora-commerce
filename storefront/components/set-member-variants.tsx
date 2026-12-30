@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react';
+import type { ProductVariantAxis } from '@endora-commerce/contracts';
 import { format } from '../lib/i18n/format';
 import { tForLocale } from '../lib/i18n/messages';
-import { describeAttributeValues } from './VariantPicker';
+import { variantName } from './VariantOptions';
 
 /** Issue #3558 — a part of a grouped product or a bundle that is sold in variants. */
 export interface SetMemberVariant {
   id: string;
   sku: string;
-  variantAttributeValues: Record<string, unknown>;
+  values?: Record<string, string> | undefined;
 }
 
 /** A product sold in variants that has none left. */
@@ -15,11 +16,14 @@ export function cannotBeOrdered(member: { variants?: SetMemberVariant[] | undefi
   return member.variants?.length === 0;
 }
 
-/** `Color: red · Size: M (SHIRT-R-M)`; the SKU alone when the variant has no values. */
-export function setMemberVariantName(variant: SetMemberVariant): string {
-  return Object.keys(variant.variantAttributeValues).length === 0
-    ? variant.sku
-    : `${describeAttributeValues(variant.variantAttributeValues)} (${variant.sku})`;
+/** `Colour: Red · Size: M (SHIRT-R-M)`; the SKU alone when no value of the variant has a name. */
+export function setMemberVariantName(
+  variant: SetMemberVariant,
+  axes: readonly ProductVariantAxis[] | undefined,
+  locale: string,
+): string {
+  const name = variantName(variant, axes, locale);
+  return name ? `${name} (${variant.sku})` : variant.sku;
 }
 
 /** Said in place of the button when `part`, which the set cannot do without, has nothing to choose. */

@@ -26,6 +26,7 @@ import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
 import { redirect } from 'next/navigation';
 import { lineAmountHalfUp } from '@endora-commerce/contracts';
 import { GroupedLineRows, quoteSectionTotals } from '../../../../components/line-groups/GroupedLineRows';
+import { rfqSectionHref } from '../../../../lib/quote-requests/sections';
 import { quoteRequestHistory } from '../../../../lib/quote-requests/history';
 import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
 import type { Metadata } from 'next';
@@ -159,7 +160,7 @@ export default async function QuoteRequestDetailPage({
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 48 }}>
-      <LocalizedLink href="/quote-requests" className="btn btn--ghost btn--sm" style={{ marginBottom: 8 }}>
+      <LocalizedLink href={rfqSectionHref(rfq.status)} className="btn btn--ghost btn--sm" style={{ marginBottom: 8 }}>
         {t('account.quoteRequest.backToList')}
       </LocalizedLink>
 

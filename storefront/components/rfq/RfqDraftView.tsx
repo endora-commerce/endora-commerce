@@ -28,7 +28,7 @@ import {
   RFQ_DRAFT_STORAGE_KEY,
   type RfqDraftItem,
 } from '../../lib/rfqDraft';
-import { readDraftMinimums, submitQuoteRequest } from '../../app/(commerce)/quote-request/actions';
+import { readDraftProducts, submitQuoteRequest, type DraftProducts } from '../../app/(commerce)/quote-request/actions';
 import type { CreateRfqLine } from '../../lib/api/rfq';
 import { fitsServerActionBody } from '../../lib/server-action-body';
 import { belowMinimumText } from '../../lib/cartMinimum';
@@ -63,7 +63,7 @@ import { useTranslator } from '../../lib/i18n/translation-overrides';
  *
  * Feature 155 (FR-032): the draft mirrors the cart for the pieces minimum. The draft stores no
  * minimum (a line may predate one, US4 #14), so after hydration the view reads each product's
- * **current** minimum through the `readDraftMinimums` server action; until it answers — or for
+ * **current** minimum through the `readDraftProducts` server action; until it answers — or for
  * a product it cannot read — a line has no floor beyond 1, and the API refusal at submission
  * stays the binding rule. Submission is not blocked by a line below its minimum: the API's
  * translated refusal names it, and the line already says so.
@@ -88,7 +88,7 @@ export function RfqDraftView(props: {
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [minimums, setMinimums] = useState<Record<string, number | null>>({});
+  const [{ minimums, variantNames }, setProducts] = useState<DraftProducts>({ minimums: {}, variantNames: {} });
 
   useEffect(() => {
     // Issue #1253 — the note is kept with the lines, so it is read back with them.
@@ -109,18 +109,22 @@ export function RfqDraftView(props: {
     };
   }, []);
 
-  // Feature 155 — re-read the minimums whenever the set of products changes (an add in another
+  // Feature 155 — re-read the products whenever the set of lines changes (an add in another
   // tab included), not on every quantity edit. A stale answer is dropped on cleanup.
   const slugKey = useMemo(
     () => [...new Set(items.map((i) => i.slug).filter((s) => s !== ''))].sort().join('\n'),
     [items],
   );
+  const variantKey = useMemo(
+    () => [...new Set(items.flatMap((i) => i.variantId ?? []))].sort().join('\n'),
+    [items],
+  );
   useEffect(() => {
     if (slugKey === '') return;
     let cancelled = false;
-    readDraftMinimums(slugKey.split('\n'))
+    readDraftProducts(slugKey.split('\n'), variantKey === '' ? [] : variantKey.split('\n'))
       .then((answer) => {
-        if (!cancelled) setMinimums(answer);
+        if (!cancelled) setProducts(answer);
       })
       .catch(() => {
         // Minimums unknown: the lines keep a floor of 1 and the API judges at submission.
@@ -128,7 +132,7 @@ export function RfqDraftView(props: {
     return () => {
       cancelled = true;
     };
-  }, [slugKey]);
+  }, [slugKey, variantKey]);
 
   const currency = items.find((i) => i.unitPrice)?.unitPrice?.currency ?? null;
   // A line counts as priced when the buyer proposed a price or the catalogue
@@ -246,6 +250,7 @@ export function RfqDraftView(props: {
               t={t}
               locale={props.locale}
               minimum={minimums[line.slug] ?? null}
+              variantName={line.variantId ? (variantNames[line.variantId] ?? null) : null}
               proposalsAllowed={proposalsAllowed}
               onQty={(q): void =>
                 setItems(setRfqDraftQuantity(line.productId, q, minimums[line.slug] ?? null, line.variantId))
@@ -424,6 +429,7 @@ export function DraftLine({
   t,
   locale = 'en-US',
   minimum = null,
+  variantName = null,
   proposalsAllowed,
   onQty,
   onProposedPrice,
@@ -438,6 +444,8 @@ export function DraftLine({
    * unknown or when there is none. The input floors at it and a line below it says so.
    */
   minimum?: number | null;
+  /** What the line's variant is chosen by, `Colour: Blue · Size: M`; `null` until read, or when nothing names it. */
+  variantName?: string | null;
   proposalsAllowed: boolean;
   onQty: (q: number) => void;
   onProposedPrice: (price: number | null) => void;
@@ -484,6 +492,7 @@ export function DraftLine({
             {line.name}
           </span>
         )}
+        {variantName ? <span className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{variantName}</span> : null}
         {line.variantSku ? (
           <span className="truncate font-mono text-[11px] text-muted">{line.variantSku}</span>
         ) : null}

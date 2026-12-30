@@ -11,7 +11,6 @@ import {
 } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
 import { offersCancellation } from '../../../../lib/order-cancel';
-import { formatMoney } from '../../../../lib/i18n/money';
 import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getReturnable, getWithdrawalAvailability } from '../../../../lib/api/returns';
 import { isPastStatutoryPeriod, withdrawalDate, withdrawalHref } from '../../../../lib/returns/withdrawal';
@@ -26,13 +25,16 @@ import { getServerContext } from '../../../../lib/server-context';
 import { StorefrontApiError } from '../../../../lib/api/client';
 import { isRecordId } from '../../../../lib/record-id';
 import { tForLocale } from '../../../../lib/i18n/messages';
-import { resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
+import { paymentJustReceived, resolvePaymentReturnNotice } from '../../../../lib/orders/payment-return-notice';
 import { readAmountSide } from '../../../../lib/orders/amount-side';
 import { isJustPlaced, justPlacedOrderHref } from '../../../../lib/orders/just-placed';
+import { OrderDeliveryAndPayment } from '../../../../components/orders/OrderDeliveryAndPayment';
 import { OrderItemsTable } from '../../../../components/orders/OrderItemsTable';
+import { SentWithdrawals } from '../../../../components/returns/SentWithdrawals';
 import { TransferDetails } from '../../../../components/checkout/TransferDetails';
 import { OrderPayerLine } from '../../../../components/account/PaidOrders';
 import { PurchaseTracker } from '../../../../components/analytics/EcommerceTrackers';
+import { AmountDueNotice, amountStillDue } from '../../../../components/account/AmountDueNotice';
 import { purchaseTrackingPayload } from '../../../../lib/analytics/purchase-eligibility';
 import type { Metadata } from 'next';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
@@ -164,8 +166,7 @@ export default async function OrderConfirmationPage({
   // placement, so a page that reads the order never saw it.
   const byTransfer = order.paymentMethod.kind === 'bank_transfer';
   // Issue #3757 — returns of an unpaid order pay nothing out: they lower what is left to pay.
-  const stillOwes = order.paymentStatus === 'awaiting_payment' || order.paymentStatus === 'failed';
-  const amountDue = stillOwes ? order.amountDue : undefined;
+  const amountDue = amountStillDue(order);
   const nothingLeft = amountDue !== undefined && amountDue.due <= 0;
   const transfer = byTransfer && awaitingPayment && !nothingLeft ? await getOrderTransferDetails(session, order.id) : null;
   // Issue #264 — a declined payment leaves the order open, so it can be paid again; an order that is
@@ -203,6 +204,8 @@ export default async function OrderConfirmationPage({
   // Issue #905 — the consumer's right to withdraw, whatever their role: the backend answers it to
   // the account that placed the order and to nobody else.
   let withdrawal: WithdrawalAvailability | null = null;
+  // What they already withdrew from, also once nothing more can be.
+  let sentWithdrawals: WithdrawalAvailability | null = null;
   if (modules.isPresent('returns')) {
     const [returnable, availability] = await Promise.all([
       getReturnable(session, id).catch(() => null),
@@ -210,6 +213,7 @@ export default async function OrderConfirmationPage({
     ]);
     returnAction = returnable ? orderReturnAction(returnable, order.id, locale, mayStartReturn(member)) : null;
     withdrawal = availability?.available ? availability : null;
+    sentWithdrawals = availability;
   }
 
   // Issue #904 — the totals on the side the shop shows this buyer prices on,
@@ -259,21 +263,18 @@ export default async function OrderConfirmationPage({
       />
 
       {paymentNotice ? <p className="b2b-auth__hint">{t(paymentNotice)}</p> : null}
+      {!isTerminal && paymentJustReceived(paymentReturn, order.paymentStatus) ? (
+        <p className="b2b-auth__success" role="status">
+          {t('orders.paymentReturn.paid')}
+        </p>
+      ) : null}
 
       {/* `specs/182-related-payers/` FR-073 — who is billed, when it is not the buyer. */}
       <OrderPayerLine payer={order.payer} locale={locale} />
 
-      {amountDue ? (
-        <p className="b2b-auth__hint">
-          {format(t(nothingLeft ? 'account.order.amountDue.nothing' : 'account.order.amountDue.rest'), {
-            lowered: formatMoney(amountDue.lowered, order.currency, locale),
-            due: formatMoney(amountDue.due, order.currency, locale),
-          })}
-          {!nothingLeft && order.paymentMethod.kind === 'gateway' ? ` ${t('account.order.amountDue.contactShop')}` : null}
-        </p>
-      ) : null}
+      <AmountDueNotice order={order} locale={locale} online={order.paymentMethod.kind === 'gateway'} />
 
-      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} currency={order.currency} locale={locale} /> : null}
+      {transfer ? <TransferDetails details={transfer} total={amountDue?.due ?? order.total} lowered={amountDue !== undefined} currency={order.currency} locale={locale} /> : null}
 
       {canRetryPayment ? (
         <div className="mb-6">
@@ -301,6 +302,8 @@ export default async function OrderConfirmationPage({
           </form>
         </div>
       ) : null}
+
+      <SentWithdrawals availability={sentWithdrawals} locale={locale} />
 
       {withdrawal ? (
         <div className="mb-6">
@@ -374,6 +377,8 @@ export default async function OrderConfirmationPage({
           </tbody>
         </table>
       </TableScroll>
+
+      <OrderDeliveryAndPayment order={order} locale={locale} />
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={order} locale={locale} side={side} />

@@ -44,6 +44,14 @@ export interface ReturnCaseSummary {
   statusCode: string;
   statusLabel: string;
   totalRefundAmount: number;
+  /** Issue #3800 — `null` until the case is settled; `totalRefundAmount` is no amount to show before. */
+  resolutionType?: ContractReturnCaseDetail['resolutionType'];
+  /** Issue #3800 — on an open case, what it is expected to refund; absent when that is nothing. */
+  expectedRefundAmount?: number;
+  /** Issue #905 — nothing was received for the order, so nothing is due yet. */
+  nothingOwed?: true;
+  /** Issue #905 — what the settlement lowered instead of giving it back. */
+  refundLowered?: ContractReturnCaseDetail['refundLowered'];
   currency: string;
   submittedAt: string;
 }
@@ -52,6 +60,8 @@ export interface ReturnCaseItem {
   id: string;
   productId?: string | null;
   productName: string;
+  /** Issue #3800 — the chosen reason, in the language of the page. */
+  reasonLabel?: string;
   description?: string | null;
   serialNumber?: string | null;
   quantity: number;
@@ -59,6 +69,8 @@ export interface ReturnCaseItem {
   approvedRefundAmount: number;
   /** Issue #3284 — what the settlement withheld on the line, and why. */
   deduction?: { kind: 'fee' | 'damages'; amount: number; reason: string | null };
+  /** Issue #905 — earlier complaints that lowered the refund of the line. */
+  earlierComplaints?: { amount: number; references: string[] };
 }
 
 export interface ReturnCaseComment {
@@ -70,6 +82,8 @@ export interface ReturnCaseComment {
 }
 
 export interface ReturnCaseDetail extends ReturnCaseSummary {
+  /** Issue #905 — an open withdrawal from goods that never left the shop. */
+  nothingToSendBack?: true;
   resolutionType: 'refund' | 'credit' | 'replacement' | 'repair' | 'settled_outside' | null;
   rejectionReason: string | null;
   freeReturnEligible: boolean;

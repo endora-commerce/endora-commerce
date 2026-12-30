@@ -18,10 +18,10 @@ const order: OrderSummary = {
   organizationId: 'org-1',
   status: 'new',
   paymentStatus: 'awaiting_payment',
-  deliveryAddress: {},
-  billingAddress: {},
-  deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-  paymentMethod: { id: 'p1', code: 'bank_transfer', name: {}, kind: 'bank_transfer' },
+  deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+  deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+  paymentMethod: { id: 'p1', code: 'bank_transfer', name: 'Payment', kind: 'bank_transfer' },
   items: [
     {
       id: 'i1',
@@ -186,6 +186,9 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Download corrective invoice KOR/1/2026');
     expect(text).toContain('Order status');
     expect(text).toContain('Payment status Awaiting payment');
+    // Issue #3798 — how it is paid and delivered, and where to.
+    expect(text).toContain('Delivery and payment Payment method Payment Delivery method Courier Delivery address Jan Kowalski');
+    expect(text).toContain('Invoice address Jan Kowalski');
     expect(text).toContain('Product Qty Unit price net Line total gross');
     expect(text).toContain('SKU: SKU-1');
     expect(text).toContain('Products net PLN 100.00');
@@ -205,6 +208,8 @@ describe('account orders — the shop language (issue #85)', () => {
     expect(text).toContain('Pobierz fakturę FV/1/2026');
     expect(text).toContain('Pobierz fakturę korygującą KOR/1/2026');
     expect(text).toContain('Status płatności Oczekuje na płatność');
+    expect(text).toContain('Dostawa i płatność Metoda płatności Payment Metoda dostawy Courier Adres dostawy Jan Kowalski');
+    expect(text).toContain('Dane do faktury');
     expect(text).toContain('Produkt Ilość Cena jednostkowa netto Wartość brutto');
     expect(text).toContain('Produkty netto 100,00 zł');
     expect(text).toContain('To zamówienie oczekuje na płatność.');

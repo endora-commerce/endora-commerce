@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Plus, Truck } from 'lucide-react';
 import { ApiError, formatMoney, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import {
   CurrencyPicker,
   ListPage,
@@ -668,13 +668,12 @@ function UpsertDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="dcost">{t('legacyMethods.fields.cost')}</Label>
-            <Input
+            <DecimalInput
               id="dcost"
-              type="number"
-              step="0.01"
-              min="0"
+              places={2}
+              min={0}
               value={cost}
-              onChange={(e): void => setCost(e.target.value)}
+              onValueChange={setCost}
             />
           </div>
           <div className="space-y-2">

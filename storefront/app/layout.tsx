@@ -460,7 +460,7 @@ export default async function RootLayout({
               navigation: t('chrome.mobileTabBar.label'),
               home: t('nav.home'),
               quoteRequest: t('nav.quoteRequest'),
-              quickOrder: t('nav.quickOrder'),
+              quickOrder: t('nav.quickOrder.short'),
               cart: t('nav.cart'),
               account: t('nav.account'),
             }}

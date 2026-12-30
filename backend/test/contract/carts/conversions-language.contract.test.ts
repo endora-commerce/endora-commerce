@@ -53,6 +53,7 @@ describe('Basket conversions in the request language (issue #1293)', () => {
       TEST_ORGANIZATION_ID,
     ]);
     const product = await createMinimumProduct(h.em(), {
+      manageStock: false,
       sku: `CC1293-${run}`,
       nameEn: `Conversion ${run}`,
       namePl: `Konwersja ${run}`,

@@ -32,6 +32,7 @@ import {
   type ModuleActivationResponse,
   type ModuleDeactivationImpact,
   type ModuleListResponse,
+  type ModulePresence,
   type SurfaceFlags,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '../commands/index.js';
@@ -48,6 +49,7 @@ import type { ModuleLifecycleOrchestrator } from './services/orchestrator.js';
 import { effectiveState, toModulePresenceDto } from '../kernel/lifecycle/effective-state.js';
 import { rethrowIfModuleDisabled } from '../kernel/lifecycle/plugin-helpers.js';
 import {
+  activationBlockers,
   makeSetActivationCommand,
   propagateActivationChange,
   type ActivationPropagation,
@@ -73,7 +75,12 @@ import { localizeModuleListItem, type ModuleBundleTranslate } from './module-tex
  * Wire shape for one module. The conjunction is computed once, in the kernel,
  * because a second surface reports a module's presence too (issue #96).
  */
-const toPresenceDto = toModulePresenceDto;
+function toPresenceDto(state: Parameters<typeof toModulePresenceDto>[0]): ModulePresence {
+  const presence = toModulePresenceDto(state);
+  if (!presence.deactivatable || !state.platformAvailable) return presence;
+  const blockedBy = activationBlockers(state.moduleId, !state.operatorActivated);
+  return blockedBy.length === 0 ? presence : { ...presence, activationBlockedBy: blockedBy };
+}
 
 export interface LifecycleAdminDeps {
   orchestrator: ModuleLifecycleOrchestrator;

@@ -87,7 +87,11 @@ export interface IssueInvoiceOptions {
  * (issue #417, review of PR #423).
  */
 export interface CapturedPaymentsLookup {
-  capturedFor(orderId: string): Promise<{ captured: string; refunded: string } | null>;
+  /**
+   * `reportedOfPaidByHand`: `PaymentRecord`'s, summed (issue #3819). `returnedOutside`: what an operator
+   * gave back of a payment above the lowered amount (issue #3765).
+   */
+  capturedFor(orderId: string): Promise<{ captured: string; refunded: string; reportedOfPaidByHand?: string; returnedOutside?: string } | null>;
 }
 
 /**
@@ -286,7 +290,10 @@ export class InvoiceService {
       }
       if (existing && existing.status !== 'pending') throw proformaAlreadyIssued(existing.number);
     } else if (existing) {
-      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`);
+      throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, `An ${kind} already exists for this order.`, {
+        code: 'invoice_exists',
+        number: existing.number,
+      });
     }
 
     // Issue #2903 — a settlement that was started and not finished may have

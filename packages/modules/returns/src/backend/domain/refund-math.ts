@@ -527,6 +527,91 @@ export function effectiveDefaultRefunds(
   });
 }
 
+/** What {@link withdrawalRefunds} answers for one line of a consumer's withdrawal. */
+export interface WithdrawalLineRefund {
+  refund: string;
+  discount: string;
+  /** The most that may be approved: the default, bounded by the line ceiling. */
+  effective: string;
+  ceiling: string | null;
+  /** What the settlement proposes: the default less the price reductions of these very units. */
+  proposed: string;
+}
+
+/**
+ * The refund of a consumer's withdrawal on an order where complaints moved money (issue #905).
+ *
+ * The goods' default comes from {@link caseDefaultRefunds} alone, without the complaints' money:
+ * each reduction is taken off the units it was paid for (`reductionOn`), so no other line pays for
+ * it. The ceiling of {@link effectiveDefaultRefunds} stays the last guard, on the line and on the
+ * order, with one difference: a reduction an earlier withdrawal already took off (`takenOff`) is
+ * not counted against the units that are left.
+ *
+ * A line named twice may only be lowered: its entries would otherwise share one ceiling and each
+ * be raised to it.
+ */
+export function withdrawalRefunds(
+  input: RefundOrder & {
+    earlier: ReadonlyArray<KeptStateLine>;
+    complaints: ReadonlyArray<{ orderItemId: string; amount: string }>;
+    /** What earlier withdrawals already took off for the reductions of a line. */
+    takenOff: (orderItemId: string) => string;
+    /** What the reductions of a line take off `quantity` units, `before` of this case's own already counted. */
+    reductionOf: (orderItemId: string, before: number, quantity: number) => string;
+    current: ReadonlyArray<{ orderItemId: string; quantity: number }>;
+  },
+): WithdrawalLineRefund[] {
+  const { earlier, complaints, takenOff, reductionOf, current, ...order } = input;
+  const defaults = caseDefaultRefunds({ ...order, earlier, current });
+  const sumOn = (rows: ReadonlyArray<{ orderItemId: string; amount: string }>, orderItemId: string): string =>
+    moneySum(['0', ...rows.filter((r) => r.orderItemId === orderItemId).map((r) => r.amount)]);
+  const kept = earlier.map((e) => ({ orderItemId: e.orderItemId, amount: e.defaultRefundAmount }));
+  const ceilingOf = (orderItemId: string): string =>
+    atLeastZero(
+      moneyDifference(
+        moneySum([lineValue(order, orderItemId), takenOff(orderItemId)]),
+        moneySum([sumOn(kept, orderItemId), sumOn(complaints, orderItemId)]),
+      ),
+    );
+  const least = (a: string, b: string): string => (compareDecimals(a, b) <= 0 ? a : b);
+
+  const room = new Map<string, string>();
+  const taken = new Map<string, number>();
+  const out = current.map((c, i): WithdrawalLineRefund => {
+    const { refund, discount } = defaults[i]!;
+    const before = taken.get(c.orderItemId) ?? 0;
+    taken.set(c.orderItemId, before + c.quantity);
+    if (compareDecimals(sumOn(complaints, c.orderItemId), 0) <= 0) {
+      return { refund, discount, effective: refund, ceiling: null, proposed: refund };
+    }
+    const ceiling = room.get(c.orderItemId) ?? ceilingOf(c.orderItemId);
+    const most = least(refund, ceiling);
+    const proposed = least(most, atLeastZero(moneyDifference(refund, reductionOf(c.orderItemId, before, c.quantity))));
+    room.set(c.orderItemId, moneyDifference(ceiling, proposed));
+    const twice = current.filter((other) => other.orderItemId === c.orderItemId).length > 1;
+    return { refund, discount, effective: twice ? proposed : most, ceiling, proposed };
+  });
+
+  // The order as a whole never gives back more than was paid for it, whatever the lines round to.
+  let over = moneyDifference(
+    moneySum(['0', ...out.map((o) => o.proposed)]),
+    atLeastZero(
+      moneyDifference(
+        moneySum([input.productsPaidTotal, ...input.orderLines.map((l) => takenOff(l.orderItemId))]),
+        moneySum(['0', ...kept.map((k) => k.amount), ...complaints.map((c) => c.amount)]),
+      ),
+    ),
+  );
+  for (const line of [...out].reverse()) {
+    if (compareDecimals(over, 0) <= 0) break;
+    const cut = least(over, line.proposed);
+    line.proposed = moneyDifference(line.proposed, cut);
+    line.effective = least(line.effective, line.proposed);
+    over = moneyDifference(over, cut);
+  }
+  return out;
+}
+
 /**
  * What a settlement approves for one line, once its default is recomputed
  * under the order's lock (issue #875). `requested` is the amount the operator

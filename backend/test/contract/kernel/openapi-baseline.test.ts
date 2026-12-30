@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { OpenAPIV3_1 } from 'openapi-types';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -14,7 +15,7 @@ import {
  * The whole kernel/DI programme claims that moving a module's wiring out of a
  * composition root changes nothing an API client can observe. That claim is
  * only worth what it is checked against, so the OpenAPI document — every path,
- * method, parameter, request body and response schema the platform serves — is
+ * method and response the platform serves — is
  * recorded as a fixture and compared byte-for-byte on every run.
  *
  * A conversion that drops a route, renames a parameter or changes a schema
@@ -62,6 +63,11 @@ import {
  * document is recorded from a bare-core composition, and the fixture serves no
  * route in any case. So the wave's diff here is pure deletion, with nothing of
  * the fixture's in it.
+ *
+ * **What a route accepts is not recorded here** (issue #3432). The served document
+ * publishes parameters and bodies out of the routes' own Zod schemas; recording
+ * them would make every change of a schema re-record this file. They are held by
+ * `packages/platform/src/http/request-shapes.test.ts` and `check:route-requests`.
  */
 
 const FIXTURE_PATH = join(
@@ -82,6 +88,23 @@ function canonicalize(value: unknown): unknown {
   return value;
 }
 
+/** The document without what `describeRequest` adds: its parameters, bodies, marks and schemas. */
+function withoutRequestShapes(document: OpenAPIV3_1.Document): OpenAPIV3_1.Document {
+  const components = { ...document.components, schemas: {} };
+  const paths = Object.fromEntries(
+    Object.entries(document.paths ?? {}).map(([path, item]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(item ?? {}).map(([method, operation]) => {
+          const { parameters: _p, requestBody: _b, 'x-request-described': _m, ...rest } = operation as Record<string, unknown>;
+          return [method, rest];
+        }),
+      ),
+    ]),
+  );
+  return { ...document, components, paths } as OpenAPIV3_1.Document;
+}
+
 describe('OpenAPI document — frozen against the feature 072 baseline', () => {
   let h: BackendServerHandle;
   let served: string;
@@ -96,7 +119,7 @@ describe('OpenAPI document — frozen against the feature 072 baseline', () => {
       cookies: { b2b_session: 'stub-admin-session' },
     });
     expect(res.statusCode).toBe(200);
-    served = `${JSON.stringify(canonicalize(res.json()), null, 2)}\n`;
+    served = `${JSON.stringify(canonicalize(withoutRequestShapes(res.json())), null, 2)}\n`;
     if (process.env['UPDATE_OPENAPI_BASELINE'] === '1') {
       writeFileSync(FIXTURE_PATH, served, 'utf8');
     }

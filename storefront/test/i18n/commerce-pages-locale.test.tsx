@@ -44,7 +44,7 @@ vi.mock('../../lib/api/catalog', () => ({
   resolveProductKey: async () => {
     throw new Error('not found');
   },
-  getProductMinimumsBySlugs: async () => ({}),
+  getProductsBySlugs: async () => new Map(),
 }));
 vi.mock('../../lib/i18n/navigation', () => ({
   localizedAlternates: async () => ({ canonical: '/x' }),

@@ -50,7 +50,7 @@ export const DEMO_PAYMENT_METHOD_ROWS: readonly DemoPaymentMethodRow[] = [
     // reservation itself is opened inside the placement transaction and the
     // order waits in `new` until the proforma is settled.
     code: 'credit_limit',
-    name: { 'en-US': 'Credit limit', 'pl-PL': 'Limit kupiecki' },
+    name: { 'en-US': 'Credit limit', 'pl-PL': 'Limit kredytowy' },
     kind: 'credit_limit',
     adapter: 'credit_limit',
     statusOnPending: 'new',

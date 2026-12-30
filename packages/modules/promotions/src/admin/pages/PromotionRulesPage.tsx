@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Pencil, Trash2, X } from 'lucide-react';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Eye, Pencil, Trash2, X } from 'lucide-react';
+import { ApiError, useAuth, useFocusFirstInvalid } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, PageHeader } from '@endora-commerce/admin-kit/ui';
 import { RuleBuilder, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -15,12 +15,19 @@ import { useRuleFields } from '../lib/use-rule-fields.js';
  */
 export const PromotionRulesPage = (): ReactNode => {
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
+  const { hasPermission } = useAuth();
+  const canWrite = hasPermission('promotions:write');
+  const canDelete = hasPermission('promotions:delete');
   const [rows, setRows] = useState<PromotionRuleRecord[]>([]);
   const [name, setName] = useState('');
   const [rule, setRule] = useState<PromotionRule>({ kind: 'all' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [description, setDescription] = useState<string | null>(null);
   const ruleFields = useRuleFields(rule);
+  /** Issue #3808 — a condition holds values that must not be saved. */
+  const ruleInvalid = useRef(false);
+  const { containerRef, refuse } = useFocusFirstInvalid<HTMLDivElement>();
   const [error, setError] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
 
@@ -45,6 +52,11 @@ export const PromotionRulesPage = (): ReactNode => {
   };
 
   const save = async (): Promise<void> => {
+    if (ruleInvalid.current) {
+      setError(t('ruleBuilder.values.invalid'));
+      refuse();
+      return;
+    }
     setError(null);
     try {
       const payload = { name: name.trim(), description, definition: rule };
@@ -85,28 +97,51 @@ export const PromotionRulesPage = (): ReactNode => {
         </Alert>
       ) : null}
 
+      {canWrite ? null : (
+        <Alert className="mb-4">
+          <AlertDescription>{tp('readOnly.rules')}</AlertDescription>
+        </Alert>
+      )}
+      {/* A role that may only read opens a saved rule here to look at it. */}
+      {canWrite || editingId ? (
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle>{editingId ? t('common.action.edit') : t('promotionRules.create.title')}</CardTitle>
+          <CardTitle>
+            {!canWrite ? name : editingId ? t('common.action.edit') : t('promotionRules.create.title')}
+          </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          <fieldset disabled={!canWrite} className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor="ruleName">{t('promotionRules.field.name')}</Label>
             <Input id="ruleName" value={name} onChange={(e) => setName(e.target.value)} className="w-72" />
           </div>
-          <RuleBuilder value={rule} onChange={setRule} {...ruleFields} />
+          <div ref={containerRef}>
+            <RuleBuilder
+              value={rule}
+              onChange={setRule}
+              onInvalidChange={(invalid) => {
+                ruleInvalid.current = invalid;
+              }}
+              {...ruleFields}
+            />
+          </div>
+          </fieldset>
           <div className="flex gap-2">
-            <Button type="button" disabled={name.trim() === ''} onClick={() => void save()}>
-              {editingId ? t('common.action.save') : t('promotionRules.create.save')}
-            </Button>
+            {canWrite ? (
+              <Button type="button" disabled={name.trim() === ''} onClick={() => void save()}>
+                {editingId ? t('common.action.save') : t('promotionRules.create.save')}
+              </Button>
+            ) : null}
             {editingId ? (
               <Button type="button" variant="outline" onClick={resetForm}>
-                <X /> {t('common.action.cancel')}
+                <X /> {canWrite ? t('common.action.cancel') : t('common.action.close')}
               </Button>
             ) : null}
           </div>
         </CardContent>
       </Card>
+      ) : null}
 
       <Card>
         <CardContent>
@@ -119,12 +154,12 @@ export const PromotionRulesPage = (): ReactNode => {
                   <span className="font-medium">{r.name}</span>
                   <div className="flex gap-2">
                     <Button type="button" variant="outline" size="sm" onClick={() => startEdit(r)}>
-                      <Pencil /> {t('common.action.edit')}
+                      {canWrite ? <Pencil /> : <Eye />} {canWrite ? t('common.action.edit') : tp('readOnly.view')}
                     </Button>
                     {/* DS-07 (#1441): a row's removal is a ghost icon in the destructive tone,
                         named after its row, never a filled red button — the builder's Save
                         stays the one filled action on the screen (Von Restorff). */}
-                    <Button
+                    {canDelete ? <Button
                       type="button"
                       variant="ghost"
                       size="icon"
@@ -134,7 +169,7 @@ export const PromotionRulesPage = (): ReactNode => {
                       onClick={() => void remove(r)}
                     >
                       <Trash2 aria-hidden="true" />
-                    </Button>
+                    </Button> : null}
                   </div>
                 </li>
               ))}

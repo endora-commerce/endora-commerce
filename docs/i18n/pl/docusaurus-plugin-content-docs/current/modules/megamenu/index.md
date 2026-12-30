@@ -127,7 +127,9 @@ Bez `megamenu.write` lista jest tylko do odczytu: bez **Nowego megamenu** i bez 
 
 Edytor ma jeden przycisk **Zapisz**, w nagłówku, z opcją *Zapisz i wyjdź* obok. Zapisuje nazwę i opis, a potem drzewo pozycji — każde tylko wtedy, gdy się zmieniło; do storefrontu nic nie trafia przed zapisem, a wyjście z niezapisanymi zmianami najpierw o to pyta. Wynik pojawia się obok przycisku.
 
-Wyjątkiem są **powiązania**: dodanie, usunięcie, aktywacja i dezaktywacja powiązania działa od razu, samodzielnie, dlatego ta sekcja jest oznaczona jako *Działa od razu*. Usunięcie powiązania najpierw prosi o potwierdzenie.
+Wyjątkiem są **powiązania**: dodanie, usunięcie, aktywacja i dezaktywacja powiązania działa od razu, samodzielnie, dlatego ta sekcja jest oznaczona jako *Działa od razu*. Usunięcie i dezaktywacja powiązania najpierw proszą o potwierdzenie, podobnie jak aktywacja tam, gdzie działa inne megamenu: pytanie podaje nazwę tego, które zostanie zastąpione.
+
+Element bez etykiety w którymś z języków powiązań jest wymieniony w ostrzeżeniu nad drzewem, a przy powiązaniu widać liczbę takich elementów. To tylko ostrzeżenie: możesz zapisać i aktywować. Etykiety nie potrzebują link do kategorii i do strony CMS, które biorą nazwę celu, ani zasób i osadzony blok. Przed dodaniem pierwszego powiązania panel elementu podaje, w jakim języku zapisana jest etykieta.
 
 Na szerokim ekranie nazwa i opis stoją obok powiązań, a drzewo pozycji obok panelu, który edytuje wybraną pozycję; na wąskim układają się jedno pod drugim.
 
@@ -158,7 +160,7 @@ Transakcja aktywacji:
 
 Obie instrukcje wykonują się w jednej transakcji, więc częściowy indeks unikalny nigdy nie widzi
 stanu z dwoma aktywnymi menu. Endpoint aktywacji zwraca dotychczas aktywne menu w
-`previouslyActive`, aby okno potwierdzenia w panelu mogło pokazać „przełączono z `<name>`”.
+`previouslyActive`, aby edytor mógł podać, które megamenu zostało zastąpione.
 
 Aktywacja pustego drzewa jest odrzucana z `400 MEGAMENU_EMPTY_TREE`. Usunięcie konfiguracji jest
 odrzucane z `409 MEGAMENU_HAS_ACTIVE_BINDINGS`, gdy choć jedno przypisanie ma `active = true`

@@ -15,6 +15,7 @@ import {
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
+  type CartWithItems,
   type FulfilmentStrategy,
   type InventoryFulfilmentPlanningPort,
   type InventoryStockReadPort,
@@ -687,6 +688,9 @@ const NO_QUOTE_REQUEST_SOURCE: QuoteRequestSourceAssessment = Object.freeze({
   honoursExemptions: false,
   quoteRequestLines: [],
 });
+
+/** `details.code` of a `STOCK_UNAVAILABLE` refusal; keys its own sentence in `inventory`'s bundle. */
+const NO_WAREHOUSE_FOR_ORGANIZATION = 'no_warehouse_for_organization';
 
 export class OrderService {
   /**
@@ -1870,6 +1874,8 @@ export class OrderService {
        * channel language `language` names, else the channel's default.
        */
       languageTag?: string | undefined;
+      /** Issue #3892 — preview the order placed from this basket, not from the active one. */
+      basket?: CartWithItems | undefined;
     } = {},
   ): Promise<ReturnType<typeof orderSummaryNumbers> & {
     currency: string;
@@ -1902,11 +1908,13 @@ export class OrderService {
     if (!basketChannel) throw new NoSystemDefaultChannel();
     const basketChannelId = basketChannel.id;
     const orderCurrency = basketChannel.defaultCurrency;
-    const basket = await this.neighbours.cartRead.findActiveForCustomer({
-      customerAccountId: ctx.customerAccountId,
-      organizationId: null,
-      salesChannelId: basketChannelId,
-    });
+    const basket =
+      options.basket ??
+      (await this.neighbours.cartRead.findActiveForCustomer({
+        customerAccountId: ctx.customerAccountId,
+        organizationId: null,
+        salesChannelId: basketChannelId,
+      }));
     const cart = basket?.cart ?? null;
     const items = basket?.items ?? [];
     if (!cart || items.length === 0) {
@@ -2916,15 +2924,20 @@ export class OrderService {
           // This was a knex join over `warehouse_channel_assignments` and
           // `warehouses` written here, plus a default-warehouse fallback spelled
           // out of a UUID constant imported from `inventory`'s entity file. Both
-          // are inside `listChannelWarehouses` now, where the tables live.
+          // are inside the port now, where the tables live.
           //
           // Note which port method this is **not**: `candidatesFor` answers the
           // richer question, and answers it through `inventory`'s own
           // `EntityManager` — so it neither takes nor holds the
           // `PESSIMISTIC_WRITE` below, which is the whole reason the reservation
           // stays here (test/contract/orders/place-stock-race.test.ts).
-          const candidateWarehouses = await inventory.stockRead.listChannelWarehouses(
+          //
+          // Issue #3840 — narrowed to the warehouses assigned to the Organization the
+          // order is for. Every way of placing an order comes through here, an
+          // administrator's included, as with the payment and delivery allow-lists.
+          const candidateWarehouses = await inventory.stockRead.listOrderWarehouses(
             channelForStock.id,
+            ctx.organizationId,
           );
 
           // Load product flags + strategy overrides.
@@ -3055,8 +3068,16 @@ export class OrderService {
                 {
                   productId: item.productId,
                   sku: flags?.sku ?? '',
+                  // The line's own variant, so a client can name the line the buyer has to change.
+                  variantId,
                   productName: flags?.name || flags?.sku || item.productId,
                   requestedQuantity: item.quantity,
+                  // Issue #3840 — an administrator learns that the Organization's warehouse
+                  // list is the reason; the buyer is refused as for any product out of stock.
+                  // Only that list can leave no candidate: the channel always has one.
+                  ...(candidateWarehouses.length === 0 && ctx.impersonatorAdminUserId
+                    ? { code: NO_WAREHOUSE_FOR_ORGANIZATION }
+                    : {}),
                 },
               );
             }

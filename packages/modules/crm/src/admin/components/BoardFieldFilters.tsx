@@ -25,7 +25,7 @@ function PausedInput(props: {
   onCommit: (value: string) => void;
   /** What is typed, as the owner holds it: trimmed, a decimal comma as a point. */
   normalise: (typed: string) => string;
-  type?: 'text' | 'number' | 'search';
+  type?: 'text' | 'search';
   inputMode?: 'decimal';
   ariaLabel?: string;
   placeholder?: string;
@@ -158,7 +158,6 @@ export function BoardFieldFilters(props: BoardFieldFiltersProps): ReactNode {
                 <PausedInput
                   key={operator}
                   id={`${id}-${operator}`}
-                  type="number"
                   inputMode="decimal"
                   ariaLabel={name}
                   placeholder={t(`board.filter.${operator}Short`)}

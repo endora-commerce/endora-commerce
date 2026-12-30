@@ -205,6 +205,21 @@ export const splitProductStockResponseSchema = z.object({
 export type SplitProductStockResponse = z.infer<typeof splitProductStockResponseSchema>;
 
 /**
+ * Issue #3841 — what the reserved pieces of a stock row are. Until an order's pieces are taken off
+ * the stock, they stay reserved after the order is sent, and are still counted in `onHand`.
+ *
+ * - `reservedSent` — reserved by orders in a status in which the goods have left the seller
+ *   (`shipment_sent`, `completed`); never more than `reserved`.
+ * - `reservedNotSent` — the rest of `reserved`: `reservedSent + reservedNotSent = reserved`.
+ * - `available` — `onHand − reserved`, what can still be ordered; negative on a backorder.
+ */
+const reservedSplitShape = {
+  reservedNotSent: z.number().int().nonnegative(),
+  reservedSent: z.number().int().nonnegative(),
+  available: z.number().int(),
+};
+
+/**
  * `GET /api/v1/admin/inventory/products/:productId/variant-levels` — issue #3558: the variants of a
  * product with the stock each has in every warehouse where it has a row. While `stockMode` is
  * `shared` the product's own stock serves them all and these quantities count nowhere.
@@ -224,8 +239,15 @@ export const productVariantLevelsResponseSchema = z.object({
             warehouseId: uuidSchema,
             onHand: z.number().int().nonnegative(),
             reserved: z.number().int().nonnegative(),
+            ...reservedSplitShape,
           }),
         ),
+        /**
+         * Issue #3841 — pieces of the variant reserved by orders already sent or completed, by
+         * warehouse, whichever stock row they are reserved on: while the variants share the
+         * product's stock they are on the product's row. Only warehouses with more than 0.
+         */
+        sentByWarehouse: z.array(z.object({ warehouseId: uuidSchema, quantity: z.number().int().positive() })),
       }),
     ),
     /** Ordered pieces that are reserved on the product's stock and move to their variants with the first quantity of one. */
@@ -248,6 +270,7 @@ export const stockLevelRowSchema = z.object({
       warehouseCode: z.string(),
       onHand: z.number().int().nonnegative(),
       reserved: z.number().int().nonnegative(),
+      ...reservedSplitShape,
       /**
        * Effective low-stock threshold for this (product, warehouse).
        * Resolved via: explicit row in `product_warehouse_low_stock_thresholds`
@@ -258,6 +281,11 @@ export const stockLevelRowSchema = z.object({
     }),
   ),
   cumulativeOnHand: z.number().int().nonnegative(),
+  /** Issue #3841 — the sums of `perWarehouse`'s `reserved`, `reservedNotSent`, `reservedSent` and `available`. */
+  cumulativeReserved: z.number().int().nonnegative(),
+  cumulativeReservedNotSent: z.number().int().nonnegative(),
+  cumulativeReservedSent: z.number().int().nonnegative(),
+  cumulativeAvailable: z.number().int(),
   /**
    * Issue #3558 — `shared`: the product's own stock serves all its variants. `per_variant`: each
    * variant has its own, and a quantity set for the product itself does not count.
@@ -356,10 +384,27 @@ export const storefrontProductStockSchema = z.object({
   manageStock: z.boolean(),
   backorderEnabled: z.boolean(),
   displayMode: inventoryDisplayModeSchema,
+  /** This and the fields below go by the pieces an order can still take: on hand less reserved, in the channel's warehouses. */
   displayBand: stockDisplayBandSchema,
+  /** The number of those pieces, in the display mode `exact` only. */
   exactOnHand: z.number().int().nullable(),
   isOutOfStock: z.boolean(),
   showNotifyButton: z.boolean(),
+  /**
+   * Issue #377 — the stock of each variant, when every variant has its own. Absent while they share
+   * the product's stock: the fields above then hold for each of them.
+   */
+  variants: z
+    .array(
+      z.object({
+        variantId: uuidSchema,
+        displayBand: stockDisplayBandSchema,
+        exactOnHand: z.number().int().nullable(),
+        isOutOfStock: z.boolean(),
+        showNotifyButton: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type StorefrontProductStock = z.infer<typeof storefrontProductStockSchema>;
 
@@ -421,10 +466,14 @@ export type FulfilmentStrategy = z.infer<typeof fulfilmentStrategySchema>;
 // Stock import
 // ---------------------------------------------------------------------------
 
+/**
+ * `stock_kept_per_variant` — issue #3792: the product counts stock per variant, so its own quantity,
+ * which is all a warehouse file writes, would count in no total; the row is not stored.
+ */
 export const stockImportErrorSchema = z.object({
   row: z.number().int().positive(),
   sku: z.string(),
-  reason: z.enum(['product_not_found', 'invalid_quantity', 'malformed_row']),
+  reason: z.enum(['product_not_found', 'invalid_quantity', 'malformed_row', 'stock_kept_per_variant']),
 });
 export type StockImportError = z.infer<typeof stockImportErrorSchema>;
 
@@ -573,11 +622,12 @@ export type StockSyncSkuList = z.infer<typeof stockSyncSkuListSchema>;
  *   stock from now on, in every warehouse.
  * - `stockLeftElsewhere` — products with shared stock of which the run named every variant, and that
  *   have a quantity in another warehouse. It would count nowhere once the variants had their own
- *   stock, so nothing was switched: the variants' quantities were not used.
- * - `partialProducts` — products with shared stock of which the run named some variants only. The
- *   variants' quantities were not used, and the product kept its stock.
+ *   stock, so nothing was switched.
+ * - `partialProducts` — products with shared stock of which the run named some variants only.
+ *   Nothing was switched. Like the products above, they go on sharing their stock in every
+ *   warehouse and have the sum of the variants named, or the quantity sent under their own SKU.
  * - `variantsNotInRun` — variants the run left out, of products that count stock per variant and
- *   that it did name. They kept their quantity.
+ *   that it did name. They have 0 now.
  * - `ignoredProductQuantities` — products that count stock per variant and that the run named only
  *   by their own SKU, with a quantity above 0. Nothing says which variants have it, so it was not
  *   used and the variants kept theirs.
@@ -776,6 +826,19 @@ export interface InventoryStockReadPort {
    */
   listChannelWarehouses(salesChannelId: string): Promise<ChannelWarehouse[]>;
   /**
+   * The warehouses an order of `organizationId` on this channel may take stock from (issue #3840):
+   * {@link listChannelWarehouses}, in its order, narrowed to the warehouses assigned to the
+   * organization. An organization with none assigned, and `null` for a visitor who belongs to none,
+   * leaves the channel's as they are.
+   *
+   * **The empty answer means that nothing which tracks stock can be ordered**, not "no limit": the
+   * organization's list names none of the channel's warehouses.
+   *
+   * Ask this, and not {@link listChannelWarehouses}, wherever a buyer is told what an order can
+   * take, so that the product page, the basket and the placement agree.
+   */
+  listOrderWarehouses(salesChannelId: string, organizationId: string | null): Promise<ChannelWarehouse[]>;
+  /**
    * Candidate warehouses for one product line on one channel, ordered by
    * warehouse code, with `available = onHand - reserved`. An empty answer
    * means the line cannot be allocated anywhere, which is not the same as an
@@ -830,6 +893,54 @@ export interface InventoryStockReadPort {
   ): { sql: string; params: string[] };
 }
 
+/** A basket line as {@link InventoryOrderabilityPort} judges it. */
+export interface OrderableLineInput {
+  /** The caller's own key: the answer is a map by it. */
+  key: string;
+  productId: string;
+  variantId?: string | null;
+  /** In pieces, as the order would take it. */
+  quantity: number;
+}
+
+/** Why an order of the line would be refused for its stock. */
+export interface OrderableLineShortage {
+  /** `true` when not one piece can be ordered; `false` when only the quantity is too high. */
+  soldOut: boolean;
+  /**
+   * How many pieces the line can have, and only where the channel shows its buyers exact numbers
+   * (`inventory.display_mode` = `exact`); `null` everywhere else.
+   */
+  orderableQuantity: number | null;
+}
+
+/**
+ * Container name: `inventoryOrderabilityPort`. Owner: `inventory`.
+ *
+ * Whether an order of these lines would be refused for its stock, before anybody places it: the one
+ * reader for the basket, the checkout, quick order, saved lists and ordering again. It answers what
+ * the placement would answer at this moment, from the same rows and by the same rules: the
+ * channel's warehouses, `onHand - reserved`, the variant's own stock or the shared one, the
+ * fulfilment strategy, and what the lines before it in the basket take.
+ *
+ * Advisory: it locks nothing, so the placement can still refuse a line this answered nothing about.
+ *
+ * **Owner off:** the seam fails closed. A consumer declares the edge `degrades-without` and asks
+ * for the owner's presence first; an order is then placed without a stock check, so nothing is short.
+ */
+export interface InventoryOrderabilityPort {
+  /** The lines that would be refused, by `key`; a line that can be ordered has no entry. */
+  shortagesFor(input: {
+    salesChannelId: string;
+    /** The basket's organization; `null` for a guest. */
+    organizationId: string | null;
+    /** The organization's own fulfilment strategy, as the placement reads it; absent for none. */
+    organization?: FulfilmentLayer;
+    /** In the order of the basket. */
+    lines: readonly OrderableLineInput[];
+  }): Promise<Map<string, OrderableLineShortage>>;
+}
+
 // --- the bulk import surface -------------------------------------------------
 //
 // D-74, the second half of the same ruling `catalog` carries: `import_export`
@@ -846,10 +957,16 @@ export interface InventoryStockReadPort {
  * is this module that decides a row addressing nothing is a rejected row.
  * `variantId` absent or `null` addresses the simple-product baseline level.
  *
- * The row names no warehouse by default. The import applies to the seeded
- * default one — the behaviour the CSV path has always had. Integrations that
- * address a specific warehouse (for example ERP stock sync) may set
- * `warehouseCode` to the warehouse's unique `code`.
+ * `warehouseCode` names the warehouse by its unique `code`; a row without one
+ * applies to the seeded default warehouse, as every row of the stock file did
+ * before it had a warehouse column (issue #3792). A code that names no warehouse
+ * refuses the row (`unknown_warehouse`). A row for a switched-off warehouse is
+ * accepted, and writes nothing, when `onHand` is the quantity stored there (0 when
+ * none is), and is refused otherwise (`inactive_warehouse`). Two rows of one call for the same product, variant and
+ * warehouse are both refused (`repeated_stock_row`, or
+ * `repeated_stock_row_no_warehouse` when they name no warehouse), and so is a row
+ * without a variant for a product that counts stock per variant
+ * (`stock_kept_per_variant`).
  */
 export interface StockLevelImportRow {
   productSku: string;
@@ -1161,8 +1278,9 @@ export interface InventoryFulfilmentPlanningPort {
  * for a caller that is projecting a catalogue outward — `catalog`'s external
  * product surface and `product_feeds`' generation pipeline.
  *
- * Cumulative on-hand across the warehouses the sales channel is served from,
- * mapped through the product / category / global threshold chain. A product
+ * The pieces an order can still take, on hand less reserved, in the warehouses
+ * an order on the sales channel is placed against (issue #377: what the shop's
+ * stock answer counts), mapped through the product / category / global threshold chain. A product
  * with no stock rows still gets an entry: `out_of_stock`, or `available` when
  * stock is not managed for it. That is what makes the result usable as a map —
  * a caller can tell "no stock" from "not asked about".
@@ -1186,6 +1304,8 @@ export interface InventoryAvailabilityPort {
   resolveAvailabilityBands(
     productIds: string[],
     salesChannelId: string,
+    /** The organization the answer is for, whose own warehouses narrow the channel's (issue #3840). */
+    organizationId?: string | null,
   ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean }>>;
   /**
    * The same `inStock`, for a variant (issue #3571): the product's stock while its variants share

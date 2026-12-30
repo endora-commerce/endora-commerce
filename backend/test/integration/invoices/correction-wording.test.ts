@@ -8,6 +8,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -148,7 +149,7 @@ describe('invoices — a correction states a reduction (#3282)', () => {
       payload: {
         resolutionType: 'refund',
         lines: detail.items.map((it, i) => ({ returnCaseItemId: it.id, approvedRefundAmount: opts.amounts?.[i] ?? it.defaultRefundAmount })),
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       },
     });
     expect(settled.statusCode, settled.body).toBe(200);

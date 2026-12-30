@@ -8,7 +8,8 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { Order, Payment, Refund } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { setSellerSettings } from '../invoices/helpers.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #3757 — a return of an order nobody has paid was settled as a refund and
@@ -57,9 +58,9 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     expect((await admin('POST', `/api/v1/admin/returns/${id}/transition`, { to: 'received' })).statusCode).toBe(200);
     return id;
   }
-  const settle = (caseId: string, body: object) => admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, { lines: [], ...body });
+  const settle = (caseId: string, body: object) => settleAsPreviewed(h, caseId, { lines: [], ...body });
   const lowered = { resolutionType: 'refund', paymentNotRecorded: 'amount_due_lowered' };
-  const arrived = { resolutionType: 'refund', refundPaymentMethodId: randomUUID(), paymentNotRecorded: 'payment_received' };
+  const arrived = { resolutionType: 'refund', refundPaymentMethodId: SEED_PAYMENT_METHOD_ID, paymentNotRecorded: 'payment_received' };
   const prefillOf = async (id: string) =>
     ((await admin('GET', `/api/v1/admin/returns/${id}/settlement`)).json() as { data: SettlementPrefill }).data;
   const detailOf = async (id: string) => ((await admin('GET', `/api/v1/admin/returns/${id}`)).json() as { data: ReturnCaseDetail }).data;
@@ -82,7 +83,7 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     const refund = payouts();
     for (const [body, code] of [
       [{ resolutionType: 'refund' }, 'refund'],
-      [{ resolutionType: 'refund', refundPaymentMethodId: randomUUID() }, 'refund'],
+      [{ resolutionType: 'refund', refundPaymentMethodId: SEED_PAYMENT_METHOD_ID }, 'refund'],
       [{ resolutionType: 'credit' }, 'credit'],
       [{ resolutionType: 'credit', paymentNotRecorded: 'amount_due_lowered' }, 'credit'],
     ] as const) {
@@ -315,10 +316,103 @@ describe('returns — an order with no recorded payment (#3757)', () => {
     expect((await amountDue(orderId))?.overpaid).toBeUndefined();
     await attempt(orderId, 'paid');
     expect(await amountDue(orderId)).toEqual({ lowered: 100, due: 200, overpaid: { paid: 300, owed: 100 } });
-    expect((await detailOf(caseId)).owedAfterPayment).toEqual({ paid: 300, owed: 100 });
+    expect((await detailOf(caseId)).owedAfterPayment).toBe(true);
     // The buyer's replies leave the shop's task out.
     expect(await amountDue(orderId, buyer)).toEqual({ lowered: 100, due: 200 });
     expect(((await buyer('GET', `/api/v1/returns/${caseId}`)).json() as { data: ReturnCaseDetail }).data.owedAfterPayment).toBeUndefined();
+  });
+
+  it('counts the difference an operator gave back once, on the order, its invoice and its refunded mark, until it is withdrawn (#3765)', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    const caseId = await received(orderId, orderItemId);
+    expect((await settle(caseId, lowered)).statusCode).toBe(200);
+    const url = `/api/v1/admin/orders/${orderId}/overpayment-returns`;
+    const today = new Date().toISOString().slice(0, 10);
+    const refusal = async (body: object) => ((await admin('POST', url, body)).json() as { error: { code: string; details: object } }).error;
+    expect(await refusal({ amount: 10, returnedOn: today })).toMatchObject({ code: 'ORDER_OVERPAYMENT_RETURN_REFUSED', details: { code: 'nothing_owed' } });
+    await markPaid(orderId);
+    await attempt(orderId, 'paid');
+    expect(await refusal({ amount: 100.01, returnedOn: today })).toMatchObject({ details: { code: 'more_than_owed', owed: '100.00', currency: 'PLN' } });
+    expect(await refusal({ amount: 10, returnedOn: '2999-01-01' })).toMatchObject({ details: { code: 'future_date' } });
+
+    // Two operators at once: one record.
+    const both = await Promise.all([1, 2].map(() => admin('POST', url, { amount: 100, returnedOn: today })));
+    expect(both.map((res) => res.statusCode).sort(), both.map((res) => res.body).join()).toEqual([200, 409]);
+    const recorded = await amountDue(orderId);
+    expect(recorded).toMatchObject({ lowered: 100, due: 200, overpaymentReturned: 100, overpaymentReturns: [{ amount: 100, returnedOn: today }] });
+    expect(recorded?.overpaid).toBeUndefined();
+    expect((await detailOf(caseId)).owedAfterPayment).toBeUndefined();
+    expect(await amountDue(orderId, buyer)).toEqual({ lowered: 100, due: 200 });
+
+    const mark = async () => ((await admin('GET', `/api/v1/admin/orders/${orderId}/refund-mark`)).json() as { data: object }).data;
+    expect(await mark()).toMatchObject({ received: '300.00', refunded: '100.00', markAdds: '200.00' });
+    // The provider reports the same refund afterwards: still once.
+    const refunded = (refundedAmount: string, status: string) =>
+      inScope(() => h.em().fork().nativeUpdate(Payment, { orderId }, { refundedAmount, status } as never));
+    await refunded('100.00', 'partially_refunded');
+    expect(await mark()).toMatchObject({ refunded: '100.00' });
+    await refunded('0.00', 'paid');
+    const issued = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+    expect(issued.statusCode, issued.body).toBe(201);
+    expect(Number((issued.json() as { data: { paidTotal: number } }).data.paidTotal)).toBe(200);
+
+    const id = recorded!.overpaymentReturns![0]!.id;
+    const other = await unpaidOrder();
+    expect((await admin('DELETE' as never, `/api/v1/admin/orders/${other.orderId}/overpayment-returns/${id}`)).statusCode).toBe(404);
+    for (let i = 0; i < 2; i += 1) expect((await admin('DELETE' as never, `${url}/${id}`)).statusCode).toBe(200);
+    expect(await amountDue(orderId)).toEqual({ lowered: 100, due: 200, overpaid: { paid: 300, owed: 100 } });
+    const audit = await inScope(() => h.em().fork().find(AuditLogEntry, { objectId: orderId }));
+    const states = audit.filter((entry) => entry.action.startsWith('order.overpayment_return.'));
+    expect(states.map((entry) => entry.action).sort()).toEqual(['order.overpayment_return.record', 'order.overpayment_return.withdraw']);
+    expect(JSON.stringify(states.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toMatch(/amount|\b100\b/);
+  });
+
+  it('does not take money sent by hand for a later return for a part of what the gateway gave back (#3765)', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    expect((await settle(await received(orderId, orderItemId), lowered)).statusCode).toBe(200);
+    await markPaid(orderId);
+    await attempt(orderId, 'paid');
+    const { paymentNotRecorded: _, ...asPaid } = arrived;
+    const later = await received(orderId, orderItemId);
+    expect((await settle(later, asPaid)).statusCode).toBe(200);
+    expect((await rowOf(later))?.payoutDue).toBe(true);
+    // The operator refunds the difference of 100.00 in the provider's panel.
+    await inScope(() => h.em().fork().nativeUpdate(Payment, { orderId }, { refundedAmount: '100.00', status: 'partially_refunded' }));
+    expect(await amountDue(orderId)).toEqual({ lowered: 100, due: 200 });
+  });
+
+  it('lowers nothing on a later return once one was settled as paid for, and still pays out after one that lowered (#3765)', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    // Lowered first, then the money arrives: allowed.
+    expect((await settle(await received(orderId, orderItemId), lowered)).statusCode).toBe(200);
+    const paidOut = await received(orderId, orderItemId);
+    expect((await prefillOf(paidOut)).paymentStatedReceivedBy).toBeUndefined();
+    expect((await settle(paidOut, arrived)).statusCode).toBe(200);
+
+    const last = await received(orderId, orderItemId);
+    const { reference } = await detailOf(paidOut);
+    expect(await prefillOf(last)).toMatchObject({ paymentNotRecorded: true, paymentStatedReceivedBy: reference });
+    const refused = await settle(last, lowered);
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json()).toMatchObject({ error: { code: 'RETURN_PAYMENT_STATED_RECEIVED', details: { returnCaseId: paidOut, reference } } });
+    expect((await prefillOf(last)).decision).toBeUndefined();
+    expect((await settle(last, arrived)).statusCode).toBe(200);
+  });
+
+  it('shows money a provider reported that matched no amount due, beside the question about it (#3765)', async () => {
+    const { orderId, orderItemId } = await unpaidOrder();
+    await attempt(orderId, 'awaiting_payment');
+    const port = h.container.resolve<{ receive: (input: object) => Promise<unknown> }>('receivePaymentPort');
+    const { id: paymentId } = await inScope(() => h.em().fork().findOneOrFail(Payment, { orderId }));
+    for (const amount of [40, 50]) await inScope(() => port.receive({ paymentId, outcome: 'success', amount, currency: 'PLN' }));
+    const reported = [{ amount: '40', currency: 'PLN' }, { amount: '50', currency: 'PLN' }];
+    const caseId = await received(orderId, orderItemId);
+    expect((await prefillOf(caseId)).unmatchedPayments).toMatchObject(reported);
+    const order = async (by: typeof admin, url: string) => ((await by('GET', url)).json() as { data: { unmatchedPayments?: object[] } }).data.unmatchedPayments;
+    expect(await order(admin, `/api/v1/admin/orders/${orderId}`)).toMatchObject(reported);
+    expect(await order(buyer, `/api/v1/orders/${orderId}`)).toBeUndefined();
+    await markPaid(orderId);
+    expect(await order(admin, `/api/v1/admin/orders/${orderId}`)).toBeUndefined();
   });
 
   it('refuses a new payment, which would take the full total', async () => {

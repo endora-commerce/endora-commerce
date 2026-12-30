@@ -1,13 +1,15 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { BuyRowQuantityProvider } from './BuyRowQuantity';
 import { addRfqDraftItem } from '../lib/rfqDraft';
 import { trackAddToCart, trackAddToQuoteRequest, type GaLineItem } from '../lib/analytics/ecommerce';
+import type { OneClickPurchase, OneClickResult, OneClickTotalAnswer } from '../lib/oneClickState';
 import { ADD_TO_CART_IDLE, type AddToCartResult } from '../lib/cartAddState';
 import { quoteAddButtonLabel } from '../lib/buyActionLabels';
 import {
   clampQuantity,
+  formatCount,
   minimumStatement,
   normaliseOnBlur,
   orderFloor,
@@ -15,11 +17,13 @@ import {
 } from '../lib/orderMinimum';
 import { CartAddedPopup } from './CartAddedPopup';
 import { CartSubmitButton } from './CartSubmitButton';
+import { OneClickBuyButton } from './OneClickBuyButton';
 import { useTranslator } from '../lib/i18n/translation-overrides';
 
 /**
  * PDP purchase row: a single styled quantity input shared by both the
- * "Add to quote" and "Add to cart" actions, rendered in that order.
+ * "Add to quote" and "Add to cart" actions, rendered in that order, and by the
+ * one-click button below them.
  *
  * Feature 043 — when the product has packaging units (e.g. a pallet), a
  * selector lets the buyer order by the unit. The quantity input then counts
@@ -81,6 +85,14 @@ export interface ProductBuyActionsProps {
    * shopping-list and quote buttons (e.g. the Add-to-compare toggle).
    */
   compareAction?: ReactNode;
+  /** One-click buying (feature 039): the button is shown when its action and label are given. */
+  oneClickAction?: (prevState: OneClickResult, formData: FormData) => OneClickResult | Promise<OneClickResult>;
+  oneClickLabel?: string;
+  oneClickNote?: string | undefined;
+  /** Issue #3892 — reads what the one-click order would cost; it is shown beside the button. */
+  oneClickTotalAction?: (purchase: OneClickPurchase) => Promise<OneClickTotalAnswer>;
+  /** The button cannot be pressed until that total is shown: for a private customer. */
+  oneClickNeedsTotal?: boolean;
 }
 
 export function ProductBuyActions({
@@ -101,6 +113,11 @@ export function ProductBuyActions({
   addToCartLabel,
   leadingAction,
   compareAction,
+  oneClickAction,
+  oneClickLabel,
+  oneClickNote,
+  oneClickTotalAction,
+  oneClickNeedsTotal = false,
 }: ProductBuyActionsProps): ReactNode {
   const t = useTranslator(locale);
   const singlePiece = singlePieceLabel ?? t('product.packaging.singlePiece');
@@ -115,6 +132,10 @@ export function ProductBuyActions({
   // typed, unclamped, so typing "15" over a floor of 10 is not rewritten keystroke by keystroke;
   // it is normalised on blur, and every consumer reads the clamped `qty` below.
   const [qtyText, setQtyText] = useState<string>(() => String(orderFloor(product, defaultUnit)));
+  // Issue #3810 — leaving the field rewrites a quantity that cannot be ordered, and pressing the
+  // one-click button leaves the field. Until the buyer has seen the new quantity, it orders nothing.
+  const [corrected, setCorrected] = useState(false);
+  const [quantityRefusal, setQuantityRefusal] = useState<string | null>(null);
   const [quoteAdded, setQuoteAdded] = useState(false);
   // `CartSubmitButton` renders its own pending spinner via `useFormStatus`, so
   // the action's `isPending` flag isn't needed here.
@@ -157,7 +178,21 @@ export function ProductBuyActions({
   // hooks are inert here anyway: with no cart form there is no server action
   // to move `cartState` off its idle value, and the effect fires only on a
   // success token it has not already seen.
-  if (!showCart && !showQuote) return null;
+  if (!showCart && !showQuote && !oneClickAction) return null;
+
+  /** What the field holds is not what would be ordered: empty, below the minimum, a fraction, too much. */
+  const rewritten = qtyText.trim() === '' || Number(qtyText) !== qty;
+
+  const guardOneClick = (event: FormEvent<HTMLFormElement>): void => {
+    if (!corrected && !rewritten) {
+      setQuantityRefusal(null);
+      return;
+    }
+    event.preventDefault();
+    setQtyText(String(qty));
+    setCorrected(false);
+    setQuantityRefusal(t('product.buy.quantityCorrected').replace('{count}', formatCount(qty, locale)));
+  };
 
   const addToQuote = (): void => {
     trackAddToQuoteRequest(gaItem());
@@ -196,6 +231,8 @@ export function ProductBuyActions({
               const next = units.find((u) => u.id === e.target.value) ?? null;
               setQtyText(String(quantityOnUnitChange(qty, floor, orderFloor(product, next))));
               setUnitId(e.target.value);
+              setCorrected(false);
+              setQuantityRefusal(null);
             }}
             className="rounded-sm border border-line px-[8px] py-[6px] text-[13px]"
           >
@@ -220,8 +257,15 @@ export function ProductBuyActions({
           inputMode="numeric"
           value={qtyText}
           {...(statement ? { 'aria-describedby': statementId } : {})}
-          onChange={(e): void => setQtyText(e.target.value)}
-          onBlur={(): void => setQtyText(normaliseOnBlur(qtyText, floor))}
+          onChange={(e): void => {
+            setQtyText(e.target.value);
+            setCorrected(false);
+            setQuantityRefusal(null);
+          }}
+          onBlur={(): void => {
+            if (rewritten) setCorrected(true);
+            setQtyText(normaliseOnBlur(qtyText, floor));
+          }}
           className="w-[5rem] rounded-sm border border-line px-[8px] py-[6px]"
         />
 
@@ -274,6 +318,23 @@ export function ProductBuyActions({
             </button>
           ) : null}
         </div>
+      ) : null}
+
+      {oneClickAction && oneClickLabel ? (
+        <OneClickBuyButton
+          productId={productId}
+          variantId={variantId}
+          packagingUnitId={selectedUnit?.id}
+          quantity={qty}
+          label={oneClickLabel}
+          note={oneClickNote}
+          refusal={quantityRefusal}
+          onSubmit={guardOneClick}
+          oneClickAction={oneClickAction}
+          totalAction={oneClickTotalAction}
+          needsTotal={oneClickNeedsTotal}
+          locale={locale}
+        />
       ) : null}
 
       {showCart ? (

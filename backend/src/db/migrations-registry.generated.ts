@@ -151,6 +151,7 @@ import { Migration20261226T135650CatalogCategoryFormerSlugs } from '@endora-comm
 import { Migration20261226T152659CatalogProductFormerSlugs } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261226T204257CatalogSkuLowerLiveIndex } from '@endora-commerce/mod-catalog/migrations';
 import { Migration20261227T122100CatalogDeletedProductUrlKeys } from '@endora-commerce/mod-catalog/migrations';
+import { Migration20261228T122843CatalogVariantGalleryItems } from '@endora-commerce/mod-catalog/migrations';
 
 // ── cms ─────────────────────────────────────────────────────────────────────
 import { Migration20260425T162418CmsPagesInit } from '@endora-commerce/mod-cms/migrations';
@@ -400,6 +401,7 @@ import { Migration20261226T013100OrdersOrderItemDiscounts } from '@endora-commer
 import { Migration20261226T081306OrdersOrderLanguage } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -575,6 +577,12 @@ import { Migration20261227T193000ReturnsReimbursementDeadline } from '@endora-co
 import { Migration20261228T120000ReturnsWithdrawalStatementSends } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T001718ReturnsWithdrawalMark } from '@endora-commerce/mod-returns/migrations';
 import { Migration20261229T031041ReturnsRefundAmountDueLowered } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T094500ReturnsRefundPaymentStatedReceived } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T104500ReturnsGoodsNotExpected } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T131500ReturnsNothingOwed } from '@endora-commerce/mod-returns/migrations';
+import { Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim } from '@endora-commerce/mod-returns/migrations';
 
 // ── search ──────────────────────────────────────────────────────────────────
 import { Migration20260501T123145SearchPhraseRecordsInit } from '@endora-commerce/mod-search/migrations';
@@ -749,6 +757,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('catalog', Migration20261226T152659CatalogProductFormerSlugs),
   migration('catalog', Migration20261226T204257CatalogSkuLowerLiveIndex),
   migration('catalog', Migration20261227T122100CatalogDeletedProductUrlKeys),
+  migration('catalog', Migration20261228T122843CatalogVariantGalleryItems),
 
   // ── cms ─────────────────────────────────────────────────────────────────────
   migration('cms', Migration20260425T162418CmsPagesInit),
@@ -998,6 +1007,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261226T081306OrdersOrderLanguage),
   migration('orders', Migration20261226T101502OrdersOrderItemProductNames),
   migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
+  migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
@@ -1173,6 +1183,12 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('returns', Migration20261228T120000ReturnsWithdrawalStatementSends),
   migration('returns', Migration20261229T001718ReturnsWithdrawalMark),
   migration('returns', Migration20261229T031041ReturnsRefundAmountDueLowered),
+  migration('returns', Migration20261229T094500ReturnsRefundPaymentStatedReceived),
+  migration('returns', Migration20261229T104500ReturnsGoodsNotExpected),
+  migration('returns', Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries),
+  migration('returns', Migration20261229T111505ReturnsRefundAccountClearFailureNotified),
+  migration('returns', Migration20261229T131500ReturnsNothingOwed),
+  migration('returns', Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim),
 
   // ── search ──────────────────────────────────────────────────────────────────
   migration('search', Migration20260501T123145SearchPhraseRecordsInit),

@@ -37,6 +37,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   // Also `return_case.consumer_withdrawal.classify` (issue #905), `.mark` and `.unmark` (issue #3722):
   // a boolean before and after.
   'consumerWithdrawal',
+  // Issue #905, `return_case.goods_not_expected.set`: a boolean before and after, with `hasReason`.
+  'goodsNotExpected',
   // `.mark`: whether it states another day than before — never the day, which goes with the customer's data.
   'receivedOnChanged',
   // Issue #905, `return_case.create`: the withdrawal statement by id, its door and scope by code,
@@ -108,6 +110,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'caseCount',
   'trigger',
   'fields',
+  // Issue #905 — how many of them kept the refund account number for a payout: a count, never the number.
+  'refundAccountsKept',
   // `return_case.tracking_link.reissue`: version numbers.
   'trackingVersion',
   // `return_case.comment.add_by_guest`: the comment by id and its length, never its text.
@@ -133,6 +137,11 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'paidOut',
   'replacedByNumber',
   'replacedByDate',
+  // Issue #905, `return_case.withdrawal_acknowledgement.send`: whether the acknowledgement was out before
+  // and after, how many passes of the retry had failed, and the sender's answer by code — never the address.
+  'acknowledged',
+  'acknowledgementAttempts',
+  'acknowledgementOutcome',
 ]);
 
 /**

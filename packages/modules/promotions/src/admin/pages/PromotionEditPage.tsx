@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Check, Copy } from 'lucide-react';
-import { ApiError, isDraftEqual, useDetailResource, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, DetailSkeleton, EditorSection, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
+import { ApiError, isDraftEqual, useAuth, useDetailResource, useFocusFirstInvalid, usePageSizePreference } from '@endora-commerce/admin-kit/lib';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, DetailSkeleton, EditorSection, Input, Label, PageHeader, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import {
   ImmediateBadge,
   PaginationFooter,
@@ -102,6 +102,8 @@ export function isEmptyPromotionRule(rule: PromotionRule): boolean {
 
 export const PromotionEditPage = (): ReactNode => {
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
+  const { hasPermission } = useAuth();
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const isNew = !id;
@@ -117,6 +119,9 @@ export const PromotionEditPage = (): ReactNode => {
   // independent snapshot once `savedRules` has loaded.
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
+  /** Issue #3808 — a condition holds values that must not be saved. */
+  const ruleInvalid = useRef(false);
+  const { containerRef, refuse } = useFocusFirstInvalid<HTMLFormElement>();
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { confirm, confirmDialog } = useConfirmDialog();
@@ -174,6 +179,12 @@ export const PromotionEditPage = (): ReactNode => {
 
   /** Sends the draft; resolves whether it was stored. A refusal is said in the bar. */
   const persist = useCallback(async (): Promise<boolean> => {
+    if (focusInvalidDecimal(containerRef.current)) return false;
+    if (ruleInvalid.current) {
+      setError(t('ruleBuilder.values.invalid'));
+      refuse();
+      return false;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -200,7 +211,7 @@ export const PromotionEditPage = (): ReactNode => {
     } finally {
       setSaving(false);
     }
-  }, [draft, isNew, id, t]);
+  }, [draft, isNew, id, t, refuse]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -235,6 +246,9 @@ export const PromotionEditPage = (): ReactNode => {
     patch({ rule: cloneRule(found.definition) });
   };
 
+  // A role that may only read sees the promotion, with nothing that would be refused.
+  const canWrite = hasPermission('promotions:write');
+
   if (!isNew && resource.initialLoading) {
     return <DetailSkeleton label={t('promotions.loading')} tabs={false} />;
   }
@@ -256,132 +270,142 @@ export const PromotionEditPage = (): ReactNode => {
   return (
     <>
       <PageHeader
-        title={isNew ? t('promotions.edit.titleNew') : t('promotions.edit.titleEdit')}
+        title={isNew ? t('promotions.edit.titleNew') : canWrite ? t('promotions.edit.titleEdit') : saved.name}
       />
+      {canWrite ? null : (
+        <Alert className="mb-4">
+          <AlertDescription>{tp('readOnly.promotion')}</AlertDescription>
+        </Alert>
+      )}
       {/* Issue #1546 (SALES-23) — one card of four sections, all committed by the one Save
           (Common Region); the Save ends the form and stays in view while it scrolls (Fitts). */}
-      <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
-        <Card>
-          <CardContent className="space-y-(--section-gap)">
-            <EditorSection title={t('promotions.edit.general')} contentClassName="grid gap-4 md:grid-cols-2">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="name">{t('promotions.field.name')}</Label>
-                <Input id="name" value={draft.name} onChange={(e) => patch({ name: e.target.value })} required />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="code">{t('promotions.field.code')}</Label>
-                <Input id="code" value={draft.code} onChange={(e) => patch({ code: e.target.value })} />
-              </div>
-              <div className="flex flex-col gap-1 md:col-span-2">
-                <Label htmlFor="description">{t('promotions.field.description')}</Label>
-                <Input
-                  id="description"
-                  value={draft.description}
-                  onChange={(e) => patch({ description: e.target.value })}
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="priority">{t('promotions.field.priority')}</Label>
-                <Input
-                  id="priority"
-                  type="number"
-                  value={draft.priority}
-                  onChange={(e) => patch({ priority: Math.trunc(Number(e.target.value) || 0) })}
-                />
-              </div>
-              <div className="flex items-center gap-4 pt-6">
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={draft.isActive} onChange={(e) => patch({ isActive: e.target.checked })} />
-                  {t('promotions.field.active')}
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={draft.stopFurther} onChange={(e) => patch({ stopFurther: e.target.checked })} />
-                  {t('promotions.field.stopFurther')}
-                </label>
-              </div>
-            </EditorSection>
+      <form ref={containerRef} onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
+        <fieldset disabled={!canWrite} className="min-w-0">
+          <Card>
+            <CardContent className="space-y-(--section-gap)">
+              <EditorSection title={t('promotions.edit.general')} contentClassName="grid gap-4 md:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="name">{t('promotions.field.name')}</Label>
+                  <Input id="name" value={draft.name} onChange={(e) => patch({ name: e.target.value })} required />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="code">{t('promotions.field.code')}</Label>
+                  <Input id="code" value={draft.code} onChange={(e) => patch({ code: e.target.value })} />
+                </div>
+                <div className="flex flex-col gap-1 md:col-span-2">
+                  <Label htmlFor="description">{t('promotions.field.description')}</Label>
+                  <Input
+                    id="description"
+                    value={draft.description}
+                    onChange={(e) => patch({ description: e.target.value })}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="priority">{t('promotions.field.priority')}</Label>
+                  <Input
+                    id="priority"
+                    type="number"
+                    value={draft.priority}
+                    onChange={(e) => patch({ priority: Math.trunc(Number(e.target.value) || 0) })}
+                  />
+                </div>
+                <div className="flex items-center gap-4 pt-6">
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={draft.isActive} onChange={(e) => patch({ isActive: e.target.checked })} />
+                    {t('promotions.field.active')}
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={draft.stopFurther} onChange={(e) => patch({ stopFurther: e.target.checked })} />
+                    {t('promotions.field.stopFurther')}
+                  </label>
+                </div>
+              </EditorSection>
 
-            <EditorSection title={t('promotions.edit.action')} contentClassName="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="actionType">{t('promotions.edit.actionType')}</Label>
-                <Select
-                  id="actionType"
-                  className="w-72"
-                  value={draft.action.type}
-                  onChange={(e) => patch({ action: defaultAction(e.target.value as PromotionActionType) })}
-                >
-                  {ACTION_TYPES.map((tpe) => (
-                    <option key={tpe} value={tpe}>
-                      {t(`action.${tpe}`)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
-            </EditorSection>
+              <EditorSection title={t('promotions.edit.action')} contentClassName="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="actionType">{t('promotions.edit.actionType')}</Label>
+                  <Select
+                    id="actionType"
+                    className="w-72"
+                    value={draft.action.type}
+                    onChange={(e) => patch({ action: defaultAction(e.target.value as PromotionActionType) })}
+                  >
+                    {ACTION_TYPES.map((tpe) => (
+                      <option key={tpe} value={tpe}>
+                        {t(`action.${tpe}`)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
+              </EditorSection>
 
-            <EditorSection title={t('promotions.edit.rule')} contentClassName="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="ruleCopyFrom">{t('promotions.edit.ruleCopyFrom')}</Label>
-                <Select
-                  id="ruleCopyFrom"
-                  className="w-72"
-                  value=""
-                  disabled={savedRules.length === 0}
-                  aria-describedby="ruleCopyHint"
-                  onChange={(e) => void copySavedRule(e.target.value)}
-                >
-                  <option value="">—</option>
-                  {savedRules.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </Select>
-                <p id="ruleCopyHint" className="text-xs text-muted-foreground">
-                  {t('promotions.edit.ruleCopyHint')}
-                </p>
-              </div>
-              <RuleBuilder
-                value={draft.rule}
-                onChange={(rule) => patch({ rule })}
-                {...ruleFields}
-                // This screen has option sets too (payment and delivery methods),
-                // so it gets the same value picker — and its copy translated
-                // rather than the component's English fallback.
-                labels={{
-                  valuesPlaceholder: t('ruleBuilder.values.placeholder'),
-                  valuesLabel: t('ruleBuilder.values.label'),
-                  valuesSearchPlaceholder: t('ruleBuilder.values.search'),
-                }}
-              />
-            </EditorSection>
-
-            <EditorSection title={t('promotions.edit.limits')} contentClassName="grid gap-4 md:grid-cols-3">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="ug">{t('limits.global')}</Label>
-                <Input id="ug" type="number" value={draft.usageGlobal} onChange={(e) => patch({ usageGlobal: e.target.value })} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="uo">{t('limits.perOrganization')}</Label>
-                <Input id="uo" type="number" value={draft.usagePerOrg} onChange={(e) => patch({ usagePerOrg: e.target.value })} />
-              </div>
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="uc">{t('limits.perCustomer')}</Label>
-                <Input
-                  id="uc"
-                  type="number"
-                  value={draft.usagePerCustomer}
-                  onChange={(e) => patch({ usagePerCustomer: e.target.value })}
+              <EditorSection title={t('promotions.edit.rule')} contentClassName="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="ruleCopyFrom">{t('promotions.edit.ruleCopyFrom')}</Label>
+                  <Select
+                    id="ruleCopyFrom"
+                    className="w-72"
+                    value=""
+                    disabled={savedRules.length === 0}
+                    aria-describedby="ruleCopyHint"
+                    onChange={(e) => void copySavedRule(e.target.value)}
+                  >
+                    <option value="">—</option>
+                    {savedRules.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </Select>
+                  <p id="ruleCopyHint" className="text-xs text-muted-foreground">
+                    {t('promotions.edit.ruleCopyHint')}
+                  </p>
+                </div>
+                <RuleBuilder
+                  value={draft.rule}
+                  onChange={(rule) => patch({ rule })}
+                  onInvalidChange={(invalid) => {
+                    ruleInvalid.current = invalid;
+                  }}
+                  {...ruleFields}
+                  // This screen has option sets too (payment and delivery methods),
+                  // so it gets the same value picker — and its copy translated
+                  // rather than the component's English fallback.
+                  labels={{
+                    valuesPlaceholder: t('ruleBuilder.values.placeholder'),
+                    valuesLabel: t('ruleBuilder.values.label'),
+                    valuesSearchPlaceholder: t('ruleBuilder.values.search'),
+                  }}
                 />
-              </div>
-            </EditorSection>
-          </CardContent>
-        </Card>
+              </EditorSection>
+
+              <EditorSection title={t('promotions.edit.limits')} contentClassName="grid gap-4 md:grid-cols-3">
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="ug">{t('limits.global')}</Label>
+                  <Input id="ug" type="number" value={draft.usageGlobal} onChange={(e) => patch({ usageGlobal: e.target.value })} />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="uo">{t('limits.perOrganization')}</Label>
+                  <Input id="uo" type="number" value={draft.usagePerOrg} onChange={(e) => patch({ usagePerOrg: e.target.value })} />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label htmlFor="uc">{t('limits.perCustomer')}</Label>
+                  <Input
+                    id="uc"
+                    type="number"
+                    value={draft.usagePerCustomer}
+                    onChange={(e) => patch({ usagePerCustomer: e.target.value })}
+                  />
+                </div>
+              </EditorSection>
+            </CardContent>
+          </Card>
+        </fieldset>
 
         {/* Issue #1449 (DS-19) — the one Save ends the form and stays in view while it scrolls;
             a refused save is said here, beside it. The coupons below write on their own. */}
-        <StickyFormActions
+        {canWrite ? <StickyFormActions
           desktop="sticky"
           dirty={dirty}
           error={error}
@@ -395,11 +419,11 @@ export const PromotionEditPage = (): ReactNode => {
               {saving ? t('promotions.loading') : t('promotions.edit.save')}
             </Button>
           }
-        />
+        /> : null}
       </form>
 
       {!isNew && id ? (
-        <CouponsSection promotionId={id} />
+        <CouponsSection promotionId={id} canWrite={canWrite} />
       ) : (
         // A promotion that does not exist yet has no coupons to manage: the heading says the
         // section is there, one line says when it opens, and nothing invites a click.
@@ -453,8 +477,9 @@ function CouponCodeCell({ code }: { code: string }): ReactNode {
   );
 }
 
-function CouponsSection({ promotionId }: { promotionId: string }): ReactNode {
+function CouponsSection({ promotionId, canWrite }: { promotionId: string; canWrite: boolean }): ReactNode {
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [code, setCode] = useState('');
@@ -530,7 +555,7 @@ function CouponsSection({ promotionId }: { promotionId: string }): ReactNode {
       title={
         <>
           {t('promotions.coupons.title')}
-          <ImmediateBadge />
+          {canWrite ? <ImmediateBadge /> : null}
         </>
       }
       contentClassName="flex flex-col gap-3"
@@ -540,21 +565,25 @@ function CouponsSection({ promotionId }: { promotionId: string }): ReactNode {
             <AlertDescription>{err}</AlertDescription>
           </Alert>
         ) : null}
-        <div className="flex items-end gap-2">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="couponCode">{t('promotions.coupons.code')}</Label>
-            <Input id="couponCode" value={code} onChange={(e) => setCode(e.target.value)} className="w-64" />
+        {canWrite ? (
+          <>
+          <div className="flex items-end gap-2">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="couponCode">{t('promotions.coupons.code')}</Label>
+              <Input id="couponCode" value={code} onChange={(e) => setCode(e.target.value)} className="w-64" />
+            </div>
+            <Button type="button" variant="outline" disabled={code.trim() === ''} onClick={() => void add()}>
+              {t('promotions.coupons.add')}
+            </Button>
           </div>
-          <Button type="button" variant="outline" disabled={code.trim() === ''} onClick={() => void add()}>
-            {t('promotions.coupons.add')}
-          </Button>
-        </div>
-        <CouponGeneratorForm promotionId={promotionId} onGenerated={reload} />
+          <CouponGeneratorForm promotionId={promotionId} onGenerated={reload} />
+          </>
+        ) : null}
         {coupons.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('promotions.coupons.empty')}</p>
+          <p className="text-sm text-muted-foreground">{canWrite ? t('promotions.coupons.empty') : tp('readOnly.noCoupons')}</p>
         ) : (
           <>
-            <div className="flex items-center gap-2">
+            {canWrite ? <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -578,17 +607,17 @@ function CouponsSection({ promotionId }: { promotionId: string }): ReactNode {
                   {t('promotions.coupons.selectedCount', { count: selected.size })}
                 </span>
               ) : null}
-            </div>
+            </div> : null}
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-8">
+                  {canWrite ? <TableHead className="w-8">
                     <Checkbox
                       checked={allSelected}
                       onChange={toggleAll}
                       aria-label={t('promotions.coupons.colCode')}
                     />
-                  </TableHead>
+                  </TableHead> : null}
                   <TableHead>{t('promotions.coupons.colCode')}</TableHead>
                   <TableHead>{t('promotions.coupons.colScope')}</TableHead>
                   <TableHead>{t('promotions.coupons.colStatus')}</TableHead>
@@ -597,13 +626,13 @@ function CouponsSection({ promotionId }: { promotionId: string }): ReactNode {
               <TableBody>
                 {visibleCoupons.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell>
+                    {canWrite ? <TableCell>
                       <Checkbox
                         checked={selected.has(c.id)}
                         onChange={() => toggle(c.id)}
                         aria-label={c.code}
                       />
-                    </TableCell>
+                    </TableCell> : null}
                     <TableCell>
                       <CouponCodeCell code={c.code} />
                     </TableCell>
@@ -673,6 +702,23 @@ function NumberField({
   );
 }
 
+/** An amount or a percentage of the action. */
+function AmountField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (n: number) => void;
+}): ReactNode {
+  return (
+    <ActionField label={label}>
+      {(id) => <DecimalInput id={id} min={0} value={value} onValueChange={(text, readable) => onChange(readable ? Number(text) : 0)} />}
+    </ActionField>
+  );
+}
+
 function ActionConfigEditor({
   action,
   onChange,
@@ -692,13 +738,13 @@ function ActionConfigEditor({
     case 'percentage_off_cart':
       return (
         <div className={grid}>
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'amount_off_cart':
       return (
         <div className={grid}>
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
@@ -732,16 +778,16 @@ function ActionConfigEditor({
     case 'spend_x_percent_off':
       return (
         <div className={grid}>
-          <NumberField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
     case 'spend_x_amount_off':
       return (
         <div className={grid}>
-          <NumberField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={spendStep} value={action.spendStep} onChange={(v) => onChange({ ...action, spendStep: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );
@@ -749,7 +795,7 @@ function ActionConfigEditor({
       return (
         <div className={grid}>
           <NumberField label={t('promotions.actionField.nth')} value={action.nth} onChange={(nth) => onChange({ ...action, nth })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'buy_x_units_y_free':
@@ -769,7 +815,7 @@ function ActionConfigEditor({
         <div className={grid}>
           <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
-          <NumberField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
+          <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
       );
     case 'buy_x_units_amount_off':
@@ -777,7 +823,7 @@ function ActionConfigEditor({
         <div className={grid}>
           <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
-          <NumberField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
+          <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
         </div>
       );

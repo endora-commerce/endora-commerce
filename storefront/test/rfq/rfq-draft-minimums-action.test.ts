@@ -25,7 +25,10 @@ vi.mock('next/headers', () => ({
   }),
 }));
 
-const { readDraftMinimums } = await import('../../app/(commerce)/quote-request/actions');
+vi.mock('../../lib/server-context', () => ({ getServerContext: async () => ({ locale: 'pl-PL', ctx: { locale: 'pl-PL' } }) }));
+
+const { readDraftProducts } = await import('../../app/(commerce)/quote-request/actions');
+const readDraftMinimums = async (slugs: string[]) => (await readDraftProducts(slugs)).minimums;
 
 const originalFetch = globalThis.fetch;
 
@@ -87,7 +90,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-describe('readDraftMinimums', () => {
+describe('readDraftProducts', () => {
   it('answers each slug with its current minimum, null for none', async () => {
     stubFetch((slug) => product(slug, slug === 'a' ? 10 : null));
     expect(await readDraftMinimums(['a', 'b'])).toEqual({ a: 10, b: null });
@@ -154,5 +157,27 @@ describe('readDraftMinimums', () => {
     expect(await readDraftMinimums('a' as unknown as string[])).toEqual({});
     expect(await readDraftMinimums([1, null, 'a'] as unknown as string[])).toEqual({ a: 10 });
     expect(calls).toHaveLength(1);
+  });
+
+  it('names the variants the draft holds, in the page’s language, and no others', async () => {
+    stubFetch(() => ({
+      status: 200,
+      body: {
+        data: {
+          minOrderQuantity: null,
+          variants: [
+            { id: 'v1', sku: 'TEE-B', values: { colour: 'blue' } },
+            { id: 'v2', sku: 'TEE-R', values: { colour: 'red' } },
+            { id: 'v3', sku: 'TEE-X' },
+          ],
+          variantAxes: [
+            { key: 'colour', label: 'Kolor', valueType: 'select', options: [{ value: 'blue', label: 'Niebieski' }, { value: 'red', label: 'Czerwony' }] },
+          ],
+        },
+      },
+    }));
+    const { variantNames } = await readDraftProducts(['tee'], ['v1', 'v3']);
+    expect(variantNames).toEqual({ v1: 'Kolor: Niebieski' });
+    expect((await readDraftProducts(['tee'], 'v1' as unknown as string[])).variantNames).toEqual({});
   });
 });

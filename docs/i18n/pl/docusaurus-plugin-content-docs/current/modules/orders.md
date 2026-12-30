@@ -28,6 +28,8 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -433,10 +435,28 @@ zwróconego zamówienia nie proponuje żadnego.
 
 Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
 zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
-Pod nią strona zamówienia pokazuje *Obniżone przez zwroty* i *Kwota do zapłaty*, okno oznaczania jako
-opłacone mówi, ile ma wpłynąć, a gdy płatność klienta objęła więcej, strona podaje kwotę, która mu
-się należy. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+Dopóki zamówienie nie jest opłacone, jego strona pokazuje pod sumą *Obniżone przez zwroty* i *Kwota do zapłaty*,
+a okno oznaczania jako opłacone mówi, ile ma wpłynąć. Obniżoną kwotę widzi też organizacja, która płaci za
+zamówienie. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
 zamówienie pokazuje tylko pełną sumę.
+
+Płatność otwarta przed zwrotem może jeszcze objąć pełną sumę. Strona zamówienia mówi wtedy, ile klient zapłacił i
+ile **mu się należy**. Oddaj tę kwotę poza platformą i zapisz to na stronie zamówienia:
+
+- formularz podpowiada całą należną kwotę. Po wpisaniu niższej reszta nadal się należy; wyższa albo dzień, który
+  jeszcze nie nadszedł, są odrzucane (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`,
+  `future_date` albo `nothing_owed`, gdy nic się nie należy);
+- wpis liczy się jako zwrócone pieniądze na fakturze wystawionej później i w kwotach przy oznaczeniu zwrotu. Gdy
+  operator płatności zgłosi zwrot tej samej różnicy, liczy się ten zwrot, a wpis tylko co do reszty, więc pieniądze
+  są policzone raz;
+- omyłkowy wpis można wycofać, a kwota znów się należy. Jedno i drugie widać w historii zamówienia
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+Zamówienie, które operator oznaczył jako opłacone, nie pokazuje należnej kwoty: nikt nie zapisał, ile wpłynęło.
+
+Zanim nieopłacone zamówienie zostanie oznaczone jako opłacone, okno pokazuje też pieniądze, które operator płatności
+zgłosił, ale których nie zaksięgowano, bo ich kwota różni się od należnej.
+
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
@@ -1452,6 +1472,10 @@ modułu wywołującego.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
+`previewTotal(customer, basket, request, options?)` niczego nie zapisuje: podaje kwotę brutto, jaką
+`place` naliczyłoby za zamówienie z koszyka `basket`, który nie musi być zapisany
+(`CartWritePort.previewItem`).
+
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
 same ogłoszenia. Zmiana statusu jest sprawdzana względem skonfigurowanego grafu, uruchamia
@@ -1661,7 +1685,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   osadzona raz, w karcie panelu bocznego obok zakładek, i przekazuje wkładowi ten sam
   `{ orderId }`. Każdy wkład jest sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy,
   gdy coś go wypełnia, więc gdy nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez
-  strefy. Moduły CRM, Projekty i Zadania wnoszą tu powiązaną szansę, projekt i zadania; wkłady do
+  strefy. Moduły Zwroty, CRM, Projekty i Zadania wnoszą tu zwroty zamówienia, powiązaną szansę,
+  projekt i zadania; wkłady do
   `order.detail.after` działają bez zmian.
 - **Karty ekranu zamówienia** — inne moduły mogą dodawać karty do ekranu zamówienia przez
   strefę zakładek rekordu `order.detail.tabs`, która przekazuje wkładowi ten sam `{ orderId }`.

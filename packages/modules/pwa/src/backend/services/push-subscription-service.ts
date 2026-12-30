@@ -286,19 +286,15 @@ export class PushSubscriptionService {
     return count > 0;
   }
 
-  /**
-   * `null` = the admin asked for a scope this deployment has no channel for, so
-   * there is nothing subscribed to count. The column is `NOT NULL`, so the
-   * query matches no row and the honest answer is zero — where the `'default'`
-   * sentinel used to make PostgreSQL reject the comparison outright.
-   */
-  async statsForChannel(
+  /** How many devices are subscribed on one channel, or on all of them for `null`. */
+  async stats(
     salesChannelId: string | null,
   ): Promise<{ active: number; invalid: number }> {
     const em = this.emFactory();
+    const scope = salesChannelId === null ? {} : { salesChannelId };
     const [active, invalid] = await Promise.all([
-      em.count(PushSubscription, { salesChannelId, status: 'active' }),
-      em.count(PushSubscription, { salesChannelId, status: 'invalid' }),
+      em.count(PushSubscription, { ...scope, status: 'active' }),
+      em.count(PushSubscription, { ...scope, status: 'invalid' }),
     ]);
     return { active, invalid };
   }

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { receivePaymentRequestSchema, type OrderAmountDueReadPort } from '@endora-commerce/contracts';
+import { receivePaymentRequestSchema, settlementMismatchesOf, type OrderAmountDueReadPort } from '@endora-commerce/contracts';
 import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
 import { assertAmountNotLowered } from './services/payment-retry-service.js';
 import type { PaymentService } from './services/payment-service.js';
@@ -75,7 +75,11 @@ export async function registerPaymentsRoutes(
     { preHandler: deps.requireAdmin('payments:read') },
     async (request) => {
       const payments = await deps.paymentService.listForOrder(request.params.id);
-      return { data: payments.map(serializePayment) };
+      const order = await deps.paymentService.orderPaymentState(request.params.id);
+      return {
+        data: payments.map(serializePayment),
+        order: { paymentStatus: order.paymentStatus, changedAt: order.changedAt?.toISOString() ?? null },
+      };
     },
   );
 }
@@ -107,6 +111,8 @@ function serializePayment(p: {
     // A settlement that was not applied because its amount or currency differs
     // from what the attempt was owed (`ReceivePaymentHandler.receive`).
     settlementMismatch: p.providerDetails?.[SETTLEMENT_MISMATCH_KEY] ?? null,
+    // Issue #3765 — every one of them, oldest first; the field above is the latest.
+    settlementMismatches: settlementMismatchesOf(p.providerDetails),
     updatedAt: p.updatedAt ? p.updatedAt.toISOString() : null,
     currency: p.currency,
     paidAt: p.paidAt ? p.paidAt.toISOString() : null,

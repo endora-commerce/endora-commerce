@@ -58,6 +58,8 @@ vi.mock('../../lib/i18n/navigation', () => ({
 vi.mock('../../lib/i18n/localized-link', () => ({
   LocalizedLink: () => null,
 }));
+// What the page offers beside the form is read over the network too.
+vi.mock('../../lib/api/customer-registration', () => ({ getCustomerRegistrationOptions: async () => null }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 vi.mock('../../components/SocialLoginButtons', () => ({ SocialLoginButtons: () => null }));
 

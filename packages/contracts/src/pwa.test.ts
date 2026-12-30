@@ -33,6 +33,7 @@ const PUBLIC_CONFIG = {
 
 const ADMIN_CONFIG = {
   salesChannelId: null,
+  channelsWithOwnValues: [],
   appName: 'Shop',
   shortName: 'Shop',
   themeColor: '#1d4ed8',

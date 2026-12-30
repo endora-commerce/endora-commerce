@@ -6,8 +6,8 @@ import { periodEndAfter } from './withdrawal-period.js';
  * (issue #905, design D2). They run from the day the withdrawal was received
  * (Directive 2011/83 art. 13(1)), counted as every period of `returns` is. The
  * trader may withhold the refund until the goods, or the proof that they were
- * sent back, arrive (art. 13(3)); a case withdrawn before its order was completed
- * waits for neither, because nothing may ever come back. A refund that a person sends counts as made
+ * sent back, arrive (art. 13(3)); a case whose goods never left the shop waits for
+ * neither, because nothing comes back. A refund that a person sends counts as made
  * once an operator confirms the payout (owner ruling on #905).
  */
 export const REIMBURSEMENT_DAYS = 14;
@@ -33,8 +33,10 @@ export interface ReimbursementFacts {
   readonly reimbursementExcludedAt?: Date | null;
   readonly goodsReceivedAt?: Date | null;
   readonly returnProofAt?: Date | null;
-  /** The consumer withdrew before the order was completed: the goods may never have left the shop. */
-  readonly withdrawnBeforeCompletion?: boolean;
+  /** The shop has received no money for the order, so there is nothing to reimburse. */
+  readonly nothingOwed?: boolean;
+  /** No goods come back: nothing of the order had been started, or an operator said so. */
+  readonly goodsNotExpected?: boolean;
   readonly resolutionType?: string | null;
   /** A settlement that moves money was started and not finished. */
   readonly settlementDecidedAt?: Date | null;
@@ -53,30 +55,43 @@ export function reimbursementState(facts: ReimbursementFacts, now: Date): Reimbu
   if (facts.settlementDecidedAt) return 'settlement_unfinished';
   // Rejected or cancelled: whoever closed it dealt with it.
   if (facts.closed) return null;
-  if (!facts.goodsReceivedAt && !facts.returnProofAt && !facts.withdrawnBeforeCompletion) return 'awaiting_goods';
+  // Nothing to pay back. Money that arrives later brings the deadline back, counted from the same day.
+  if (facts.nothingOwed) return null;
+  if (!facts.goodsReceivedAt && !facts.returnProofAt && !facts.goodsNotExpected) return 'awaiting_goods';
   if (facts.reimbursementDueAt.getTime() < now.getTime()) return 'overdue';
   return facts.reimbursementDueAt.getTime() <= dueSoonUntil(now).getTime() ? 'due_soon' : 'on_track';
 }
 
 /** What the admin bell says about the deadline, in the order it says it. */
-export type ReimbursementAlert = 'due_soon' | 'overdue';
+export type ReimbursementAlert = 'goods_unknown' | 'due_soon' | 'overdue';
+
+/** From how many days before the due date the bell asks whether goods come back. */
+const GOODS_UNKNOWN_DAYS = 2;
+
+/** Up to when a due date makes the bell ask at `now`. */
+export const goodsUnknownUntil = (now: Date): Date => new Date(now.getTime() + GOODS_UNKNOWN_DAYS * 24 * 60 * 60 * 1000);
 
 /**
  * What the bell has to say about a case, or `null`: that the refund is due
  * soon, once, and that the due date passed without the money being confirmed,
- * once. Goods that are awaited say nothing: the refund may be withheld.
+ * once. While goods are awaited the refund may be withheld, so the bell only asks
+ * whether they come back, close to the date, unless somebody has said.
  */
-export function reimbursementAlert(state: ReimbursementState | null, pastDue: boolean): ReimbursementAlert | null {
-  if (state === null || state === 'reimbursed' || state === 'awaiting_goods') return null;
-  if (pastDue) return 'overdue';
+export function reimbursementAlert(
+  state: ReimbursementState | null,
+  at: { readonly pastDue: boolean; readonly goodsAskable: boolean },
+): ReimbursementAlert | null {
+  if (state === null || state === 'reimbursed') return null;
+  if (state === 'awaiting_goods') return at.goodsAskable ? 'goods_unknown' : null;
+  if (at.pastDue) return 'overdue';
   return state === 'due_soon' ? 'due_soon' : null;
 }
 
-/** The consumer withdrew before the order was completed, and no goods came back or are on their way. */
-export function goodsNotExpected(facts: {
-  readonly withdrawnBeforeCompletion?: boolean;
+/** No goods are to come back, and none came back or are on their way. */
+export function nothingComesBack(facts: {
+  readonly goodsNotExpected?: boolean;
   readonly goodsReceivedAt?: Date | null;
   readonly returnProofAt?: Date | null;
 }): boolean {
-  return facts.withdrawnBeforeCompletion === true && !facts.goodsReceivedAt && !facts.returnProofAt;
+  return facts.goodsNotExpected === true && !facts.goodsReceivedAt && !facts.returnProofAt;
 }

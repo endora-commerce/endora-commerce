@@ -19,6 +19,7 @@ import type {
   OrderReturnContext,
   PaymentRefundPort,
   RefundDetailsAsked,
+  WithdrawalAcknowledgementText,
 } from '@endora-commerce/contracts';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -55,6 +56,7 @@ import { ReturnClauseService } from './services/return-clause-service.js';
 import { dayIn } from './services/case-lines.js';
 import { RETURN_ATTACHMENT_LIMITS } from '@endora-commerce/contracts';
 import { ReturnsSeeder } from './services/returns-seeder.js';
+import type { RefundMethodConsent } from './services/refund-method-consent.js';
 import { ReturnListService } from './services/return-list-service.js';
 import { ReturnListViewService } from './services/return-list-view-service.js';
 import { ReturnExportService } from './services/return-export-service.js';
@@ -64,12 +66,15 @@ import type { ReturnsNotificationJob } from './services/notifications/dispatch.j
 import { newCaseRecipientHealth } from './services/notifications/health.js';
 import { createNewCaseRecipientResolver } from './services/notifications/recipients.js';
 import { createRmaNumberGenerator } from './services/rma-number-generator.js';
+import type { GoodsExpectationDeps } from './services/goods-expectation.js';
 import { registerReturnsCustomerRoutes } from './routes.customer.js';
 import { registerReturnsAdminRoutes } from './routes.admin.js';
 import { registerReturnsGuestRoutes } from './routes.guest.js';
 import { GuestCaseAccess } from './services/guest/guest-case-access.js';
 import type { GuestAvailability } from './services/guest/guest-availability.js';
 import { reissueTrackingLink, type GuestLinks } from './services/guest/guest-tracking-link.js';
+import { acknowledgementTextForOperator, sendAcknowledgementByOperator } from './services/withdrawal-acknowledgement-send.js';
+import type { AcknowledgementOutcome } from './services/notifications/dispatch.js';
 import type { GuestVerificationService } from './services/guest/guest-verification-service.js';
 import { createGuestRetentionReader, type GuestDataErasure } from './services/guest/guest-erasure.js';
 
@@ -82,6 +87,8 @@ export interface ReturnsModuleOptions {
   resolveCustomerAccountId: (req: FastifyRequest) => string;
   resolveAdminUserId: (req: FastifyRequest) => string;
   orderContext: OrderReturnContextPort;
+  /** Issue #905 — whether the goods of a withdrawal never left the shop. */
+  goods: GoodsExpectationDeps;
   orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
@@ -112,6 +119,8 @@ export interface ReturnsModuleOptions {
   commandBus: Pick<CommandBus, 'run'>;
   /** Settlement ports (US5). Money refunds, corrective invoices, credit top-up. */
   paymentRefund: PaymentRefundPort;
+  /** Issue #905 — by which payment method a consumer withdrawal may be refunded. */
+  refundMethods: RefundMethodConsent;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /** Issue #2903 — what an unfinished settlement left behind. */
@@ -154,6 +163,15 @@ export interface ReturnsModuleOptions {
    * enqueued.
    */
   enqueueNotification?: (job: ReturnsNotificationJob) => Promise<void>;
+  /**
+   * Issue #905 — `ReturnsNotificationDispatch`'s side of the operator's
+   * *Send the confirmation again* and of the text offered when it cannot go out. Absent: neither
+   * route finds anything to send.
+   */
+  acknowledgements?: {
+    readonly sendNow: (returnCaseId: string) => Promise<AcknowledgementOutcome>;
+    readonly text: (returnCaseId: string) => Promise<WithdrawalAcknowledgementText | null>;
+  };
   /**
    * `admin_users`' reader: who authorized a case, named at read
    * (`specs/180-off-platform-complaints/` FR-A41).
@@ -278,6 +296,7 @@ export function returnsModule(
     graphService,
     transitions,
     orderContext,
+    goods: options.goods,
     orderRead: options.orderReadPort,
     scope: caseScope,
     attachments: attachmentService,
@@ -320,7 +339,9 @@ export function returnsModule(
     graphService,
     transitions,
     adminUsers: options.adminUsers,
+    resolveTimeZone,
     parties: { customers: options.customers, organizations: options.organizationDetails },
+    orders: options.orderContext,
   });
   const listViewService = new ReturnListViewService(emFactory, options.log);
   const exportService = new ReturnExportService(listService);
@@ -345,6 +366,7 @@ export function returnsModule(
     transitions,
     graphService,
     paymentRefund: options.paymentRefund,
+    refundMethods: options.refundMethods,
     correctiveInvoice: options.correctiveInvoice,
     creditTopup: options.creditTopup,
     attempts: options.attempts,
@@ -382,6 +404,7 @@ export function returnsModule(
     commandBus: options.commandBus,
     graphService,
     orderContext,
+    goods: options.goods,
     resolveTimeZone,
   });
   const consentService = new ReturnConsentService({ commandBus: options.commandBus, graphService });
@@ -501,6 +524,19 @@ export function returnsModule(
         },
         caseId,
       ),
+    // Issue #905 — the operator's side of a withdrawal's acknowledgement.
+    sendAcknowledgementAgain: (caseId) =>
+      sendAcknowledgementByOperator(
+        {
+          emFactory,
+          commandBus: options.commandBus,
+          acknowledge: options.acknowledgements?.sendNow ?? (async () => ({ sent: false, reason: 'gone' })),
+          log: { warn: (context, message) => options.log?.warn(context, message) },
+        },
+        caseId,
+      ),
+    acknowledgementTextOf: (caseId) =>
+      acknowledgementTextForOperator({ emFactory, text: options.acknowledgements?.text ?? (async () => null) }, caseId),
     // 181 A5 — without the guest wiring no guest case can exist, so there is nothing to find.
     eraseGuestData: (caseId) =>
       options.guest

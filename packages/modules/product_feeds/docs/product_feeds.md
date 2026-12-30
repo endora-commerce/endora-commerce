@@ -94,7 +94,13 @@ fails its run naming each one, rather than publishing a file with holes.
 ### Narrowing a feed to part of the catalogue
 
 The **Criteria** region on the Settings tab is the same rule builder promotions use. An empty rule means "every eligible product of this channel". A category criterion includes
-the whole subtree.
+the whole subtree. An amount takes a comma or a dot as its decimal sign, *between* has two fields, and
+a list is separated with semicolons; when you leave a field, the line below it says how the value was
+read. A feed uses only the first value of *is*, *is not*, *contains* and *starts with*, so these take one.
+
+*More than*, *less than*, *from*, *up to* and *between* on an attribute compare numbers as numbers and dates
+(`YYYY-MM-DD`) as dates; both ends of *between* count. A product whose value is neither, or has no
+value, does not match, and a condition whose bound is empty or a word matches nothing.
 
 The panel shows a **live match count** as you edit. That number is computed from the same prices and
 the same channel scoping the next run will use, so it is the number of items the run will consider —
@@ -130,8 +136,14 @@ template with one item per product publishes the product's own price.
 
 The availability is the variant's too: that of the product's stock while its variants share it, and
 of the variant's own stock once the product counts stock per variant, so a sold-out variant is
-`out_of_stock` while another is `in_stock`. It counts the warehouses that serve the feed's channel.
+`out_of_stock` while another is `in_stock`. It goes by the pieces an order can still
+take, on hand less reserved, in the warehouses that orders on the feed's channel are placed against, as
+the product page does: a product whose pieces are all reserved is `out_of_stock`.
 A template with one item per product says `in_stock` when any variant is.
+
+The images of a variant are the ones chosen for it in the product editor, in the order of the
+gallery, else all images of the product. Its link opens the product page with that variant chosen
+(`?variant=<sku>`).
 
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
@@ -681,6 +693,12 @@ the field, and the operator reads it in their own language:
 All three were `400 VALIDATION_FAILED` with an English `field: message` text until issue #631. The
 module declares these three codes itself. Its older `PRODUCT_FEED_*` codes are declared by
 `catalog`.
+
+Selection criteria whose values do not fit their operator are answered
+`400 PRODUCT_FEED_RULE_VALUES_INVALID` on the same two routes. `details` carries
+`field: "selectionRule"`, `code` (`too_many_values`, `two_values_needed` or `not_a_number`),
+`ruleField` and `op`. A `PATCH` that sends back the criteria a feed already holds, unchanged, is
+accepted.
 
 A schedule that can never run (see [Scheduling](#scheduling)) is answered
 `400 PRODUCT_FEED_SCHEDULE_INVALID` on `POST /api/v1/admin/product-feeds` and `PATCH …/:id`. The

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
@@ -35,6 +35,7 @@ const { OrderDetail } = await import('../../../../packages/modules/orders/src/ad
 
 /** What the order's returns left to pay. */
 let amountDue: Record<string, unknown> | undefined;
+let unmatchedPayments: object[] | undefined;
 
 const orderWith = (paymentStatus: string): Record<string, unknown> => ({
   id: 'o1',
@@ -53,6 +54,7 @@ const orderWith = (paymentStatus: string): Record<string, unknown> => ({
   deliveryTotal: 0,
   total: 300,
   ...(amountDue ? { amountDue } : {}),
+  ...(unmatchedPayments ? { unmatchedPayments } : {}),
   currency: 'PLN',
   customerNote: null,
   placedAt: '2026-05-22T12:00:00Z',
@@ -77,9 +79,11 @@ const BUNDLE = passthroughBundle('core', [
 
 const ORDERS_BUNDLE = {
   orders: {
-    ...passthroughBundle('orders', ['amountDue.lowered', 'amountDue.due']).orders,
+    ...passthroughBundle('orders', ['amountDue.lowered', 'amountDue.due', 'overpayment.amount', 'overpayment.day', 'overpayment.record', 'overpayment.recorded', 'overpayment.returned', 'overpayment.withdraw.action', 'overpayment.withdraw.title', 'overpayment.withdraw.message']).orders,
     'amountDue.beforePaid': 'lowered {lowered}, due {due} of {total}',
     'amountDue.overpaid': 'paid {paid}, owed {owed}',
+    'unmatchedPayments.intro': 'reported:',
+    'unmatchedPayments.row': 'money {amount}',
   },
 };
 
@@ -126,23 +130,48 @@ beforeEach(() => {
   postSpy.mockReset();
   deleteSpy.mockReset();
   amountDue = undefined;
+  unmatchedPayments = undefined;
   postSpy.mockResolvedValue({ data: orderWith('paid') });
 });
+
+const chooseOnlyTarget = async (): Promise<void> => {
+  const dialog = await screen.findByRole('dialog', { name: 'orderDetail.statusChange.paymentTitle' });
+  await userEvent.click(within(dialog).getByRole('radio'));
+  const go = within(dialog).queryByRole('button', { name: /continue/ });
+  if (go) await userEvent.click(go);
+};
 
 const plain = (element: HTMLElement): string => (element.textContent ?? '').replace(/\u00a0/g, ' ');
 
 describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
+  it('stops asking for it once the order is paid (#3765)', async () => {
+    amountDue = { lowered: 100, due: 200 };
+    renderDetail('paid');
+    await changeButton();
+    expect(screen.queryByText('amountDue.due')).toBeNull();
+  });
+
   it('shows the amount to pay under the total, and before the order is marked as paid', async () => {
     amountDue = { lowered: 100, due: 200 };
     renderDetail('awaiting_payment');
     expect(plain((await screen.findByText('amountDue.due')).closest('tr')!)).toMatch(/200[.,]00/);
     expect(plain(screen.getByText('amountDue.lowered').closest('tr')!)).toMatch(/−.*100[.,]00/);
     await userEvent.click(await changeButton());
-    const dialog = await screen.findByRole('dialog', { name: 'orderDetail.statusChange.paymentTitle' });
-    await userEvent.click(within(dialog).getByRole('radio'));
-    const go = within(dialog).queryByRole('button', { name: /continue/ });
-    if (go) await userEvent.click(go);
+    await chooseOnlyTarget();
     expect(plain(await screen.findByText(/^lowered /))).toMatch(/lowered .*100[.,]00.*due .*200[.,]00.* of .*300[.,]00/);
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('says, before the order is marked as paid, what a provider reported that was not booked (#3765)', async () => {
+    unmatchedPayments = [
+      { amount: '40.00', currency: 'PLN', reportedAt: '2026-12-28T10:00:00.000Z' },
+      { amount: null, currency: 'EUR', reportedAt: '2026-12-29T10:00:00.000Z' },
+    ];
+    renderDetail('awaiting_payment');
+    await userEvent.click(await changeButton());
+    await chooseOnlyTarget();
+    expect(await screen.findByText('money 40.00 PLN')).toBeInTheDocument();
+    expect(screen.getByText('money EUR')).toBeInTheDocument();
     expect(postSpy).not.toHaveBeenCalled();
   });
 
@@ -150,6 +179,53 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 100 } };
     renderDetail('paid');
     expect(plain(await screen.findByText(/^paid .*owed/))).toMatch(/paid .*300[.,]00.*owed .*100[.,]00/);
+  });
+
+  it('records the difference as given back, prefilled with what is owed, and withdraws the record (#3765)', async () => {
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 60 }, overpaymentReturns: [{ id: 'r1', amount: 40, returnedOn: '2026-12-28' }] };
+    renderDetail('paid');
+    const amount = await screen.findByLabelText('overpayment.amount');
+    expect(amount).toHaveValue('60');
+    fireEvent.change(screen.getByLabelText('overpayment.day'), { target: { value: '12/29/2026' } });
+    fireEvent.blur(screen.getByLabelText('overpayment.day'));
+    await userEvent.click(screen.getByRole('button', { name: 'overpayment.record' }));
+    expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns', { amount: 60, returnedOn: '2026-12-29' });
+    expect(await screen.findByText('overpayment.recorded')).toBeInTheDocument();
+
+    const box = screen.getByText('overpayment.returned').closest('[tabindex="-1"]');
+    await waitFor(() => expect(box).toHaveFocus());
+
+    deleteSpy.mockResolvedValue({ data: orderWith('paid') });
+    await userEvent.click(screen.getByRole('button', { name: /^overpayment\.withdraw\.action/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'overpayment.withdraw.title' });
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 100 } };
+    await userEvent.click(within(dialog).getByRole('button', { name: 'overpayment.withdraw.action' }));
+    expect(deleteSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns/r1');
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it('takes an amount typed with a comma, and sends none that it cannot read or that is more than owed (#3765)', async () => {
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 60 } };
+    renderDetail('paid');
+    const amount = await screen.findByLabelText('overpayment.amount');
+    fireEvent.change(screen.getByLabelText('overpayment.day'), { target: { value: '12/29/2026' } });
+    fireEvent.blur(screen.getByLabelText('overpayment.day'));
+    const record = () => userEvent.click(screen.getByRole('button', { name: 'overpayment.record' }));
+    for (const refused of ['1o', '', '60,01', '0', '10,505']) {
+      fireEvent.change(amount, { target: { value: refused } });
+      await record();
+      expect(postSpy, refused).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: '10,50' } });
+    await record();
+    expect(postSpy).toHaveBeenCalledWith('/api/v1/admin/orders/o1/overpayment-returns', { amount: 10.5, returnedOn: '2026-12-29' });
+  });
+
+  it('only shows the record to a reader', async () => {
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 300, owed: 60 }, overpaymentReturns: [{ id: 'r1', amount: 40, returnedOn: '2026-12-28' }] };
+    renderDetail('paid', ['orders:read']);
+    expect(await screen.findByText('overpayment.returned')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^overpayment/ })).toBeNull();
   });
 
   it('shows nothing of it on any other order', async () => {

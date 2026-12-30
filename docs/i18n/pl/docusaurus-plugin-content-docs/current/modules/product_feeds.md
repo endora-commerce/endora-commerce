@@ -100,7 +100,15 @@ wymienia każde z nich, zamiast publikować plik z lukami.
 
 Sekcja **Criteria** na karcie Settings to ten sam kreator reguł, którego używają promocje.
 Pusta reguła oznacza „każdy kwalifikujący się produkt tego kanału”. Kryterium kategorii obejmuje
-całe jej poddrzewo.
+całe jej poddrzewo. Kwota przyjmuje przecinek albo kropkę jako znak dziesiętny, *pomiędzy* ma dwa
+pola, a wartości listy rozdziela średnik; gdy opuścisz pole, wiersz pod nim mówi, jak wartość została
+odczytana. Feed używa tylko pierwszej wartości operatorów *jest równe*, *jest różne od*, *zawiera*
+i *zaczyna się od*, więc każdy z nich przyjmuje jedną.
+
+*Więcej niż*, *mniej niż*, *od*, *do* i *pomiędzy* na atrybucie porównują liczby jak liczby, a daty
+(`RRRR-MM-DD`) jak daty; oba końce zakresu *pomiędzy* się liczą. Produkt, którego wartość nie jest ani
+liczbą, ani datą, albo który jej nie ma, nie pasuje, a warunek z pustą granicą albo ze słowem
+w miejscu granicy nie pasuje do niczego.
 
 Podczas edycji panel pokazuje **bieżącą liczbę dopasowań**. Jest ona liczona na podstawie tych
 samych cen i tego samego zawężenia do kanału, których użyje następne generowanie, więc to liczba
@@ -136,8 +144,14 @@ pozycją na produkt publikuje cenę samego produktu.
 
 Dostępność też jest dostępnością wariantu: wynika ze stanu produktu, dopóki warianty go dzielą, a ze
 stanu samego wariantu, gdy produkt liczy stan osobno dla każdego wariantu. Wyprzedany wariant ma więc
-`out_of_stock`, choć inny ma `in_stock`. Liczą się magazyny, które obsługują kanał feedu. Szablon z jedną
+`out_of_stock`, choć inny ma `in_stock`. Liczą się sztuki, które zamówienie może
+jeszcze objąć, czyli ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia w
+kanale feedu, tak jak na stronie produktu: produkt, którego wszystkie sztuki są zarezerwowane, ma `out_of_stock`. Szablon z jedną
 pozycją na produkt podaje `in_stock`, gdy dostępny jest którykolwiek wariant.
+
+Zdjęcia wariantu to te, które wybrano dla niego w edytorze produktu, w kolejności z galerii, a gdy
+żadnego nie wybrano, wszystkie zdjęcia produktu. Link otwiera stronę produktu z wybranym tym wariantem
+(`?variant=<sku>`).
 
 Cena jest zapisywana z dwoma miejscami po przecinku. Feed brutto — domyślna prezentacja — dolicza
 do ceny netto stawkę podatku kraju podatkowego feedu i zaokrągla dokładny wynik połówkowo w górę:
@@ -717,6 +731,11 @@ umieścić komunikat pod polem, a operator czyta go we własnym języku:
 Do zgłoszenia #631 wszystkie trzy były odpowiedzią `400 VALIDATION_FAILED` z angielskim tekstem
 `pole: komunikat`. Moduł sam deklaruje te trzy kody. Jego starsze kody `PRODUCT_FEED_*` deklaruje
 moduł `catalog`.
+
+Kryteria wyboru, których wartości nie pasują do operatora, dostają odpowiedź
+`400 PRODUCT_FEED_RULE_VALUES_INVALID` na tych samych dwóch adresach. `details` zawiera
+`field: "selectionRule"`, `code` (`too_many_values`, `two_values_needed` albo `not_a_number`),
+`ruleField` i `op`. `PATCH`, który odsyła bez zmian kryteria zapisane już w feedzie, jest przyjmowany.
 
 Harmonogram, który nigdy się nie uruchomi (zob. [Harmonogram](#scheduling)), dostaje odpowiedź
 `400 PRODUCT_FEED_SCHEDULE_INVALID` na `POST /api/v1/admin/product-feeds` i `PATCH …/:id`. Komunikat

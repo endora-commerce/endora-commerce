@@ -46,7 +46,7 @@ import { KeptDeliveryChoice } from '../../../components/checkout/KeptDeliveryCho
 import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
-import { isPersonalOrganization } from '../../../lib/account/organization-area';
+import { isPersonalOrganization, placeOrderLabelKey } from '../../../lib/account/organization-area';
 import {
   payerSelectablePaymentMethods,
   selectablePaymentMethods,
@@ -142,7 +142,7 @@ export default async function CheckoutPage({ searchParams }: {
   ];
   try {
     loaded = await Promise.all([
-      getCart(jar),
+      getCart(jar, ctx),
       listAddresses(session),
       // For the channel the buyer is shopping: a method is offered per channel.
       listDeliveryMethods(ctx),
@@ -486,7 +486,7 @@ export default async function CheckoutPage({ searchParams }: {
             initialPaymentNotice={paymentCurrencyChanged ? tr(selection.paymentMethodId
               ? 'commerce.checkout.currencyPaymentChanged' : 'commerce.checkout.currencyPaymentRefresh') : null}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, variantSku, variantLabel, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, variantSku, variantLabel, quantity, unitPrice, lineGross, unavailable, unavailableReason, orderableQuantity, belowMinimum }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
@@ -495,6 +495,8 @@ export default async function CheckoutPage({ searchParams }: {
                 ...(variantLabel ? { variantLabel } : {}),
                 ...(lineGross ? { lineGross } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
+                ...(unavailableReason !== undefined ? { unavailableReason } : {}),
+                ...(orderableQuantity !== undefined ? { orderableQuantity } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
               })),
               subtotal: cart.subtotal,
@@ -506,6 +508,7 @@ export default async function CheckoutPage({ searchParams }: {
             refusedTotal={refusedTotal}
             deliveryMethodCount={deliveryMethods.length}
             canTransact={canTransact}
+            placeOrderKey={placeOrderLabelKey(me?.organization, 'commerce.checkout.placeOrder')}
             moderationMessage={me?.organization?.moderationMessage ?? null}
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
@@ -790,7 +793,7 @@ async function keepCheckoutDraft(
   await settledWithin(DRAFT_WAIT_MS, writeDraft(), undefined);
 
   async function writeDraft(): Promise<void> {
-    const cartResult = await getCart(await readJar());
+    const cartResult = await getCart(await readJar(), ctx);
     // No cart to name, nothing checkout could restore the draft against.
     if (cartResult === CART_UNAVAILABLE || !cartResult.cart.id) return;
     const cartId = cartResult.cart.id;

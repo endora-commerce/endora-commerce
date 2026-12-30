@@ -7,6 +7,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from '../returns/helpers.js';
 import { setSellerSettings } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const TRIGGER = 'delivered';
 
@@ -23,7 +24,7 @@ interface Reactor {
  */
 describe('invoices — the first VAT invoice waits for a return being settled (#2903)', () => {
   let h: BackendServerHandle;
-  const refundPaymentMethodId = randomUUID();
+  const refundPaymentMethodId = SEED_PAYMENT_METHOD_ID;
 
   beforeAll(async () => {
     h = await setupBackendServer();

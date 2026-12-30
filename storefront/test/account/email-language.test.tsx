@@ -50,7 +50,7 @@ describe('the e-mail language row (#652)', () => {
     expect(html).toMatch(/<option value="pl-PL"[^>]*>Polski<\/option>/);
     expect(html).toMatch(/<option value="en-US"[^>]*selected=""[^>]*>English<\/option>/);
     expect(html).toContain('aria-describedby="b2b-email-language-hint"');
-    expect(html).toContain('E-mails about your orders, returns, invoices and approvals are written in this language.');
+    expect(html).toContain('E-mails about an order, and its returns and invoices, use the language the order was placed in.');
     expect(html).toContain('>Save</button>');
   });
 

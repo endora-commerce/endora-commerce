@@ -1,6 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { PaymentReadPort, PaymentRecord } from '@endora-commerce/contracts';
+import { compareDecimals, type PaymentReadPort, type PaymentRecord } from '@endora-commerce/contracts';
+import { reportedOfPaidByHand } from '../domain/refund-claim.js';
 import { Payment } from '../entities/payment.entity.js';
+import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
+import { PAID_STATUSES } from './refund-evidence.js';
 
 /**
  * The row-level read model `payments` publishes (feature 075, Phase P).
@@ -30,12 +33,27 @@ export class PaymentReadService implements PaymentReadPort {
   }
 
   async listByOrderId(orderId: string): Promise<PaymentRecord[]> {
-    const payments = await this.emFactory().find(
+    const em = this.emFactory();
+    const payments = await em.find(
       Payment,
       { orderId },
       { orderBy: { attemptNo: 'desc', createdAt: 'desc' } },
     );
-    return payments.map(toPaymentRecord);
+    const refunded = payments.filter((p) => PAID_STATUSES.includes(p.status) && compareDecimals(p.refundedAmount, 0) > 0);
+    if (refunded.length === 0) return payments.map(toPaymentRecord);
+    // Issue #3819 — a refund made while the order had no paid payment is money of its latest one.
+    const paid = payments.filter((p) => PAID_STATUSES.includes(p.status));
+    const records = await em.find(PaymentRefundRecord, { orderId });
+    return payments.map((payment) => {
+      const record = toPaymentRecord(payment);
+      if (!refunded.includes(payment)) return record;
+      const own = records.filter((r) => r.paymentId === payment.id || (payment === paid[0] && !paid.some((p) => p.id === r.paymentId)));
+      const reported = reportedOfPaidByHand(
+        payment.refundedAmount,
+        own.map((r) => ({ amount: r.amount, state: r.state, result: r.result ?? null, reportedElsewhere: r.reportedElsewhere ?? null })),
+      );
+      return compareDecimals(reported, 0) > 0 ? { ...record, reportedOfPaidByHand: reported } : record;
+    });
   }
 
   async findLatestForOrder(orderId: string): Promise<PaymentRecord | null> {

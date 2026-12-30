@@ -8,18 +8,22 @@
  * E-mail bodies are plain text (see Mailer.MailerSendInput.text), so a renderer
  * is a `(ctx) => string` builder rather than a React component.
  */
+import { formatEmailMoney } from '@endora-commerce/contracts';
+
 export interface ShippingEmailContext {
   /** Resolved display name of the shipping method. */
   name: string;
   /** Flat surcharge (`price`) applied for this method (order currency). */
   cost: number;
   currency: string;
+  /** The e-mail's language, for the amount. */
+  language?: string;
 }
 
 export type ShippingEmailRenderer = (ctx: ShippingEmailContext) => string;
 
 export const defaultShippingEmailRenderer: ShippingEmailRenderer = (ctx) =>
-  `${ctx.name} — ${ctx.cost.toFixed(2)} ${ctx.currency}`;
+  `${ctx.name} — ${formatEmailMoney(ctx.cost, ctx.currency, ctx.language)}`;
 
 const registry = new Map<string, ShippingEmailRenderer>();
 

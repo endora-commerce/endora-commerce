@@ -20,6 +20,7 @@ import {
   closedCaseRefundStatementRequestSchema,
   refundPayoutRequestSchema,
   markConsumerWithdrawalRequestSchema,
+  goodsNotExpectedRequestSchema,
   reimbursementExclusionRequestSchema,
   withdrawalReceivedAtRequestSchema,
   settlementRequestSchema,
@@ -29,8 +30,11 @@ import {
   updateReturnCaseClauseRequestSchema,
   adminEraseGuestDataRequestSchema,
   type AdminEraseGuestDataResult,
+  type RefundAccountsKept,
   type ReturnNotificationHealth,
   type ReturnWithdrawalReadiness,
+  type WithdrawalAcknowledgementSendResult,
+  type WithdrawalAcknowledgementText,
   correctionReplacementSchema,
 } from '@endora-commerce/contracts';
 import { savedViewActor } from './saved-view-actor.js';
@@ -102,6 +106,10 @@ export interface ReturnsAdminRoutesDeps {
   translate: (key: string, language: string) => Promise<string>;
   /** `specs/181-guest-complaints/` A3 — Command `return_case.tracking_link.reissue`. */
   reissueTrackingLink: (caseId: string) => Promise<{ trackingVersion: number }>;
+  /** Issue #905 — Command `return_case.withdrawal_acknowledgement.send`: the operator's *Send the confirmation again*. */
+  sendAcknowledgementAgain: (caseId: string) => Promise<WithdrawalAcknowledgementSendResult>;
+  /** Issue #905 — the acknowledgement as text, for the shop to send or print itself. */
+  acknowledgementTextOf: (caseId: string) => Promise<WithdrawalAcknowledgementText>;
   /** `specs/181-guest-complaints/` A5 — Command `return_case.guest_data.erase` (trigger `request`). */
   eraseGuestData: (caseId: string) => Promise<AdminEraseGuestDataResult>;
   requireAdmin: RequireAdmin;
@@ -394,6 +402,20 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  // --- The acknowledgement of a withdrawal (issue #905) ----
+  // Sending it again is a case action, so `returns:write`; the body is `{}`. Its text is what the case
+  // detail already shows to `returns:read`, put as the e-mail puts it.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-acknowledgement/send',
+    { preHandler: requireAdmin('returns:write') },
+    async (request) => ({ data: await deps.sendAcknowledgementAgain(request.params.id) }),
+  );
+  app.get<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/withdrawal-acknowledgement/text',
+    { preHandler: requireAdmin('returns:read') },
+    async (request) => ({ data: await deps.acknowledgementTextOf(request.params.id) }),
+  );
+
   // --- A guest's case (`specs/181-guest-complaints/` admin-api.md A3) ----------
   // A case action like any other, so `returns:write` (research R-10). The body is `{}`.
   app.post<{ Params: { id: string } }>(
@@ -440,6 +462,17 @@ export async function registerReturnsAdminRoutes(
       const adminUserId = resolveAdminUserId(request);
       const body = settlementRequestSchema.parse(request.body);
       const data = await settlementService.settle(request.params.id, adminUserId, body);
+      return { data };
+    },
+  );
+
+  // Issue #3859 — what the settlement would come to. It writes nothing, and asks for the settlement's
+  // permission because it takes the settlement's body.
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/settlement/preview',
+    { preHandler: requireAdmin('returns:write'), schema: { body: settlementRequestSchema } },
+    async (request) => {
+      const data = await settlementService.preview(request.params.id, settlementRequestSchema.parse(request.body));
       return { data };
     },
   );
@@ -549,6 +582,15 @@ export async function registerReturnsAdminRoutes(
     },
   );
 
+  app.put<{ Params: { id: string } }>(
+    '/api/v1/admin/returns/:id/goods-not-expected',
+    { preHandler: requireAdmin('returns:write'), schema: { body: goodsNotExpectedRequestSchema } },
+    async (request) => {
+      await deps.reimbursementService.setGoodsNotExpected(request.params.id, goodsNotExpectedRequestSchema.parse(request.body).reason);
+      return { data: await caseService.getByIdForAdmin(request.params.id) };
+    },
+  );
+
   // --- A return marked as a consumer's withdrawal (issue #3722)
   const WITHDRAWAL_MARK = '/api/v1/admin/returns/:id/consumer-withdrawal-mark';
   app.put<{ Params: { id: string } }>(
@@ -588,6 +630,15 @@ export async function registerReturnsAdminRoutes(
       await refundAccountService.record(request.params.id, recordRefundAccountRequestSchema.parse(request.body));
       return { data: await caseService.getByIdForAdmin(request.params.id) };
     },
+  );
+  // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+  // until 30 days after payout) — what the dialog that deletes a customer says of it.
+  app.get<{ Params: { customerAccountId: string } }>(
+    '/api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept',
+    { preHandler: requireAdmin('returns:read') },
+    async (request): Promise<{ data: RefundAccountsKept }> => ({
+      data: { count: await refundAccountService.keptOnErasure(request.params.customerAccountId) },
+    }),
   );
   app.delete<{ Params: { id: string } }>(
     REFUND_ACCOUNT,

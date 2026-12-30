@@ -130,6 +130,7 @@ export const BY_ID_ROUTES: Readonly<Record<string, GuardedRoute | 'in-handler'>>
   [`GET ${P}/:productId/gallery`]: ANY,
   [`POST ${P}/:productId/gallery`]: ANY,
   [`PUT ${P}/:productId/gallery/order`]: ANY,
+  [`PUT ${P}/:productId/gallery/:itemId/variants`]: ANY,
   [`PATCH ${P}/:productId/gallery/:itemId`]: { deleted: 'any', missing: galleryItemNotFound },
   [`DELETE ${P}/:productId/gallery/:itemId`]: { deleted: 'any', missing: galleryItemNotFound },
   [`GET ${P}/:productId/attachments`]: ANY,

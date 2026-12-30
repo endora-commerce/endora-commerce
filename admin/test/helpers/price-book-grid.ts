@@ -142,7 +142,7 @@ export function serveBook(api: MockApi, served: ServedBook): void {
           ...v,
           parentProductId: variantRead[1],
           variantAttributeValues: {},
-          stockLevel: null,
+          stockLevel: null, galleryItemIds: [],
           createdAt: '2026-10-23T10:00:00.000Z',
           updatedAt: '2026-10-23T10:00:00.000Z',
           problems: { missingAxes: [], wrongValues: [], unknownKeys: [], sameValuesAs: [] },

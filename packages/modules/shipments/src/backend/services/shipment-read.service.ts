@@ -26,6 +26,10 @@ export class ShipmentReadService implements ShipmentReadPort {
     );
     return row ? toShipmentRecord(row) : null;
   }
+
+  async hasShipmentOf(orderId: string): Promise<boolean> {
+    return (await this.emFactory().count(Shipment, { orderId, status: { $ne: 'failure' } })) > 0;
+  }
 }
 
 export function toShipmentRecord(shipment: Shipment): ShipmentRecord {

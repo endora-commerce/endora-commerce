@@ -55,6 +55,7 @@ const VARIANT = {
   variantAttributeValues: { color: 'red' },
   stockLevel: 4,
   problems: { missingAxes: [], wrongValues: [], unknownKeys: [], sameValuesAs: [] },
+  galleryItemIds: [],
   createdAt: '2026-11-01T00:00:00.000Z',
   updatedAt: '2026-11-01T00:00:00.000Z',
 };
