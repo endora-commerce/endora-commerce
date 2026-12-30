@@ -307,6 +307,12 @@ export interface InventoryReservationApplyPort {
    * records the warehouse and the order item and not the product; resolving it
    * here would mean this module reading `order_items`, which belongs to
    * `orders`.
+   *
+   * **`syncedSystems`** (issue #3841) — passed for a sent order only: the systems with a `synced`
+   * external reference on it. An allocation {@link InventoryReservationApplyPort.consumeForOrderItems}
+   * leaves to a stock run is then not released either, and counted in `leftToStockRun`: that
+   * system's figure already lacks the pieces, and its next completed run releases the allocation.
+   * Absent, every allocation still held is released, as before.
    */
   releaseForOrderItems(
     em: EntityManager,
@@ -316,8 +322,9 @@ export interface InventoryReservationApplyPort {
         productId: string;
         variantId: string | null;
       }>;
+      syncedSystems?: readonly string[];
     },
-  ): Promise<{ released: number }>;
+  ): Promise<{ released: number; leftToStockRun?: number }>;
   /**
    * Take the pieces of every un-released allocation of the named orders off the stock, because
    * they left the warehouse with the order (issue #3841): `onHand` and `reserved` both go down by

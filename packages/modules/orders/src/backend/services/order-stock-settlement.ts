@@ -13,6 +13,11 @@ import type { ConsumedStockChange, InventoryReservationApplyPort } from '@endora
  * release that came after it, and the release would hand back `reserved` for pieces that are
  * gone. A release of an order never seen sent releases, as before.
  *
+ * **An ERP-confirmed sent order** (a `synced` external reference from a system that synchronises
+ * the allocation's warehouse): its allocation is neither consumed nor released, by the send or by
+ * a cancel. It stays held until that system's next completed run, which releases it, because the
+ * ERP's own figure already lacks the pieces.
+ *
  * The inventory side keeps the rest apart: consuming skips an allocation already released, and
  * releasing — by a cancellation or a stock synchronisation — skips one already consumed, each
  * re-reading the allocation under its own lock.
@@ -51,7 +56,8 @@ export type StockSettlementResult =
   | { readonly consumed: 0; readonly switchedOff: true }
   // `consumedFirst` only when this attempt took pieces off, so a release of an order never sent
   // keeps the result it has always kept.
-  | { readonly released: number; readonly consumedFirst?: StockConsumeOutcome };
+  // `leftToStockRun` only when an allocation was left to an ERP's run (see below).
+  | { readonly released: number; readonly leftToStockRun?: number; readonly consumedFirst?: StockConsumeOutcome };
 
 const NOTHING_CONSUMED: StockConsumeOutcome = { consumed: 0, units: 0, leftToStockRun: 0, lines: [] };
 
@@ -80,13 +86,16 @@ export async function settleOrderStock(
     const items = itemRows.map((r) => ({ orderItemId: r.id, productId: r.product_id, variantId: r.variant_id ?? null }));
 
     let consumed: StockConsumeOutcome | null = null;
+    /** The systems that confirmed a sent order, while the switch is on; `null` otherwise. */
+    let syncedSystems: string[] | null = null;
     if (sent && switchedOn && items.length > 0) {
       const synced = await tx.execute<Array<{ system: string }>>(
         `select distinct "system" from "order_external_references" where "order_id" = ? and "state" = 'synced'`,
         [orderId],
       );
+      syncedSystems = synced.map((row) => row.system);
       const answer = await deps.reservationApply.consumeForOrderItems(tx, {
-        orders: [{ orderId, items, syncedSystems: synced.map((row) => row.system) }],
+        orders: [{ orderId, items, syncedSystems }],
       });
       changes = answer.changes;
       const mine = answer.orders[0];
@@ -96,9 +105,22 @@ export async function settleOrderStock(
     }
     if (kind === 'consume') return consumed ?? NOTHING_CONSUMED;
 
-    const { released } =
-      items.length === 0 ? { released: 0 } : await deps.reservationApply.releaseForOrderItems(tx, { items });
-    return consumed !== null && consumed.consumed > 0 ? { released, consumedFirst: consumed } : { released };
+    // A sent order's allocation left to an ERP's run is left to it by the release too: the ERP's
+    // figure already lacks the pieces, so the cancel neither consumes nor releases it, and the
+    // system's next completed run releases it. Only systems that confirmed the order are named, so
+    // an order without one releases what is held. Switched off, or never sent: as before.
+    const answer =
+      items.length === 0
+        ? { released: 0 }
+        : await deps.reservationApply.releaseForOrderItems(
+            tx,
+            syncedSystems !== null && syncedSystems.length > 0 ? { items, syncedSystems } : { items },
+          );
+    const released = {
+      released: answer.released,
+      ...(answer.leftToStockRun ? { leftToStockRun: answer.leftToStockRun } : {}),
+    };
+    return consumed !== null && consumed.consumed > 0 ? { ...released, consumedFirst: consumed } : released;
   });
   // After the commit, as every other on-hand change is announced: one event per product.
   if (changes.length > 0) await deps.reservationApply.announceConsumed({ changes });

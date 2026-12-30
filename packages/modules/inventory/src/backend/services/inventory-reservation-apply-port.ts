@@ -354,8 +354,9 @@ export class InventoryReservationApplyService implements InventoryReservationApp
         productId: string;
         variantId: string | null;
       }>;
+      syncedSystems?: readonly string[];
     },
-  ): Promise<{ released: number }> {
+  ): Promise<{ released: number; leftToStockRun?: number }> {
     // command-coverage-ignore: the stock side of an audited cancellation. The
     // `order.status_transition` Command owns the audit trail for the decision;
     // this is its lifecycle side effect, and mirrors `credit_limits`'
@@ -377,12 +378,24 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       },
       { lockMode: LockMode.PESSIMISTIC_WRITE, orderBy: { id: QueryOrder.ASC }, refresh: true },
     );
-    if (allocations.length === 0) return { released: 0 };
+    const leftToRun = input.syncedSystems !== undefined;
+    if (allocations.length === 0) return leftToRun ? { released: 0, leftToStockRun: 0 } : { released: 0 };
 
+    // Issue #3841 — a sent order's allocation that `consumeForOrderItems` leaves to a stock run is
+    // left to it here too (`stock-run-ownership.ts`): the run's figure already lacks the pieces.
+    const sources = leftToRun
+      ? await readStockSyncSources(em, input.syncedSystems ?? [], allocations.map((allocation) => allocation.warehouseId))
+      : new Set<string>();
+    let leftToStockRun = 0;
     const lineByOrderItemId = new Map(input.items.map((i) => [i.orderItemId, i]));
     const affected = allocations.flatMap((allocation) => {
       const line = lineByOrderItemId.get(allocation.orderItemId);
-      return line ? [{ allocation, line }] : [];
+      if (!line) return [];
+      if (leftToRun && isLeftToStockRun(allocation.warehouseId, input.syncedSystems ?? [], sources)) {
+        leftToStockRun += 1;
+        return [];
+      }
+      return [{ allocation, line }];
     });
 
     // The row an allocation names is the one it was reserved on, or was moved to
@@ -429,7 +442,8 @@ export class InventoryReservationApplyService implements InventoryReservationApp
       allocation.releasedAt = now;
     }
     await em.flush();
-    return { released: allocations.length };
+    const released = allocations.length - leftToStockRun;
+    return leftToRun ? { released, leftToStockRun } : { released };
   }
 
   async consumeForOrderItems(
