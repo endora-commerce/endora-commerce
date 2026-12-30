@@ -22,17 +22,19 @@ import { QuoteLedNotice, useQuoteLedNoticeReason } from './QuoteLedNotice.js';
  */
 export function QuoteLedOpportunityPanel(props: {
   quoteRequestId: string;
+  /** The quote's version on screen: a new one reads the stage, owner and value again. */
+  quoteRequestVersion?: number | undefined;
   /**
    * The panel as it is outside the mode, for a quote the mode does not manage: a pre-mode 1:1
    * link (research R-14 A-8 — classic, beside the tabs), or a server that answers the mode off.
    */
   classic: ReactNode;
 }): ReactNode {
-  const { quoteRequestId, classic } = props;
+  const { quoteRequestId, quoteRequestVersion, classic } = props;
   const t = useTranslation('crm');
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('crm:write');
-  const { state, reload, accept } = useQuoteOpportunity(quoteRequestId);
+  const { state, reload, accept } = useQuoteOpportunity(quoteRequestId, quoteRequestVersion);
   const noticeReason = useQuoteLedNoticeReason();
 
   const unmanaged =

@@ -2747,7 +2747,11 @@ panel's permission — the zone renders nothing and the screen is exactly the on
 without it.
 
 The admin zone `quote_request.detail.sidebar` is mounted once, in a sidebar
-card beside the tabs, and hands a contribution the same `{ quoteRequestId }`.
+card beside the tabs, and hands a contribution the same `{ quoteRequestId }`,
+with `baseQuoteRequestId` for a quote based on another one the reader may read,
+and `quoteRequestVersion`: the request's version on screen, which grows when
+the request is written, so a contribution knows to read again what follows from
+it.
 Each contribution is a section of that one card. The sidebar is drawn only
 while something fills it, so with nothing contributed the screen has one
 column, exactly as without the zone. The CRM, Projects and Tasks modules
