@@ -21,7 +21,7 @@ export type QuoteRequestOpportunityProps = AdminZoneProps<'quote_request.detail.
 const loadOrganizationId = (quoteRequestId: string): Promise<string | null> =>
   crmApi.quoteRequestOrganizationId(quoteRequestId);
 
-export function QuoteRequestOpportunity({ quoteRequestId }: QuoteRequestOpportunityProps): ReactNode {
+export function QuoteRequestOpportunity({ quoteRequestId, quoteRequestVersion }: QuoteRequestOpportunityProps): ReactNode {
   const quoteLed = useModulePresence().surfaceFlag('crm.quote_led_mode') === true;
   // The quote page's shared pairing answers belong to this reader and these flags.
   useQuotePairingScope();
@@ -32,7 +32,15 @@ export function QuoteRequestOpportunity({ quoteRequestId }: QuoteRequestOpportun
       loadOrganizationId={loadOrganizationId}
     />
   );
-  if (quoteLed) return <QuoteLedOpportunityPanel quoteRequestId={quoteRequestId} classic={classic} />;
+  if (quoteLed) {
+    return (
+      <QuoteLedOpportunityPanel
+        quoteRequestId={quoteRequestId}
+        quoteRequestVersion={quoteRequestVersion}
+        classic={classic}
+      />
+    );
+  }
   return classic;
 }
 

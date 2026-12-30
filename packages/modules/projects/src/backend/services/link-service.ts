@@ -21,6 +21,12 @@ import type { OwnerReadCheck, OwnerReadChecks } from './owner-read-permissions.j
 import { isUuid, type ProjectAccess } from './project-access.js';
 import { personName } from './project-read-service.js';
 import { lockProject } from './project-service.js';
+import {
+  OrderJoinSettledElsewhereError,
+  settleOrderJoin,
+  settleOrderJoinByHand,
+  type OrderJoinSource,
+} from './order-project-link-service.js';
 
 /**
  * The records linked to a Project — Orders, Quote Requests and Opportunities
@@ -129,7 +135,19 @@ export class LinkService {
    * `projectCommandPort.link` share (`specs/186-aggregate-ports/` R-22.1).
    * Answers the new link's id.
    */
-  async link(projectId: string, body: CreateProjectLinkBody, caller: CallerOptions = {}): Promise<string> {
+  /**
+   * `join` is the scheduled order join's alone (`specs/223-project-value-and-parties/`
+   * research R-3): the link is audited with `joinedFrom`, and it stands only if
+   * it settles the order's waiting row — a row somebody else settled first rolls
+   * it back with `OrderJoinSettledElsewhereError`. Any other link of an order
+   * settles that row as `by_hand`, in the same transaction.
+   */
+  async link(
+    projectId: string,
+    body: CreateProjectLinkBody,
+    caller: CallerOptions = {},
+    join?: { readonly from: OrderJoinSource },
+  ): Promise<string> {
     const project = await this.deps.access.loadVisible(projectId);
     const record = await this.#readable(body.kind, body.recordId);
     if (!(await this.#projectHasOrganization(this.deps.emFactory(), project.id, record.organizationId))) {
@@ -157,10 +175,20 @@ export class LinkService {
             organizationId: record.organizationId,
             linkedByAdminUserId: actor.actorAdminUserId,
           });
+          if (body.kind === 'order') {
+            const settled = await settleOrderJoin(em as EntityManager, record.id, join ? 'linked' : 'by_hand');
+            if (join && !settled) throw new OrderJoinSettledElsewhereError(record.id);
+          }
           return {
             result: link.id,
             before: null,
-            after: { linkId: link.id, recordKind: body.kind, recordId: record.id, organizationId: record.organizationId },
+            after: {
+              linkId: link.id,
+              recordKind: body.kind,
+              recordId: record.id,
+              organizationId: record.organizationId,
+              ...(join ? { joinedFrom: join.from } : {}),
+            },
           };
         },
         event: () => {
@@ -209,6 +237,11 @@ export class LinkService {
         const link = await em.findOne(ProjectLinkEntity, { id: linkId, projectId: project.id });
         if (!link) throw linkNotFound();
         removed = { recordKind: link.recordKind, recordId: link.recordId };
+        // An order unlinked by hand does not join again by itself (FR-018) —
+        // also when the subscriber has not noted it yet.
+        if (link.recordKind === 'order') {
+          await settleOrderJoinByHand(em as EntityManager, link.recordId, link.organizationId);
+        }
         const before = {
           linkId: link.id,
           recordKind: link.recordKind,

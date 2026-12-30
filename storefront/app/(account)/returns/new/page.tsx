@@ -181,7 +181,7 @@ export default async function NewReturnPage({
     getReturnable(session, orderId),
     listReturnReasons(session),
     // Issue #905 — a consumer who came here to withdraw is shown the function made for it.
-    getWithdrawalAvailability(session, orderId).catch(() => null),
+    getWithdrawalAvailability(session, orderId, ctx).catch(() => null),
   ]);
   const model = returnFormModel(returnable, locale, parseReturnKind(kindParam));
 

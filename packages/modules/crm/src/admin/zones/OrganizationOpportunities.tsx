@@ -7,6 +7,7 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { moneyLabel } from '../lib/labels.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 
 /**
  * CRM's panel on the Organization screen — the contribution to
@@ -105,7 +106,7 @@ export function OrganizationOpportunities({ organizationId }: OrganizationOpport
                   <td className="py-2 pr-4">
                     {/* `specs/209-quote-led-crm/` R-13, A-4 — a quote's Opportunity leads to the quote. */}
                     <OpportunityLink opportunity={row} label={row.number} />{' '}
-                    <span>{row.title}</span>
+                    <span>{opportunityTitleBesideLink(row)}</span>
                   </td>
                   <td className="py-2 pr-4">
                     <Badge className="font-medium" style={statusBadgeStyle(row.status.color)}>

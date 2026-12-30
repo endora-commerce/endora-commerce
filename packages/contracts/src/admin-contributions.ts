@@ -1607,9 +1607,14 @@ export interface QuoteRequestDetailZoneProps {
  * R-10): beside the request's id, the id of the quote it is based on — passed
  * only when the reader may read that quote, absent otherwise. The other two
  * quote zones keep {@link QuoteRequestDetailZoneProps}.
+ *
+ * `quoteRequestVersion` is the request's version on screen: it grows when the
+ * screen writes the request or re-reads it changed, so a panel that shows what
+ * follows from the request knows to read again.
  */
 export interface QuoteRequestDetailSidebarZoneProps extends QuoteRequestDetailZoneProps {
   readonly baseQuoteRequestId?: string;
+  readonly quoteRequestVersion?: number;
 }
 
 /**

@@ -46,7 +46,7 @@ vi.mock('../../lib/session', () => ({
   getSessionCookie: async () => 'session-cookie',
 }));
 vi.mock('../../lib/server-context', () => ({
-  getServerContext: async () => ({ locale: 'en', modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
+  getServerContext: async () => ({ locale: 'en', ctx: { locale: 'en-US' }, modules: { isPresent: () => true, presentIds: [], absentIds: [] } }),
 }));
 vi.mock('../../lib/api/orders', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api/orders')>(
@@ -98,9 +98,24 @@ describe('order page — a withdrawal already sent (#905)', () => {
   it('says when, in the shop’s time zone, and where the case stands, and leads to it', async () => {
     answer.mockResolvedValue(availability({ sent: [sent] }));
     const html = await page();
-    expect(html).toMatch(/You withdrew from the contract on [^.]*31[^.]*\. Status: Submitted\./);
+    expect(html).toMatch(/You sent a withdrawal on [^.]*31[^.]*\. Status: Submitted\./);
     expect(html).toMatch(new RegExp(`href="[^"]*/returns/${CASE}"[^>]*>See the case #7C3D0E22`));
     expect(html).not.toContain('Withdraw from contract here');
+  });
+
+  it('asks for it in the language of the page, which the status is named in', async () => {
+    answer.mockResolvedValue(availability({ sent: [sent] }));
+    await page();
+    expect(answer).toHaveBeenCalledWith('session-cookie', order.id, expect.objectContaining({ locale: 'en-US' }));
+  });
+
+  it('says only that it was sent, which holds also once it is cancelled', async () => {
+    answer.mockResolvedValue(availability({ sent: [{ ...sent, statusLabel: 'Cancelled' }] }));
+    const html = await page();
+    expect(html).toMatch(/You sent a withdrawal on [^.]*\. Status: Cancelled\./);
+    expect(html).not.toContain('You withdrew from the contract');
+    const { tForLocale } = await import('../../lib/i18n/messages');
+    expect(tForLocale('pl-PL')('account.withdraw.sent')).toBe('Oświadczenie o odstąpieniu wysłano {date}. Status: {status}.');
   });
 
   it('still offers the withdrawal from what is left', async () => {

@@ -76,7 +76,7 @@ Re-checked after design: no violation.
 | Projects off | nothing answers; nothing is lost; the hourly check catches up; a quote moved meanwhile is withheld at once by the check on read |
 | Redis down | nothing is lost: counters and waiting orders are in PostgreSQL, and both schedulers resume |
 | A process dies between an order's commit and the subscriber's insert | that order does not join; linked by hand |
-| One project cannot be computed | logged once with the full error; tried again after 15 minutes; the batch goes on |
+| One project cannot be computed | logged once with the full error; tried again after 15 minutes, or after one if its owner looks down; the pass goes on |
 | A quote is moved to another Organization | from that moment a reader who cannot reach it gets *unavailable*; everybody gets the new figure within a minute |
 | The worker is stopped, or a first backfill runs | the list keeps the last figure for unrestricted readers; limited readers get *unavailable* for projects not yet recomputed; the project's own screen is right for all |
 | Two processes sweep at once | same figures; a read that began earlier cannot replace a later one |
@@ -87,7 +87,7 @@ logs its outcome with the order and project ids. No amount is logged.
 **Rollback**: turn the setting off (every project shows its manual value). The previous version runs on the new
 schema: it can clear a value or reopen a project without knowing the new columns (research R-6, R-8), and T064 and
 T078 replay its statements. While it runs, it shows and takes one loss
-reason, cannot give win reasons, and is refused by the database if it deletes a loss reason that is only a second
+reason, cannot give win reasons, ends an override without recording it when it clears the amount, and is refused by the database if it deletes a loss reason that is only a second
 reason somewhere. `down()` losses are in data-model.md.
 
 ## Project structure
@@ -168,7 +168,7 @@ PR-5 (a win reason, once created, is required from integrations too).
 | The amount of a quote leaks through a reader added later | one expression; computed columns outside `VISIBLE_PROJECT_COLUMNS`; a test that only the value files name them; security review of PR-4 |
 | The project's screen loads every linked record at each open | reads are batched; a project with 200 links is in the performance test |
 | The sweep loads a very large shop each hour | batches of 200, a cap per tick; T052 measures 50 000 projects and 500 000 links before merge |
-| `sort=value` is slower for a limited reader with very many quote-based projects | the check costs one read of quotes per 1 000 such projects; T052 measures 5 000; unrestricted readers and other sorts are not affected |
+| `sort=value` is slower for a limited reader with very many quote-based projects | the check costs one read of quotes per 1 000 such projects; T052 measures 50 000 with a limit of 5 s; unrestricted readers and other sorts are not affected. Fallback only: a port method that answers just id and Organization, which would touch `quote_requests` |
 | A limited reader sees *unavailable* after each change of a linked record until the sweep, normally for seconds | accepted: the alternative is a window |
 | An integration completes projects, then someone adds a win reason | said on the screen, in the docs and in the upgrade note |
 

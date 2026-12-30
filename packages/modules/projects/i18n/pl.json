@@ -541,6 +541,8 @@
   "history.value.formerStage": "Etap, którego nie ma już w projekcie",
   "history.value.kind.note": "Notatka",
   "history.value.kind.message": "Wiadomość",
+  "history.field.joinedFrom": "Źródło automatycznego powiązania",
+  "history.value.joinedFrom.quote_request": "Zapytanie ofertowe, z którego złożono zamówienie",
   "overview.descriptionError": "Nie udało się zapisać opisu.",
   "auditLog.projects.project.create": "Utworzono projekt",
   "auditLog.projects.project.update": "Edytowano projekt",

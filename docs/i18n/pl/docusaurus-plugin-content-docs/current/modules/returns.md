@@ -1150,7 +1150,9 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   Gdy wpłata zostanie zapisana, termin wraca z tą samą datą; lista i dzwonek nadążają w ciągu godziny.
 - **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received`, a towar ma wrócić, albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
-  pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
+  pierwsza przesyłka zwrotna zapisana z numerem śledzenia. **Zarejestruj przesyłkę przychodzącą** w sprawie
+  pyta o numer śledzenia w oknie, zanim cokolwiek zostanie zapisane. Pole może zostać puste; dopóki jest
+  puste, okno mówi, że termin nadal czeka na towar. Jedno potwierdzenie zapisuje jedną przesyłkę.
 - **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i
   uruchamia dzwonek tak, jakby towar dotarł, a sama sprawa mówi dlaczego. Klient dowiaduje się na
   stronie sprawy i z e-maila o jej zaakceptowaniu, że nie musi nic odsyłać.
@@ -1323,6 +1325,10 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   `refundMethodDiffers`.
 - **Metoda musi istnieć.** W każdej sprawie identyfikator, który nie wskazuje metody płatności, jest
   odrzucany z `422 RETURN_REFUND_METHOD_UNKNOWN`.
+- **Limit kredytowy tylko dla zamówienia nim opłaconego.** Metoda płatności typu limit kredytowy jest
+  odrzucana jako metoda zwrotu przy odstąpieniu konsumenta z `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`,
+  chyba że zamówienie opłacono limitem kredytowym, niezależnie od zapisanej zgody. Formularz rozliczenia
+  wtedy jej nie oferuje. Zwroty firm i reklamacje się nie zmieniają.
 - **Zapisanie zgody konsumenta.** Zgoda zwykle dociera do sklepu e-mailem albo telefonicznie.
   Operator z uprawnieniem `returns:write` zapisuje ją w panelu **Odstąpienie konsumenta od umowy**
   sprawy: na co konsument się zgodził (środki na koncie, wymiana albo naprawa), kiedy (nie w
@@ -1435,7 +1441,12 @@ dodany dyrektywą (UE) 2023/2673).
   potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
   treść dostarczana z platformą, a nie zmieniona przez sklep. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
-- **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
+- **Anulowanie.** Klient może anulować sprawę jak każdą inną, przyciskiem **Anuluj odstąpienie** na
+  stronie sprawy, po potwierdzeniu, które mówi, że odstąpienie przestaje się wtedy liczyć, a ponownie
+  odstąpić można tylko w terminie na odstąpienie. Strona oferuje go dokładnie wtedy, gdy przyjmie go
+  `POST /api/v1/returns/:id/cancel`: odczyt sprawy klienta (`GET /api/v1/returns/:id`) zawiera
+  `customerCancellable`, prawdziwe dla zgłaszającego, dopóki nie trwa rozliczenie, a workflow ma krok do
+  *Anulowane* — nigdy w sesji wsparcia przy oświadczeniu o odstąpieniu. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
   jako dowód. **Sklep nie powinien sam anulować odstąpienia**: oświadczenie konsumenta jest skuteczne
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,

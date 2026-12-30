@@ -4,6 +4,7 @@ import { StorefrontApiError } from '../api/client';
 import { getWithdrawalAvailability } from '../api/returns';
 import { localeRedirect } from '../i18n/navigation';
 import { isRecordId } from '../record-id';
+import { getServerContext } from '../server-context';
 import { getSessionCookie } from '../session';
 import { WITHDRAWAL_DRAFT_COOKIE, decodeWithdrawalDraft, withdrawalHref, type WithdrawalDraft } from './withdrawal';
 
@@ -19,7 +20,7 @@ export async function withdrawalPage(
   if (!session) return await localeRedirect(`/login?next=${encodeURIComponent(withdrawalHref(orderId))}`);
   if (!isRecordId(orderId)) return { session, availability: null, draft: null };
   try {
-    const availability = await getWithdrawalAvailability(session, orderId);
+    const availability = await getWithdrawalAvailability(session, orderId, (await getServerContext()).ctx);
     const raw = (await cookies()).get(WITHDRAWAL_DRAFT_COOKIE)?.value;
     return { session, availability, draft: decodeWithdrawalDraft(raw, availability) };
   } catch (err) {

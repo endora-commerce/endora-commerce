@@ -495,6 +495,8 @@ While it is off:
 - its permissions can no longer be granted to a role, and its settings cannot be
   changed — except the switch itself;
 - no deadline alert is sent;
+- no order joins a project by itself, and an order placed meanwhile does not
+  join once the module is back — it is linked by hand;
 - *Project* is not offered on the custom-fields screen, and its fields cannot be
   added, changed or deleted there.
 
@@ -629,6 +631,49 @@ same action and recorded the same way, and the warning of a refusal also names
 `baseQuoteRequestId`. An origin the create names wins over the base quote's
 project, and a base quote in no project links nothing. While Projects is
 switched off nothing is linked, and nothing is linked when it is back on.
+
+### An order placed from a linked quote {#an-order-placed-from-a-linked-quote}
+
+An order placed from a quote request that is linked to a project **joins that
+project by itself**, shortly after it is placed — normally within about 20
+seconds — whatever the project's state, a closed project included. Nothing has
+to be switched on. It joins when:
+
+- the order is one the platform itself placed from the quote: the customer
+  converted the quote request and checked out, directly or after purchase
+  approval. The platform gives that reference to **one** order per quote
+  request, and only while the quote is approved and at least one line is still
+  as agreed;
+- the **order's** Organization is one of the project's — even if the quote
+  request has since been moved to another Organization;
+- the order is in no other project.
+
+The customer cannot choose the project: only the quote request the platform
+recorded on the order counts.
+
+**These orders do not join by themselves** and are linked by hand: a second
+order from the same quote request; an order entered by an administrator, sent
+through the API, reordered or placed with one click; an order placed before
+the quote request was linked, before this behaviour existed, or while Projects
+was switched off; and an order of an Organization the project does not have.
+
+**An order joins once.** Unlinked by hand, it does not come back. Linked or
+unlinked by hand before it joined, it is left as you left it. Placing an
+order never waits for this and never fails because of it: if the platform
+cannot note the order at the moment it is placed, the operator's log has the
+error with the order's id, and the order is linked by hand.
+
+**What is recorded.** The link is made by the system with the same action as a
+link added by hand: one `projects.project.link_add` audit entry, the
+record-linked event, and one entry in the project's history, which says the
+link came from the quote request the order was placed from (`joinedFrom:
+"quote_request"` in the entry).
+
+**When it cannot be made yet** — a project being merged, or any failure — it is
+tried again after 1, 5 and 15 minutes, then every hour. After 7 days it is given
+up, the operator's log has one error,
+`projects: an order could not join the project of its quote for 7 days; link it by hand`,
+and the order is linked by hand. Every outcome is logged with the order's id.
 
 ## Notes, messages and references
 
@@ -1204,6 +1249,30 @@ on `claimed_at` where `outcome is null` keeps that question a lookup. A pass
 that outlives the bound still records what it delivered, over the presumption.
 The claim, expire and settle statements run through the Command Bus with no
 audit entry: they are bookkeeping, not a change to a project.
+
+### Orders joining a project
+
+`order.created.v1`'s subscriber runs one insert into `project_order_joins`
+(the order's id only, `on conflict do nothing`), and only when the event's
+Organization is on a project with a linked quote request. It reads nothing
+back, opens no scope, does not touch Redis and logs and swallows its own
+failure, so it cannot hold the subscribers after it or the order. One BullMQ
+Job Scheduler, `projects-order-join`, every 20 seconds, attached through
+`ctx.worker` (`workers/order-join-worker.ts`), decides presence, asks its
+one-bit probe outside any scope, and only then enters the system scope: it
+reads the due rows' orders through `orderReadPort.findByIds`, asks
+`LinkService.holderOf('quote_request', order.sourceQuoteRequestId)` and links
+through `LinkService.link`, whose checks are unchanged. Outcomes are the
+table's `outcome`: `linked`, `no_source`, `no_project`,
+`organization_mismatch`, `already_linked`, `by_hand` and `given_up`.
+
+A row is settled once. The join settles its row inside the link's own
+transaction and rolls the link back if the row was settled first;
+`link_add` and `link_remove` of an order by any other caller settle it as
+`by_hand` in their transaction. Every other settling and every put-off is
+`where "settled_at" is null` and, for a put-off, at the attempt count it read,
+so two passes on one row make one link and one result. Rows are kept; the
+table holds no Organization, number or amount.
 
 ### Linked records and their owners
 

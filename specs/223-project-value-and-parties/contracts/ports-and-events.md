@@ -54,9 +54,10 @@ the full error, the project or order id and the attempt.
 
 | Outcome | Then |
 | --- | --- |
-| `linked` | settled; audited as `link_add` by the system, `joinedFrom: 'quote_request'` |
+| `linked` | settled in the link's own transaction; audited as `link_add` by the system, `joinedFrom: 'quote_request'` |
 | `no_source`, `no_project` | settled |
 | `already_linked`, `organization_mismatch` | settled, one `info` line |
+| `by_hand` | settled by `link_add` or `link_remove` of that order by any other caller; the worker leaves it |
 | order not readable yet, project frozen by a merge, any error | tried again after 1, 5, 15 minutes, then hourly |
 | still failing after 7 days | settled as `given_up`, one `error` line; linked by hand |
 

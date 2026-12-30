@@ -335,7 +335,8 @@ and custom fields, and compare them with the quote.
    the quote's assigned operator, or the creating operator when none is assigned.
 2. **Given** quote-led mode is on, **When** a customer submits a quote request from the storefront,
    **Then** one opportunity is created as in scenario 1, and its owner is chosen by the default
-   assignment rule, because no operator is on the quote.
+   assignment rule, because no operator is on the quote. After *Submit again* the new quote may keep
+   the earlier quote's assigned operator (219 FR-024); the owner is then that operator.
 3. **Given** quote-led mode is on, **When** an operator uses *Clone to quote* on an order,
    **Then** the new quote gets its own new opportunity, with the owner from the default assignment
    rule. This holds even when the source order already belongs to another opportunity, and that
@@ -761,9 +762,11 @@ analytics, and reports `closed` in the status events.
 - **FR-032**: While quote-led mode is on, the separate *Opportunities* list MUST NOT be in the
   menu or the command palette. The board MUST stay, in the menu and the palette, as *Quotes
   board*. Analytics and the calendar stay. Every place that shows a quote's opportunity MUST name
-  the quote (number, buyer) and lead to the quote's page. This covers board cards, analytics
-  drill-downs, calendar events, the opportunity panels on the Organization card and the order,
-  deep links `/opportunities/:id` and mentions (Q3). A classic opportunity (not created in
+  the quote (number, buyer) and lead to the quote's page. This covers
+  board cards, analytics drill-downs, calendar events, the opportunity panels on the Organization
+  card and the order, deep links `/opportunities/:id` and mentions (Q3). The cards, the analytics,
+  the calendar and the two panels name it "Quote #2", with the number once and without the
+  opportunity's own number. A classic opportunity (not created in
   quote-led mode) MUST stay workable as today. It is shown on the board, its places lead to its
   own screen, and it may be moved, closed and edited by hand. FR-045 and FR-025 do not apply to it
   (Q13). It may not be created or linked anew (FR-030, FR-031). For an operator who may not open

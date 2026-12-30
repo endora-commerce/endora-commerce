@@ -60,6 +60,7 @@ describe('placement members of the zone enum', () => {
     expectTypeOf<QuoteRequestDetailSidebarZoneProps>().toEqualTypeOf<{
       readonly quoteRequestId: string;
       readonly baseQuoteRequestId?: string;
+      readonly quoteRequestVersion?: number;
     }>();
     expectTypeOf<AdminZoneProps<'quote_request.detail.after'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();
     expectTypeOf<AdminZoneProps<'quote_request.detail.tabs'>>().toEqualTypeOf<QuoteRequestDetailZoneProps>();

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { StallBadge } from '../components/StallBadge.js';
 import { OverdueBadge } from '../components/OverdueBadge.js';
 import { OpportunityLink } from '../components/OpportunityLink.js';
+import { opportunityTitleBesideLink } from '../lib/opportunity-address.js';
 import { CircleDollarSign, Hourglass, Plus, Settings2 } from 'lucide-react';
 import {
   opportunityBoardCustomFieldRef,
@@ -365,7 +366,7 @@ export function OpportunitiesList(props: OpportunitiesListProps = {}): ReactNode
       primary: true,
       render: (row) => (
         <div className="space-y-1">
-          <span>{row.title}</span>
+          <span>{opportunityTitleBesideLink(row)}</span>
           <TagChips tags={row.tags} />
         </div>
       ),

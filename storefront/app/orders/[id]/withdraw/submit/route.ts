@@ -67,7 +67,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const encodedByPlace = async (draft: WithdrawalDraft): Promise<string | null> => {
     if (!session || draft.lines.length === 0) return null;
     try {
-      return encodeWithdrawalDraft(draft, await getWithdrawalAvailability(session, id));
+      return encodeWithdrawalDraft(draft, await getWithdrawalAvailability(session, id, ctx));
     } catch {
       return null;
     }

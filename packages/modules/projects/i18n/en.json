@@ -541,6 +541,8 @@
   "history.value.formerStage": "A stage this project no longer has",
   "history.value.kind.note": "Note",
   "history.value.kind.message": "Message",
+  "history.field.joinedFrom": "Linked automatically from",
+  "history.value.joinedFrom.quote_request": "The quote request it was placed from",
   "overview.descriptionError": "The description could not be saved.",
   "auditLog.projects.project.create": "Project created",
   "auditLog.projects.project.update": "Project edited",

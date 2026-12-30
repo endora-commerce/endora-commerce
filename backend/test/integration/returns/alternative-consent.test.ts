@@ -270,7 +270,7 @@ describe('returns — consumer withdrawal: classification and recorded consent (
     });
 
     /** Files a received case on an order paid by `kind`; its own method is another than the seeded transfer. */
-    async function paidBy(kind: 'bank_transfer' | 'pickup'): Promise<{ id: string; methodId: string }> {
+    async function paidBy(kind: 'bank_transfer' | 'pickup' | 'credit_limit'): Promise<{ id: string; methodId: string }> {
       const own = await caseOf(consumer);
       await received(own.id);
       const em = h.em().fork();
@@ -331,6 +331,61 @@ describe('returns — consumer withdrawal: classification and recorded consent (
       const cash = await paidBy('pickup');
       expect((await admin('PUT', `/api/v1/admin/returns/${cash.id}/refund-account`, { accountNumber: ACCOUNT })).statusCode).toBe(200);
       expect((await settle(cash.id, 'refund', { refundPaymentMethodId: TRANSFER })).statusCode).toBe(422);
+    });
+
+    describe('a credit limit as the refund method (#905)', () => {
+      /** A credit-limit payment method that is no order's own. */
+      async function creditLimitMethod(): Promise<string> {
+        const em = h.em().fork();
+        const method = em.create(PaymentMethod, {
+          id: randomUUID(),
+          code: `limit_${randomUUID().slice(0, 8)}`,
+          name: { en: 'Credit limit', pl: 'Limit kredytowy' },
+          kind: 'credit_limit',
+          adapter: 'credit_limit',
+          status: 'active',
+          statusOnPending: 'new',
+          statusOnSuccess: 'paid',
+          statusOnFailure: 'cancelled',
+        });
+        await em.persist(method).flush();
+        return method.id;
+      }
+      const consent = (id: string) =>
+        admin('PUT', `/api/v1/admin/returns/${id}/refund-account`, {
+          accountNumber: ACCOUNT,
+          consent: { givenAt: new Date().toISOString(), note: 'E-mail from the customer' },
+        });
+
+      it('refuses it for a consumer withdrawal from an order paid by bank transfer, also with the consent, and writes nothing', async () => {
+        const limit = await creditLimitMethod();
+        const { id } = await paidBy('bank_transfer');
+        const without = await settle(id, 'refund', { refundPaymentMethodId: limit });
+        expect(without.statusCode, without.body).toBe(422);
+        expect(without.json().error.code).toBe('RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE');
+        expect((await consent(id)).statusCode).toBe(200);
+        const res = await settle(id, 'refund', { refundPaymentMethodId: limit });
+        expect(res.statusCode, res.body).toBe(422);
+        expect(res.json().error.code).toBe('RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE');
+        expect(await h.em().fork().count(Refund, { returnCaseId: id })).toBe(0);
+        expect((await detail(id)).statusCode).toBe('received');
+      });
+
+      it('takes it for a consumer withdrawal from an order paid by a credit limit', async () => {
+        const limit = await creditLimitMethod();
+        const { id } = await paidBy('credit_limit');
+        expect((await consent(id)).statusCode).toBe(200);
+        const res = await settle(id, 'refund', { refundPaymentMethodId: limit });
+        expect(res.statusCode, res.body).toBe(200);
+      });
+
+      it('leaves a company’s complaint as it was: a credit limit is taken there', async () => {
+        const limit = await creditLimitMethod();
+        const { id } = await caseOf(business, 'complaint');
+        await received(id);
+        const res = await settle(id, 'refund', { refundPaymentMethodId: limit });
+        expect(res.statusCode, res.body).toBe(200);
+      });
     });
 
     it('accepts the order’s own method after it was deleted, and refuses an id that names none, on any case', async () => {

@@ -133,6 +133,15 @@ describe('ReturnDetail — the acknowledgement of a withdrawal (#905)', () => {
     expect(screen.queryByRole('button', { name: text('detail.acknowledgement.showText') })).toBeNull();
   });
 
+  it('names the time zone of the times it gives, as the line that says when the withdrawal was received does', async () => {
+    current = {
+      ...withdrawal(statement({ acknowledgementSentAt: '2026-12-01T10:01:00.000Z' }, { attempts: 0, lastAttemptAt: null, lastFailure: null })),
+      timeZone: 'Europe/Warsaw',
+    };
+    render();
+    expect(await screen.findByText(/^Sent to the customer on Dec 1, 2026, 11:01.AM \(Europe\/Warsaw\)\.$/)).toBeTruthy();
+  });
+
   it('says it is not sent, how often it was tried and why, and sends it again', async () => {
     current = withdrawal(statement());
     api.post.mockImplementation(() => {

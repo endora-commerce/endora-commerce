@@ -4,6 +4,7 @@ import {
   fromSavedOpportunityView,
   opportunityHref,
   opportunityLinkText,
+  opportunityTitleBesideLink,
   readListFilters,
   readListSort,
   readOpportunityView,
@@ -245,7 +246,18 @@ describe('where a link to an Opportunity leads', () => {
   it("gives no link to a reader who may not open quotes (A-4), and names the quote's number", () => {
     expect(opportunityHref(quotes, noQuotes)).toBeNull();
     expect(opportunityHref(quotes, noQuotes, { tab: 'events', event: 'e1' })).toBeNull();
-    expect(opportunityLinkText(quotes, 'OPP-7')).toBe('RFQ-0042');
-    expect(opportunityLinkText(classic, 'OPP-7')).toBe('OPP-7');
+    const t = (key: string, params?: Record<string, string | number>): string => `${key}:${params?.['number']}`;
+    expect(opportunityLinkText(quotes, 'OPP-7', t)).toBe('quoteLed.quoteName:RFQ-0042');
+    expect(opportunityLinkText(classic, 'OPP-7', t)).toBe('OPP-7');
+  });
+
+  it.each([
+    ["CRM's own title of a quote", { ...quotes, title: 'RFQ-0042 — Acme' }, 'Acme'],
+    ['that title without an Organization', { ...quotes, title: 'RFQ-0042' }, ''],
+    ["another quote's number", { ...quotes, title: 'RFQ-00421 — Acme' }, 'RFQ-00421 — Acme'],
+    ['a title somebody wrote', { ...quotes, title: 'Fleet renewal' }, 'Fleet renewal'],
+    ['no quote', { ...classic, title: 'RFQ-0042 — Acme' }, 'RFQ-0042 — Acme'],
+  ])("beside the link, a title does not repeat the quote's number: %s", (_case, opportunity, shown) => {
+    expect(opportunityTitleBesideLink(opportunity)).toBe(shown);
   });
 });

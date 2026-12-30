@@ -37,7 +37,7 @@ const grouped = (iban: string): string => iban.replace(/(.{4})(?=.)/g, '$1 ');
 export function RefundAccountField(props: {
   rc: Pick<
     ReturnCaseDetail,
-    'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark' | 'personalDataErasedAt' | 'refundPayout' | 'refundAccountWritable'
+    'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark' | 'personalDataErasedAt' | 'refundPayout' | 'refundAccountWritable' | 'timeZone'
   >;
   /** The case's status is terminal in the configured graph. */
   closed: boolean;
@@ -89,7 +89,7 @@ export function RefundAccountField(props: {
           <AlertDescription>{t('refundAccount.rejected')}</AlertDescription>
         </Alert>
       )}
-      <KeptAfterErasure account={account} language={language} />
+      <KeptAfterErasure account={account} language={language} timeZone={rc.timeZone} />
       {account?.accountNumberMasked ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{whole ? grouped(whole) : account.accountNumberMasked}</span>
@@ -154,7 +154,7 @@ export function RefundAccountField(props: {
  * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
  * until 30 days after payout) — that the customer deleted their account, and until when the number is kept.
  */
-function KeptAfterErasure(props: { account: RefundAccountView | null; language: string }): ReactNode {
+function KeptAfterErasure(props: { account: RefundAccountView | null; language: string; timeZone: string | undefined }): ReactNode {
   const t = useTranslation('returns');
   const kept = props.account?.keptAfterErasure;
   if (!kept) return null;
@@ -163,7 +163,7 @@ function KeptAfterErasure(props: { account: RefundAccountView | null; language: 
       <AlertDescription>
         <p>
           {kept.until
-            ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language) })
+            ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language, props.timeZone) })
             : t('refundAccount.keptAfterErasureUntilPayout')}
         </p>
         {/* Issue #905 — the name goes with the erasure; the order keeps its address snapshots. */}

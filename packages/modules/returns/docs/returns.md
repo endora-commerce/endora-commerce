@@ -1277,7 +1277,10 @@ that they were sent back, arrive (art. 13(3)).
   is recorded, the deadline is back with the same date; the list and the bell follow within an hour.
 - **The goods arrived** when the case first enters `received` while goods are expected, or an inbound shipment is marked
   received. In a workflow without `received`, mark the shipment. **The proof of sending** is
-  the first inbound shipment recorded with a tracking reference.
+  the first inbound shipment recorded with a tracking reference. **Record inbound shipment** on the
+  case asks for the tracking number in a dialog before anything is recorded. It may be left empty;
+  while it is, the dialog says that the deadline goes on waiting for the goods. One confirmation
+  records one shipment.
 - **No goods are expected** when nothing had left the shop. Such a case does not wait: it is on the
   list and rings the bell as if the goods had arrived, and the case says why. The customer is told,
   on the page of the case and in the e-mail about its approval, that they have nothing to send back.
@@ -1469,6 +1472,10 @@ settles it accordingly.
   `refundMethodDiffers`.
 - **The method has to exist.** On any case, an id that names no payment method is
   refused with `422 RETURN_REFUND_METHOD_UNKNOWN`.
+- **A credit limit only for an order paid by one.** A credit-limit payment method is refused as
+  the refund method of a consumer withdrawal with `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`
+  unless the order was paid by a credit limit, whatever consent is on record. The settlement form
+  does not offer it then. Company returns and complaints are unaffected.
 - **Recording the consumer's consent.** The consent normally reaches the shop by
   e-mail or telephone. An operator with `returns:write` records it in the
   **Consumer withdrawal** panel of the case: what the consumer agreed to
@@ -1598,7 +1605,13 @@ A consumer can withdraw from the contract on their own, without an operator
   platform, not one the shop edited. **If you change its text,
   keep everything it states**: the law asks for the content of the withdrawal and
   the date and time it was received.
-- **Cancelling.** The customer may cancel the case as any other. They get an
+- **Cancelling.** The customer may cancel the case as any other, with **Cancel the
+  withdrawal** on the page of the case, behind a confirmation that says the withdrawal then
+  no longer counts and a new one is possible only within the withdrawal period. The page
+  offers it exactly while `POST /api/v1/returns/:id/cancel` takes it: the customer's case
+  read (`GET /api/v1/returns/:id`) carries `customerCancellable`, true for the filer while
+  no settlement is under way and the workflow has a step to *Cancelled* — never in a support
+  session on a withdrawal statement. They get an
   e-mail that the contract stands, and may withdraw again while the period runs;
   that takes a new `submissionId`. The statement stays as evidence. **The shop
   should not cancel a withdrawal on its own**: the consumer's statement is

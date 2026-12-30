@@ -25,6 +25,8 @@ import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDay } from '../../../../lib/i18n/moment';
 import { recordTitle } from '../../../../lib/seo/page-title';
+import { cancelReturnAction } from '../../../../lib/actions/returns';
+import { CancelReturnButton } from '../../../../components/returns/CancelReturnButton';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
@@ -174,6 +176,17 @@ export default async function ReturnDetailPage({
 
       {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
       {detail.nothingOwed ? <p className="b2b-auth__notice">{t('returns.case.nothingOwed')}</p> : null}
+      {/* Issue #905 — exactly while the API takes the cancel; the page derives nothing itself. */}
+      {detail.customerCancellable === true ? (
+        <div className="mb-4">
+          <CancelReturnButton
+            caseId={detail.id}
+            withdrawal={detail.consumerWithdrawal === true}
+            locale={locale}
+            cancelAction={cancelReturnAction}
+          />
+        </div>
+      ) : null}
 
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>
@@ -264,6 +277,13 @@ export default async function ReturnDetailPage({
           documents={await settlementDocuments(session, detail, t)}
           t={t}
         />
+      ) : null}
+      {/* Issue #905 — the account the refund goes to, masked as on the receipt, while the shop keeps it. */}
+      {detail.refundAccount?.accountNumberMasked && !isColleaguesCase ? (
+        <dl className="b2b-stacked__dl mt-3">
+          <dt>{t('account.withdraw.refund.number')}</dt>
+          <dd>{detail.refundAccount.accountNumberMasked}</dd>
+        </dl>
       ) : null}
       {detail.withdrawalStatement && !isColleaguesCase ? (
         <p className="mt-3">

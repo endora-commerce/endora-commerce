@@ -82,13 +82,13 @@ export class ReturnListService {
     const toIssue = await correctionsToIssue(em, cases.map((rc) => rc.id));
     const toPayOut = await payoutsPending(em, cases.map((rc) => rc.id));
     const now = new Date();
-    const withDeadline = cases.filter((rc) => rc.reimbursementDueAt != null).map((rc) => rc.salesChannelId);
+    // Issue #905 — every row's zone, one read per channel: the deadline and the submission time are shown in it.
     const zones = new Map(
-      await Promise.all([...new Set(withDeadline)].map(async (id) => [id, await this.deps.resolveTimeZone(id)] as const)),
+      await Promise.all([...new Set(cases.map((rc) => rc.salesChannelId))].map(async (id) => [id, await this.deps.resolveTimeZone(id)] as const)),
     );
     const deadlineOf = (rc: ReturnCase) => {
       const reimbursement = reimbursementOf(rc, { payoutPending: toPayOut.has(rc.id), closed: graph.isTerminal(rc.statusCode), now });
-      return reimbursement ? { reimbursement, timeZone: zones.get(rc.salesChannelId)! } : {};
+      return { ...(reimbursement ? { reimbursement } : {}), timeZone: zones.get(rc.salesChannelId)! };
     };
     const rows: AdminReturnRow[] = cases.map((rc) => ({
       id: rc.id,

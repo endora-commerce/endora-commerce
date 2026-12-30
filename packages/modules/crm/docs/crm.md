@@ -1786,7 +1786,8 @@ An operator who may open the quote and holds `crm:read` sees the opportunity's t
 other tab a module adds to the opportunity's screen. They behave as on the opportunity's screen:
 `crm:write` adds and changes, mentions and reminders work the same. The quote's sidebar shows the
 opportunity's stage, owner, value, tags and custom fields; tags and custom fields are edited
-there. An operator without `crm:read` sees the quote page as without the CRM.
+there. They follow the quote without a reload: a few seconds after it is shared, changed, approved
+or cancelled on that page, the panel shows the new stage, owner and value. An operator without `crm:read` sees the quote page as without the CRM.
 
 **The opportunity's attachments are private.** An operator may attach any file there, the
 customer's original inquiry included. No note, message, attachment or attachment name reaches the
@@ -1798,7 +1799,9 @@ customer: not the storefront, not a customer e-mail, not the quote PDF, not a we
   the command palette offers *Quotes board* instead of the list, the board and *New opportunity*,
   and the opportunities list opens the board. A link to a quote's opportunity — a mention, the
   organization's and the order's panels, the palette — opens its quote. An operator who may not
-  open quotes sees the quote's number without a link.
+  open quotes sees the quote's number without a link. The board, both panels, the calendar and the
+  analytics name the quote *Quote #2* and show no opportunity number; an opportunity without a
+  quote keeps its own.
 - The server refuses, with `409` and the code `CRM_QUOTE_LED_MANAGED` (`details.code` names the
   act): creating an opportunity (`create`), linking a document to one (`link`), and, on a quote's
   opportunity, changing the owner (`owner`), entering a value by hand (`value`), changing a field
