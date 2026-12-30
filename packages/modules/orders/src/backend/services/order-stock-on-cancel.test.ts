@@ -25,8 +25,11 @@ describe('stockOnCancelLines', () => {
     ).toEqual({ lines: [{ orderItemId: A, units: 2 }] });
   });
 
-  it('lists nothing when the consume left every allocation to the ERP', () => {
-    expect(stockOnCancelLines({ ...base, consumed: { consumed: 0, units: 0, leftToStockRun: 2, lines: [] } })).toBeNull();
+  // The coordinator's ruling: a sent order still gets a note when there is nothing to list.
+  const UNLISTED = { lines: [], unlisted: true };
+
+  it('says the order was sent, with no list, when the consume left every allocation to the ERP', () => {
+    expect(stockOnCancelLines({ ...base, consumed: { consumed: 0, units: 0, leftToStockRun: 2, lines: [] } })).toEqual(UNLISTED);
   });
 
   it('lists the order lines when nothing was consumed yet — an order sent before the upgrade, or a consume still waiting', () => {
@@ -39,7 +42,11 @@ describe('stockOnCancelLines', () => {
     });
   });
 
-  it('lists nothing for an order a system confirmed and nothing recorded: its runs may keep the stock', () => {
-    expect(stockOnCancelLines({ ...base, hasSyncedReference: true })).toBeNull();
+  it('says the order was sent, with no list, when a system confirmed it and nothing is recorded: its runs may keep the stock', () => {
+    expect(stockOnCancelLines({ ...base, hasSyncedReference: true })).toEqual(UNLISTED);
+  });
+
+  it('says the order was sent, with no list, when it has no line left to name', () => {
+    expect(stockOnCancelLines({ ...base, items: [] })).toEqual(UNLISTED);
   });
 });

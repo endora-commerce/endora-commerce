@@ -126,10 +126,12 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
   const sentAt = async (orderId: string): Promise<string | null> =>
     (await rows<{ sent_at: string | null }>(`select "sent_at"::text from "orders" where "id" = ?`, [orderId]))[0]!.sent_at;
 
-  const adminOrder = async (orderId: string): Promise<{ stockOnCancel?: { lines: Array<{ orderItemId: string; units: number }> } }> => {
+  const adminOrder = async (
+    orderId: string,
+  ): Promise<{ stockOnCancel?: { lines: Array<{ orderItemId: string; units: number }>; unlisted?: boolean } }> => {
     const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/orders/${orderId}`, ...ADMIN });
     expect(res.statusCode, res.body).toBe(200);
-    return (res.json() as { data: { stockOnCancel?: { lines: Array<{ orderItemId: string; units: number }> } } }).data;
+    return (res.json() as { data: { stockOnCancel?: { lines: Array<{ orderItemId: string; units: number }>; unlisted?: boolean } } }).data;
   };
 
   const sweep = (): Promise<unknown> =>
@@ -345,7 +347,8 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     expect(await stock()).toEqual(before);
     expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: false, consumed: false })]);
     expect((await effects(orderId))[0]!.result).toMatchObject({ consumed: 0, leftToStockRun: 1 });
-    expect((await adminOrder(orderId)).stockOnCancel).toBeUndefined();
+    // Nothing to list, but the dialog still says the order was sent.
+    expect((await adminOrder(orderId)).stockOnCancel).toEqual({ lines: [], unlisted: true });
   });
 
   /** An order the ERP `erp` confirmed, in a warehouse whose stock `erp` synchronises. */
@@ -379,8 +382,9 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     if (beforeUpgrade) await sentBeforeTheUpgrade(orderId);
     else await send(orderId);
     expect(await stock()).toEqual(before);
-    // The dialog lists nothing to add by hand: nothing was taken off here.
-    expect((await adminOrder(orderId)).stockOnCancel).toBeUndefined();
+    // The dialog lists nothing to add by hand, since nothing was taken off here; it says in one
+    // sentence that the order was sent.
+    expect((await adminOrder(orderId)).stockOnCancel).toEqual({ lines: [], unlisted: true });
 
     await move(orderId, 'cancelled');
 

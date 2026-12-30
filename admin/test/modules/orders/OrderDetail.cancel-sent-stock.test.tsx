@@ -170,6 +170,29 @@ describe('OrderDetail — cancelling a sent order (#3841)', () => {
     expect(rows[0]).toHaveTextContent('3');
   });
 
+  // A sent order whose pieces the server cannot list — an ERP-confirmed order whose consume has
+  // not run — still gets one general sentence, and no list.
+  it.each([
+    ['English', en, 'Cancelled', 'en'],
+    ['Polish', pl, 'Anulowane', 'pl'],
+  ] as const)('says in one sentence, in %s, that the stock does not come back by itself when there is nothing to list', async (_name, bundle, target, language) => {
+    renderDetail(bundle, { lines: [], unlisted: true }, language);
+    const dialog = await confirmStepFor(target);
+    const note = within(dialog).getByRole('region', { name: bundle['cancelSentStock.title'] });
+    expect(note).toHaveTextContent(bundle['cancelSentStock.unlisted']);
+    expect(note).not.toHaveTextContent(bundle['cancelSentStock.description']);
+    expect(within(note).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('ships the general sentence as the coordinator worded it', () => {
+    expect(en['cancelSentStock.unlisted']).toBe(
+      'This order was already sent. Its pieces do not come back to the stock by themselves: check the stock after cancelling.',
+    );
+    expect(pl['cancelSentStock.unlisted']).toBe(
+      'To zamówienie zostało już wysłane. Sztuki nie wrócą same na stan: sprawdź stan po anulowaniu.',
+    );
+  });
+
   it('shows nothing for an order the server names no stock for', async () => {
     renderDetail(en);
     const dialog = await confirmStepFor('Cancelled');
