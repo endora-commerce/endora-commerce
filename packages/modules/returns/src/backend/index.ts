@@ -424,6 +424,11 @@ export function registerModule(ctx: ModuleContext): void {
           // `specs/180-off-platform-complaints/` research R-2: filing, a notifying
           // comment and a transition into a marked status each enqueue a job.
           enqueueNotification: enqueueAfterCommit(ctx, () => cradle().returnsNotificationProducer),
+          // Issue #905 — the operator sends a withdrawal's acknowledgement through the retry's own send.
+          acknowledgements: {
+            sendNow: (returnCaseId) => cradle().returnsNotificationDispatch.sendAcknowledgementNow(returnCaseId),
+            text: (returnCaseId) => cradle().returnsNotificationDispatch.acknowledgementText(returnCaseId),
+          },
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
           customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           refundDetails: refundDetailsAsked({
@@ -673,7 +678,7 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
-          acknowledge: (returnCaseId) => returnsNotificationDispatch.acknowledge(returnCaseId),
+          acknowledge: (returnCaseId) => returnsNotificationDispatch.sendAcknowledgementNow(returnCaseId),
           bell: returnsAdminBell,
           log: ctx.log,
         });
@@ -682,13 +687,13 @@ export function registerModule(ctx: ModuleContext): void {
           emFactory,
           graph: new ReturnStatusGraphService(emFactory, commandBus),
           resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           log: ctx.log,
         };
-        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
+        const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph, bell: returnsAdminBell });
         const deadlines = new ReimbursementDeadlines({
           ...shared,
           commandBus,
-          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
         });
@@ -707,7 +712,7 @@ export function registerModule(ctx: ModuleContext): void {
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
             },
-            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasWork(), run: (now) => deadlines.run(now) },
             { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
             {
               scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,

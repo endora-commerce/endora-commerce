@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   ERROR_CODES,
+  isUuidShape,
   adjustCreditLimitRequestSchema,
   adminCreditLimitListQuerySchema,
   grantCreditLimitRequestSchema,
@@ -241,7 +242,12 @@ export async function registerCreditLimitsRoutes(
       const body = grantCreditLimitRequestSchema.parse(request.body);
       // Feature 050 — inserts are not reachable by the org column filter, so gate
       // the target org explicitly; out-of-scope responds as "not granted" (FR-008).
-      if (!(await orgInScope(request.params.id))) {
+      // An organization that does not exist answers the same.
+      if (
+        !isUuidShape(request.params.id) ||
+        !(await orgInScope(request.params.id)) ||
+        (await organizationDetailsPort.countByIds([request.params.id])) === 0
+      ) {
         throw new HttpError(
           404,
           ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,
@@ -298,7 +304,7 @@ export async function registerCreditLimitsRoutes(
     async (request): Promise<{ data: CreditLimitView }> => {
       const body = adjustCreditLimitRequestSchema.parse(request.body);
       // Feature 050 — gate the target org (see POST grant above).
-      if (!(await orgInScope(request.params.id))) {
+      if (!isUuidShape(request.params.id) || !(await orgInScope(request.params.id))) {
         throw new HttpError(
           404,
           ERROR_CODES.CREDIT_LIMIT_NOT_GRANTED,

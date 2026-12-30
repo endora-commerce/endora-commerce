@@ -916,7 +916,7 @@ export const commerce = defineMessages({
     'commerce.error.CREDIT_LIMIT_NOT_GRANTED':
       'Twoja organizacja nie ma limitu kredytowego. Wybierz inną metodę płatności.',
     'commerce.error.CURRENCY_MISMATCH':
-      'Limit kupiecki jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.',
+      'Limit kredytowy jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kredytowy w tej walucie.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'Ten adres nie należy do Twojej organizacji. Wybierz jeden z zapisanych adresów organizacji albo dodaj nowy.',
     'commerce.error.ORDER_BILLING_TAX_ID_INVALID':

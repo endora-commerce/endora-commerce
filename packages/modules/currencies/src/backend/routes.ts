@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  currencyCodeParamsSchema,
   upsertCurrencyRequestSchema,
   type Currency,
   type CurrencyAdminPort,
@@ -63,9 +64,10 @@ export async function registerCurrencyRoutes(
       schema: { body: upsertCurrencyRequestSchema },
     },
     async (request): Promise<{ data: Currency }> => {
+      const { code } = currencyCodeParamsSchema.parse(request.params);
       const body = upsertCurrencyRequestSchema.parse(request.body);
       const row = await currencyAdmin.upsert({
-        code: request.params.code,
+        code,
         label: body.label,
         symbol: body.symbol,
         ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),

@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { previewAnswer } = await import('./return-detail-fixture');
+  // The form asks for its sum (issue #3859); nothing else is sent here.
+  api.post.mockImplementation((_path: string, body: unknown) => Promise.resolve({ data: previewAnswer(body) }));
   return { ...actual, apiClient: api };
 });
 

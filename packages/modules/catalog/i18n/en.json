@@ -494,7 +494,7 @@
   "productEditor.section.identity": "Identity",
   "productEditor.section.categories": "Categories",
   "productEditor.field.sku": "SKU",
-  "productEditor.field.sku.createHint": "Cannot be changed after the product is created.",
+  "productEditor.field.sku.createHint": "The SKU can be changed later.",
   "productEditor.field.type": "Type",
   "productEditor.field.visibility": "Visibility",
   "productEditor.field.attributeSet": "Attribute Set",

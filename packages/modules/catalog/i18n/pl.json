@@ -494,7 +494,7 @@
   "productEditor.section.identity": "Tożsamość",
   "productEditor.section.categories": "Kategorie",
   "productEditor.field.sku": "SKU",
-  "productEditor.field.sku.createHint": "Nie można go zmienić po utworzeniu produktu.",
+  "productEditor.field.sku.createHint": "SKU można później zmienić.",
   "productEditor.field.type": "Rodzaj",
   "productEditor.field.visibility": "Widoczność",
   "productEditor.field.attributeSet": "Zestaw atrybutów",

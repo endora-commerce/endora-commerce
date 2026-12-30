@@ -236,10 +236,10 @@ describe('SettingRowEditor — multi-line string settings', () => {
     expect(previews).toEqual(['User-agent: *…']);
   });
 
-  it('previews an empty default of a multi-line setting as ""', () => {
+  it('names an empty default of a multi-line setting in words', () => {
     renderRow(stringSetting({ multiline: true, defaultValue: '', globalValue: 'Allow: /' }));
     const previews = [...document.querySelectorAll('code')].map((el) => el.textContent ?? '');
-    expect(previews).toEqual(['""']);
+    expect(previews).toEqual(['settings.editor.emptyValue']);
   });
 
   it('leaves the preview of a single-line setting as it was', () => {

@@ -90,7 +90,9 @@ Without `megamenu.write` the list is read-only: no **New megamenu** and no row m
 
 The editor has one **Save**, in its header, with *Save and exit* beside it. It saves the name and description and then the item tree, each only when it changed; nothing reaches the storefront until you save, and leaving with unsaved changes asks first. The result is shown beside the button.
 
-**Bindings** are the exception: adding, removing, activating and deactivating a binding applies at once, on its own, so that section is marked *Applies immediately*. Removing a binding asks first.
+**Bindings** are the exception: adding, removing, activating and deactivating a binding applies at once, on its own, so that section is marked *Applies immediately*. Removing or deactivating a binding asks first, and so does activating one where another megamenu is live: the question names the one it replaces.
+
+An item without a label in a language of the bindings is named in a warning above the tree, and the binding shows how many there are. It is a warning only: you can save and activate. A category or CMS-page link that uses its target's own name, an asset and a block embed need no label. Before the first binding, the item panel says in which language a label is stored.
 
 On a wide screen the name and description sit beside the bindings, and the item tree beside the panel that edits the selected item; on a narrow one they stack.
 
@@ -113,7 +115,7 @@ The activate transaction:
 1. `UPDATE megamenu_bindings SET active = false WHERE sales_channel_id = ? AND language = ? AND active = true;` — deactivates the prior holder (if any).
 2. `UPDATE megamenu_bindings SET active = true WHERE megamenu_id = ? AND sales_channel_id = ? AND language = ?;` — activates the requested binding.
 
-Both run in a single transaction, so the partial unique index never sees a dual-active state. The activate endpoint surfaces the prior holder in `previouslyActive` so the admin's confirmation dialog can read "switched from `<name>`".
+Both run in a single transaction, so the partial unique index never sees a dual-active state. The activate endpoint surfaces the prior holder in `previouslyActive` so the editor can say which megamenu was replaced.
 
 Activate refuses on an empty tree with `400 MEGAMENU_EMPTY_TREE`. Configuration delete refuses while at least one binding has `active = true` with `409 MEGAMENU_HAS_ACTIVE_BINDINGS` (admins must deactivate first).
 

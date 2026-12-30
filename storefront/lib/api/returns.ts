@@ -48,6 +48,10 @@ export interface ReturnCaseSummary {
   resolutionType?: ContractReturnCaseDetail['resolutionType'];
   /** Issue #3800 — on an open case, what it is expected to refund; absent when that is nothing. */
   expectedRefundAmount?: number;
+  /** Issue #905 — nothing was received for the order, so nothing is due yet. */
+  nothingOwed?: true;
+  /** Issue #905 — what the settlement lowered instead of giving it back. */
+  refundLowered?: ContractReturnCaseDetail['refundLowered'];
   currency: string;
   submittedAt: string;
 }
@@ -65,6 +69,8 @@ export interface ReturnCaseItem {
   approvedRefundAmount: number;
   /** Issue #3284 — what the settlement withheld on the line, and why. */
   deduction?: { kind: 'fee' | 'damages'; amount: number; reason: string | null };
+  /** Issue #905 — earlier complaints that lowered the refund of the line. */
+  earlierComplaints?: { amount: number; references: string[] };
 }
 
 export interface ReturnCaseComment {

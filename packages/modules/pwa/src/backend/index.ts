@@ -29,7 +29,6 @@ import { createIconAssetValidator } from './services/icon-asset-validator.js';
 import {
   createAssetUrlResolver,
   createChannelCodeResolver,
-  createDefaultChannelIdResolver,
   type PwaCrossModulePorts,
 } from './services/cross-module-context.js';
 import { PushMessageDelivery } from './entities/push-message-delivery.entity.js';
@@ -56,10 +55,9 @@ import { PwaOrganizationMergeParticipant, type PwaMergeParticipantDeps } from '.
  *    `AssetUploadStream`, `AssetDetail` satisfies `{ id: string }` — and the
  *    second is `assetReadPort.resolveUrls` (D-223; it was `getAsset(id).url`
  *    until issue #685, a detail that walks every page for its "used by" list).
- *  - `defaultChannelId` and `channelCodeForId` are the kernel's own
- *    `salesChannelResolutionPort`, a **platform** name (Constitution XII), so
- *    they add nothing to this module's manifest. The second replaces a root's
- *    hand-written `em.findOne(SalesChannel, { id })`, which is what `getById`
+ *  - `channelCodeForId` is the kernel's own `salesChannelResolutionPort`, a
+ *    **platform** name (Constitution XII), so it adds nothing to this
+ *    module's manifest. It replaces a root's hand-written `em.findOne(SalesChannel, { id })`, which is what `getById`
  *    already is.
  *  - `resolveAuditContext` was byte-identical to `adminAuditActorResolver`,
  *    which the platform contributes in `compose-app.ts` and whose own comment
@@ -179,7 +177,6 @@ export function registerModule(ctx: ModuleContext): void {
           // this member cost nothing but the deletion of two closures.
           assetUpload: ports.assets,
           resolveAssetUrl: createAssetUrlResolver(ports.assetReads),
-          defaultChannelId: createDefaultChannelIdResolver(ports.channels),
           channelCodeForId: createChannelCodeResolver(ports.channels),
           // The platform's contribution, read through the cradle per request so
           // a deployment that supplies its own still wins.

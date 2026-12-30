@@ -5,6 +5,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { reimbursementDueAt } from '../domain/reimbursement-deadline.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { forEachCase, OPEN_CASE, reimbursementAlertOf, type CaseSweepLog } from './reimbursement-sweep.js';
+import { judgeOwed, nothingIsOwed } from './money-owed.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import { anyRowExists, type WorkRows } from './scheduled-work-probe.js';
 import { isConsumerWithdrawal, withdrawalBasisOf, type WithdrawalClassifierDeps } from './withdrawal-classifier.js';
@@ -30,9 +31,19 @@ export interface ReimbursementDeadlinesDeps extends WithdrawalClassifierDeps {
 export class ReimbursementDeadlines {
   constructor(private readonly deps: ReimbursementDeadlinesDeps) {}
 
-  /** Asked outside every scope: is there such a return? */
-  async hasUncounted(): Promise<boolean> {
-    return anyRowExists(this.deps.emFactory(), [this.#rows()]);
+  /** Asked outside every scope: is there such a return, or one whose money may have come? */
+  async hasWork(): Promise<boolean> {
+    return anyRowExists(this.deps.emFactory(), [this.#rows(), this.#unpaid()]);
+  }
+
+  /** The open withdrawals from orders the shop had received nothing for. */
+  #unpaid(): WorkRows {
+    return {
+      from:
+        `from "return_cases" c where c."nothing_owed" and c."resolution_type" is null` +
+        ` and c."settlement_decided_at" is null and ${OPEN_CASE}`,
+      params: [],
+    };
   }
 
   #rows(): WorkRows {
@@ -47,7 +58,14 @@ export class ReimbursementDeadlines {
   async run(now: Date): Promise<number> {
     const graph = await this.deps.graph.loadGraph();
     const closed = new Set(graph.terminalCodes());
-    return forEachCase(this.deps, this.#rows(), (id) => this.#count(id, closed, now));
+    const counted = await forEachCase(this.deps, this.#rows(), (id) => this.#count(id, closed, now));
+    const paid = await forEachCase(this.deps, this.#unpaid(), (id) =>
+      this.deps.emFactory().transactional(async (em) => {
+        const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+        return rc !== null && rc.nothingOwed && !(await judgeOwed(em, rc, this.deps.orderContext));
+      }),
+    );
+    return counted + paid;
   }
 
   async #count(id: string, closed: ReadonlySet<string>, now: Date): Promise<boolean> {
@@ -59,11 +77,12 @@ export class ReimbursementDeadlines {
         const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
         const before = { consumerWithdrawal: rc?.consumerWithdrawal ?? null };
         if (!rc || before.consumerWithdrawal === false || rc.reimbursementDueAt) return { result: false, skipAudit: true };
+        const ctx = await this.deps.orderContext.getReturnContext(rc.orderId!);
         if (before.consumerWithdrawal === null) {
-          const ctx = await this.deps.orderContext.getReturnContext(rc.orderId!);
           rc.consumerWithdrawal = ctx !== null && isConsumerWithdrawal(rc.kind, await withdrawalBasisOf(this.deps, ctx), rc.submittedAt);
         }
         if (rc.consumerWithdrawal) {
+          rc.nothingOwed = await nothingIsOwed(em, rc.orderId!, ctx);
           rc.withdrawalReceivedAt ??= rc.submittedAt;
           rc.reimbursementDueAt = reimbursementDueAt(rc.withdrawalReceivedAt, await this.deps.resolveTimeZone(rc.salesChannelId));
           rc.reimbursementNotifiedState = await reimbursementAlertOf(em, rc, closed, now);

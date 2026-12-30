@@ -1,4 +1,4 @@
-import { compareDecimals, decimalProduct, lineNameWithVariant, unitPriceDisplayText, type VatSummaryRow } from '@endora-commerce/contracts';
+import { compareDecimals, decimalProduct, lineNameWithVariant, formatEmailMoney, type VatSummaryRow } from '@endora-commerce/contracts';
 import { messageLanguageOf } from '@endora-commerce/platform/kernel';
 import type {
   EmailMailerSendInput,
@@ -115,15 +115,6 @@ export interface BuildOrderConfirmationEmailInput {
   }>;
 }
 
-function money(value: string | number, currency: string): string {
-  return `${Number(value).toFixed(2)} ${currency}`;
-}
-
-/** A unit price: its significant places, up to four (owner ruling of 2026-10-25). */
-function unitMoney(value: string | number, currency: string): string {
-  return `${unitPriceDisplayText(value)} ${currency}`;
-}
-
 function formatAddress(a: OrderConfirmationAddress, labels: OrderTotalsLabels): string {
   const lines: string[] = [];
   if (a.companyName) lines.push(a.companyName);
@@ -141,12 +132,14 @@ function paymentText(
   order: BuildOrderConfirmationEmailInput['order'],
   renderers: OrderConfirmationRenderers,
   prose: OrderConfirmationProse,
+  language: string | undefined,
 ): string {
   const line = renderers.payment.render(order.paymentRendererKey, {
     name: order.paymentMethodSnapshot.name,
     kind: order.paymentMethodSnapshot.kind,
     additionalPrice: paymentSurchargeOf(order),
     currency: order.currency,
+    ...(language ? { language } : {}),
   });
   const { transfer } = order;
   if (!transfer) return line;
@@ -159,7 +152,7 @@ function paymentText(
     [prose['email.orderConfirmation.transfer.bankName'], transfer.bankName],
     [prose['email.orderConfirmation.transfer.swift'], transfer.swift],
     [prose['email.orderConfirmation.transfer.title'], transfer.title],
-    [prose['email.orderConfirmation.transfer.amount'], money(order.total, order.currency)],
+    [prose['email.orderConfirmation.transfer.amount'], formatEmailMoney(order.total, order.currency, language)],
   ];
   return [
     line,
@@ -171,6 +164,7 @@ function paymentText(
 function buildSummaryLines(
   order: BuildOrderConfirmationEmailInput['order'],
   labels: OrderTotalsLabels,
+  language: string | undefined,
 ): string[] {
   const currency = order.currency;
   const discountTotal = Number(order.discountTotal);
@@ -178,25 +172,25 @@ function buildSummaryLines(
   const side = gross ? labels.gross : labels.net;
   const vatLines = (label: string): string[] =>
     order.vatRows
-      ? order.vatRows.map((row) => `  ${label} ${percent(row.taxRate)}: ${money(row.vatAmount, currency)}`)
-      : [`  ${label}: ${money(order.taxTotal, currency)}`];
+      ? order.vatRows.map((row) => `  ${label} ${percent(row.taxRate)}: ${formatEmailMoney(row.vatAmount, currency, language)}`)
+      : [`  ${label}: ${formatEmailMoney(order.taxTotal, currency, language)}`];
   const summaryLines = [
     gross
-      ? `  ${labels.subtotalGross}: ${money(order.subtotalGross, currency)}`
-      : `  ${labels.subtotal}: ${money(order.subtotal, currency)}`,
+      ? `  ${labels.subtotalGross}: ${formatEmailMoney(order.subtotalGross, currency, language)}`
+      : `  ${labels.subtotal}: ${formatEmailMoney(order.subtotal, currency, language)}`,
     ...(discountTotal > 0
-      ? [`  ${labels.discount} ${side}: -${money(gross ? discountTotal : order.discountNet, currency)}`]
+      ? [`  ${labels.discount} ${side}: -${formatEmailMoney(gross ? discountTotal : order.discountNet, currency, language)}`]
       : []),
-    `  ${labels.delivery} ${side}: ${money(gross ? order.deliveryTotal : order.deliveryNet, currency)}`,
+    `  ${labels.delivery} ${side}: ${formatEmailMoney(gross ? order.deliveryTotal : order.deliveryNet, currency, language)}`,
   ];
   const paymentSurcharge = paymentSurchargeOf(order);
   if (paymentSurcharge > 0) {
     summaryLines.push(
-      `  ${labels.paymentSurcharge} ${side}: ${money(gross ? paymentSurcharge : order.paymentSurchargeNet, currency)}`,
+      `  ${labels.paymentSurcharge} ${side}: ${formatEmailMoney(gross ? paymentSurcharge : order.paymentSurchargeNet, currency, language)}`,
     );
   }
   if (!gross) summaryLines.push(...vatLines(labels.tax));
-  summaryLines.push(`  ${labels.total}: ${money(order.total, currency)}`);
+  summaryLines.push(`  ${labels.total}: ${formatEmailMoney(order.total, currency, language)}`);
   if (gross) summaryLines.push(...vatLines(labels.taxIncluded));
   return summaryLines;
 }
@@ -213,10 +207,14 @@ function percent(rate: number): string {
  * takes off the price paid, gross, and says so to a buyer whose summary states
  * the discount net (issue #926).
  */
-function discountLine(order: BuildOrderConfirmationEmailInput['order'], labels: OrderTotalsLabels): string | null {
+function discountLine(
+  order: BuildOrderConfirmationEmailInput['order'],
+  labels: OrderTotalsLabels,
+  language: string | undefined,
+): string | null {
   const word = order.side === 'net' ? ` ${labels.gross}` : '';
   const amount =
-    compareDecimals(order.discountTotal, 0) > 0 ? `-${money(order.discountTotal, order.currency)}${word}` : null;
+    compareDecimals(order.discountTotal, 0) > 0 ? `-${formatEmailMoney(order.discountTotal, order.currency, language)}${word}` : null;
   const parts = [order.promotionCode, amount].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? `  ${parts.join(': ')}` : null;
 }
@@ -238,11 +236,12 @@ export function buildOrderConfirmationVariables(
   const { order, items } = input;
   const currency = order.currency;
 
-  const paymentLine = paymentText(order, renderers, prose);
+  const paymentLine = paymentText(order, renderers, prose, input.language);
   const shippingLine = renderers.shipping.render(order.shippingRendererKey ?? null, {
     name: order.deliveryMethodSnapshot.name,
     cost: Number(order.deliveryTotal),
     currency,
+    ...(input.language ? { language: input.language } : {}),
   });
 
   const { moreLines } = input;
@@ -256,13 +255,13 @@ export function buildOrderConfirmationVariables(
     productSku: it.productSnapshot.sku,
     variantLabel: it.variantSnapshot?.label ?? '',
     quantity: it.quantity,
-    unitPrice: unitMoney(it.unitPrice, currency),
-    lineTotal: money(it.lineTotal, currency),
+    unitPrice: formatEmailMoney(it.unitPrice, currency, input.language, { unitPrice: true }),
+    lineTotal: formatEmailMoney(it.lineTotal, currency, input.language),
     /** Alias used by EmailOrderSummary price column. */
-    price: money(it.lineTotal, currency),
+    price: formatEmailMoney(it.lineTotal, currency, input.language),
   }));
 
-  const discountsText = discountLine(order, labels) ?? `  ${labels.none}`;
+  const discountsText = discountLine(order, labels, input.language) ?? `  ${labels.none}`;
 
   return {
     order: {
@@ -277,7 +276,7 @@ export function buildOrderConfirmationVariables(
       shippingLine,
       paymentLine,
       discountsText,
-      summaryText: buildSummaryLines(order, labels).join('\n'),
+      summaryText: buildSummaryLines(order, labels, input.language).join('\n'),
       shippingAddressText: formatAddress(order.deliveryAddress, labels),
       billingAddressText: formatAddress(order.billingAddress, labels),
       // Always every line: a template may loop over it by hand.
@@ -377,13 +376,13 @@ export function buildOrderConfirmationEmail(
 
   const productLines = (moreLines ? items.slice(0, ORDER_EMAIL_LINES_SHOWN) : items).map(
     (it) =>
-      `  ${it.quantity} × ${lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label)} (${it.variantSnapshot?.sku ?? it.productSnapshot.sku}) — ${money(it.lineTotal, currency)}`,
+      `  ${it.quantity} × ${lineNameWithVariant(it.productSnapshot.name, it.variantSnapshot?.label)} (${it.variantSnapshot?.sku ?? it.productSnapshot.sku}) — ${formatEmailMoney(it.lineTotal, currency, input.language)}`,
   );
   if (moreLines) {
     productLines.push(`  ${moreLines.text}${moreLines.url ? ` ${moreLines.linkText}: ${moreLines.url}` : ''}`);
   }
 
-  const paymentLine = paymentText(order, renderers, prose);
+  const paymentLine = paymentText(order, renderers, prose, input.language);
 
   // Feature 035 — render the shipping line through the shipping-email renderer
   // registry (adapter renderer or platform default), mirroring the payment line.
@@ -391,11 +390,12 @@ export function buildOrderConfirmationEmail(
     name: order.deliveryMethodSnapshot.name,
     cost: Number(order.deliveryTotal),
     currency,
+    ...(input.language ? { language: input.language } : {}),
   });
 
-  const summary = buildSummaryLines(order, labels);
+  const summary = buildSummaryLines(order, labels, input.language);
 
-  const discountSection = [``, prose['email.orderConfirmation.discounts'], discountLine(order, labels) ?? `  ${labels.none}`];
+  const discountSection = [``, prose['email.orderConfirmation.discounts'], discountLine(order, labels, input.language) ?? `  ${labels.none}`];
 
   const text = [
     prose['email.orderConfirmation.thanks'],

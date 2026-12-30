@@ -1,8 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { isUuidShape } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { PriceListService } from './services/price-list-service.js';
 import { PRICE_LIST_PERMISSIONS } from '../manifest.js';
+
+/** What an override is about, as the path names it. */
+const overrideTargetSchema = z.object({
+  scope: z.enum(['organization', 'category', 'product']),
+  targetId: z.string().refine(isUuidShape, 'Invalid UUID'),
+});
 
 /**
  * `price_lists`' remaining admin routes outside the price-book API: the
@@ -101,9 +108,10 @@ export async function registerPricingRoutes(
       const body = z
         .object({ mode: z.enum(['gross_only', 'net_only', 'both', 'none', 'inherit']) })
         .parse(request.body);
+      const { scope, targetId } = overrideTargetSchema.parse(request.params);
       const row = await priceListService.upsertDisplayModeOverride(
-        request.params.scope,
-        request.params.targetId,
+        scope,
+        targetId,
         body.mode,
       );
       if (!row) {

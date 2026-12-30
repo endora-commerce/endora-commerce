@@ -1,5 +1,10 @@
 import { randomUUID } from 'crypto';
+import { expect } from 'vitest';
+import type { LightMyRequestResponse } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { SettlementPreview, SettlementResult } from '@endora-commerce/contracts';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import type { BackendServerHandle } from '../../helpers/test-server.js';
 import {
   DEFAULT_RETURN_STATUSES,
   computeDefaultTransitions,
@@ -7,7 +12,7 @@ import {
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { systemDefaultSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { ReturnReason } from '../../helpers/package-entities.js';
-import { Order, OrderItem } from '../../helpers/package-entities.js';
+import { Order, OrderItem, Refund, ReturnCaseItem } from '../../helpers/package-entities.js';
 
 export const CUSTOMER_COOKIE = { b2b_session: 'stub-customer-session' };
 export const ADMIN_COOKIE = { b2b_admin_session: 'stub-admin-session' };
@@ -205,4 +210,46 @@ export async function withDeductionReasons<L extends { returnCaseItemId: string;
     const reduced = item?.allowedDeductionKinds !== undefined && line.approvedRefundAmount < item.defaultRefundAmount;
     return reduced ? { ...line, deductionReason: reason } : line;
   });
+}
+
+/**
+ * Issue #3859 — settles the case as `body` says, and holds the preview asked right before it to the
+ * outcome: the same figures where it settled, the same refusal where the preview refused.
+ */
+export async function settleAsPreviewed(h: BackendServerHandle, caseId: string, body: object): Promise<LightMyRequestResponse> {
+  const post = (path: string) =>
+    h.app.inject({ method: 'POST', url: `/api/v1/admin/returns/${caseId}/${path}`, cookies: ADMIN_COOKIE, payload: body });
+  const [started] = await h
+    .em()
+    .getConnection()
+    .execute<Array<{ started: boolean }>>('select settlement_decision is not null as started from return_cases where id = ?', [caseId]);
+  const previewed = await post('settlement/preview');
+  const settled = await post('settlement');
+  if (previewed.statusCode !== 200) {
+    const refusal = (res: LightMyRequestResponse) => [res.statusCode, (res.json() as { error: { code: string } }).error.code];
+    expect(refusal(settled), settled.body).toEqual(refusal(previewed));
+    return settled;
+  }
+  if (settled.statusCode !== 200) return settled;
+  const preview = (previewed.json() as { data: SettlementPreview }).data;
+  const result = (settled.json() as { data: SettlementResult }).data;
+  const [refund, items] = await withSystemScope('test: what the settlement recorded', async () => {
+    const em = h.em().fork();
+    return [await em.findOne(Refund, { returnCaseId: caseId }), await em.find(ReturnCaseItem, { returnCaseId: caseId })] as const;
+  });
+  const sum = (amounts: ReadonlyArray<string | number | null | undefined>) => Number(amounts.reduce<number>((all, a) => all + Number(a ?? 0), 0).toFixed(2));
+  expect(preview.missing).toEqual([]);
+  expect(preview.total).toBe(result.totalRefundAmount);
+  expect(preview.goods).toBe(sum(items.map((it) => it.approvedRefundAmount)));
+  expect(preview.withheld).toBe(sum(items.map((it) => it.deductionAmount)));
+  expect(sum([preview.goods, preview.delivery, preview.surcharge])).toBe(preview.total);
+  if (refund) {
+    expect(preview.debtLowered).toBe(Number(refund.creditDebtLowered ?? 0));
+    expect(preview.amountDueLowered).toBe(Number(refund.amountDueLowered ?? 0));
+    const rest = sum([refund.amount, -Number(refund.creditDebtLowered ?? 0), -Number(refund.amountDueLowered ?? 0)]);
+    expect([preview.credited, preview.paidOut]).toEqual(refund.resolutionType === 'credit' ? [rest, 0] : [0, rest]);
+    // Of a settlement that is only finished, the money may be out already, and nobody sends it.
+    if (refund.resolutionType === 'refund' && !started?.started) expect(preview.paidOutBy === 'hand').toBe(refund.payoutDue);
+  }
+  return settled;
 }
