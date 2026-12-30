@@ -862,11 +862,14 @@ English and Polish:
 - **Who was told.** Under an entry that notified anybody, the deliveries are
   listed — recipient, channel and outcome; see *Notifications*. Admin-only,
   like the names.
-- **Assignments.** Each change of the assignee is an entry, *Assignee changed*: who held the quote,
-  who holds it now (*nobody* for no one) and who made the change, and *Part of a bulk change* when it
-  was one of several quotes assigned together. It is read from the audit log, not stored as a quote
-  event, so it does not count as activity for the expiry and the customer never sees it. Assignments
-  made before this entry existed are shown too.
+- **Assignments.** Each assignment — one quote at a time, in bulk, or the assignee an integration
+  names when a quote is submitted — is an entry, *Assignee changed*: who held the quote, who holds it
+  now (*nobody* for no one) and who made the change, and *Part of a bulk change* when it was one of
+  several quotes assigned together. It is read from the audit log, not stored as a quote event, so it
+  does not count as activity for the expiry and the customer never sees it. Assignments made before
+  this entry existed are shown too. An administrator who raises a quote on a customer's behalf, or
+  approves, cancels or changes one, also becomes its assignee; that shows as the entry of that
+  action, with no *Assignee changed* entry of its own.
 - **Bounded.** The history reads the **most recent 100 events**. When older
   events exist, the reply carries `truncated: true` and the tab says that older
   entries are not shown. An assignment older than the oldest event shown is left out with them.
@@ -903,7 +906,7 @@ on its own, under its row lock, and one that cannot be moved never stops the oth
 | --- | --- |
 | `moved` | The quote was held by the person shown, and now by the recipient. It also counts a quote you can no longer see once it moved. |
 | `unchanged` | The recipient holds it already. Nothing is written. |
-| `skipped`, `no_longer_held` | Somebody else holds it now, or it changed since it was shown. |
+| `skipped`, `no_longer_held` | Somebody other than the person shown holds it, or it changed while the action ran. |
 | `skipped`, `recipient_no_customer_access` | The recipient cannot reach the quote's organization. |
 | `skipped`, `not_available` | A quote you cannot see, one that was deleted and an unknown id all get this one answer. |
 | `skipped`, `could_not_change` | It failed for another reason; try again. |

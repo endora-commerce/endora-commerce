@@ -828,11 +828,14 @@ angielsku:
   zapytania u klienta nigdy go nie pokazuje. Przeniesione wartości nie mają osobnego wpisu.
 - **Kogo powiadomiono.** Pod wpisem, który kogoś powiadomił, wymienione są doręczenia —
   odbiorca, kanał i wynik; zobacz *Powiadomienia*. Tylko w panelu administracyjnym, jak nazwiska.
-- **Przypisania.** Każda zmiana osoby przypisanej jest wpisem *Zmieniono osobę przypisaną*: kto
-  miał zapytanie, kto ma je teraz (*nikt*, gdy nikt) i kto dokonał zmiany, a gdy zapytanie było
-  jednym z kilku przypisanych razem — *W ramach zmiany zbiorczej*. Wpis jest odczytywany z dziennika
-  audytu, a nie zapisywany jako zdarzenie zapytania, więc nie liczy się jako aktywność dla wygasania
-  i klient nigdy go nie widzi. Pokazywane są także przypisania sprzed powstania tego wpisu.
+- **Przypisania.** Każde przypisanie — pojedyncze, zbiorcze albo osoba wskazana przez integrację przy
+  wysłaniu zapytania — jest wpisem *Zmieniono osobę przypisaną*: kto miał zapytanie, kto ma je teraz
+  (*nikt*, gdy nikt) i kto dokonał zmiany, a gdy zapytanie było jednym z kilku przypisanych razem —
+  *W ramach zmiany zbiorczej*. Wpis jest odczytywany z dziennika audytu, a nie zapisywany jako
+  zdarzenie zapytania, więc nie liczy się jako aktywność dla wygasania i klient nigdy go nie widzi.
+  Pokazywane są także przypisania sprzed powstania tego wpisu. Administrator, który tworzy zapytanie w
+  imieniu klienta albo je zatwierdza, anuluje lub zmienia, także zostaje osobą przypisaną; widać to we
+  wpisie tej czynności, bez osobnego wpisu *Zmieniono osobę przypisaną*.
 - **Ograniczona.** Historia odczytuje **100 najnowszych zdarzeń**. Gdy istnieją starsze, odpowiedź
   zawiera `truncated: true`, a zakładka informuje, że starsze wpisy nie są wyświetlane. Przypisanie
   starsze niż najstarsze pokazane zdarzenie jest pomijane razem z nimi.
@@ -868,7 +871,7 @@ przenieść, nie zatrzymuje pozostałych:
 | --- | --- |
 | `moved` | Zapytanie miała osoba pokazana na ekranie, a teraz ma je odbiorca. Liczy się także zapytanie, którego po przeniesieniu już nie widzisz. |
 | `unchanged` | Odbiorca już je ma. Nic nie jest zapisywane. |
-| `skipped`, `no_longer_held` | Ma je teraz ktoś inny albo zmieniło się od chwili pokazania. |
+| `skipped`, `no_longer_held` | Ma je ktoś inny niż osoba pokazana na ekranie albo zmieniło się w trakcie akcji. |
 | `skipped`, `recipient_no_customer_access` | Odbiorca nie ma dostępu do organizacji zapytania. |
 | `skipped`, `not_available` | Zapytanie, którego nie widzisz, usunięte i nieznany identyfikator dostają tę samą odpowiedź. |
 | `skipped`, `could_not_change` | Nie udało się z innego powodu; spróbuj ponownie. |

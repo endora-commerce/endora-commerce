@@ -318,12 +318,13 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
       <p className="font-medium">{t(`entry.${entry.kind}`)}</p>
       {entry.assignment ? (
         // `specs/228-bulk-owner-reassignment/` (FR-029) — who held the quote and who holds it now, by
-        // name, and whether it was part of a bulk change. Names are text nodes.
-        <div className="mt-1 space-y-0.5 text-muted-foreground">
+        // name, and whether it was part of a bulk change. Names are text nodes. The change is the
+        // entry's content, in the normal text style as a party change is; only the remark is muted.
+        <div className="mt-1 space-y-0.5">
           <p className="break-words">
             {t('assignment', { from: personName(t, entry.assignment.from), to: personName(t, entry.assignment.to) })}
           </p>
-          {entry.assignment.operationId !== null ? <p>{t('assignmentBulk')}</p> : null}
+          {entry.assignment.operationId !== null ? <p className="text-muted-foreground">{t('assignmentBulk')}</p> : null}
         </div>
       ) : null}
       {carry !== null ? (

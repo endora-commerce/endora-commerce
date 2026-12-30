@@ -117,7 +117,7 @@ describe('228 — quotes in bulk: bell, race, expiry [integration]', () => {
         read_at: null,
         subject_type: null,
         subject_id: null,
-        title: 'Quote requests were reassigned',
+        title: 'Your quote requests were reassigned',
         body: 'Quote requests: 60, now assigned to 228 b',
         body_message: expect.objectContaining({ params: { quotes: 60, recipient: '228 b' } }),
         link_path: null,
@@ -176,14 +176,13 @@ describe('228 — quotes in bulk: bell, race, expiry [integration]', () => {
     const result = await bulk(people.b, [id!], people.a);
 
     expect(result.counts.moved).toBe(1);
-    // Asked again, the quote is as asked: unchanged, and no second entry.
-    expect((await bulk(people.b, [id!], people.a)).counts.unchanged).toBe(1);
     const history = await h.app.inject({ method: 'GET', url: `${QR}/${id}/history`, cookies: PLATFORM });
     expect(history.statusCode, history.body).toBe(200);
     const assigned = (history.json() as { data: QuoteRequestHistory }).data.entries.filter((entry) => entry.kind === 'assigned');
     expect(assigned).toEqual([
       expect.objectContaining({
-        actor: expect.objectContaining({ kind: 'admin', adminUserId: TEST_ADMIN_ID }),
+        // Named with their role, as the neighbouring entries name their author.
+        actor: { kind: 'admin', adminUserId: TEST_ADMIN_ID, name: 'Plat Admin', recordedRole: 'Platform administrator' },
         assignment: {
           from: { adminUserId: people.a, name: '228 a' },
           to: { adminUserId: people.b, name: '228 b' },

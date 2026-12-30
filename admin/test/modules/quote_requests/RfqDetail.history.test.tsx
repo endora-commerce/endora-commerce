@@ -396,6 +396,11 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(
       screen.getByText(tr(language, 'assignment', { from: tr(language, 'assignmentNobody'), to: unknownUser() })),
     ).toBeInTheDocument();
+    // Each says who made it as the neighbouring entries do: name and role, or the system.
+    const madeBy = (from: string, to: string) =>
+      screen.getByText(tr(language, 'assignment', { from, to })).closest('li')?.textContent ?? '';
+    expect(madeBy(XSS, 'Dana Lead')).toContain(withDetail('Carl Rep', role('salesRepresentative')));
+    expect(madeBy(tr(language, 'assignmentNobody'), unknownUser())).toContain(tr(language, 'actor.system'));
     // Only the bulk change says so, and nobody is shown by id or operation id.
     expect(screen.getAllByText(tr(language, 'assignmentBulk'))).toHaveLength(1);
     expect(container.textContent).not.toContain(OPERATION);
