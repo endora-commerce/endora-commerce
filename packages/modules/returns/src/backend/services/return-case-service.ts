@@ -1343,18 +1343,36 @@ export class ReturnCaseService {
   }
 
   /** One case, within the same scope as {@link listForCustomer}; out of it is `404`. */
-  async getForCustomer(id: string, customer: ReturnCustomerContext, language?: string): Promise<ReturnCaseDetail> {
+  async getForCustomer(
+    id: string,
+    customer: ReturnCustomerContext,
+    language?: string,
+    supportSession = false,
+  ): Promise<ReturnCaseDetail> {
     // A malformed id names no case; PostgreSQL would answer it with a 500 (issue #753).
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
     const em = this.deps.emFactory();
     const rc = await em.findOne(ReturnCase, await this.deps.scope.where(customer, { id }));
     if (!rc) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Return case not found.');
-    return this.mapDetail(em, rc.id, {
+    const detail = await this.mapDetail(em, rc.id, {
       customerView: true,
       // Issue #905 — a colleague who sees the Organization's cases sees no private address.
       hideStatementEmail: rc.customerAccountId !== customer.customerAccountId,
       ...(language ? { language } : {}),
     });
+    return { ...detail, customerCancellable: await this.customerCancellable(rc, customer.customerAccountId, supportSession) };
+  }
+
+  /**
+   * Issue #905 — whether {@link cancelByCustomer} takes the case from this reader now, by its own
+   * rule: the case read as it reads it (the filer's), no withdrawal statement in a support session,
+   * and a move to `cancelled` the transition would make.
+   */
+  private async customerCancellable(rc: ReturnCase, customerAccountId: string, supportSession: boolean): Promise<boolean> {
+    const em = this.deps.emFactory();
+    if ((await em.count(ReturnCase, { id: rc.id, customerAccountId })) === 0) return false;
+    if (supportSession && (await em.count(ReturnWithdrawalStatement, { returnCaseId: rc.id })) > 0) return false;
+    return this.deps.transitions.permits(rc, RETURN_STATUS_CANCELLED);
   }
 
   /**
@@ -1376,8 +1394,9 @@ export class ReturnCaseService {
     if (supportSession && (await em.count(ReturnWithdrawalStatement, { returnCaseId: id })) > 0) {
       throw withdrawalCustomerOnly();
     }
-    await this.deps.transitions.apply(id, RETURN_STATUS_CANCELLED, { kind: 'customer', customerAccountId });
-    return this.mapDetail(this.deps.emFactory(), id, { customerView: true, ...(language ? { language } : {}) });
+    const cancelled = await this.deps.transitions.apply(id, RETURN_STATUS_CANCELLED, { kind: 'customer', customerAccountId });
+    const detail = await this.mapDetail(this.deps.emFactory(), id, { customerView: true, ...(language ? { language } : {}) });
+    return { ...detail, customerCancellable: await this.customerCancellable(cancelled, customerAccountId, supportSession) };
   }
 
   /** Detail for the admin surface (includes internal comments). */

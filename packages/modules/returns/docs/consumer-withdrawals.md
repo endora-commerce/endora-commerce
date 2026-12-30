@@ -25,8 +25,10 @@ in [Returns](./returns.md#consumer-withdrawal).
   view returns get a notification three days before the date and another when it has passed. They get none while the
   shop may still wait for the goods. **Refunds due to consumers** in the command palette (⌘K or Ctrl+K) opens the
   list of what is due.
-- **It lets the customer change their mind.** A customer who cancels the withdrawal gets an e-mail that the contract
-  stands, and may withdraw again while the period runs.
+- **It lets the customer change their mind.** The page of the case offers **Cancel the withdrawal** while the case can
+  still be cancelled. It asks first, and says that the withdrawal then no longer counts and that a new one is possible
+  only within the withdrawal period. A customer who cancels the withdrawal gets an e-mail that the contract stands, and
+  may withdraw again while the period runs.
 
 ## The order button {#order-button}
 
@@ -155,8 +157,11 @@ been. After five failed tries, administrators who may view returns get a notific
 
 - Refund the customer within 14 days of receiving the withdrawal. You may wait until the goods arrive, or the proof
   that they were sent back.
-- Mark the goods as received, or record the tracking number of the parcel sent back. Until then the case waits for
-  the goods, and nobody is notified.
+- Mark the goods as received, or record the tracking number of the parcel sent back: **Record inbound shipment** under
+  the case's shipments asks for it. You can leave it empty, and the dialog then reminds you that the case goes on
+  waiting for the goods. Until then the case waits for the goods, and nobody is notified.
+- The refund goes back the way the order was paid. A credit limit is offered as the refund method only when the order
+  was paid by one; otherwise the settlement refuses it, also when the customer agreed to another method.
 - When you send a refund yourself, for example by bank transfer, choose **Mark as paid out** on the case afterwards.
   Until then the refund counts as not made.
 - When a withdrawal reached you by e-mail before it was filed, choose **Set an earlier date received** on the case.

@@ -22,6 +22,7 @@ import { useSettlementPreview } from '../components/useSettlementPreview.js';
 import { SettlementSum } from '../components/SettlementSum.js';
 import { ReplaceCorrectionForm } from '../components/CorrectionReplacement.js';
 import { RejectReturnDialog } from '../components/RejectReturnDialog.js';
+import { RecordInboundShipmentDialog } from '../components/RecordInboundShipmentDialog.js';
 import { ConsumerWithdrawalMark } from '../components/ConsumerWithdrawalMark.js';
 import { WithdrawalAcknowledgementCard } from '../components/WithdrawalAcknowledgementCard.js';
 import { DeliveryRefusedField, withheldOnRefusedParcel } from '../components/DeliveryRefusedField.js';
@@ -89,11 +90,13 @@ export function refundMethodChoices(input: {
   orderMethodUnnamedLabel: string;
   /** Issue #3395 — the order was bought on a credit limit, which pays nothing out: its method is not offered. */
   withoutOrderMethod?: boolean;
+  /** Issue #905 — a consumer withdrawal from an order not paid by a credit limit: no credit limit is offered. */
+  withoutCreditLimit?: boolean;
 }): RefundMethodChoice[] {
   // Issue #905 — the names are kept by locale (`pl-PL`) and the admin's language is `pl`: one language.
   const nameOf = (m: RefundPaymentMethodOption): string => pickMethodName(m.name, input.language) || m.code;
   const others = input.methods
-    .filter((m) => m.id !== input.orderMethodId)
+    .filter((m) => m.id !== input.orderMethodId && !(input.withoutCreditLimit && m.kind === 'credit_limit'))
     .map((m) => ({ id: m.id, label: nameOf(m) }))
     .sort((a, b) => a.label.localeCompare(b.label, input.language));
   const choices: RefundMethodChoice[] = [];
@@ -195,6 +198,9 @@ export function ReturnDetail(): ReactNode {
   const correctiveInvoiceStatus = useInlineStatus();
   // Issue #311 — the rejection reason is asked for in a dialog, not `window.prompt()`.
   const [rejecting, setRejecting] = useState(false);
+  // Issue #905 — *Record inbound shipment* asks for the tracking number first.
+  const [recordingShipment, setRecordingShipment] = useState(false);
+  const recordShipmentRef = useRef<HTMLButtonElement>(null);
   const rejectButtonRef = useRef<HTMLButtonElement>(null);
   const actionsCardRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -547,6 +553,8 @@ export function ReturnDetail(): ReactNode {
           orderMethodLabel: (name) => tr('settlement.orderMethod', { name }),
           orderMethodUnnamedLabel: tr('settlement.orderMethodUnnamed'),
           withoutOrderMethod: prefill?.creditDebt !== undefined,
+          withoutCreditLimit:
+            rc.consumerWithdrawal === true && paymentMethods?.find((method) => method.id === orderMethodId)?.kind !== 'credit_limit',
         });
   // Issue #2819 — why, or, when it may, where the correction is issued instead.
   const correctionBasis = prefill?.correctiveInvoiceBasis;
@@ -1639,15 +1647,26 @@ export function ReturnDetail(): ReactNode {
           )}
           {canWrite && (
           <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void run(() => returnsClient.createShipment(id, 'inbound'), tr('shipments.recorded'), shipmentsStatus)}
-            >
+            <Button ref={recordShipmentRef} variant="outline" size="sm" onClick={() => setRecordingShipment(true)}>
               {tr('shipments.recordInbound')}
             </Button>
             <InlineStatus {...shipmentsStatus.props} />
           </div>
+          )}
+          {recordingShipment && (
+            <RecordInboundShipmentDialog
+              returnFocusRef={recordShipmentRef}
+              deadlineWaitsForGoods={rc.reimbursement?.state === 'awaiting_goods'}
+              onClose={() => setRecordingShipment(false)}
+              onRecord={async (externalReference) => {
+                await returnsClient.createShipment(id, 'inbound', externalReference);
+                setRecordingShipment(false);
+                setError(null);
+                shipmentsStatus.clear();
+                await refresh();
+                shipmentsStatus.show(tr('shipments.recorded'));
+              }}
+            />
           )}
         </CardContent>
       </Card>

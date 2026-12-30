@@ -809,9 +809,10 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
-    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises both.
+    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises all three.
     { code: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED' },
     { code: 'RETURN_REFUND_METHOD_UNKNOWN' },
+    { code: 'RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
     // A token picks the sentence where one code has several raise sites: a
     // charge's refund (`delivery`, `surcharge`; a line's has none) and the two

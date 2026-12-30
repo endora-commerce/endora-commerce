@@ -24,7 +24,9 @@ przyczyny. Ta strona mówi, co platforma robi sama, a co należy do sklepu. Opis
   mogą przeglądać zwroty, dostają powiadomienie trzy dni przed tą datą i drugie, gdy minie. Nie dostają go, dopóki
   sklep może czekać na towar. **Zwroty pieniędzy dla konsumentów** w palecie poleceń (⌘K lub Ctrl+K) otwierają listę
   tego, co trzeba zwrócić.
-- **Pozwala klientowi zmienić zdanie.** Klient, który anuluje odstąpienie, dostaje e-mail, że umowa obowiązuje, i może
+- **Pozwala klientowi zmienić zdanie.** Strona sprawy oferuje **Anuluj odstąpienie**, dopóki sprawę można jeszcze
+  anulować. Najpierw pyta o potwierdzenie i mówi, że odstąpienie przestaje się wtedy liczyć, a ponownie odstąpić można
+  tylko w terminie na odstąpienie. Klient, który anuluje odstąpienie, dostaje e-mail, że umowa obowiązuje, i może
   odstąpić ponownie, dopóki trwa termin.
 
 ## Przycisk zamówienia {#order-button}
@@ -155,8 +157,12 @@ raz.
 
 - Zwróć klientowi pieniądze w ciągu 14 dni od otrzymania odstąpienia. Możesz wstrzymać się, dopóki nie dostaniesz
   towaru albo dowodu jego odesłania.
-- Oznacz towar jako otrzymany albo zapisz numer śledzenia odesłanej paczki. Do tego czasu sprawa czeka na towar i nikt
-  nie dostaje powiadomienia.
+- Oznacz towar jako otrzymany albo zapisz numer śledzenia odesłanej paczki: pyta o niego **Zarejestruj przesyłkę
+  przychodzącą** w przesyłkach sprawy. Możesz zostawić to pole puste, a okno przypomni wtedy, że sprawa nadal czeka na
+  towar. Do tego czasu sprawa czeka na towar i nikt nie dostaje powiadomienia.
+- Pieniądze wracają tą drogą, którą opłacono zamówienie. Limit kredytowy jest oferowany jako metoda zwrotu tylko wtedy,
+  gdy zamówienie zostało nim opłacone; w przeciwnym razie rozliczenie go odrzuca, także gdy klient zgodził się na inną
+  metodę.
 - Gdy zwracasz pieniądze samodzielnie, na przykład przelewem, wybierz potem w sprawie **Oznacz jako wypłacone**. Do
   tego czasu zwrot uchodzi za niewykonany.
 - Gdy odstąpienie dotarło e-mailem, zanim je zgłoszono, wybierz w sprawie **Ustaw wcześniejszą datę otrzymania**.

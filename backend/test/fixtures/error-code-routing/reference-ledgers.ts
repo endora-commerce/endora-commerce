@@ -1528,6 +1528,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'is well formed, so it is not `VALIDATION_FAILED`, and `NOT_FOUND` would name the case. The ' +
       'one raise site is `refund-method-consent.ts` of `returns`.',
   },
+  RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE: {
+    to: 'returns',
+    reason:
+      'Minted for a consumer withdrawal refunded to a credit-limit payment method while the order ' +
+      'was not paid by one (#905). It is refused whatever consent is on record, so ' +
+      '`RETURN_REFUND_METHOD_CONSENT_REQUIRED` would tell the operator to record a consent that ' +
+      'changes nothing. The one raise site is `refund-method-consent.ts` of `returns`.',
+  },
   RETURN_ORDER_NOT_ELIGIBLE: {
     to: 'returns',
     reason:

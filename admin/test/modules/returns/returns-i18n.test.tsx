@@ -186,6 +186,9 @@ describe('ReturnDetail in Polish (#1472)', () => {
     const record = await screen.findByRole('button', { name: 'Zarejestruj przesyłkę przychodzącą' });
     api.post.mockResolvedValueOnce({ data: { id: 's2' } });
     await userEvent.click(record);
+    // Issue #905 — the tracking number is asked for first, in a dialog.
+    const dialog = await screen.findByRole('dialog', { name: 'Zarejestruj przesyłkę przychodzącą' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Zarejestruj przesyłkę' }));
     const result = await screen.findByText('Zarejestrowano przesyłkę przychodzącą.');
     expect(result.closest('[role="status"]')).not.toBeNull();
     expect(result.closest('[data-slot="alert"]')).toBeNull();

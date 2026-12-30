@@ -470,6 +470,21 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     expect((await deadline(sent))!.state).toBe('on_track');
   });
 
+  it('records one inbound shipment per request, with the tracking number given or none, as the admin dialog sends it', async () => {
+    const tracked = await file();
+    const withNumber = await admin('POST', at(tracked, '/shipments'), { direction: 'inbound', externalReference: 'TRACK-905-DIALOG' });
+    expect(withNumber.statusCode, withNumber.body).toBe(201);
+    const listed = async (id: string) =>
+      ((await admin('GET', at(id, '/shipments'))).json() as { data: Array<{ direction: string; externalReference: string | null }> }).data;
+    expect(await listed(tracked)).toEqual([expect.objectContaining({ direction: 'inbound', externalReference: 'TRACK-905-DIALOG' })]);
+    expect((await deadline(tracked))!.state).toBe('on_track');
+
+    const untracked = await file();
+    expect((await admin('POST', at(untracked, '/shipments'), { direction: 'inbound' })).statusCode).toBe(201);
+    expect(await listed(untracked)).toEqual([expect.objectContaining({ direction: 'inbound', externalReference: null })]);
+    expect((await deadline(untracked))!.state).toBe('awaiting_goods');
+  });
+
   it('filters the list by exactly the state each case shows, the earliest first', async () => {
     const cases: Record<string, string> = {};
     for (const state of ['awaiting_goods', 'on_track', 'due_soon', 'overdue', 'payout_pending', 'settlement_unfinished', 'reimbursed', 'rejected']) {

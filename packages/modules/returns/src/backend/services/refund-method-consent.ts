@@ -44,13 +44,24 @@ export class RefundMethodConsent {
   }
 
   /**
-   * Refuses a method that does not exist, and one that needs a consent nobody recorded. The order's
+   * Refuses a method that does not exist, a credit limit for a consumer withdrawal from an order not
+   * paid by one, and one that needs a consent nobody recorded. The order's
    * own method is accepted also after it was deleted. `paysOut`: money goes to the customer by it.
    */
   async assertAllowed(rc: ReturnCase, order: OrderReturnContext, methodId: string, paysOut: boolean): Promise<void> {
     if (methodId === order.paymentMethodId) return;
-    if (!(await this.deps.methods.findById(methodId))) {
+    const method = await this.deps.methods.findById(methodId);
+    if (!method) {
       throw new HttpError(422, ERROR_CODES.RETURN_REFUND_METHOD_UNKNOWN, 'The payment method chosen for the refund does not exist.');
+    }
+    // Issue #905 — a credit limit carries no money to a consumer: their withdrawal goes back to one
+    // only when the order was bought on it, whatever consent is on record.
+    if (rc.consumerWithdrawal === true && method.kind === 'credit_limit' && order.paymentMethodKind !== 'credit_limit') {
+      throw new HttpError(
+        422,
+        ERROR_CODES.RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE,
+        'A consumer withdrawal is refunded to a credit limit only when the order was paid by one. Choose another payment method.',
+      );
     }
     if (!paysOut) return;
     const allowed = await this.methodsWithoutConsent(rc, order);
