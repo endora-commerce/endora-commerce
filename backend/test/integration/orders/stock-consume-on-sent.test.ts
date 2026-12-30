@@ -269,6 +269,41 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     expect(await stock()).toEqual({ onHand: before.onHand, reserved: before.reserved - 3 });
   });
 
+  // The coordinator's condition (a): with the switch off a cancellation releases exactly as before
+  // the switch existed — `reserved` down, on hand untouched — whatever `sent_at` says and whatever
+  // status the order is cancelled from.
+  it.each([
+    ['sent while the switch was off, cancelled from the sent status', 'sent-here', 'shipment_sent'],
+    ['sent while the switch was off, moved back before the cancel', 'sent-here', 'on_hold'],
+    ['sent before the upgrade, cancelled from the sent status', 'before-upgrade', 'shipment_sent'],
+    ['sent before the upgrade, moved back before the cancel', 'before-upgrade', 'processing'],
+  ] as const)('releases as before with the switch off: %s', async (_label, how, cancelledFrom) => {
+    await setSetting('orders.stock.consume_on_sent', false);
+    await place(2);
+    const orderId = await place(3);
+    const before = await stock();
+
+    if (how === 'sent-here') {
+      await send(orderId);
+      if (cancelledFrom !== 'shipment_sent') await move(orderId, cancelledFrom);
+      expect(await sentAt(orderId)).not.toBeNull();
+    } else {
+      await sentBeforeTheUpgrade(orderId, cancelledFrom);
+      expect(await sentAt(orderId)).toBeNull();
+    }
+    expect(await stock()).toEqual(before);
+    expect((await adminOrder(orderId)).stockOnCancel).toBeUndefined();
+
+    await move(orderId, 'cancelled');
+
+    expect(await stock()).toEqual({ onHand: before.onHand, reserved: before.reserved - 3 });
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: true, consumed: false })]);
+    expect((await effects(orderId)).find((e) => e.effect === 'stock.release')).toMatchObject({
+      completed: true,
+      result: { released: 1 },
+    });
+  });
+
   it('follows the configured sent status, and completed always counts', async () => {
     await setSetting('orders.stock.sent_status', 'shipment_ready');
     await place(2);
@@ -311,6 +346,64 @@ describe('taking sent pieces off the stock (issue #3841)', () => {
     expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: false, consumed: false })]);
     expect((await effects(orderId))[0]!.result).toMatchObject({ consumed: 0, leftToStockRun: 1 });
     expect((await adminOrder(orderId)).stockOnCancel).toBeUndefined();
+  });
+
+  /** An order the ERP `erp` confirmed, in a warehouse whose stock `erp` synchronises. */
+  async function confirmedByAnErpOfItsWarehouse(orderId: string): Promise<void> {
+    const warehouseId = (await allocations(orderId))[0]!.warehouse_id;
+    const [order] = await rows<{ organization_id: string }>(`select "organization_id" from "orders" where "id" = ?`, [orderId]);
+    await rows(
+      `insert into "order_external_references" ("id", "organization_id", "order_id", "system", "reference", "state")
+       values (?, ?, ?, 'erp', ?, 'synced')`,
+      [randomUUID(), order!.organization_id, orderId, `ERP-${randomUUID().slice(0, 8)}`],
+    );
+    await rows(
+      `insert into "stock_sync_sources" ("source_system", "warehouse_id", "first_completed_at", "last_completed_at")
+       values ('erp', ?, now(), now()) on conflict do nothing`,
+      [warehouseId],
+    );
+  }
+
+  // The coordinator's condition (b): the ERP's own figure already lacks the pieces, so a cancel
+  // neither consumes nor releases the allocation; it stays held, as the send left it, until the
+  // ERP's next run releases it (`backend/test/contract/inventory/stock-sync.contract.test.ts`).
+  it.each([
+    ['sent here', false],
+    ['sent before the upgrade', true],
+  ] as const)('neither consumes nor releases, on a cancel, what an ERP-confirmed order left to the run: %s', async (_label, beforeUpgrade) => {
+    await place(2);
+    const orderId = await place(3);
+    await confirmedByAnErpOfItsWarehouse(orderId);
+    const before = await stock();
+
+    if (beforeUpgrade) await sentBeforeTheUpgrade(orderId);
+    else await send(orderId);
+    expect(await stock()).toEqual(before);
+    // The dialog lists nothing to add by hand: nothing was taken off here.
+    expect((await adminOrder(orderId)).stockOnCancel).toBeUndefined();
+
+    await move(orderId, 'cancelled');
+
+    expect(await stock()).toEqual(before);
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: false, consumed: false })]);
+    expect((await effects(orderId)).find((e) => e.effect === 'stock.release')).toMatchObject({
+      completed: true,
+      result: { released: 0, leftToStockRun: 1 },
+    });
+  });
+
+  it('still releases, on a cancel with the switch off, an ERP-confirmed sent order as before', async () => {
+    await place(2);
+    const orderId = await place(3);
+    await confirmedByAnErpOfItsWarehouse(orderId);
+    await setSetting('orders.stock.consume_on_sent', false);
+    const before = await stock();
+
+    await send(orderId);
+    await move(orderId, 'cancelled');
+
+    expect(await stock()).toEqual({ onHand: before.onHand, reserved: before.reserved - 3 });
+    expect(await allocations(orderId)).toEqual([expect.objectContaining({ released: true, consumed: false })]);
   });
 
   it('consumes an ERP-confirmed order whose warehouse that ERP does not synchronise', async () => {

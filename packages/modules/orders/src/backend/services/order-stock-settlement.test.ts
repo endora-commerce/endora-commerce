@@ -39,7 +39,7 @@ function harness(order: { sentAt: Date | null; synced?: string[]; items?: unknow
         changes: [change],
       };
     }),
-    releaseForOrderItems: vi.fn(async () => {
+    releaseForOrderItems: vi.fn(async (_em: unknown, _input: { items: unknown[]; syncedSystems?: readonly string[] }) => {
       calls.push('release');
       return { released: 0 };
     }),
@@ -105,6 +105,42 @@ describe('settleOrderStock', () => {
     expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0 });
     expect(h.calls).toEqual(['begin', 'release', 'commit']);
     expect(h.reservationApply.consumeForOrderItems).not.toHaveBeenCalled();
+  });
+
+  it('releases, while the switch is off, whatever sentAt says and with no ERP rule, as before the switch existed', async () => {
+    for (const sentAt of [new Date(), null]) {
+      const h = harness({ sentAt, synced: ['erp'] }, false);
+
+      expect(await settleOrderStock(h.deps, ORDER_ID, 'release')).toEqual({ released: 0 });
+
+      expect(h.reservationApply.consumeForOrderItems).not.toHaveBeenCalled();
+      expect(h.reservationApply.releaseForOrderItems.mock.calls[0]![1]).toEqual({
+        items: [{ orderItemId: ITEM.id, productId: 'p1', variantId: null }],
+      });
+    }
+  });
+
+  it('leaves to the stock run, on the release of a sent order, what it left to the run when consuming', async () => {
+    const h = harness({ sentAt: new Date(), synced: ['erp'] });
+
+    await settleOrderStock(h.deps, ORDER_ID, 'release');
+
+    // The release is told the same systems the consume was, so an allocation the ERP's figure
+    // already lacks is neither consumed nor released: its next run releases it.
+    expect(h.reservationApply.releaseForOrderItems.mock.calls[0]![1]).toEqual({
+      items: [{ orderItemId: ITEM.id, productId: 'p1', variantId: null }],
+      syncedSystems: ['erp'],
+    });
+  });
+
+  it('releases an ERP-confirmed order never seen sent as before, with no ERP rule', async () => {
+    const h = harness({ sentAt: null, synced: ['erp'] });
+
+    await settleOrderStock(h.deps, ORDER_ID, 'release');
+
+    expect(h.reservationApply.releaseForOrderItems.mock.calls[0]![1]).toEqual({
+      items: [{ orderItemId: ITEM.id, productId: 'p1', variantId: null }],
+    });
   });
 
   it('touches nothing for an order with no lines', async () => {
