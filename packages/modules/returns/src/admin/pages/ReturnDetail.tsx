@@ -1472,7 +1472,15 @@ export function ReturnDetail(): ReactNode {
       )}
 
       {rc.refundPayout && (
-        <RefundPayoutCard caseId={id} payout={rc.refundPayout} currency={rc.currency} timeZone={rc.timeZone} canWrite={canWrite} onChanged={refresh} />
+        <RefundPayoutCard
+          caseId={id}
+          payout={rc.refundPayout}
+          currency={rc.currency}
+          timeZone={rc.timeZone}
+          canWrite={canWrite}
+          accountGone={Boolean(rc.personalDataErasedAt) && !rc.refundAccount?.accountNumberMasked}
+          onChanged={refresh}
+        />
       )}
 
       {/*

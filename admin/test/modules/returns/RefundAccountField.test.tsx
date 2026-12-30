@@ -31,7 +31,15 @@ const ON_RECORD: RefundAccountView = {
 };
 
 function show(
-  opts: { account?: RefundAccountView | null; closed?: boolean; settled?: boolean; permissions?: string[]; erased?: boolean; refundPayout?: { paidOutAt: string | null } } = {},
+  opts: {
+    account?: RefundAccountView | null;
+    closed?: boolean;
+    settled?: boolean;
+    permissions?: string[];
+    erased?: boolean;
+    refundPayout?: { paidOutAt: string | null };
+    writable?: boolean;
+  } = {},
 ): { onChanged: ReturnType<typeof vi.fn>; outerSubmit: ReturnType<typeof vi.fn> } {
   const onChanged = vi.fn(async () => undefined);
   const outerSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
@@ -46,6 +54,7 @@ function show(
             resolutionType: opts.settled ? 'refund' : null,
             personalDataErasedAt: opts.erased ? '2026-11-20T10:00:00Z' : null,
             refundPayout: (opts.refundPayout ?? null) as never,
+            refundAccountWritable: opts.writable ?? true,
           }}
           closed={opts.closed ?? false}
           onChanged={onChanged}
@@ -93,14 +102,42 @@ describe('RefundAccountField', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(buttons);
   });
 
+  // Issue #905 — a number only while a refund is owed or can still be, as the case says (`refundAccountWritable`).
+  it('offers no number on a case with no refund owed, and still lets the one on record be deleted', () => {
+    show({ account: ON_RECORD, closed: true, settled: true, writable: false });
+    expect(screen.queryByRole('button', { name: 'Change the account number' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Record an account number' })).toBeNull();
+    expect(screen.getByRole('button', { name: en['refundAccount.clear'] })).toBeInTheDocument();
+  });
+
+  it('offers no number on an open case where nothing is owed', () => {
+    show({ writable: false });
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
   it.each([
-    ['an open case', {}, 1],
-    ['a payout still to be made', { closed: true, settled: true, refundPayout: { paidOutAt: null } }, 1],
-    ['a payout made', { closed: true, settled: true, refundPayout: { paidOutAt: '2026-11-21T10:00:00Z' } }, 0],
-    ['no payout', { closed: true, settled: true }, 0],
-  ])('of an erased customer, asks for a number only while money is owed: %s', (_what, over, buttons) => {
+    ['an open case', {}],
+    ['a payout still to be made', { closed: true, settled: true, refundPayout: { paidOutAt: null } }],
+    ['a payout made', { closed: true, settled: true, refundPayout: { paidOutAt: '2026-11-21T10:00:00Z' } }],
+    ['no payout', { closed: true, settled: true }],
+  ])('of an erased customer, takes no number: %s', (_what, over) => {
     show({ ...over, erased: true });
-    expect(screen.queryAllByRole('button')).toHaveLength(buttons);
+    expect(screen.queryByRole('button', { name: 'Record an account number' })).toBeNull();
+  });
+
+  // Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+  // until 30 days after payout).
+  it.each([
+    ['until 30 days after the payout', null, 'The customer deleted their account. The account number is kept until 30 days after the refund is paid out.'],
+    ['until a date', '2026-12-31T10:00:00.000Z', /The customer deleted their account\. The account number is kept until .*2026/],
+  ])('says, of an erased customer’s kept number, that it is kept %s, and offers no change', (_what, until, text) => {
+    show({ account: { ...ON_RECORD, keptAfterErasure: { until } }, erased: true, settled: true });
+    expect(screen.getByText(text)).toBeInTheDocument();
+    // Issue #905 — the name for the transfer.
+    expect(screen.getByText(en['refundAccount.keptAfterErasureName'])).toBeInTheDocument();
+    expect(en['refundAccount.keptAfterErasureName']).toMatch(/on the order/);
+    expect(screen.queryByRole('button', { name: 'Change the account number' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show the whole number' })).toBeInTheDocument();
   });
 
   it('says that a wrong number was not kept', () => {

@@ -205,6 +205,21 @@ export const splitProductStockResponseSchema = z.object({
 export type SplitProductStockResponse = z.infer<typeof splitProductStockResponseSchema>;
 
 /**
+ * Issue #3841 — what the reserved pieces of a stock row are. Until an order's pieces are taken off
+ * the stock, they stay reserved after the order is sent, and are still counted in `onHand`.
+ *
+ * - `reservedSent` — reserved by orders in a status in which the goods have left the seller
+ *   (`shipment_sent`, `completed`); never more than `reserved`.
+ * - `reservedNotSent` — the rest of `reserved`: `reservedSent + reservedNotSent = reserved`.
+ * - `available` — `onHand − reserved`, what can still be ordered; negative on a backorder.
+ */
+const reservedSplitShape = {
+  reservedNotSent: z.number().int().nonnegative(),
+  reservedSent: z.number().int().nonnegative(),
+  available: z.number().int(),
+};
+
+/**
  * `GET /api/v1/admin/inventory/products/:productId/variant-levels` — issue #3558: the variants of a
  * product with the stock each has in every warehouse where it has a row. While `stockMode` is
  * `shared` the product's own stock serves them all and these quantities count nowhere.
@@ -224,8 +239,15 @@ export const productVariantLevelsResponseSchema = z.object({
             warehouseId: uuidSchema,
             onHand: z.number().int().nonnegative(),
             reserved: z.number().int().nonnegative(),
+            ...reservedSplitShape,
           }),
         ),
+        /**
+         * Issue #3841 — pieces of the variant reserved by orders already sent or completed, by
+         * warehouse, whichever stock row they are reserved on: while the variants share the
+         * product's stock they are on the product's row. Only warehouses with more than 0.
+         */
+        sentByWarehouse: z.array(z.object({ warehouseId: uuidSchema, quantity: z.number().int().positive() })),
       }),
     ),
     /** Ordered pieces that are reserved on the product's stock and move to their variants with the first quantity of one. */
@@ -248,6 +270,7 @@ export const stockLevelRowSchema = z.object({
       warehouseCode: z.string(),
       onHand: z.number().int().nonnegative(),
       reserved: z.number().int().nonnegative(),
+      ...reservedSplitShape,
       /**
        * Effective low-stock threshold for this (product, warehouse).
        * Resolved via: explicit row in `product_warehouse_low_stock_thresholds`
@@ -258,6 +281,11 @@ export const stockLevelRowSchema = z.object({
     }),
   ),
   cumulativeOnHand: z.number().int().nonnegative(),
+  /** Issue #3841 — the sums of `perWarehouse`'s `reserved`, `reservedNotSent`, `reservedSent` and `available`. */
+  cumulativeReserved: z.number().int().nonnegative(),
+  cumulativeReservedNotSent: z.number().int().nonnegative(),
+  cumulativeReservedSent: z.number().int().nonnegative(),
+  cumulativeAvailable: z.number().int(),
   /**
    * Issue #3558 — `shared`: the product's own stock serves all its variants. `per_variant`: each
    * variant has its own, and a quantity set for the product itself does not count.
@@ -594,11 +622,12 @@ export type StockSyncSkuList = z.infer<typeof stockSyncSkuListSchema>;
  *   stock from now on, in every warehouse.
  * - `stockLeftElsewhere` — products with shared stock of which the run named every variant, and that
  *   have a quantity in another warehouse. It would count nowhere once the variants had their own
- *   stock, so nothing was switched: the variants' quantities were not used.
- * - `partialProducts` — products with shared stock of which the run named some variants only. The
- *   variants' quantities were not used, and the product kept its stock.
+ *   stock, so nothing was switched.
+ * - `partialProducts` — products with shared stock of which the run named some variants only.
+ *   Nothing was switched. Like the products above, they go on sharing their stock in every
+ *   warehouse and have the sum of the variants named, or the quantity sent under their own SKU.
  * - `variantsNotInRun` — variants the run left out, of products that count stock per variant and
- *   that it did name. They kept their quantity.
+ *   that it did name. They have 0 now.
  * - `ignoredProductQuantities` — products that count stock per variant and that the run named only
  *   by their own SKU, with a quantity above 0. Nothing says which variants have it, so it was not
  *   used and the variants kept theirs.
@@ -1249,8 +1278,9 @@ export interface InventoryFulfilmentPlanningPort {
  * for a caller that is projecting a catalogue outward — `catalog`'s external
  * product surface and `product_feeds`' generation pipeline.
  *
- * Cumulative on-hand across the warehouses the sales channel is served from,
- * mapped through the product / category / global threshold chain. A product
+ * The pieces an order can still take, on hand less reserved, in the warehouses
+ * an order on the sales channel is placed against (issue #377: what the shop's
+ * stock answer counts), mapped through the product / category / global threshold chain. A product
  * with no stock rows still gets an entry: `out_of_stock`, or `available` when
  * stock is not managed for it. That is what makes the result usable as a map —
  * a caller can tell "no stock" from "not asked about".
@@ -1274,6 +1304,8 @@ export interface InventoryAvailabilityPort {
   resolveAvailabilityBands(
     productIds: string[],
     salesChannelId: string,
+    /** The organization the answer is for, whose own warehouses narrow the channel's (issue #3840). */
+    organizationId?: string | null,
   ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean }>>;
   /**
    * The same `inStock`, for a variant (issue #3571): the product's stock while its variants share

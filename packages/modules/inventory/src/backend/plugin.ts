@@ -7,6 +7,7 @@ import { AvailabilityWorker } from './services/availability-worker.js';
 import { CsvStockImporter } from './services/csv-stock-importer.js';
 import { perVariantProducts } from './services/stock-scope.js';
 import type { StockImportNotifier } from './services/stock-import-notices.js';
+import type { OrderWarehouses } from './services/stock-scope.js';
 import { ThresholdSettingsMirror } from './services/threshold-settings-mirror.js';
 import { WarehouseService } from './services/warehouse-service.js';
 import { StockLevelService } from './services/stock-level-service.js';
@@ -34,6 +35,7 @@ import type {
   DictionaryValidator,
   EmailMailerPort,
   OrderExternalReferencePort,
+  OrderReadPort,
 } from '@endora-commerce/contracts';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -124,14 +126,21 @@ export interface InventoryModuleOptions {
   commandBus: CommandBus;
   /** The warehouses an order of the caller's organization is placed against (issue #3840). */
   listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => Promise<ChannelWarehouse[]>;
+  /** The same for the back-in-stock message, by the channel and organization of a request for it. */
+  orderWarehouses: OrderWarehouses;
   /**
    * `specs/219-erp-stock-sync/` — `orders`' external references, which a stock
    * synchronisation's completion asks which allocations the ERP already holds
    * (FR-016). Resolved per use.
    */
   orderReferences: OrderExternalReferencePort;
+  /**
+   * Issue #3841 — `orders`' read port, which the stock screens ask how many reserved pieces belong
+   * to orders already sent. Resolved per use.
+   */
+  orderReads: Pick<OrderReadPort, 'listSentLines'>;
   /** Issue #3589 — tells what a warehouse's stock file changed. */
-  stockImportNotifier?: Pick<StockImportNotifier, 'announce'>;
+  stockImportNotifier?: Pick<StockImportNotifier, 'announce' | 'announceProducts'>;
   /**
    * `api_keys`' gate for the ERP's stock synchronisation routes. When supplied,
    * `/api/v1/external/inventory/stock-syncs` is registered.
@@ -168,6 +177,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
     options.customerAccounts,
     options.catalogAvailability,
     options.templateEmail,
+    options.orderWarehouses,
   );
   const lowStockAlertService = new LowStockAlertService(
     options.emFactory,
@@ -215,6 +225,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.customerAccounts,
       options.catalogAvailability,
+      options.orderWarehouses,
       mailer,
       options.templateEmail,
     );
@@ -224,6 +235,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       options.catalogProducts,
       options.catalogCategories,
       options.commandBus,
+      options.orderReads,
     );
     const thresholdAdminService = new ThresholdAdminService(
       options.emFactory,
@@ -238,6 +250,7 @@ export function inventoryModule(options: InventoryModuleOptions): InventoryModul
       catalogProducts: options.catalogProducts,
       orderReferences: options.orderReferences,
       lowStockAlerts: lowStockAlertService,
+      ...(options.stockImportNotifier ? { notifier: options.stockImportNotifier } : {}),
       ...(options.eventBus ? { eventBus: options.eventBus } : {}),
     });
     if (options.requireApiKey) {

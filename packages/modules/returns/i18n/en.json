@@ -190,6 +190,9 @@
   "refundAccount.error.number": "This is not a valid account number. Check the digits.",
   "refundAccount.clearTitle": "Delete the account number and the consent?",
   "refundAccount.clearExplanation": "Both are deleted, with the evidence of the consent. The audit log keeps when they were on record, but not the number.",
+  "refundAccount.keptAfterErasure": "The customer deleted their account. The account number is kept until {date}.",
+  "refundAccount.keptAfterErasureUntilPayout": "The customer deleted their account. The account number is kept until 30 days after the refund is paid out.",
+  "refundAccount.keptAfterErasureName": "The name for the transfer is the recipient's name on the order. If the account belonged to somebody else, ask the customer.",
   "settlement.orderMethod": "{name} (the order's payment method)",
   "settlement.orderMethodUnnamed": "The order's payment method",
   "settlement.chooseMethod": "Choose a payment method",
@@ -668,6 +671,8 @@
   "detail.refundPayout.paidOut": "{amount} was marked as paid out on {at}.",
   "detail.refundPayout.paidOutBy": "{by} marked {amount} as paid out on {at}.",
   "detail.refundPayout.takeBack": "Take back the confirmation",
+  "detail.refundPayout.takeBackTitle": "Take back the payout confirmation?",
+  "detail.refundPayout.takeBackAccountGone": "The customer deleted their account, and the bank account number is no longer on this case. To send the refund again, ask the customer for the number.",
   "detail.refundPayout.marked": "The payout is confirmed.",
   "detail.refundPayout.takenBack": "The confirmation was taken back. The refund waits to be paid out.",
   "detail.acknowledgement.title": "Confirmation of the withdrawal",
@@ -833,5 +838,9 @@
   "mark.refused.received_before_order": "The day cannot be before the order was placed.",
   "mark.refused.personal_data_erased": "The customer's personal data was erased, so nothing more can be recorded.",
   "mark.refused.mark_frozen": "The case is settled or money has moved, so the mark can no longer change.",
-  "mark.refused.case_closed": "The case is closed, so the mark can no longer change."
+  "mark.refused.case_closed": "The case is closed, so the mark can no longer change.",
+  "customerDelete.refundAccountKept": "Tell the customer that the bank account number for the refund still owed to them is kept until 30 days after it is paid out.",
+  "customerDelete.refundAccountPart": "The bank account number of a refund still owed",
+  "customerDelete.refundAccountFound": "A refund is still owed to this customer. Tell them that its bank account number is kept until 30 days after it is paid out, then confirm again.",
+  "customerDelete.refundAccountReadFailed": "Could not check whether a refund is still owed to this customer. If you delete the account now, check the customer's cases under Returns: the bank account number of a refund still owed is kept until 30 days after it is paid out."
 }

@@ -110,6 +110,8 @@ export const RETURN_CASE_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'caseCount',
   'trigger',
   'fields',
+  // Issue #905 — how many of them kept the refund account number for a payout: a count, never the number.
+  'refundAccountsKept',
   // `return_case.tracking_link.reissue`: version numbers.
   'trackingVersion',
   // `return_case.comment.add_by_guest`: the comment by id and its length, never its text.

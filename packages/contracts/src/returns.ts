@@ -84,8 +84,22 @@ export const refundAccountViewSchema = z.object({
       byAdminUserId: uuidSchema.nullable().optional(),
     })
     .nullable(),
+  /**
+   * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+   * until 30 days after payout) — the operator's view, of a customer who deleted their account and
+   * whose number is kept: until when; `null` = until 30 days after the payout, which is still to come.
+   * Absent everywhere else.
+   */
+  keptAfterErasure: z.object({ until: isoDateTimeSchema.nullable() }).optional(),
 });
 export type RefundAccountView = z.infer<typeof refundAccountViewSchema>;
+
+/**
+ * `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` (issue #905):
+ * how many of the account's cases would keep their refund account number if it were erased now.
+ */
+export const refundAccountsKeptSchema = z.object({ count: z.number().int().nonnegative() });
+export type RefundAccountsKept = z.infer<typeof refundAccountsKeptSchema>;
 
 /** `GET /api/v1/admin/returns/:id/refund-account`: the whole number, an IBAN. Each read is audited. */
 export const refundAccountSchema = z.object({ accountNumber: z.string().nullable() });
@@ -814,6 +828,11 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   refundAccount: refundAccountViewSchema.nullable().optional(),
   /**
+   * Issue #905 — the operator's view: whether `PUT /api/v1/admin/returns/:id/refund-account` takes a
+   * number now, which it does only while a refund is owed or can still be owed. Absent in the buyer's view.
+   */
+  refundAccountWritable: z.boolean().optional(),
+  /**
    * Issue #905 — on a consumer withdrawal in the operator's view: the tax ID the billing data of the
    * order held when it was placed, `null` when there was none or nothing recorded it. A personal
    * account may withdraw either way; the operator sees that the purchase may have been a business one.
@@ -945,6 +964,12 @@ export const withdrawalAvailabilitySchema = z.object({
   /** What the form starts with, from the account and the order. */
   prefill: z.object({ consumerName: z.string(), confirmationEmail: z.string(), orderNumber: z.string() }),
   refundDetails: refundDetailsAskedSchema,
+  /**
+   * Issue #905 — `true` when no payment is recorded for the order, so a withdrawal owes nothing yet:
+   * the form then does not say that money comes back. The account number stays optional and can
+   * still be given, for a transfer may be on its way. Absent otherwise.
+   */
+  nothingPaid: z.boolean().optional(),
   /** Every line of the order; one with `returnable: false` or nothing left cannot be withdrawn. */
   lines: z.array(
     returnableLineSchema.extend({

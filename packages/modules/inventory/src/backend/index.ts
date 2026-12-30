@@ -22,6 +22,7 @@ import type {
   InventoryStockImportPort,
   InventoryStockReadPort,
   OrderExternalReferencePort,
+  OrderReadPort,
   OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
 } from '@endora-commerce/contracts';
@@ -57,7 +58,6 @@ import { InventoryStockImportService } from './services/stock-import.service.js'
 import { StockImportNotifier, deliverStockImportNotices, type StockImportNotices } from './services/stock-import-notices.js';
 import { createStockImportNoticesQueue, startStockImportNotices } from './workers/stock-import-notices-worker.js';
 import { InventoryProductThresholdWriteService } from './services/product-threshold-write.service.js';
-import { WarehouseChannelService } from './services/warehouse-channel-service.js';
 import { WarehouseChannelReconciler } from './services/warehouse-channel-reconciler.js';
 import { AVAILABILITY_BACK_IN_STOCK_DEFAULT, LOW_STOCK_ALERT_DEFAULT, LOW_STOCK_DIGEST_DEFAULT, STOCK_SYNC_VARIANTS_DEFAULT } from './email-templates/transactional-defaults.js';
 import { inventoryPromptTools } from './prompt-tools.js';
@@ -214,6 +214,7 @@ export function registerModule(ctx: ModuleContext): void {
           commandBus,
           stockImportNotifier: {
             announce: (...told) => ctx.cradle<InventoryCradle>().stockImportNotifier.announce(...told),
+            announceProducts: (...told) => ctx.cradle<InventoryCradle>().stockImportNotifier.announceProducts(...told),
           },
           settingsService: lazyPort<SettingsReadPort>(ctx, 'settingsReadPort'),
           channelResolver: lazyPort<SalesChannelResolutionPort>(
@@ -261,6 +262,8 @@ export function registerModule(ctx: ModuleContext): void {
           },
           // `specs/219-erp-stock-sync/` FR-016 — `orders` is a declared dependency.
           orderReferences: lazyPort<OrderExternalReferencePort>(ctx, 'orderExternalReferencePort'),
+          // Issue #3841 — `orders` is a declared dependency; no `catch` around it (a refusal answers 503).
+          orderReads: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           // FR-020, FR-024 — `api_keys`' gate, resolved per request: the
           // manifest declares it `refuses-without`, so with `api_keys` off the
           // resolution throws and the stock synchronisation answers 503. Not
@@ -270,6 +273,8 @@ export function registerModule(ctx: ModuleContext): void {
             (scope: string) =>
             async (request: FastifyRequest, reply: FastifyReply): Promise<void> =>
               ctx.cradle<InventoryCradle>().requireApiKey(scope)(request, reply),
+          orderWarehouses: (salesChannelId, organizationId) =>
+            ctx.cradle<InventoryCradle>().inventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId),
           listOrderWarehouses: (req: FastifyRequest, salesChannelId: string) => {
             const cradle = ctx.cradle<InventoryCradle>();
             return cradle.inventoryStockReadPort.listOrderWarehouses(
@@ -371,7 +376,12 @@ export function registerModule(ctx: ModuleContext): void {
    */
   ctx.di.providePort<InventoryReservationApplyPort>(
     'inventoryReservationApplyPort',
-    ctx.asFunction(() => new InventoryReservationApplyService()).singleton(),
+    ctx
+      .asFunction(
+        ({ stockImportNotifier }: InventoryCradle) =>
+          new InventoryReservationApplyService((productIds) => stockImportNotifier.announceProducts(productIds)),
+      )
+      .singleton(),
   );
 
   /**
@@ -427,7 +437,9 @@ export function registerModule(ctx: ModuleContext): void {
     'inventoryAvailabilityPort',
     ctx
       .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
-        const warehouseChannels = new WarehouseChannelService(emFactory, commandBus);
+        const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const warehousesOf = async (channelId: string, organizationId: string | null = null): Promise<string[]> =>
+          (await stockRead.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
         const stockLevels = new StockLevelService(
           emFactory,
           lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
@@ -435,22 +447,14 @@ export function registerModule(ctx: ModuleContext): void {
           commandBus,
         );
         return {
-          async resolveAvailabilityBands(productIds: string[], salesChannelId: string) {
-            const candidateWarehouseIds =
-              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId);
-            return stockLevels.resolveAvailabilityBands(
-              productIds,
-              candidateWarehouseIds.length > 0 ? candidateWarehouseIds : undefined,
-            );
+          async resolveAvailabilityBands(productIds: string[], salesChannelId: string, organizationId?: string | null) {
+            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId, organizationId));
           },
           async resolveVariantAvailability(
             variants: ReadonlyArray<{ productId: string; variantId: string }>,
             salesChannelId: string,
           ) {
-            return stockLevels.resolveVariantAvailability(
-              variants,
-              await warehouseChannels.resolveCandidateWarehouseIds(salesChannelId),
-            );
+            return stockLevels.resolveVariantAvailability(variants, await warehousesOf(salesChannelId));
           },
         };
       })
@@ -504,12 +508,12 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   ctx.subscribe('inventory.product_stock_split.v1', async (payload) => {
-    await handle().availabilityWorker.handleProductStockSplit(payload as { productId: string });
+    await handle().availabilityWorker.tellWhoCanOrder((payload as { productId: string }).productId);
     await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
   });
 
   ctx.subscribe('inventory.product_stock_shared.v1', async (payload) => {
-    await handle().availabilityWorker.handleProductStockShared(payload as { productId: string });
+    await handle().availabilityWorker.tellWhoCanOrder((payload as { productId: string }).productId);
     await handle().lowStockAlertService.handleProductStockModeChanged(payload as { productId: string; cumulativeBefore: number });
   });
 

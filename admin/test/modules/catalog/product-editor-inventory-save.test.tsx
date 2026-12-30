@@ -74,8 +74,8 @@ beforeEach(() => {
               productId: PRODUCT_ID,
               stockMode,
               perWarehouse: [
-                { warehouseId: WH_A, onHand: 5, lowStockThreshold: null },
-                { warehouseId: WH_B, onHand: 2, lowStockThreshold: 1 },
+                { warehouseId: WH_A, onHand: 5, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 5, lowStockThreshold: null },
+                { warehouseId: WH_B, onHand: 2, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 2, lowStockThreshold: 1 },
               ],
             },
           ],

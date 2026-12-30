@@ -59,7 +59,7 @@ function setUp(type: ProductType, orphans: readonly unknown[] = []): void {
       if (path === '/api/v1/admin/catalog/attributes/by-flag?flag=isVariantAxis') return { data: { items: [] } };
       if (path.startsWith('/api/v1/admin/warehouses')) return { items: [{ id: WH, code: 'WA', name: 'Warsaw', isDefault: true }] };
       if (path.startsWith('/api/v1/admin/inventory/levels')) {
-        return { items: [{ productId: PRODUCT_ID, perWarehouse: [{ warehouseId: WH, onHand: 12, lowStockThreshold: null }] }] };
+        return { items: [{ productId: PRODUCT_ID, perWarehouse: [{ warehouseId: WH, onHand: 12, reserved: 0, reservedNotSent: 0, reservedSent: 0, available: 12, lowStockThreshold: null }] }] };
       }
       if (path === '/api/v1/admin/settings/inventory.allow_negative_stock') {
         return { code: 'inventory.allow_negative_stock', globalValue: true, defaultValue: false };

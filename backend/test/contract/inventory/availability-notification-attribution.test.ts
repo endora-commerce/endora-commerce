@@ -147,6 +147,7 @@ describe('an availability notification carries the organisation of the account t
       cradle.catalogProductReadPort,
       cradle.customerAccountReadPort,
       cradle.catalogProductAvailabilityPort,
+      async () => [],
     );
 
     const row = await service.subscribe({
