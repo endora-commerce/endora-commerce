@@ -21,7 +21,7 @@ import { canonicalUuidSchema, uuidSchema } from './common.js';
  * rule (FR-025), and `not_available` is the one answer for a record that is
  * hidden, deleted or unknown (FR-024).
  */
-export const HANDOVER_REASONS = [
+export const handoverReasonSchema = z.enum([
   'not_available',
   'no_longer_held',
   'recipient_no_customer_access',
@@ -33,8 +33,9 @@ export const HANDOVER_REASONS = [
   'temporarily_locked',
   'could_not_change',
   'closed_meanwhile',
-] as const;
-export const handoverReasonSchema = z.enum(HANDOVER_REASONS);
+]);
+/** The same set as a list. The `z.enum` literal is its one spelling: `@extensible` reads it there. */
+export const HANDOVER_REASONS = handoverReasonSchema.options;
 /**
  * Why a record was skipped.
  *
