@@ -107,10 +107,14 @@ export async function registerProjectRoutes(app: FastifyInstance, deps: ProjectR
   });
 
   // `specs/223-project-value-and-parties/` FR-026 — what the Organizations of a Project are offered.
-  app.get('/api/v1/admin/projects/organization-roles', { preHandler: requireAdmin('projects:read') }, async (request) => {
-    const query = ProjectDictionaryListQuerySchema.parse(request.query ?? {});
-    return { data: await read.organizationRoles(query.active === 'true', await request.responseLanguage()) };
-  });
+  app.get(
+    '/api/v1/admin/projects/organization-roles',
+    { preHandler: requireAdmin('projects:read'), config: { request: { query: ProjectDictionaryListQuerySchema } } },
+    async (request) => {
+      const query = ProjectDictionaryListQuerySchema.parse(request.query ?? {});
+      return { data: await read.organizationRoles(query.active === 'true', await request.responseLanguage()) };
+    },
+  );
 
   app.post(
     '/api/v1/admin/projects',
