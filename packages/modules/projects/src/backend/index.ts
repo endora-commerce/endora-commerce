@@ -59,6 +59,7 @@ import { ProjectMemberRole } from './entities/project-member-role.entity.js';
 import { ProjectMessageRead } from './entities/project-message-read.entity.js';
 import { ProjectMessageReadBaseline } from './entities/project-message-read-baseline.entity.js';
 import { ProjectOrganization } from './entities/project-organization.entity.js';
+import { ProjectOrderJoin } from './entities/project-order-join.entity.js';
 import { ProjectReference } from './entities/project-reference.entity.js';
 import { ProjectRole } from './entities/project-role.entity.js';
 import { ProjectStage } from './entities/project-stage.entity.js';
@@ -106,6 +107,7 @@ import { registerProjectAssetReferences } from './services/project-asset-referen
 import { registerProjectAuditReferences } from './services/project-audit-references.js';
 import { ProjectCommandService } from './services/project-command-port.js';
 import { createProjectNotifier, type ProjectNotifier } from './services/project-notifier.js';
+import { OrderProjectLinkService } from './services/order-project-link-service.js';
 import { ProjectReadPortService } from './services/project-read-port.js';
 import { namesProjectOrBaseOrigin, QuoteRequestOriginLinkService } from './services/quote-request-origin-link-service.js';
 import { reportingTimeZoneOf } from './services/reporting-time-zone.js';
@@ -124,6 +126,7 @@ import { StageTaskService } from './services/stage-task-service.js';
 import { createProjectTaskContext } from './services/task-context-descriptor.js';
 import { TemplateService } from './services/template-service.js';
 import { stageAlertTick, startStageAlerts } from './workers/stage-alert-worker.js';
+import { runOrderJoinJob, startOrderJoins } from './workers/order-join-worker.js';
 import { PROJECTS_MERGE_PARTICIPATION_KEY, ProjectsOrganizationMergeParticipant } from './merge/organization-merge-participant.js';
 import { PROJECT_RECORDS_PARTICIPATION_KEY, ProjectMergeHost, ProjectRecordsMergeParticipant } from './merge/project-merge-host.js';
 import { createProjectMergeNotifier } from './merge/project-merge-notifier.js';
@@ -168,6 +171,9 @@ interface ProjectsCradle {
   readonly projectsLinkService: LinkService;
   readonly projectsRecordProjectService: RecordProjectService;
   readonly projectsQuoteRequestOriginLinkService: QuoteRequestOriginLinkService;
+  readonly projectsOrderProjectLinkService: OrderProjectLinkService;
+  /** One tick of the order join, as its consumer runs it; `now` moves the clock in a test. */
+  readonly projectsOrderJoinJob: (now?: Date) => Promise<void>;
   readonly auditLogService: AuditPort;
   readonly projectsReferenceService: ProjectReferenceService;
   readonly projectsNotifier: ProjectNotifier;
@@ -488,6 +494,56 @@ export function registerModule(ctx: ModuleContext): void {
     );
   });
   // --- end of Created from a Project ---------------------------------------------------
+
+  // --- An order placed from a linked quote joins its Project (specs/223-project-value-and-parties/ FR-018, research R-3) ---
+  // The subscriber notes the order with one insert — only when its Organization
+  // is on a Project with a linked quote — and never throws, waits on Redis or
+  // opens a scope: placing an order cannot fail or slow down for this. A
+  // scheduled pass every 20 seconds makes the link in the system scope, from
+  // the quote the order itself names. `ctx.subscribe` runs nothing while this
+  // module is off, so an order placed then is never noted; the consumer stops
+  // with the module through `ctx.worker`, and its tick asks presence first.
+  ctx.di.register({
+    projectsOrderProjectLinkService: ctx
+      .asFunction(
+        ({ emFactory, projectsLinkService }: ProjectsCradle) =>
+          new OrderProjectLinkService({
+            emFactory,
+            orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            links: projectsLinkService,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+    projectsOrderJoinJob: ctx
+      .asFunction(({ projectsOrderProjectLinkService }: ProjectsCradle) => (now?: Date) =>
+        runOrderJoinJob({
+          joins: projectsOrderProjectLinkService,
+          isPresent: () => effectiveState.isPresent('projects'),
+          log: ctx.log,
+          ...(now ? { now: () => now } : {}),
+        }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe('order.created.v1', (payload) =>
+    ctx.cradle<ProjectsCradle>().projectsOrderProjectLinkService.noteOrder(payload),
+  );
+  // The clock, attached where `app.log` exists; built only where the host runs
+  // queue consumers and offers a connection — the shared test server drives the job itself.
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<ProjectsCradle & StageAlertsCradle>();
+    await startOrderJoins({
+      joins: cradle.projectsOrderProjectLinkService,
+      isPresent: () => effectiveState.isPresent('projects'),
+      log: ctx.log,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+  });
+  // --- end of An order joins its Project ---------------------------------------------------
 
   // --- Platform integration (User Story 11) ----------------------------------------
   /**
@@ -1120,6 +1176,8 @@ export const entities = [
   ProjectAttachment,
   ProjectStageAlertDelivery,
   ProjectValueChange,
+  // Orders waiting to join a Project (`specs/223-project-value-and-parties/` DM-1a).
+  ProjectOrderJoin,
 ];
 
 /**

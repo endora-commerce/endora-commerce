@@ -114,6 +114,11 @@ export const PROJECT_ACCESS_READERS: Readonly<Record<string, string>> = {
     'pointer to another Project’s row reads nothing.',
   'services/project-audit-references.ts':
     'Labels the audit rows of only the Projects `visibleIds` hands back for the reader, by those ids.',
+  'services/order-project-link-service.ts':
+    'The order join (`specs/223-project-value-and-parties/` research R-3): the subscriber asks, in its one ' +
+    'insert, whether the order\'s Organization is on any Project with a linked quote, and writes only the ' +
+    'order\'s id; the scheduled pass, in the system scope its worker enters, reads and settles its own ' +
+    '`project_order_joins` rows. Which Project an order joins is asked of `LinkService`, which links it.',
   'services/stage-alert-service.ts':
     'The deadline-alert sweep, run in the system scope its worker enters: it claims the alerts due ' +
     'today across every Project and reads the Members of a claimed Project by that id only. Nobody ' +

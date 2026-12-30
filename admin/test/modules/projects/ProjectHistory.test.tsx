@@ -283,6 +283,27 @@ describe('Project change history — names and nested changes (issue #460)', () 
     expect(within(close).getByText(pl('history.lead.stage').replace('{stage}', 'Build'))).toBeInTheDocument();
   });
 
+  it('says an order the platform linked came from its quote request, in words and never as the code', async () => {
+    // `specs/223-project-value-and-parties/` FR-018 — the system's link carries `joinedFrom`, a code.
+    entries = [
+      {
+        ...entry(1, 'projects.project.link_add', null, {
+          linkId: ID(81),
+          recordKind: 'order',
+          recordId: ID(82),
+          organizationId: ORGANIZATION_ID,
+          joinedFrom: 'quote_request',
+        }),
+        actor: { kind: 'system', id: null, name: null },
+      },
+    ];
+    await renderHistory('pl');
+    const linked = entryOf('projects.project.link_add', pl);
+    expect(within(linked).getByText(pl('history.field.joinedFrom'))).toBeInTheDocument();
+    expect(within(linked).getByText(pl('history.value.joinedFrom.quote_request'))).toBeInTheDocument();
+    expect(linked).not.toHaveTextContent(/quote_request|joinedFrom/);
+  });
+
   it('names Stages, tasks and files from the Project and the stored values in entries written since #1226', async () => {
     // Since #1226 the audit log names a Stage by id and a task by position; the
     // server puts back the names its own store kept (a Stage's name, a task's

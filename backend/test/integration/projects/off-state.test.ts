@@ -11,7 +11,15 @@ import { expectModuleAbsent, withModuleOff, type OffStateAxis } from '../../help
 import { AdminNotification } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
-import { createProject, deleteProjects, patchStage, stageNamed } from './helpers.js';
+import {
+  acceptedQuoteRequest,
+  checkOutBasket,
+  convertQuoteRequestToCart,
+  whenOrderCreatedSettled,
+} from '../../helpers/quote-conversion.js';
+import { topUpStock } from '../../helpers/seed-commerce.js';
+import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
+import { callProjects, createProject, deleteProjects, patchStage, stageNamed } from './helpers.js';
 
 /**
  * `projects` off-state — Constitution XVII item 6
@@ -392,6 +400,38 @@ describe('projects off-state (Constitution XVII)', () => {
         const after = await createQuote({ baseQuoteRequestId: base });
         await vi.waitFor(async () => expect(await linkedQuoteRequests(after)).toBe(1), { timeout: 5_000, interval: 20 });
         expect(await linkedQuoteRequests(whileOff)).toBe(0);
+      },
+    );
+  });
+  describe('an order placed from a linked quote (223 FR-018, FR-047)', () => {
+    const created: string[] = [];
+
+    afterAll(async () => {
+      await deleteProjects(h, created);
+    });
+
+    const sql = async (query: string, params: unknown[]) =>
+      (await h.em().getConnection().execute(query, params)) as unknown[];
+
+    it.each<OffStateAxis>(['deactivated', 'platform-unavailable'])(
+      'is placed while %s, nothing is noted, and it does not join once the module is back',
+      async (axis) => {
+        await topUpStock(h.em(), [SEED_PRODUCT_101_ID]);
+        const project = await createProject(h, { title: `Order while off ${axis}`, organizationIds: [TEST_ORGANIZATION_ID] });
+        created.push(project.id);
+        const quote = await acceptedQuoteRequest(h);
+        const linked = await callProjects(h, 'POST', `/${project.id}/links`, { payload: { kind: 'quote_request', recordId: quote.id } });
+        expect(linked.statusCode, linked.body).toBe(201);
+        await convertQuoteRequestToCart(h, quote.id);
+
+        const placed = await withModuleOff('projects', axis, () => whenOrderCreatedSettled(h, () => checkOutBasket(h)));
+        expect(await sql(`select 1 from "orders" where "id" = ?`, [placed.id])).toHaveLength(1);
+        expect(await sql(`select 1 from "project_order_joins" where "order_id" = ?`, [placed.id])).toEqual([]);
+
+        await runWithoutTenantContext(() => h.container.resolve<() => Promise<void>>('projectsOrderJoinJob')());
+        expect(
+          await sql(`select 1 from "project_links" where "record_kind" = 'order' and "record_id" = ?`, [placed.id]),
+        ).toEqual([]);
       },
     );
   });
