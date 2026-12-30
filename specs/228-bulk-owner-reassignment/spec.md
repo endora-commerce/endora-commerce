@@ -2,8 +2,8 @@
 
 **Feature Branch**: `docs/228-bulk-owner-reassignment`
 **Created**: 2026-12-29
-**Status**: Draft; clarify round 1 answered 2026-12-29 (*Clarifications*). Planned on five working assumptions
-the owner has not confirmed yet (*Open questions*). Task: Endora Hub `TM-196`
+**Status**: Draft; clarify round 1 answered 2026-12-29 (*Clarifications*). Planned on six working assumptions
+the owner has not confirmed yet (*Open questions*); analyzed 2026-12-30 (*Clarifications*). Task: Endora Hub `TM-196`
 **Input**: Somebody leaves or is away for a long time, and their customers, quotes, opportunities, projects and tasks
 have to go to somebody else. Today each record is opened and changed by hand. A manager needs to select many records
 and change their responsible person, or to hand everything over from person A to person B in one action, and to get a
@@ -69,6 +69,22 @@ Read on `origin/master` `8dbd3374ed`; paths are under `packages/modules/`.
 - **Q-15** After a hand-over no record may be left that did not go to B. So a type is handed over only by an actor who
   sees all of it, obstacles are shown before confirming, and what A still holds is listed (FR-015, FR-023, FR-037,
   FR-038).
+
+### Session 2026-12-30 (analyze)
+
+Not owner answers: precisions found while planning (`plan.md`, F-n). Each can be changed by the owner.
+
+- FR-022 allows a reason for a whole record type (analyze, F-1).
+- FR-029: single assignments, past ones included, become visible in record histories too (analyze, F-2).
+- FR-039: the time zone is one set for hand-overs; the deployment has no single one (analyze, F-4).
+- FR-021: progress is a state per record type, never a percentage (analyze, F-5).
+- FR-045: a later entry replaces the first one (analyze, F-6); the hand-over itself can be off too (analyze, F-7).
+- FR-040: "arrived anew" is listed for quotes and opportunities (analyze, F-8); only a record closed since it was
+  moved stays (analyze, F-10).
+- FR-030 and User Story 5: one link per entry; types added by modules are one count (analyze, F-9).
+- FR-044 and SC-004: B leaves a record only when the last substitution that brought B there ends (analyze, F-11).
+- FR-014, FR-015: in quote-led mode a hand-over of quotes also needs the sight of all opportunities (analyze, F-3).
+  This follows from the owner's answer to Q-15: nothing may stay behind silently.
 
 ## User Scenarios & Testing
 
@@ -156,7 +172,7 @@ else they have not read.
 **Independent Test**: Move records of three types from A to B and read both bells.
 
 1. **Given** a run that moved 60 records to B, **When** it ends, **Then** B has one new bell entry with a count per
-   type and a link to what B now holds.
+   type and a link to B's own records of the type with the most of them (analyze, F-9).
 2. **Given** the same run and an active A, **When** it ends, **Then** A has one new bell entry with the number of
    records per type that went to B, and no record is named.
 3. **Given** A is inactive, or A or B is the actor, **When** the run ends, **Then** that person gets no such entry; if
@@ -253,7 +269,9 @@ on a customer contact) joins the hand-over as one more record type.
   quote type. If A owns one whose quote has no assignee, the hand-over MUST assign the quote to B. If the quote is
   assigned to somebody else, nothing is written: the report says that the opportunity follows its quote's assignee,
   not B. If quotes are not among the chosen types, A's paired opportunities stay with A and are listed as following
-  their quote.
+  their quote. Because a paired opportunity belongs to the quote type, "all records of the type" for quotes includes
+  all opportunities while quote-led mode is on (FR-015; analyze, F-3). With the mode or `crm` off there is no such
+  condition.
 
 ### The hand-over
 
@@ -261,9 +279,10 @@ on a customer contact) joins the hand-over as one more record type.
   handed over only by an actor who may change it **and sees all records of it**: a reach not limited to some
   organisations and, where a rule narrows a type, the permission that lifts it: `rfqs:see_all` while
   `quote_requests.visibility` is `own`; `projects:see_all` for projects; for tasks `projects:see_all`, and the
-  equivalent of every other kind of record a task can belong to. Any other type is shown as "needs access to all
-  records of this type" or as not permitted: a statement about the actor, the same whether or not A holds any, and
-  without a count. If this cannot be established, the type is not offered. Every offered type is selected at first.
+  equivalent of every other kind of record a task can belong to; for quotes in quote-led mode also the sight of all
+  opportunities (FR-014). Any other type is shown as "needs access to all records of this type" or as not permitted: a
+  statement about the actor, the same whether or not A holds any, and without a count. If this cannot be
+  established, the type is not offered. Every offered type is selected at first.
 - **FR-016**: Open records only MUST be moved unless the actor also ticks *closed records*. Organisations have no
   closed state and always count as open. Otherwise the preview and the report say how many closed ones stay with A.
   Open means:
@@ -290,7 +309,8 @@ on a customer contact) joins the hand-over as one more record type.
   holder shown at confirmation still does), that it is still open where that matters, and that B is eligible.
 - **FR-020**: Running again MUST be safe and MUST move only what is left.
 - **FR-021**: A run MUST act as the actor and with no more access than the actor has. It MUST continue if the actor
-  closes the browser, and its progress and end MUST be visible on its report.
+  closes the browser, and its progress and end MUST be visible on its report. Progress is the state of each record
+  type (waiting, running, done), never a percentage or a count of what is left (analyze, F-5).
 - **FR-037**: Before confirming, the actor MUST see how many of A's records would move per type, and which cannot and
   why, by the checks of FR-019. The preview MUST judge B as B will be at that point of the run: already a
   representative of the organisations, and in the projects, that the same run moves. The actor may confirm all the
@@ -305,7 +325,9 @@ on a customer contact) joins the hand-over as one more record type.
   held by the chosen people, or changed in the meantime; the new person cannot access this customer, or this record;
   the owner follows a quote you cannot change; the opportunity follows its quote's assignee; private or draft
   (selection only); personal organisation; temporarily locked; could not be changed, try again. A return adds: closed
-  in the meantime.
+  in the meantime. A record type that stops during a run also shows one reason for the whole type, once: the actor lost
+  access, or the new person is no longer eligible. Its remaining records say "could not be changed, try again"
+  (analyze, F-1).
 - **FR-023**: The stored report MUST cover only records its reader can see, and MUST always carry one fixed sentence,
   the same whether or not anything is hidden: "This covers only records you have access to." It MUST NOT say or imply
   that others exist, or how many. The preview and the report MUST also always say "Private tasks and drafts are not
@@ -332,15 +354,20 @@ on a customer contact) joins the hand-over as one more record type.
   entry holds identifiers only, as `specs/conventions/audit-state.md` requires; names are resolved for the reader. No
   free-text reason is offered. A paired opportunity keeps the entry its follow writes today, without the operation
   identifier.
+  The histories of quotes, organisations and tasks show no people for an assignment today. Showing them for bulk
+  changes shows them for single ones too, past ones included; that is intended (analyze, F-2).
 
 ### Notifications
 
 - **FR-030**: Per action, single-type or hand-over, B and each person replaced MUST get one bell entry with a count
-  per type, instead of one per record, and no e-mail. B's entry counts only what B can see and links to B's own
-  records. The entry of a person replaced counts only the records taken from them, also those they no longer see,
-  names no record and says who B is; if it links anywhere, then only to that person's own lists. Neither links to a
-  report its reader may not open. Nobody is told who is the actor, inactive or removed, or from or to whom nothing
-  moved. When a hand-over ends, the actor gets one bell entry linking to its report.
+  per type, instead of one per record, and no e-mail. Types added by modules are one count together. B's entry counts
+  only what B can see and links to B's own records of the type with the most of them; the organisation list has no
+  filter by representative, so there it is the whole list (analyze, F-9). The entry of a person replaced counts only
+  the records taken from them, also those they no longer see, names no record and says who B is; if it links anywhere,
+  then only to that person's own lists. Neither links to a report its reader may not open. Nobody is told who is the
+  actor, inactive or removed, or from or to whom nothing moved. When a hand-over ends, the actor gets one bell entry
+  linking to its report. On a return, a quote that came to B because of an opportunity B cannot see is left out of B's
+  count, as it was when it arrived (analyze, F-12).
 
 ### Extension point
 
@@ -355,15 +382,17 @@ on a customer contact) joins the hand-over as one more record type.
 
 ### Temporary substitution
 
-- **FR-039**: A hand-over MAY carry a last day. The records MUST return at the start of the next day in the
-  deployment's time zone (provisional, Q-19), without anybody signed in and also if the person who ordered it has
-  since left or lost a permission (provisional, Q-20): it was authorised at confirmation and touches only what that
-  run moved. A holder of the hand-over permission may change the last day or end the substitution early, which starts
-  the return at once. Substitutions that have not ended are listed on the hand-over screen.
+- **FR-039**: A hand-over MAY carry a last day. The records MUST return at the start of the next day in the time
+  zone set for hand-overs, `Europe/Warsaw` unless changed (provisional, Q-19; analyze, F-4), without anybody signed in
+  and also if the person who ordered it has since left or lost a permission (provisional, Q-20): it was authorised at
+  confirmation and touches only what that run moved. A holder of the hand-over permission may change the last day or
+  end the substitution early, which starts the return at once. Substitutions that have not ended are listed on the
+  hand-over screen.
 - **FR-040**: Exactly the records that this run moved and that B has held since MUST go back to A. Not returned, but
-  listed: a record somebody else took over, even if it later came back to B, and one closed in the meantime
-  (provisional, Q-18). Records that reached B anew stay with B; those of the organisations this run moved are listed
-  too (provisional, Q-17).
+  listed: a record somebody else took over, even if it later came back to B, and one closed since it was moved
+  (provisional, Q-18; analyze, F-10). A record already closed when it moved does return. Records that reached B anew
+  stay with B; the quotes and opportunities among them that belong to the organisations this run moved are listed too
+  (provisional, Q-17; analyze, F-8).
 - **FR-041**: A MUST be active at the return; otherwise nothing returns, the person who ordered it and B are told, and
   the return can be started by hand once A is active. Per record, A is checked as B was (FR-008), in the order of
   FR-017; a record A may not take stays with B, with the reason.
@@ -375,10 +404,13 @@ on a customer contact) joins the hand-over as one more record type.
   under FR-030. It follows FR-018 to FR-020 except for the checks on an actor and, for the places, FR-042. An
   interrupted return continues.
 - **FR-044**: Substitutions MAY overlap. Each returns only its own records, and a record that a later action moved on
-  from B no longer returns by the earlier one. The preview of a hand-over from B MUST say how many of the visible
-  records are due to return to somebody and will not any more.
+  from B no longer returns by the earlier one. When two substitutions bring B to the same organisation, project or
+  task, B leaves it only when the last of them ends (analyze, F-11). The preview of a hand-over from B MUST say how
+  many of the visible records are due to return to somebody and will not any more.
 - **FR-045**: If a module is off when the return is due, its records MUST wait and return once it is on again; the
-  other types return on time.
+  other types return on time. If the hand-over itself is off, nothing returns, and what is due returns once it is on;
+  the description of its activation setting says so (analyze, F-7). When waiting records return after the bell entries
+  were written, each entry is replaced by one with the new totals, so nobody gets a second unread one (analyze, F-6).
 
 ### Platform obligations
 
@@ -425,21 +457,23 @@ tasks go to the one active holder of the project role, now B, unless somebody el
 - **SC-002**: For two sets of data that differ only in records the reader cannot see, the preview and the stored
   report are identical.
 - **SC-003**: B and each person replaced get at most one new unread bell entry per action.
-- **SC-004**: After a return, every record has the holders it had before, or is listed with the reason why not.
+- **SC-004**: After a return, every record has the holders it had before, or is listed with the reason why not. Where
+  another substitution still keeps B on it, this holds once that one has ended too (analyze, F-11).
 
 ## Open questions (clarify)
 
 The recommendations below are **working assumptions** since 2026-12-30: the owner asked to go on without answering
-them, and can still change each. Q-12 has to be confirmed before its slice is built (projects), Q-17 to Q-20 before
+them, and can still change each. Q-12 has to be confirmed before its slice is built (projects), Q-17 to Q-21 before
 the substitution slices. Requirements that depend on one say so. Q-1 to Q-11 and Q-13 to Q-16 are settled (*Clarifications*).
 
 | Id | Question | Recommendation |
 | --- | --- | --- |
 | Q-12 | Today a project member only has to be active, so B could join a project B cannot open (FR-008). Allow that here? | No: do not move it, and show it before confirming, so that B's access can be corrected first. Adding members by hand stays as it is. |
-| Q-17 | New quotes, opportunities or customers reached B during a substitution because B stood in. Do they go to A at the end? | No: they stay with B and are listed in the return report, so that they can be moved with the selection action. |
+| Q-17 | New quotes, opportunities or customers reached B during a substitution because B stood in. Do they go to A at the end? | No: they all stay with B. New quotes and opportunities of the organisations that were moved are listed in the return report, so that they can be moved with the selection action. New customers are not listed. |
 | Q-18 | B closed a record during the substitution. Does it return? | No: it stays with B, as the history of who won or finished it. |
-| Q-19 | When exactly does the return happen? | At the start of the day after the last day, in the deployment's time zone. |
+| Q-19 | When exactly does the return happen? | At the start of the day after the last day, in the time zone set for hand-overs (analyze, F-4). |
 | Q-20 | The person who ordered the substitution has left or lost the permission by its end. Does the return still happen? | Yes: it was authorised when it was ordered and only gives back what was moved. Otherwise A returns to work without their records. |
+| Q-21 | Quote-led mode is switched off during a substitution. The quote returns, but its opportunity no longer follows and stays with B. Accept that? | Yes, and list such opportunities in the return report, so that they can be moved with the selection action. |
 
 ## Out of scope
 
@@ -457,25 +491,26 @@ the substitution slices. Requirements that depend on one say so. Q-1 to Q-11 and
 - Which module owns the run, and whether it becomes a general bulk mechanism. The closest patterns are the
   product-update run and the participant registry of `specs/192-organization-merge/`.
 - How FR-018 becomes one operation with one history entry, and how the operation identifier is carried (precedent:
-  `mergeId` in the after-state); which setting is the deployment's time zone.
+  `mergeId` in the after-state); the name of the time zone setting of FR-039.
 
 ## Delivery slices
 
 An order, not a schedule; each slice can ship on its own.
 
-1. Shared row selection and bulk-action bar in the admin design system.
-2. Bulk assignment of quotes and opportunities, backend, with the digests to both people.
-3. Organisations, backend: one indivisible replacement of a representative, single and bulk.
-4. Projects and tasks, backend: replacement of one member or assignee, bulk.
-5. Hand-over run for quotes and opportunities: permission, stored report, backend.
-6. Organisations, projects and tasks join the run, in the order of FR-017.
-7. Extension point for record types of other modules, open for the return of slice 12.
-8. Hand-over screen with the preview, report page and the entry to the actor.
-9. Selection on the quote and opportunity lists.
-10. Selection on the organisation, project and task lists.
-11. Substitution, backend: last day, what each person had before, the return run for the five types.
-12. Return for record types of other modules, change of the last day and early end, backend.
-13. Substitution on the hand-over screen, return report and notifications.
+- **1** Shared row selection and bulk-action bar in the admin design system.
+- **2a** Quotes, **2b** opportunities: bulk assignment, backend, with the digests to both people.
+- **3** Organisations, backend: one indivisible replacement of a representative, single and bulk.
+- **4a** Tasks, **4b** projects, backend: replacement of an assignee or a member, bulk.
+- **5** Hand-over run for quotes and opportunities, backend: permission, stored report.
+- **6a** Organisations and tasks, **6b** projects join the run, in the order of FR-017.
+- **7** Extension point for record types of other modules.
+- **8** Hand-over screen with the preview, report page and the entry to the actor.
+- **9** Selection on the quote and opportunity lists.
+- **10** Selection on the organisation, project and task lists.
+- **11a** Substitution, backend: last day, what each person had before, the return run, early end and start by hand;
+  **11b** the same for projects.
+- **12** Return for record types of other modules, change of the last day, backend.
+- **13** Substitution on the hand-over screen, return report and notifications.
 
 Slices 9 and 10 come after the parallel work on the same list screens: `specs/223-project-value-and-parties/`,
 `specs/225-quote-decline-reasons/`, `specs/227-list-layouts/` and the fix to the quote list's status filter.

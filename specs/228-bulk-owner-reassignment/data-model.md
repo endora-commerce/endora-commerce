@@ -3,7 +3,7 @@
 Migrations are scaffolded (`pnpm --filter backend run migration:new -- --module <id> --name <slug>`), never numbered.
 No foreign key crosses a module: record and administrator ids are plain `uuid`. Decisions: `research.md`.
 
-## 1. `record_handovers` (new module; slice 5, substitution columns slice 11)
+## 1. `record_handovers` (new module; slice 5, substitution columns slice 11a)
 
 All three entities are `@GlobalEntity()`: a run crosses organisations. No route returns a row directly; every read goes
 through the participants' `visibleTo` (research R-19).
@@ -22,10 +22,10 @@ through the participants' `visibleTo` (research R-19).
 | `lease_until` | timestamptz null | |
 | `started_at`, `finished_at`, `notified_at` | timestamptz null | `notified_at` makes the bell entries once-only |
 | `created_at` | timestamptz not null | |
-| *slice 11* `parent_run_id` | uuid null | Self-reference; unique where not null: one return per substitution |
-| *slice 11* `last_day` | date null | Only on `handover` |
-| *slice 11* `substitution_state` | varchar(16) null | `active`, `returning`, `returned`, `blocked`; null when permanent |
-| *slice 11* `version` | integer not null default 1 | Optimistic lock for a changed last day |
+| *slice 11a* `parent_run_id` | uuid null | Self-reference; unique where not null: one return per substitution |
+| *slice 11a* `last_day` | date null | Only on `handover` |
+| *slice 11a* `substitution_state` | varchar(16) null | `active`, `returning`, `returned`, `blocked`; null when permanent |
+| *slice 11a* `version` | integer not null default 1 | Optimistic lock for a changed last day |
 
 Indexes: `(state, lease_until)`, partial `(last_day) where substitution_state = 'active'`, `(created_at desc, id)`.
 
@@ -33,8 +33,10 @@ State of a run: `pending → running → completed`, or `running → waiting →
 There is no `failed`: a failing type is reported on the type, and the run completes. An expired lease lets another
 worker continue a `running` run.
 
-State of a substitution: `active → returning → returned`; `returning → blocked` when A is inactive; `blocked →
-returning` by hand.
+State of a substitution: `active → returning → returned`; `returning → blocked` when A is inactive; `active → returning`
+early and `blocked → returning`, both by hand. The return run is inserted at the first start; a later start wakes it.
+**Open** means `active`, `returning` or `blocked`: not a run state, but a filter of its own (`contracts/admin-api.md`
+§2).
 
 ### `record_handover_run_types`
 
@@ -56,11 +58,12 @@ returning` by hand.
 | `record_type`, `record_id` | varchar(64), uuid | A followed opportunity is listed under quotes, so the two types can differ |
 | `outcome` | varchar(16) | `moved`, `unchanged`, `skipped`, `kept_closed`, `arrived`, `baseline`; check |
 | `reason` | varchar(48) null | Set exactly for `skipped`; check |
-| *slice 11* `restore` | jsonb null | Read only by the participant; never served |
-| *slice 11* `return_run_id` | uuid null | Set when a return has dealt with the item |
+| `because_type`, `because_id` | varchar(64) null, uuid null | The opportunity a quote was listed for (FR-014); both or neither, check. The row is shown and counted only for a reader who may see both records (research R-5). Copied to the return's item. Never served |
+| *slice 11a* `restore` | jsonb null | Read only by the participant; never served |
+| *slice 11a* `return_run_id` | uuid null | Set when a return has dealt with the item |
 | `created_at` | timestamptz not null | |
 
-Unique `(run_id, record_type, record_id)`. Index `(run_id, list_type, outcome, id)`. Slice 11 adds
+Unique `(run_id, record_type, record_id)`. Index `(run_id, list_type, outcome, id)`. Slice 11a adds
 `(record_type, record_id) where outcome = 'moved' and return_run_id is null`, for overlapping substitutions.
 
 `baseline` rows (research R-14) are never served or counted. No column holds a name, a number, a title or money
@@ -81,9 +84,9 @@ The restore state, per type:
 
 - slice 3: `ordered_at timestamptz not null default now()`. Backfill `ordered_at = created_at`. Index
   `(organization_id, ordered_at, id)`. `down()` drops the column.
-- slice 11: `handover_ref uuid null`.
+- slice 11a: `handover_ref uuid null`.
 
-## 3. `quote_requests` and `crm` (slice 11)
+## 3. `quote_requests` and `crm` (slice 11a)
 
 `quote_requests` and `crm_opportunities` each get `handover_ref uuid null` and a trigger:
 
@@ -98,9 +101,9 @@ end if;
 A run sets the assignee and `handover_ref = <run id>` in one statement, so its own marker survives. A follow of a
 paired opportunity sets no marker: the opportunity returns with its quote.
 
-## 4. `projects` and `tasks` (slice 11)
+## 4. `tasks` (slice 11a) and `projects` (slice 11b)
 
-`project_members.handover_ref uuid null` and `task_assignees.handover_ref uuid null`. No trigger: the row's id says
+`task_assignees.handover_ref uuid null` and `project_members.handover_ref uuid null`. No trigger: the row's id says
 whether B has held the place since, and the marker only whether B leaves (research R-14).
 
 ## 5. When a record returns

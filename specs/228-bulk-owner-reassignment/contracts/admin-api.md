@@ -36,8 +36,11 @@ interface ReassignmentResult {
 
 - 1 to 200 records, ids unique. More is `400`.
 - `replaceAdminUserIds` may be empty: then only records with nobody get B. B may not be in it (`400`).
-- `422` with the module's existing "not eligible" code when B is inactive or lacks the permission of the type. Nothing
-  is written.
+- `422` when B is inactive, removed or lacks the permission of the type, with the module's code:
+  `RFQ_ASSIGNEE_NOT_ELIGIBLE`, `CRM_ASSIGNEE_INVALID`, `PROJECT_MEMBER_INVALID`, `TASK_ASSIGNEE_INVALID`, and for
+  organisations the new `ORGANIZATION_SALES_REP_NOT_ELIGIBLE` (§4). Nothing
+  is written. For projects only an inactive B answers this: a B who cannot open a project is
+  `recipient_no_record_access` on that record (FR-008, Q-12).
 - `200` otherwise, also when every record is skipped.
 - Path segments `bulk` are static and registered before `/:id`.
 
@@ -69,11 +72,11 @@ Permission `record_handovers:manage` unless stated.
 | `POST /record-handovers/preview` | Counts and obstacles |
 | `POST /record-handovers/preview/obstacles` | One type's obstacles, paged |
 | `POST /record-handovers` | `202 { data: { id } }` |
-| `GET /record-handovers?state=&cursor=` | Runs the reader may open: with the permission all, newest first |
+| `GET /record-handovers?state=&substitution=open&cursor=` | Runs the reader may open: with the permission all, newest first (§2.5) |
 | `GET /record-handovers/:id` | **Any signed-in administrator**; `404` unless the orderer or a permission holder |
 | `GET /record-handovers/:id/items?recordType=&outcome=&cursor=` | As above |
 | `PATCH /record-handovers/:id/substitution` | `{ lastDay, version }` (slice 12) |
-| `POST /record-handovers/:id/substitution/return` | Ends early, or starts a blocked return (slice 12) |
+| `POST /record-handovers/:id/substitution/return` | `202`. Ends early, or starts a blocked return (slice 11a) |
 
 ### 2.1 Types
 
@@ -83,7 +86,9 @@ Permission `record_handovers:manage` unless stated.
   hasClosedState: boolean; canReturn: boolean }
 ```
 
-The answer takes no person as input, so it cannot depend on what A holds.
+The answer takes no person as input, so it cannot depend on what A holds. `complete` needs the read **and** the write
+permission of the type and the sight of all its records (research R-8). In quote-led mode quotes also need the sight of
+all opportunities; without it they are `needs_all_records` (FR-014).
 
 ### 2.2 Preview
 
@@ -107,7 +112,7 @@ people must differ (`400`); B must be active (`422 RECORD_HANDOVER_RECIPIENT_INV
 ### 2.3 Order
 
 The preview's request plus `requestId`. A repeated `requestId` of the same orderer answers the first run's id. `lastDay`
-must be today or later in `record_handovers.time_zone`, and every chosen type must be able to return
+must be today or later in `record_handovers.time_zone` (else `400`), and every chosen type must be able to return
 (`422 RECORD_HANDOVER_TYPE_CANNOT_RETURN`).
 
 ### 2.4 Report
@@ -126,9 +131,18 @@ must be today or later in `record_handovers.time_zone`, and every chosen type mu
 
 - `only_what_you_can_access` is always present. The second is present whenever tasks were chosen.
 - Counts are those of the reader's visible items (research R-19). A type whose module is off is left out.
+- A quote that was listed because of an opportunity A owned is in rows and counts only for a reader who may see both.
+  Nothing in the answer says that such a rule was applied. The same holds for `endsSubstitutions` in the preview.
 - An item is `{ recordType, id, label, path, outcome, reason, follows? }`; label and path come from the participant now.
 - An orderer who has lost the permission of a type gets that type with zero counts, because `visibleTo` also asks for
   the read permission.
+
+### 2.5 List
+
+`state` takes a run state (`pending`, `running`, `waiting`, `completed`) and nothing else. Substitutions that have not
+ended are another question: `substitution=open` (slice 11a) answers handovers whose substitution is `active`,
+`returning` or `blocked`, the blocked ones first, then by last day. `open` is its only value. The two can be combined;
+any other value is `400`.
 
 ## 3. Reasons
 
@@ -161,5 +175,7 @@ A type that stopped shows its `stopReason` once; its remaining records are `coul
 | `RECORD_HANDOVER_SUBSTITUTION_STATE` | 409, for example a last day changed after the return began |
 | `RECORD_HANDOVER_CHANGED` | 409, stale `version` |
 | `RECORD_HANDOVER_PERSON_INACTIVE` | 409, a return started by hand while A is inactive |
+| `ORGANIZATION_SALES_REP_NOT_ELIGIBLE` (module `organizations`, slice 3) | 422, B is inactive, removed or unknown |
 
-Each has an entry in the module's bundles, Polish and English.
+Each is declared in `CON/errors.ts` and in its module's `errorCodes`, with an entry in that module's bundles, Polish and
+English. The last one is new because no code of `organizations` says it (research R-17).

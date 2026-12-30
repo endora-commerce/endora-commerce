@@ -32,7 +32,7 @@ stay in the record-owning modules and work without this module.
 ## R-2 The participant contract is complete from its first release
 
 **Decision.** `RecordHandoverParticipant` (`contracts/ports-and-events.md` §2) is published in full with slice 5, with
-the return members (`giveBack`, `arrivals`) optional. A type without `giveBack` can be handed over for good; for a
+the return member (`giveBack`) optional. A type without `giveBack` can be handed over for good; for a
 substitution it is shown as "cannot return by itself" and is not selectable.
 
 **Rationale.** The interface is contract surface (`specs/conventions/contract-surface.md`) from the first release that
@@ -90,10 +90,30 @@ therefore needs no edge to `crm`. With `crm` off the companion is absent.
 When quotes are not selected, the opportunity participant itself lists A's paired opportunities as following their
 quote (`selectedTypes` tells it).
 
-**The companion is asked only when the actor also sees all opportunities.** Otherwise a quote would appear in the
-preview because of a record the actor cannot see (SC-002). See finding F-3 in `plan.md`.
+**Quotes are offered only to an actor who also sees all opportunities, while quote-led mode is on** (finding F-3).
+The companion states this condition as `seesAll(adminUserId)`, and `record_handovers` joins it to the quote
+participant's `access` in one function (`type-access.ts`), used by the list of types, the preview, the order and the
+run. Without it the type is `needs_all_records`: no quote stays behind silently, and none appears because of a record
+the actor cannot see. The answer is about the actor and the mode, never about what A holds.
 
-**Rejected.** `crm` moving the quote through a port during its own step: two types would then count one record.
+- *Mode off, or `quote_requests` off*: no pair is active (`QuoteLedGuard.activeQuotesOf`), pairs from earlier included.
+  `seesAll` is `true`, the companion lists nothing, every opportunity is a record of its own.
+- *`crm` off*: the companion is not enumerated, so there is no condition.
+- *Mode switched on between preview and order, or during a run*: the condition is asked again at the order (`422`) and
+  before every record, so the quote type stops with `actor_lost_access`. Opportunities reached after the switch are
+  listed as following their quote.
+- *`seesAll` throws*: the type is `needs_all_records`, never `complete`.
+
+**The opportunity a quote moved for is stored with it.** `HeldRecord.because` names it, and the run writes it on the
+item, moved or skipped (`because_type`, `because_id`). Such a row says that A had this opportunity, so it exists only
+for somebody who may see **both** records: in report rows and totals, in B's bell count, in `endsSubstitutions` and in
+the report and the bell entries of a return, whose item copies the pair. One function, `item-visibility.ts`, applies
+this for every caller. If the opportunity was deleted, or `crm` is off, nobody can be shown to see it and the row is
+left out.
+
+**Rejected.** `crm` moving the quote through a port during its own step: two types would then count one record. Leaving
+such a quote with A without a word: it breaks SC-001 and the answer to Q-15. Asking `crm` at reading time which
+opportunity leads a quote: the pair may have changed since.
 
 ## R-6 One Command per record, with an atomic journal
 
@@ -149,11 +169,15 @@ and a sales representative's `excluding` reach, do not.
 
 | Type | `complete` needs |
 | --- | --- |
-| Organisation | `organizations:assign-sales-rep` and `allowAll` |
-| Quote request | `rfqs:handle`, `allowAll`, and `quote_requests.visibility` = `everyone` or `rfqs:see_all` |
-| Opportunity | `crm:write` and `allowAll` |
-| Project | `projects:write`, `projects:see_all` and `allowAll` |
-| Task | `tasks:write`, and every present `TaskContextDescriptor` answers `seesAll(adminUserId)` with `true` |
+| Organisation | `customers:read` or `customers:manage`; `organizations:assign-sales-rep`; `allowAll` |
+| Quote request | `rfqs:handle`, which also opens the list; `allowAll`; `quote_requests.visibility` = `everyone` or `rfqs:see_all`; in quote-led mode the companion's `seesAll`: `crm:read` and `allowAll` |
+| Opportunity | `crm:read`, `crm:write` and `allowAll` |
+| Project | `projects:read`, `projects:write`, `projects:see_all` and `allowAll` |
+| Task | `tasks:read`, `tasks:write`, and every present `TaskContextDescriptor` answers `seesAll(adminUserId)` with `true` |
+
+**The read permission is asked by name**, the same one the type's list route asks. A write permission that was granted
+without it must not make the preview count records the actor cannot open. Without the read or the write permission the
+answer is `not_permitted`.
 
 `TaskContextDescriptor.seesAll?(adminUserId): Promise<boolean>` is a new optional method. A descriptor without it
 makes tasks not offered, for everybody. The `project` descriptor answers with the project row above minus the write
@@ -175,7 +199,8 @@ at every statement, also for the statement triggers of `organization_reach_gover
 
 **B's place is a new column** `ordered_at timestamptz not null default now()`, backfilled from `created_at`. B gets the
 earliest `ordered_at` of the replaced people and of B's own row. `pickDefaultAssignee`
-(`PM/crm/src/backend/domain/default-assignee.ts`) sorts by `ordered_at`, then id. `SalesRepAssignmentRow` gains
+(`PM/crm/src/backend/domain/default-assignee.ts`) sorts by `ordered_at`, then the administrator's id, as its tie-break
+does today. `SalesRepAssignmentRow` gains
 `orderedAt`.
 
 - *Effect on default assignee*: none until the first replacement, because the backfill keeps the order.
@@ -195,12 +220,12 @@ both people.
 ## R-10 Quotes and opportunities
 
 **Decision.** `makeAssignQuoteRequestCommand` stays as it is. A second factory, `makeReassignQuoteRequestCommand`, uses
-the same action `quote_request.assign`, the same `findVisible`, `assertAssigneeEligible` and `lockUnchangedRow`, and
-the same event builder. It differs in three ways: it states whom it expects to hold the quote, it answers
-`unchanged` without a write, a version or an entry, and it takes the operation id and the journal. It is published as
-`QuoteRequestCommandPort.reassign`, which `crm` needs for a selected paired opportunity. There the expected holder is the one the opportunity showed, and
-`orUnassigned` also accepts a quote that nobody holds. A quote that was reassigned after the confirmation, and whose
-opportunity has not followed yet, is `no_longer_held` (FR-019).
+the same action `quote_request.assign`, the same `findVisible`, `assertAssigneeEligible` and `lockUnchangedRow`, and the
+same event builder. It differs in three ways: it states whom it expects to hold the quote, it answers `unchanged`
+without a write, a version or an entry, and it takes the operation id and the journal. It is published as
+`QuoteRequestCommandPort.reassign`, which `crm` needs for a selected paired opportunity. There the expected holder is
+the one the opportunity showed, and `orUnassigned` also accepts a quote that nobody holds. A quote that was reassigned
+after the confirmation, and whose opportunity has not followed yet, is `no_longer_held` (FR-019).
 
 `OpportunityAssignmentService.assign` is already a no-op for the same person. It gains a sibling `reassign` with the
 expected holder, the operation id, the journal and no bell entry. The single route keeps calling `assign`.
@@ -260,16 +285,21 @@ log has one more effect: changes made one by one, also past ones, become visible
 **Decision.** `planReassignmentDigest(results)`, a pure function in contracts, turns per-record results into at most
 one entry for B and one per replaced person. It drops the actor, inactive and removed people and zero counts. Each
 module writes the entry of its own selection action, with its own bundle. The hand-over module writes the entries of a
-run. B's count is first reduced by `visibleTo(B, ids)`.
+run. B's count is first reduced to the items B may see (R-5: for a quote moved because of an opportunity, both
+records). On a return the same rule for the pair applies to B as the person replaced; otherwise the count of a
+replaced person stays complete.
 
-**The text is a key and its params, never a finished translation.** An entry is read later, in its reader's language,
-so it is stored as `titleMessage` and `bodyMessage` with the English sentence beside them
+**The actor's own entry links to the report, so it ships with the report page (slice 8).** Slice 5 writes the entries
+of A and B, which link to lists that exist.
+
+**The text is a key and its params, never a finished translation.** An entry is read later, in its reader's language, so
+it is stored as `titleMessage` and `bodyMessage` with the English sentence beside them
 (`specs/conventions/module-i18n.md`; precedents: `crm.opportunity.stalled_digest` in
-`PM/crm/src/backend/services/crm-notifier.ts`, the bulk notices of `PM/catalog/src/backend/services/bulk-operation.service.ts`).
-The bell resolves no plural groups, so each count is a figure after a label: "Organisations: {organizations},
-quotes: {quotes}, opportunities: {opportunities}, projects: {projects}, tasks: {tasks}". Params are plain text and
-cannot carry another module's translated label, so types added by modules are one sum, in a second template ending in
-"other records: {other}". Entries carry `sourceModuleId`.
+`PM/crm/src/backend/services/crm-notifier.ts`, the bulk notices of
+`PM/catalog/src/backend/services/bulk-operation.service.ts`). The bell resolves no plural groups, so each count is a
+figure after a label: "Organisations: {organizations}, quotes: {quotes}, opportunities: {opportunities}, projects:
+{projects}, tasks: {tasks}". Params are plain text and cannot carry another module's translated label, so types added by
+modules are one sum, in a second template ending in "other records: {other}". Entries carry `sourceModuleId`.
 
 *Rejected*: finishing the text in the recipient's language when it is written. It would name every type, but it breaks
 the convention, and the entry would stay in the old language after the person changes theirs.
@@ -297,8 +327,9 @@ this person there.
   before.
 
 **Why a trigger.** The quote's assignee is written in at least eight places, and the 225 and 208 branches edit the
-same file. A rule "every writer clears it" would be broken by the first merge. Triggers on these tables have a
-precedent in `20261109T144721_organizations_reach_governor.ts`.
+same file. A rule "every writer clears it" would be broken by the first merge. A module's migration may put a trigger
+on its own table (`module-migrations.md` item 4a counts it as a write); the precedent for a `before ... for each row`
+trigger is `20261110T173752_organizations_tax_id_write_lock.ts`.
 
 **Overlapping substitutions (FR-044).** A hands over to B, then D hands over to B, on the same organisation. When the
 first ends, B must stay for the second. The marker is then the second run's, so B's row stays, and the second item's
@@ -333,8 +364,10 @@ Named as a follow-up.
 `enterSystemScope`, with no administrator as the actor. It takes the items of its parent that moved, in the order of
 FR-017, and calls `giveBack`. It asks no question about the orderer (Q-20). It checks A as B was checked (FR-008).
 
-- *A inactive*: nothing is written, the substitution becomes `blocked`, B and the orderer are told once, and a holder
-  of the permission can start it later.
+- *A inactive*: nothing is written, the substitution becomes `blocked`, B and the orderer are told once.
+- *By hand*: a holder of the permission starts a blocked return, or ends an active substitution early, with one route
+  and one Command (`record_handover.start_return`). It ships with the return itself (slice 11a), so a blocked one is
+  never without a way out. While A is inactive it answers `409` and changes nothing.
 - *Closed meanwhile* (Q-18): not returned, unless the record was already closed when it moved, which `restore` says.
 - *A type's module is off*: the type waits, the others finish. The tick resumes it when the module is present.
 - *`record_handovers` itself is off*: nothing runs; due returns start on the first tick after it is on (finding F-7).
@@ -347,7 +380,14 @@ FR-017, and calls `giveBack`. It asks no question about the orderer (Q-20). It c
 (`PM/orders/src/backend/routes.ts:772`), at most 200 ids, answered at once with one shared result shape. Each record is
 its own Command. A record that is hidden, deleted or unknown takes one code path and answers `not_available` with the
 id from the request. B is checked first: a B who is inactive or lacks the type's permission is a `422` for the whole
-request, because that is a fact about B, not about a record.
+request (for projects only inactivity: whether B can open a project is answered per record, Q-12), because that is a
+fact about B, not about a record.
+
+*The code of that `422`* is the one each module has: `RFQ_ASSIGNEE_NOT_ELIGIBLE`, `CRM_ASSIGNEE_INVALID`,
+`PROJECT_MEMBER_INVALID`, `TASK_ASSIGNEE_INVALID`. `organizations` has none: a single assignment answers
+`404 NOT_FOUND` for an unknown administrator and accepts an inactive one, and `ORGANIZATION_PERSONAL` is about the
+organisation. So it gets a new one, `ORGANIZATION_SALES_REP_NOT_ELIGIBLE`. Adding a code is an additive change under
+`specs/conventions/contract-surface.md`; giving an existing code a second meaning is not.
 
 Organisations, projects and tasks have a second, read-only endpoint that lists the present holders of the selected
 records with counts, over visible records only, because the lists do not carry every holder.
@@ -372,10 +412,11 @@ lost the permission (FR-026); the API answers `404` to everybody else.
 
 ## R-19 Report and progress without disclosure (SC-002, FR-021, FR-023)
 
-**Decision.** Counts are never stored. A report is computed on reading: item ids per type, reduced by
-`visibleTo(reader, ids)` in batches of 500, then counted. Rows are paged the same way. A type the run covered is listed
-also with zero, unless its module is off. Progress is the state of the run and, per type, waiting, running or done. No
-number is shown that the reader's own rows do not produce, and no "more exist" hint is.
+**Decision.** Counts are never stored. A report is computed on reading: item ids per type, reduced by `visibleTo(reader,
+ids)` in batches of 500, then counted. An item with a `because` record needs both to be visible (R-5). Rows are paged
+the same way. A type the run covered is listed also with zero, unless its module is off. Progress is the state of the
+run and, per type, waiting, running or done. No number is shown that the reader's own rows do not produce, and no "more
+exist" hint is.
 
 **Rejected.** Stored totals and a percentage: both tell the reader how many records are hidden from them.
 
