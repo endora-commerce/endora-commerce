@@ -39,7 +39,7 @@ import {
 import type { EventBase } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor, orgScopeSql, reachesNoOrganization, withSystemScope } from '@endora-commerce/platform/tenancy';
 import { searchBranches } from './branch-search.js';
@@ -270,6 +270,12 @@ export interface RfqAdminServiceDeps {
   customerAccounts: CustomerAccountReadPort;
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
+  /**
+   * `specs/228-bulk-owner-reassignment/` (research R-12) — where the history reads a quote's
+   * assignments: the audit entries of `quote_request.assign`, the one record of who held it. Absent
+   * only in a unit test that reads no history.
+   */
+  assignmentLog?: Pick<AuditPort, 'findByObjectIds'>;
   /**
    * Issue #1906 — the one assignee rule (`assignee-eligibility.ts`): asked of
    * the target of `quote_request.assign` and of every representative the
@@ -723,7 +729,23 @@ export class RfqAdminService {
       actorRoleLabel: derivedRoles.get(row.id) ?? null,
     }));
 
+    // `specs/228-bulk-owner-reassignment/` (R-12) — the assignments, from the audit log: not events,
+    // so they move neither the expiry (`LAST_ACTIVITY`) nor anything the customer reads.
+    const assignments = (
+      this.deps.assignmentLog
+        ? await this.deps.assignmentLog.findByObjectIds({ action: 'quote_request.assign', objectType: 'quote_request', objectIds: [rfq.id] })
+        : []
+    ).map((entry) => ({
+      id: entry.id,
+      occurredAt: entry.actedAt,
+      actorAdminUserId: entry.actorAdminUserId ?? null,
+      fromAdminUserId: idIn(entry.stateBefore, 'assignedAdminUserId'),
+      toAdminUserId: idIn(entry.stateAfter, 'assignedAdminUserId'),
+      operationId: idIn(entry.stateAfter, 'operationId'),
+    }));
+
     const adminIds = unique([
+      ...assignments.flatMap((entry) => [entry.actorAdminUserId, entry.fromAdminUserId, entry.toAdminUserId]),
       ...derived.map((entry) => entry.actorAdminUserId),
       ...events.map((event) => event.actorAdminUserId),
       ...deliveries.filter((d) => d.recipientKind === 'admin').map((d) => d.recipientId),
@@ -787,6 +809,7 @@ export class RfqAdminService {
           derived,
           readable: chain.readable,
           windowStart: truncated ? (events[0]?.createdAt ?? null) : null,
+          assignments,
         },
       ),
       truncated,
@@ -1420,6 +1443,12 @@ export class RfqAdminService {
     }
     return answer;
   }
+}
+
+/** An identifier stored under `key` of an audit state, else `null`. */
+function idIn(state: Record<string, unknown> | null | undefined, key: string): string | null {
+  const value = state?.[key];
+  return typeof value === 'string' && isUuidShape(value) ? value : null;
 }
 
 /** The operator's writes whose answer carries the "no fixed price" marker. */

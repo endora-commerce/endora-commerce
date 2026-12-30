@@ -105,6 +105,27 @@ export interface HistoryChainInput {
   readonly readable: ReadonlyMap<string, RelatedQuote>;
   /** The oldest moment of a truncated window; a projected entry before it is left out. `null` = all. */
   readonly windowStart: Date | null;
+  /**
+   * `specs/228-bulk-owner-reassignment/` (FR-029, research R-12) — the quote's `quote_request.assign`
+   * audit entries: each becomes a projected `assigned` entry, under the window's rule.
+   */
+  readonly assignments?: readonly HistoryAssignmentInput[];
+}
+
+/**
+ * One `quote_request.assign` audit entry, as the history reads it: identifiers only
+ * (`specs/conventions/audit-state.md`); the names are the directory's, for the reader.
+ */
+export interface HistoryAssignmentInput {
+  /** The audit entry's id. */
+  readonly id: string;
+  readonly occurredAt: Date;
+  /** `null` for the system. */
+  readonly actorAdminUserId: string | null;
+  readonly fromAdminUserId: string | null;
+  readonly toAdminUserId: string | null;
+  /** The bulk change it was part of; `null` for a single assignment. */
+  readonly operationId: string | null;
 }
 
 const NO_CHAIN: HistoryChainInput = { base: null, derived: [], readable: new Map(), windowStart: null };
@@ -261,6 +282,36 @@ function mergeProjected(
         relatedQuote: derived.quote,
       }),
     );
+  const assigned = (chain.assignments ?? [])
+    .filter((entry) => chain.windowStart === null || entry.occurredAt.getTime() >= chain.windowStart.getTime())
+    .map((entry): QuoteRequestHistoryEntry => {
+      const person = (adminUserId: string | null) =>
+        adminUserId === null ? null : { adminUserId, name: directory.admins.get(adminUserId)?.name ?? null };
+      return {
+        id: entry.id,
+        eventIds: [entry.id],
+        kind: 'assigned',
+        occurredAt: entry.occurredAt.toISOString(),
+        actor: actorOf(
+          {
+            actorAdminUserId: entry.actorAdminUserId,
+            actorCustomerAccountId: null,
+            actorRoleLabel: entry.actorAdminUserId === null ? 'System' : null,
+          },
+          directory,
+        ),
+        revisionNumber: null,
+        note: null,
+        reason: null,
+        changes: null,
+        relatedQuoteRequestId: null,
+        orderId: null,
+        delivery: null,
+        customFieldCarry: null,
+        assignment: { from: person(entry.fromAdminUserId), to: person(entry.toAdminUserId), operationId: entry.operationId },
+      };
+    });
+  projected.push(...assigned);
   if (projected.length === 0) return entries;
   // Stable: an event entry stays before a projected one of the same moment.
   return [...entries.map((entry, index) => ({ entry, index })), ...projected.map((entry, index) => ({ entry, index: entries.length + index }))]

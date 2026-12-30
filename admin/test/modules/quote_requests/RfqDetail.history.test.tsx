@@ -211,6 +211,8 @@ const FULL: QuoteRequestHistory = {
     // `specs/219-quote-base-document/` T012 — the projected derivation and the closure.
     entry('derived_quote_created', REP),
     entry('variant_completed', REP, { note: 'Shirt' }),
+    // `specs/228-bulk-owner-reassignment/` — an assignment, projected from the audit log.
+    entry('assigned', REP, { assignment: { from: null, to: { adminUserId: REP.adminUserId, name: 'Carl Rep' }, operationId: null } }),
     entry('superseded', REP),
     // Feature 153 (owner answer Q4) — the quote PDF e-mailed.
     entry('pdf_sent', REP, {
@@ -372,6 +374,32 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     // A name is text, never markup; no party reaches the operator as its token or id.
     expect(container.querySelector('img, script')).toBeNull();
     expect(container.textContent).not.toContain(A);
+  });
+
+  it('names who held the quote and who holds it now, nobody and a removed person included, and marks a bulk change (228)', async () => {
+    const OPERATION = '00000000-0000-4000-8000-0000000228c1';
+    answerHistory({
+      truncated: false,
+      entries: [
+        entry('assigned', REP, {
+          assignment: { from: { adminUserId: REP.adminUserId, name: XSS }, to: { adminUserId: CUSTOM_ROLE_ADMIN.adminUserId, name: 'Dana Lead' }, operationId: OPERATION },
+        }),
+        entry('assigned', SYSTEM, {
+          assignment: { from: null, to: { adminUserId: DELETED_ADMIN.adminUserId, name: null }, operationId: null },
+        }),
+      ],
+    });
+    const { container } = renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.assigned'));
+
+    expect(screen.getByText(tr(language, 'assignment', { from: XSS, to: 'Dana Lead' }))).toBeInTheDocument();
+    expect(
+      screen.getByText(tr(language, 'assignment', { from: tr(language, 'assignmentNobody'), to: unknownUser() })),
+    ).toBeInTheDocument();
+    // Only the bulk change says so, and nobody is shown by id or operation id.
+    expect(screen.getAllByText(tr(language, 'assignmentBulk'))).toHaveLength(1);
+    expect(container.textContent).not.toContain(OPERATION);
+    expect(container.querySelector('img, script')).toBeNull();
   });
 
   it('names a skipped field by the label stored with the skip, in the reader\'s language (162, V3, T067)', async () => {

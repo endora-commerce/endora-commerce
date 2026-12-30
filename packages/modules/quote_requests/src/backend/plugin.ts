@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { EventBus } from '@endora-commerce/platform/events';
-import type { PlatformLogger } from '@endora-commerce/platform/kernel';
+import type { AuditPort, PlatformLogger } from '@endora-commerce/platform/kernel';
 import type {
   AdminNotificationRecordPort,
   AdminTenantScopePort,
@@ -173,6 +173,8 @@ export interface QuoteRequestsModuleOptions {
   customerAccounts: CustomerAccountReadPort;
   organizations: OrganizationDetailsPort;
   adminUsers: AdminUserReadPort;
+  /** `specs/228-bulk-owner-reassignment/` (R-12) — the assignments the admin history shows. */
+  assignmentLog: Pick<AuditPort, 'findByObjectIds'>;
   orders: OrderReadPort;
   /** `specs/219-quote-base-document/` (research R-06) — `orders`' lock on a base quote a share closes. */
   orderQuoteSource?: Pick<OrderQuoteSourcePort, 'lockForSupersession'>;
@@ -460,6 +462,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     customerAccounts: options.customerAccounts,
     organizations: options.organizations,
     adminUsers: options.adminUsers,
+    assignmentLog: options.assignmentLog,
     ...(options.customFieldValues ? { customFieldValues: options.customFieldValues } : {}),
     ...(options.customFieldListFilter ? { customFieldListFilter: options.customFieldListFilter } : {}),
     assigneeEligibility,

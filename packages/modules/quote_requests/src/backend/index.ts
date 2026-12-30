@@ -59,7 +59,7 @@ import type {
   TransactionalEmailSender,
   WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
@@ -572,6 +572,8 @@ export function registerModule(ctx: ModuleContext): void {
           customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           adminUsers: lazyPort<AdminUserReadPort>(ctx, 'adminUserReadPort'),
+          // `specs/228-bulk-owner-reassignment/` (R-12) — the platform-owned audit log, read per call.
+          assignmentLog: { findByObjectIds: (input) => ctx.cradle<{ auditLogService: AuditPort }>().auditLogService.findByObjectIds(input) },
           orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
           // `specs/219-quote-base-document/` (research R-06) — acknowledged beside `orderReadPort`.
           orderQuoteSource: lazyPort<OrderQuoteSourcePort>(ctx, 'orderQuoteSourcePort'),

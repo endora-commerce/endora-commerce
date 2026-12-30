@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ReassignmentResult } from '@endora-commerce/contracts';
+import type { QuoteRequestHistory, ReassignmentResult } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
@@ -158,7 +158,7 @@ describe('228 — quotes in bulk: bell, race, expiry [integration]', () => {
     expect(Number(entries[0]?.n)).toBe(ids.length);
   });
 
-  it('moves neither the expiry of a shared quote nor anything its customer reads', async () => {
+  it('shows one assignment in the admin history and moves neither the expiry of a shared quote nor anything its customer reads', async () => {
     const [id] = await heldBy(people.a, 1, { expiresInDays: 14 });
     const shared = await shareQuoteRequestForTest(h.app, id!);
     expect(shared.expiresAt).not.toBeNull();
@@ -176,6 +176,21 @@ describe('228 — quotes in bulk: bell, race, expiry [integration]', () => {
     const result = await bulk(people.b, [id!], people.a);
 
     expect(result.counts.moved).toBe(1);
+    // Asked again, the quote is as asked: unchanged, and no second entry.
+    expect((await bulk(people.b, [id!], people.a)).counts.unchanged).toBe(1);
+    const history = await h.app.inject({ method: 'GET', url: `${QR}/${id}/history`, cookies: PLATFORM });
+    expect(history.statusCode, history.body).toBe(200);
+    const assigned = (history.json() as { data: QuoteRequestHistory }).data.entries.filter((entry) => entry.kind === 'assigned');
+    expect(assigned).toEqual([
+      expect.objectContaining({
+        actor: expect.objectContaining({ kind: 'admin', adminUserId: TEST_ADMIN_ID }),
+        assignment: {
+          from: { adminUserId: people.a, name: '228 a' },
+          to: { adminUserId: people.b, name: '228 b' },
+          operationId: result.operationId,
+        },
+      }),
+    ]);
     expect(await events()).toEqual(beforeEvents);
     expect(await customerView()).toEqual(beforeView);
     const [row] = await sql<{ expires_at: string | Date }>(`select "expires_at" from "quote_requests" where "id" = ?`, [id]);

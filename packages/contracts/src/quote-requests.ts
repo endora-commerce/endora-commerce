@@ -460,6 +460,9 @@ export const quoteRequestHistoryEntryKindSchema = z.enum([
   'superseded',
   // Issue #3558 — the variant of a line was set; `note` names the line's product.
   'variant_completed',
+  // `specs/228-bulk-owner-reassignment/` (FR-029, research R-12) — the assignee changed, one by one
+  // or in bulk. Projected at read time from the audit log, never stored as an event: admin history only.
+  'assigned',
 ]);
 export type QuoteRequestHistoryEntryKind = z.infer<typeof quoteRequestHistoryEntryKindSchema>;
 
@@ -525,6 +528,9 @@ export const quoteRequestHistoryPartyChangeSchema = z.object({
 });
 export type QuoteRequestHistoryPartyChange = z.infer<typeof quoteRequestHistoryPartyChangeSchema>;
 
+/** `specs/228-bulk-owner-reassignment/` — an administrator an entry names, by first and last name only. */
+const quoteRequestHistoryPersonSchema = z.object({ adminUserId: uuidSchema, name: z.string().nullable() });
+
 export const quoteRequestHistoryEntrySchema = z.object({
   /** Id of the first merged event. */
   id: uuidSchema,
@@ -588,6 +594,18 @@ export const quoteRequestHistoryEntrySchema = z.object({
    * event is one of `eventIds`. Absent on the customer route (FR-071).
    */
   deliveries: z.array(quoteRequestDeliverySchema).optional(),
+  /**
+   * `specs/228-bulk-owner-reassignment/` (FR-029) — `assigned` entries only: who held the quote and
+   * who holds it now (`null` = nobody), named for the reader, and the bulk change it was part of by
+   * id (`null` for a single assignment).
+   */
+  assignment: z
+    .object({
+      from: quoteRequestHistoryPersonSchema.nullable(),
+      to: quoteRequestHistoryPersonSchema.nullable(),
+      operationId: uuidSchema.nullable(),
+    })
+    .optional(),
 });
 export type QuoteRequestHistoryEntry = z.infer<typeof quoteRequestHistoryEntrySchema>;
 

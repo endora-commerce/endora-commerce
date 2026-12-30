@@ -131,17 +131,17 @@ FR-019, FR-024, FR-027, FR-028, SC-003.
 
 ### Phase C: history
 
-- [ ] T020 [US1] Failing cases in `QR/src/backend/services/history/history-projection.test.ts`: an assignment entry
+- [x] T020 [US1] Failing cases in `QR/src/backend/services/history/history-projection.test.ts`: an assignment entry
   shows both people and the actor; one with `operationId` says it was part of a bulk change; entries older than the
   oldest event of a cut page are left out.
-- [ ] T021 [US1] `RfqAdminService.history` merges `quote_request.assign` entries from the audit port (R-12); a new entry
+- [x] T021 [US1] `RfqAdminService.history` merges `quote_request.assign` entries from the audit port (R-12); a new entry
   kind in `CON/quote-requests.ts`; `QR/src/admin/pages/RfqHistory.tsx` draws it. No new `quote_request_events` type.
-- [ ] T022 [US1] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: an assignment does not move the
+- [x] T022 [US1] Failing case in `BT/integration/quote_requests/bulk-assign.test.ts`: an assignment does not move the
   quote's expiry, and the customer's history does not show it.
-- [ ] T023 [P] Add `operationId` to the key list in `QR/src/backend/services/quote-request-audit-state.ts` and its test.
+- [x] T023 [P] Add `operationId` to the key list in `QR/src/backend/services/quote-request-audit-state.ts` and its test.
   `BT/integration/quote_requests/audit-state-sentinels.test.ts:317` stays green unchanged.
-- [ ] T024 [P] Off-state: extend the module's off-state test with the new route (`503 MODULE_DISABLED`).
-- [ ] T025 Perf case `BT/perf/quote_requests/bulk-assign.bench.ts`: 200 quotes under 10 s.
+- [x] T024 [P] Off-state: extend the module's off-state test with the new route (`503 MODULE_DISABLED`).
+- [x] T025 Perf case `BT/perf/quote_requests/bulk-assign.bench.ts`: 200 quotes under 10 s.
 - [ ] T026 Close (contracts, quote_requests). "After upgrading:" assignments now appear in a quote's history, earlier
   ones included (finding F-2).
 

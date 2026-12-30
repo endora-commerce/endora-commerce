@@ -13,6 +13,7 @@ import {
   partyIdsOf,
   predecessorsToRead,
   projectHistory,
+  type HistoryAssignmentInput,
   type HistoryDirectory,
   type HistoryEventInput,
   type HistoryRevisionInput,
@@ -722,5 +723,69 @@ describe('219 — the chain in the admin history (FR-013, FR-014, FR-058; T012)'
     });
     expect(entries[0]!.kind).toBe('created');
     expect(entries[0]).not.toHaveProperty('relatedQuote');
+  });
+});
+
+describe('228 — assignments in the admin history (FR-029, research R-12; T020)', () => {
+  const FROM = 'b0000000-0000-4000-8000-0000000002a1';
+  const TO = 'b0000000-0000-4000-8000-0000000002b1';
+  const OPERATION = 'b0000000-0000-4000-8000-0000000002c1';
+  const people = (): HistoryDirectory => ({
+    ...directory(),
+    admins: adminActorDirectory([
+      adminRecord(ADMIN),
+      adminRecord(FROM, { firstName: 'Ann', lastName: 'Former' }),
+      adminRecord(TO, { firstName: 'Ben', lastName: 'Next' }),
+    ]),
+  });
+  const assignment = (at: Date, extra: Partial<HistoryAssignmentInput> = {}): HistoryAssignmentInput => ({
+    id: uuid(),
+    occurredAt: at,
+    actorAdminUserId: ADMIN,
+    fromAdminUserId: FROM,
+    toAdminUserId: TO,
+    operationId: null,
+    ...extra,
+  });
+  const withAssignments = (events: HistoryEventInput[], assignments: HistoryAssignmentInput[], windowStart: Date | null = null) =>
+    projectHistory(events, [], people(), new Map(), { base: null, derived: [], readable: new Map(), windowStart, assignments });
+
+  it('shows who was replaced by whom and who did it, in time order among the events', () => {
+    const created = event('created', { admin: ADMIN });
+    const note = event('note-added', { admin: ADMIN }, { note: 'later' });
+    const entries = withAssignments([created, note], [assignment(new Date(created.createdAt.getTime() + 500))]);
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['created', 'assigned', 'note_added']);
+    const assigned = entries[1]!;
+    expect(assigned).toMatchObject({
+      actor: { kind: 'admin', adminUserId: ADMIN, name: 'Carol Rep' },
+      assignment: {
+        from: { adminUserId: FROM, name: 'Ann Former' },
+        to: { adminUserId: TO, name: 'Ben Next' },
+        operationId: null,
+      },
+    });
+    expect(quoteRequestHistoryEntrySchema.parse(assigned)).toEqual(assigned);
+  });
+
+  it('marks an assignment that was part of a bulk change by its operation id, and names nobody for an empty side', () => {
+    const created = event('created', { admin: ADMIN });
+    const [, assigned] = withAssignments(
+      [created],
+      [assignment(new Date(created.createdAt.getTime() + 500), { fromAdminUserId: null, operationId: OPERATION })],
+    );
+
+    expect(assigned).toMatchObject({ kind: 'assigned', assignment: { from: null, to: { adminUserId: TO }, operationId: OPERATION } });
+  });
+
+  it('leaves out an assignment older than the oldest event of a cut window', () => {
+    const only = event('note-added', { admin: ADMIN }, { note: 'x' });
+    const entries = withAssignments(
+      [only],
+      [assignment(new Date(only.createdAt.getTime() - 60_000)), assignment(new Date(only.createdAt.getTime() + 1))],
+      only.createdAt,
+    );
+
+    expect(entries.map((entry) => entry.kind)).toEqual(['note_added', 'assigned']);
   });
 });

@@ -91,6 +91,9 @@ export const QUOTE_REQUEST_AUDIT_KEYS: ReadonlySet<string> = new Set([
   'loserId',
   'moved',
   'ids',
+  // `specs/228-bulk-owner-reassignment/` (research R-12) — the selection action or hand-over a
+  // reassignment was part of, by id. A single assignment carries none.
+  'operationId',
 ]);
 
 /**

@@ -298,6 +298,12 @@ function shownKey(key: string): string {
   return key.length > SHOWN_KEY_LIMIT ? `${key.slice(0, SHOWN_KEY_LIMIT)}…` : key;
 }
 
+/** A person an assignment names: their name, else "unknown user"; nobody when there was none. */
+function personName(t: T, person: { name: string | null } | null): string {
+  if (person === null) return t('assignmentNobody');
+  return person.name ?? t('actor.unknownUser');
+}
+
 function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Formatters }): ReactNode {
   const { t, q, fieldName } = f;
   const keys = entry.changes === null ? [] : changeKeys(entry.changes);
@@ -310,6 +316,16 @@ function HistoryEntry({ entry, f }: { entry: QuoteRequestHistoryEntry; f: Format
         {entry.revisionNumber !== null ? <span>{t('revision', { number: entry.revisionNumber })}</span> : null}
       </div>
       <p className="font-medium">{t(`entry.${entry.kind}`)}</p>
+      {entry.assignment ? (
+        // `specs/228-bulk-owner-reassignment/` (FR-029) — who held the quote and who holds it now, by
+        // name, and whether it was part of a bulk change. Names are text nodes.
+        <div className="mt-1 space-y-0.5 text-muted-foreground">
+          <p className="break-words">
+            {t('assignment', { from: personName(t, entry.assignment.from), to: personName(t, entry.assignment.to) })}
+          </p>
+          {entry.assignment.operationId !== null ? <p>{t('assignmentBulk')}</p> : null}
+        </div>
+      ) : null}
       {carry !== null ? (
         <p className="mt-1 break-words text-muted-foreground">
           {q('history.carrySource', { reference: carry.source.reference })}
