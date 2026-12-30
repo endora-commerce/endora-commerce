@@ -19,6 +19,7 @@ import type {
   WithdrawalReceivedAtRequest,
   RecordRefundAccountRequest,
   RefundAccount,
+  RefundAccountsKept,
   ReturnNotificationHealth,
   ReturnWithdrawalReadiness,
   ReturnCaseClauseDto,
@@ -172,6 +173,9 @@ export const returnsClient = {
   unmarkConsumerWithdrawal: (id: string): Promise<ReturnCaseDetail> =>
     unwrap(apiClient.delete<Wrap<ReturnCaseDetail>>(`/api/v1/admin/returns/${id}/consumer-withdrawal-mark`)),
   // The account a consumer's refund goes to (issue #905). Reading the whole number is recorded.
+  // Issue #905 — how many of a customer's cases would keep their refund account number if the account were erased now.
+  refundAccountsKept: (customerAccountId: string): Promise<RefundAccountsKept> =>
+    unwrap(apiClient.get<Wrap<RefundAccountsKept>>(`/api/v1/admin/returns/customer-accounts/${customerAccountId}/refund-accounts-kept`)),
   refundAccount: (id: string): Promise<RefundAccount> =>
     unwrap(apiClient.get<Wrap<RefundAccount>>(`/api/v1/admin/returns/${id}/refund-account`)),
   recordRefundAccount: (id: string, body: RecordRefundAccountRequest): Promise<ReturnCaseDetail> =>

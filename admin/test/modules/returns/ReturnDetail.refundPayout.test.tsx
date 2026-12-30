@@ -97,6 +97,14 @@ describe('ReturnDetail — the payout of a refund a person sends (#905)', () => 
     expect(screen.getByRole('button', { name: text('detail.refundPayout.mark') })).toBeTruthy();
   });
 
+  it('asks first on an erased customer’s case whose account number is gone (#905)', async () => {
+    current = { ...settled(PAID_OUT), personalDataErasedAt: '2026-12-20T10:00:00.000Z', refundAccount: null };
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: text('detail.refundPayout.takeBack') }));
+    expect(await screen.findByText(text('detail.refundPayout.takeBackAccountGone'))).toBeTruthy();
+    expect(api.put).not.toHaveBeenCalled();
+  });
+
   it('shows it without a button to an administrator who may only read', async () => {
     current = settled(DUE);
     render(['returns:read']);
