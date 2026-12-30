@@ -9,7 +9,9 @@ import type { OrderStockSettings } from './order-stock-settings.js';
  * the warehouse, whether they were taken off when it was sent or by the cancellation itself (a
  * consume still owed, for example while `inventory` is off).
  *
- * Built from `orders`' own records, so it is answered while `inventory` is off too:
+ * Built from `orders`' own records:
+ *  - nothing while `inventory` is off: a module that is off behaves as if never installed
+ *    (Principle XVII), so there is no stock to speak of;
  *  - nothing when the order is not sent, or the switch is off (a release then gives back what is
  *    held, as before);
  *  - while a consume is still owed, the order's lines — the cancel takes them off first — unless a
@@ -25,6 +27,8 @@ import type { OrderStockSettings } from './order-stock-settings.js';
 export function stockOnCancelLines(input: {
   readonly sent: boolean;
   readonly switchedOn: boolean;
+  /** Whether `inventory` is present. */
+  readonly inventoryPresent: boolean;
   /** The `result` of each of the order's completed `stock.consume` rows. */
   readonly consumed: ReadonlyArray<Record<string, unknown> | null>;
   /** Whether a `stock.consume` of the order is still owed. */
@@ -32,7 +36,7 @@ export function stockOnCancelLines(input: {
   readonly hasSyncedReference: boolean;
   readonly items: ReadonlyArray<{ readonly id: string; readonly quantity: number }>;
 }): OrderStockOnCancel | null {
-  if (!input.sent || !input.switchedOn) return null;
+  if (!input.inventoryPresent || !input.sent || !input.switchedOn) return null;
   const listed = (lines: OrderStockOnCancel['lines']): OrderStockOnCancel =>
     lines.length > 0 ? { lines } : { lines: [], unlisted: true };
   if (input.consumePending) {
@@ -55,7 +59,9 @@ export async function stockOnCancelOf(
   em: EntityManager,
   order: Pick<Order, 'id' | 'status' | 'sentAt'>,
   settings: OrderStockSettings,
+  inventoryPresent: boolean,
 ): Promise<OrderStockOnCancel | null> {
+  if (!inventoryPresent) return null;
   const sent = order.sentAt != null || (await settings.sentStatusCodes()).has(order.status);
   if (!sent || order.status === 'cancelled') return null;
   const switchedOn = await settings.consumeOnSent();
@@ -78,6 +84,7 @@ export async function stockOnCancelOf(
   return stockOnCancelLines({
     sent,
     switchedOn,
+    inventoryPresent,
     consumed: consumeRows.filter((row) => row.completed).map((row) => row.result),
     consumePending: consumeRows.some((row) => !row.completed),
     hasSyncedReference: syncedRows.length > 0,

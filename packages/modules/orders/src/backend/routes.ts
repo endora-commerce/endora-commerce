@@ -1,6 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DEFAULT_ORDER_STOCK_SETTINGS, type OrderStockSettings } from './services/order-stock-settings.js';
 import { stockOnCancelOf } from './services/order-stock-on-cancel.js';
+import { shownPendingEffects } from './domain/pending-effects.js';
+
+/** Issue #3841 — what an admin order read needs to know of the stock: the settings, and whether `inventory` is present. */
+interface OrderStockView {
+  readonly settings: OrderStockSettings;
+  readonly inventoryPresent: () => boolean;
+}
+const DEFAULT_ORDER_STOCK_VIEW: OrderStockView = { settings: DEFAULT_ORDER_STOCK_SETTINGS, inventoryPresent: () => true };
 import {
   lineAmountHalfUp,
   recordOverpaymentReturnRequestSchema,
@@ -121,6 +129,12 @@ export interface OrdersDeps {
   orderOverpaymentReturns: Pick<OrderOverpaymentReturnService, 'record' | 'withdraw'>;
   /** Issue #3841 — which statuses count as sent, and whether sent pieces leave the stock. */
   orderStockSettings?: OrderStockSettings;
+  /**
+   * Issue #3841 — whether `inventory` is present, asked per read of an admin order: while it is
+   * off, a waiting consume is no outstanding work and the cancel dialog names no stock. Absent,
+   * the module counts as present.
+   */
+  inventoryPresent?: () => boolean;
   /** Feature 038 US7 — clone an order into a Quote Request. */
   orderCloneToQuoteService: OrderCloneToQuoteService;
   /** Feature 038 US3 — create an order on behalf of a customer. */
@@ -257,6 +271,10 @@ export async function registerOrderRoutes(
   const { assertOrganizationCanTransact } = deps;
   const customFieldValues = deps.customFieldValues;
   const commandBus = deps.commandBus;
+  const orderStockView: OrderStockView = {
+    settings: deps.orderStockSettings ?? DEFAULT_ORDER_STOCK_SETTINGS,
+    inventoryPresent: deps.inventoryPresent ?? (() => true),
+  };
 
   /**
    * An order as the buyer who is reading it sees it (feature 085, FR-018).
@@ -1290,7 +1308,7 @@ export async function registerOrderRoutes(
       const data: AdminOrderDetail = {
         ...(await withCurrentVariants(
           deps.catalogProductRead,
-          await serializeAdminOrder(em, order, deps.orderAmountDue, deps.orderStockSettings),
+          await serializeAdminOrder(em, order, deps.orderAmountDue, orderStockView),
           await request.responseLanguage(),
         )),
         organization: organization
@@ -1358,7 +1376,7 @@ export async function registerOrderRoutes(
       // Committed by now — see `replyAfterCommittedWrite`.
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, deps.orderStockSettings),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView),
         deps.log,
       );
     },
@@ -1445,7 +1463,7 @@ export async function registerOrderRoutes(
       const order = await orderService.transitionPaymentStatus(request.params.id, body.to);
       return replyAfterCommittedWrite(
         order,
-        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, deps.orderStockSettings),
+        () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView),
         deps.log,
       );
     },
@@ -1464,7 +1482,7 @@ export async function registerOrderRoutes(
     { preHandler: requireAdmin('orders:write') },
     async (request) => {
       const order = await deps.orderRefundMarkService.withdraw(request.params.id);
-      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, deps.orderStockSettings), deps.log);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
     },
   );
 
@@ -1475,7 +1493,7 @@ export async function registerOrderRoutes(
     async (request) => {
       const order = await loadScopedAdminOrder(request.params.id);
       await deps.orderOverpaymentReturns.record(order, recordOverpaymentReturnRequestSchema.parse(request.body));
-      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, deps.orderStockSettings), deps.log);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
     },
   );
 
@@ -1485,7 +1503,7 @@ export async function registerOrderRoutes(
     async (request) => {
       const order = await loadScopedAdminOrder(request.params.id);
       await deps.orderOverpaymentReturns.withdraw(order, request.params.returnId);
-      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, deps.orderStockSettings), deps.log);
+      return replyAfterCommittedWrite(order, () => serializeAdminOrder(emFactory(), order, deps.orderAmountDue, orderStockView), deps.log);
     },
   );
 
@@ -1710,8 +1728,9 @@ async function serializeAdminOrder(
   em: EntityManager,
   order: Order,
   amountDue: Pick<OrderAmountDueService, 'of' | 'unmatchedPayments'>,
-  stockSettings: OrderStockSettings = DEFAULT_ORDER_STOCK_SETTINGS,
+  stock: OrderStockView = DEFAULT_ORDER_STOCK_VIEW,
 ): Promise<OrderResponse> {
+  const inventoryPresent = stock.inventoryPresent();
   // Issue #3757 — what settled returns left to pay.
   const due = await amountDue.of(order);
   const unmatchedPayments = await amountDue.unmatchedPayments(order);
@@ -1721,8 +1740,8 @@ async function serializeAdminOrder(
     { orderBy: { effect: 'asc', createdAt: 'asc' } },
   );
   // Issue #3841 — what the cancel dialog of a sent order lists to add back by hand.
-  const stockOnCancel = await stockOnCancelOf(em, order, stockSettings);
-  const pendingEffects: OrderPendingEffect[] = outstanding.map((row) => ({
+  const stockOnCancel = await stockOnCancelOf(em, order, stock.settings, inventoryPresent);
+  const pendingEffects: OrderPendingEffect[] = shownPendingEffects(outstanding, { inventoryPresent }).map((row) => ({
     effect: row.effect,
     blockedOn: row.blockedOn ?? null,
     attempts: row.attempts,

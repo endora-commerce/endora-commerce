@@ -127,7 +127,7 @@ import type { OrderStatusGraphService } from './services/order-status-graph-serv
 import { OrderCommandService } from './services/order-command-port.js';
 import type { OrderCommentService } from './services/order-comment-service.js';
 import { settleOrderStock } from './services/order-stock-settlement.js';
-import { createOrderStockSettings, type OrderStockSettings } from './services/order-stock-settings.js';
+import { createOrderStockSettings, createSentStatusValidator, type OrderStockSettings } from './services/order-stock-settings.js';
 import { createOrderTransitionEffectHandlers } from './services/order-transition-effect-handlers.js';
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
@@ -671,6 +671,7 @@ export function registerModule(ctx: ModuleContext): void {
             purchaseConversion: orderPurchaseConversion,
             transitionEffects: orderTransitionEffectService,
             stockSettings: orderStockSettings,
+            inventoryPresent: () => effectiveState.isPresent('inventory'),
             refundMarkFacts,
             channelTimeZone: (salesChannelId) =>
               salesChannelTimeZoneFor((id) => cradle().settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, z.string()), salesChannelId),
@@ -1413,11 +1414,14 @@ export function registerModule(ctx: ModuleContext): void {
    * A **contribution** hook, like the two above: it pushes an inert validator
    * into `settings`' registry, which filters by contributor presence at
    * enumeration, so it carries no presence probe (D-67/D-68).
+   *
+   * Issue #3841 — beside it, the save rule of `orders.stock.sent_status`:
+   * `cancelled` is no sent status (`400 VALIDATION_FAILED`).
    */
   ctx.onBoot(() => {
-    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
-      createMinOrderValueValidator(),
-    );
+    const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
+    validators.register(createMinOrderValueValidator());
+    validators.register(createSentStatusValidator());
   });
 
   ctx.onBoot(() => {

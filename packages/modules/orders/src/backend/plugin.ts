@@ -395,6 +395,8 @@ export interface OrdersModuleOptions {
    * manifest defaults when absent.
    */
   stockSettings?: OrderStockSettings;
+  /** Issue #3841 — whether `inventory` is present, asked per admin order read. Absent = present. */
+  inventoryPresent?: () => boolean;
   /** Issue #2904 — what the *refunded* mark is judged against, from `payments` and `returns`. */
   refundMarkFacts: OrderRefundMarkFacts;
   /** The zone a sales channel reads its dates in (issue #3765). */
@@ -727,6 +729,7 @@ export function commerceModule(options: OrdersModuleOptions) {
       }),
       orderAmountDue,
       ...(options.stockSettings ? { orderStockSettings: options.stockSettings } : {}),
+      ...(options.inventoryPresent ? { inventoryPresent: options.inventoryPresent } : {}),
       orderOverpaymentReturns: new OrderOverpaymentReturnService({
         commandBus: options.commandBus,
         amountDue: orderAmountDue,
