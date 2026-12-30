@@ -22,6 +22,7 @@ import { fourDecimalUnitPrice } from './money-input.js';
 import { organizationOutOfReachSchema } from './organizations.js';
 import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
+import type { HandoverJournal, HandoverMoveResult } from './record-handovers.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 
 /**
@@ -2165,6 +2166,35 @@ export interface QuoteRequestCommandPort {
     input: { adminUserId: string | null },
     options?: AggregateCommandOptions,
   ): Promise<QuoteRequestRecord>;
+  /**
+   * `quote_request.assign` as a change of the responsible person
+   * (`specs/228-bulk-owner-reassignment/`, research R-10): the same action, entry and
+   * `rfq.assigned.v1` as {@link QuoteRequestCommandPort.assign}, answered per record instead of
+   * refused. Decided on the row under its lock:
+   *
+   * - `unchanged` when `toAdminUserId` already holds it: no version, no entry, no event;
+   * - `skipped` `no_longer_held` when anybody but `expectedAdminUserId` holds it (`orUnassigned`
+   *   also accepts nobody), when it changed since it was read, or, with `requireOpen`, when it is
+   *   no longer open;
+   * - `skipped` `recipient_no_customer_access` when `toAdminUserId` fails the assignee rule for
+   *   its Organization. Whether that person may take quotes at all is the caller's to ask first;
+   * - `moved` otherwise: the entry's after-state carries `operationId`, and `journal` is called
+   *   once, on the write's own transaction, before it commits.
+   *
+   * A quote the caller may not see answers `404 NOT_FOUND`, as an unknown id does. Notifies nobody.
+   */
+  reassign(
+    id: string,
+    input: {
+      toAdminUserId: string;
+      operationId: string;
+      expectedAdminUserId: string | null;
+      orUnassigned?: boolean;
+      requireOpen?: boolean;
+      journal?: HandoverJournal;
+    },
+    options?: AggregateCommandOptions,
+  ): Promise<HandoverMoveResult>;
   /**
    * `quote_request.approve` — a `Pending` request whose every line is priced
    * (`409 QUOTE_INCOMPLETE` otherwise). The optional note becomes a history

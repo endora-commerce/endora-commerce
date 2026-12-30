@@ -13,12 +13,15 @@ import {
   type AdminPatchQuoteRequest,
   type AggregateCommandOptions,
   type CustomFieldMerge,
+  type HandoverJournal,
+  type HandoverMoveResult,
   type QuoteRequestCommandPort,
   type QuoteRequestPdfSendRequest,
   type QuoteRequestPdfSendResult,
   type QuoteRequestRecord,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
+import { z } from 'zod';
 import {
   makeApproveQuoteRequestCommand,
   makeAssignQuoteRequestCommand,
@@ -28,6 +31,7 @@ import {
   makeSetQuoteRequestCustomFieldValuesCommand,
   type QuoteRequestOperator,
 } from '../commands/quote-request-admin-commands.js';
+import { makeReassignQuoteRequestCommand } from '../commands/reassign-quote-request-command.js';
 import type { QuoteRequestDocumentService } from '../document/document-service.js';
 import { toQuoteRequestRecord } from './quote-request-read-port.js';
 import type { RfqAdminService } from './rfq-admin-service.js';
@@ -72,6 +76,15 @@ export interface QuoteRequestCommandServiceDeps {
 
 /** `assign`'s input: the route's body, where a `null` id clears the assignee. */
 const assignInputSchema = adminAssignQuoteRequestSchema.extend({ adminUserId: uuidSchema.nullable() });
+
+/** `reassign`'s ids, refused as the route's body would refuse them. */
+const reassignInputSchema = z.object({
+  toAdminUserId: uuidSchema,
+  operationId: uuidSchema,
+  expectedAdminUserId: uuidSchema.nullable(),
+  orUnassigned: z.boolean().optional(),
+  requireOpen: z.boolean().optional(),
+});
 
 export class QuoteRequestCommandService implements QuoteRequestCommandPort {
   constructor(private readonly deps: QuoteRequestCommandServiceDeps) {}
@@ -142,6 +155,36 @@ export class QuoteRequestCommandService implements QuoteRequestCommandPort {
       { notifies: false },
     );
     return toQuoteRequestRecord(rfq);
+  }
+
+  async reassign(
+    id: string,
+    input: {
+      toAdminUserId: string;
+      operationId: string;
+      expectedAdminUserId: string | null;
+      orUnassigned?: boolean;
+      requireOpen?: boolean;
+      journal?: HandoverJournal;
+    },
+    options: AggregateCommandOptions = {},
+  ): Promise<HandoverMoveResult> {
+    const operator = await this.deps.operator();
+    const parsed = reassignInputSchema.parse(input);
+    const { source, extensions } = this.#options(operator, options);
+    const admin = this.deps.admin();
+    const answer = await admin.runWrite(
+      makeReassignQuoteRequestCommand(admin.commandDeps, {
+        operator,
+        source,
+        extensions,
+        quoteRequestId: id,
+        ...parsed,
+        journal: input.journal,
+      }),
+      { notifies: false },
+    );
+    return answer.outcome === 'skipped' ? { outcome: 'skipped', reason: answer.reason } : { outcome: answer.outcome };
   }
 
   async approve(

@@ -66,6 +66,7 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { AddressReadPort, LinkedPayer } from '@endora-commerce/contracts';
 import { PartyCandidatesService } from './services/party-candidates-service.js';
 import { PartiesFillService } from './services/parties-fill-service.js';
+import { QuoteBulkAssignService } from './services/quote-bulk-assign-service.js';
 
 /**
  * Conditions the storefront flag handler has already reported (D-43). Per
@@ -469,6 +470,17 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
     ...(options.orderQuoteSource ? { orderQuoteSource: options.orderQuoteSource } : {}),
   });
 
+  // `specs/228-bulk-owner-reassignment/` — the selection action on quotes, through the admin
+  // service's own Commands and runner; the bell only while `admin_notifications` is present.
+  const bulkAssignService = new QuoteBulkAssignService({
+    admin: () => adminService,
+    adminUsers: options.adminUsers,
+    permissions: options.permissions,
+    bell: options.delivery.bell,
+    isPresent: options.delivery.isPresent,
+    ...(options.log ? { log: { warn: (context: Record<string, unknown>, message: string) => options.log!.warn(context, message) } } : {}),
+  });
+
   const expiryWorker = new RfqExpiryWorker({
     emFactory: options.emFactory,
     events: options.eventBus as RfqEventBus,
@@ -534,6 +546,7 @@ export function quoteRequestsModule(options: QuoteRequestsModuleOptions): {
         statusName: (status, language) => quoteRequestStatusName(options.delivery.translate, status, language),
         lineCatalog: options.lineCatalog,
         accessorySuggestions: options.accessorySuggestions,
+        bulkAssign: bulkAssignService,
       });
       // D-166 — this module's one endpoint of the sales-rep pair, in this
       // module's own file. It used to `import()` `organizations`' route file
