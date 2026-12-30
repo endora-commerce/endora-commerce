@@ -67,6 +67,7 @@ import { pageLanguagePaths } from '../../../../lib/i18n/page-languages';
 import { getServerContext } from '../../../../lib/server-context';
 import { alternateLanguages, productById, productIdForKey } from './resolution';
 import { productTabPlan } from '../../../../lib/catalog/product-tabs';
+import { galleryOfVariants, variantsToShow } from '../../../../lib/catalog/variant-gallery';
 import { holdsOptions, lowestPrice, optionParam, resolveSelection } from '../../../../lib/catalog/variant-selection';
 import { ProductDescriptionPanel } from '../../../../components/catalog/ProductDescriptionPanel';
 import { tForLocale } from '../../../../lib/i18n/messages';
@@ -137,16 +138,13 @@ export async function generateMetadata({
     // Feature 002 (T052) — if `?variant=<sku>` is present and the
     // SKU is a known variant, surface the variant's identity in the
     // social card title so different variants get distinct previews
-    // when shared. Foundation's ProductVariant entity does NOT have
-    // its own assets, so the OG image keeps coming from the parent
-    // Product (this is intentional — until variants get their own
-    // primary asset, sharing variant URLs reuses the parent image).
+    // when shared. Its image is the one chosen for the variant (issue #377), else the product's.
     const selectedVariant =
       variantSku != null
         ? product.variants.find((v) => v.sku === variantSku) ?? null
         : null;
     const titleSuffix = selectedVariant ? ` — ${selectedVariant.sku}` : '';
-    const shareImage = productShareImage(product);
+    const shareImage = productShareImage(product, selectedVariant);
     return {
       title: `${product.seo.metaTitle}${titleSuffix}`,
       description: product.seo.metaDescription,
@@ -406,7 +404,7 @@ export default async function ProductPage({
 
       <article className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-[24px] max-[720px]:grid-cols-1">
         {product.gallery && product.gallery.length > 0 ? (
-          <GallerySwitcher gallery={product.gallery} alt={product.name} locale={locale} />
+          <GallerySwitcher gallery={galleryOfVariants(product.gallery, variantsToShow(selection, selectedVariant))} alt={product.name} locale={locale} />
         ) : (
           <ProductGallery
             assets={product.assets}

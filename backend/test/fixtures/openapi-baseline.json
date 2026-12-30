@@ -1891,6 +1891,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/products/{productId}/gallery/{itemId}/variants": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/products/{productId}/packaging-units": {
       "get": {
         "responses": {

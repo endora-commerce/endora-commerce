@@ -10,6 +10,7 @@ import type {
   CatalogAttributeView,
 } from './catalog-attribute-read.service.js';
 import { variantAxesToChoose, variantAxisValues } from './variant-choice.js';
+import { galleryItemsByVariant } from './variant-gallery.js';
 import { variantAxesBySet, variantsToOffer } from './variant-values.js';
 import { GalleryItem } from '../entities/gallery-item.entity.js';
 import { GalleryItemLabel } from '../entities/gallery-item-label.entity.js';
@@ -2701,6 +2702,8 @@ export class CatalogQueryService {
       galleryOverrides,
     );
     const labelsByItem = new Map(galleryItems.map((g) => [g.id, g.labels]));
+    // Issue #377 — an image hidden here shows no variant here either.
+    const imagesByVariant = storedGalleryItems.length > 0 ? await galleryItemsByVariant(em, variants.map(({ id }) => id)) : new Map<string, string[]>();
     const galleryAssetIds = galleryItems.map((g) => g.item.assetId);
     const galleryAssetsById = new Map<string, AssetRecord>();
     if (galleryAssetIds.length > 0) {
@@ -2845,6 +2848,7 @@ export class CatalogQueryService {
         offered: offered.has(v.id),
         values: variantAxisValues(axes, v.variantAttributeValues),
         ...(variantPrices ? { price: variantPrices.get(v.id) ?? null } : {}),
+        galleryItemIds: (imagesByVariant.get(v.id) ?? []).filter((id) => labelsByItem.has(id)),
       })),
       variantAxes: variantAxesToChoose(
         axes,

@@ -80,6 +80,7 @@ import { Migration20261226T135650CatalogCategoryFormerSlugs } from './20261226T1
 import { Migration20261226T152659CatalogProductFormerSlugs } from './20261226T152659_catalog_product_former_slugs.js';
 import { Migration20261226T204257CatalogSkuLowerLiveIndex } from './20261226T204257_catalog_sku_lower_live_index.js';
 import { Migration20261227T122100CatalogDeletedProductUrlKeys } from './20261227T122100_catalog_deleted_product_url_keys.js';
+import { Migration20261228T122843CatalogVariantGalleryItems } from './20261228T122843_catalog_variant_gallery_items.js';
 
 export const migrations = [
   Migration20260429T064146CatalogAttributeSetsInit,
@@ -135,6 +136,7 @@ export const migrations = [
   Migration20261226T152659CatalogProductFormerSlugs,
   Migration20261226T204257CatalogSkuLowerLiveIndex,
   Migration20261227T122100CatalogDeletedProductUrlKeys,
+  Migration20261228T122843CatalogVariantGalleryItems,
 ];
 
 export {
@@ -191,4 +193,5 @@ export {
   Migration20261226T152659CatalogProductFormerSlugs,
   Migration20261226T204257CatalogSkuLowerLiveIndex,
   Migration20261227T122100CatalogDeletedProductUrlKeys,
+  Migration20261228T122843CatalogVariantGalleryItems,
 };

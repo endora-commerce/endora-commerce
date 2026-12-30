@@ -24,6 +24,8 @@ import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i
 import { useConfirmRemoval } from './editor/confirm-removal.js';
 import { RowRemoveButton } from './editor/RowRemoveButton.js';
 import { useProductEditor } from './editor/editor-context.js';
+import { galleryItemName } from './ProductGallerySection.js';
+import { ProductVariantImagesSection } from './ProductVariantImagesSection.js';
 import {
   OPTION_VALUE_TYPES,
   buildVariantAttributeValues,
@@ -64,6 +66,8 @@ interface AdminVariant {
 /** A variant as the list answers it, with what is wrong with its values (issue #3579). */
 interface ListedVariant extends AdminVariant {
   problems: AdminProductVariantProblems;
+  /** The images chosen for it (issue #377). */
+  galleryItemIds: string[];
 }
 
 interface AxisOptionRow {
@@ -220,7 +224,16 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
     empty: '—',
   };
 
+  const images = [...(ctx.state.data?.gallery.items ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map(({ id, url }, index) => ({
+      id,
+      url,
+      name: galleryItemName(t, index, url),
+    }));
+
   return (
+    <>
     <EditorSection
       title={
         <>
@@ -327,6 +340,23 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
       )}
       {removalDialog}
     </EditorSection>
+    {variants.length > 0 && axes !== null ? (
+      <ProductVariantImagesSection
+        productId={productId}
+        images={images}
+        variants={variants.map((variant) => ({
+          id: variant.id,
+          label: [
+            ...axisList.filter(({ key }) => variant.variantAttributeValues[key] !== undefined).map((axis) => formatVariantAxisValue(axis, variant.variantAttributeValues[axis.key], valueLabels)),
+            variant.sku,
+          ].join(' · '),
+          galleryItemIds: variant.galleryItemIds,
+        }))}
+        readOnly={readOnly}
+        onChanged={refresh}
+      />
+    ) : null}
+    </>
   );
 }
 

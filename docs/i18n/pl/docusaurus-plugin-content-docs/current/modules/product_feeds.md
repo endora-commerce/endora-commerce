@@ -149,6 +149,10 @@ jeszcze objąć, czyli ilość na stanie pomniejszona o rezerwacje, w magazynach
 kanale feedu, tak jak na stronie produktu: produkt, którego wszystkie sztuki są zarezerwowane, ma `out_of_stock`. Szablon z jedną
 pozycją na produkt podaje `in_stock`, gdy dostępny jest którykolwiek wariant.
 
+Zdjęcia wariantu to te, które wybrano dla niego w edytorze produktu, w kolejności z galerii, a gdy
+żadnego nie wybrano, wszystkie zdjęcia produktu. Link otwiera stronę produktu z wybranym tym wariantem
+(`?variant=<sku>`).
+
 Cena jest zapisywana z dwoma miejscami po przecinku. Feed brutto — domyślna prezentacja — dolicza
 do ceny netto stawkę podatku kraju podatkowego feedu i zaokrągla dokładny wynik połówkowo w górę:
 29,50 przy 23 % trafia do pliku jako 36.29, ta sama cena brutto, którą storefront pokazuje obok tej

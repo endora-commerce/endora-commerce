@@ -183,6 +183,7 @@ import {
   variantProblems,
   type SameVariantValues,
 } from './variant-values.js';
+import { galleryItemsByVariant } from './variant-gallery.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -1700,6 +1701,7 @@ export class CatalogAdminService {
     // unique SKU; we allocate copies the same way as the parent SKU.
     if (source.type === 'configurable') {
       const variants = await em.find(ProductVariant, { parentProductId: source.id });
+      const copyOf: Record<string, string> = {};
       for (const v of variants) {
         const variantSku = await this.allocateCopySku(em, v.sku);
         const newVariant = em.create(ProductVariant, {
@@ -1709,8 +1711,16 @@ export class CatalogAdminService {
           ...(v.stockLevel != null ? { stockLevel: v.stockLevel } : {}),
         });
         em.persist(newVariant);
+        copyOf[v.id] = newVariant.id;
       }
       await em.flush();
+      // Issue #377 — each copy names the copies of its images.
+      await em.execute(
+        `insert into "product_variant_gallery_items" ("variant_id", "gallery_item_id")
+           select ${remap('variant_id')}, ${remap('gallery_item_id')} from "product_variant_gallery_items" o
+             join "gallery_items" i on i."id" = o."gallery_item_id" and i."product_id" = ?`,
+        [JSON.stringify(copyOf), itemsJson, source.id],
+      );
     }
 
     return {
@@ -3084,13 +3094,14 @@ export class CatalogAdminService {
   async listVariantsWithProblems(
     scope: AdminProductReadScope,
     parentProductId: string,
-  ): Promise<Array<{ variant: ProductVariant; problems: AdminProductVariantProblems }>> {
+  ): Promise<Array<{ variant: ProductVariant; problems: AdminProductVariantProblems; galleryItemIds: string[] }>> {
     const variants = await this.listVariants(scope, parentProductId);
     if (variants.length === 0) return [];
     const em = this.emFactory();
     const axes = await this.#variantAxes(em, await em.findOneOrFail(Product, { id: parentProductId }));
     const problems = variantProblems(axes, variants);
-    return variants.map((variant) => ({ variant, problems: problems.get(variant.id)! }));
+    const images = await galleryItemsByVariant(em, variants.map(({ id }) => id));
+    return variants.map((variant) => ({ variant, problems: problems.get(variant.id)!, galleryItemIds: images.get(variant.id) ?? [] }));
   }
 
   async deleteVariant(parentProductId: string, variantId: string, caller?: CallerOptions): Promise<void> {

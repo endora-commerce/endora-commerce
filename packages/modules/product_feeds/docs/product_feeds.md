@@ -141,6 +141,10 @@ take, on hand less reserved, in the warehouses that orders on the feed's channel
 the product page does: a product whose pieces are all reserved is `out_of_stock`.
 A template with one item per product says `in_stock` when any variant is.
 
+The images of a variant are the ones chosen for it in the product editor, in the order of the
+gallery, else all images of the product. Its link opens the product page with that variant chosen
+(`?variant=<sku>`).
+
 A price is written at two places. A gross feed — the default presentation — adds the tax rate of
 the feed's tax country to the net price and rounds the exact result half-up: 29.50 at 23 % is
 published as 36.29, the gross the storefront shows beside the same net price. A price with more
