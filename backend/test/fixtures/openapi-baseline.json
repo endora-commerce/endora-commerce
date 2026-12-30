@@ -8857,6 +8857,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/customer-accounts/{customerAccountId}/refund-accounts-kept": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/delivery-methods": {
       "get": {
         "responses": {
