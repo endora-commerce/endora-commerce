@@ -132,6 +132,16 @@ describe('a screen the role may not open (issue #3555)', () => {
     expect(alert()).toContain('catalog:write');
   });
 
+  it.each([
+    ['/platform/modules', 'platform.modules.read'],
+    ['/api-description', 'platform.api_description.read'],
+  ])('says the same on a screen of the host itself (%s)', async (path, code) => {
+    renderAt(path, { permissions: ['orders:read'] });
+    await waitFor(() => expect(alert()).toContain('Your role cannot open this screen'));
+    expect(alert()).toContain(code);
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
   it('opens the screen for a role that holds one of them', async () => {
     renderAt('/dictionary', { permissions: ['dictionary.read'], present: ['dictionaries'] });
     await waitFor(() => expect(document.querySelector('.b2b-topbar__crumbs')).not.toBeNull());

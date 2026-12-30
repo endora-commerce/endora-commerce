@@ -121,14 +121,11 @@ export const PromotionsPage = (): ReactNode => {
       id: 'name',
       header: t('promotions.column.name'),
       primary: true,
-      render: (p) =>
-        canWrite ? (
-          <Link to={`/promotions/${p.id}`} className="font-medium underline underline-offset-2">
-            {p.name}
-          </Link>
-        ) : (
-          <span className="font-medium">{p.name}</span>
-        ),
+      render: (p) => (
+        <Link to={`/promotions/${p.id}`} className="font-medium underline underline-offset-2">
+          {p.name}
+        </Link>
+      ),
       meta: (p) => kindLabel(p),
     },
     {
