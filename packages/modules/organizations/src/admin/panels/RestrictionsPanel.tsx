@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_WAREHOUSE_ID, type OrganizationSalesChannelOption } from '@endora-commerce/contracts';
 import { ApiError, apiClient, useAdminName } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, EditorSection } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, EditorSection, EditorSectionWork } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { organizationSalesChannelsClient } from '../api/sales-channels.js';
+import { channelLabel } from '../components/SalesChannelChecklist.js';
 
 interface MethodOption {
   id: string;
@@ -13,6 +16,25 @@ interface MethodOption {
 interface WarehouseOption {
   id: string;
   label: string;
+}
+
+interface ChannelWarehouses {
+  channel: OrganizationSalesChannelOption;
+  warehouseIds: string[];
+}
+
+/** The active channels the organization buys on, each with the warehouses bound to it. */
+async function warehousesOfChannels(organizationId: string): Promise<ChannelWarehouses[]> {
+  const { data } = await organizationSalesChannelsClient.get(organizationId);
+  const channels = data.options.filter((option) => option.active && data.assignedSalesChannelIds.includes(option.id));
+  return Promise.all(
+    channels.map(async (channel) => {
+      const { items } = await apiClient.get<{ items: Array<{ warehouseId: string }> }>(
+        `/api/v1/admin/sales-channels/${encodeURIComponent(channel.id)}/warehouses`,
+      );
+      return { channel, warehouseIds: items.map((item) => item.warehouseId) };
+    }),
+  );
 }
 
 interface RestrictionsRead {
@@ -51,6 +73,8 @@ export interface RestrictionsPanelProps {
   reloadKey: number;
   /** While the page's Save runs. */
   disabled?: boolean;
+  /** The last Save's write of the lists was refused: a folded section opens on it. */
+  refused?: boolean;
 }
 
 /**
@@ -58,7 +82,8 @@ export interface RestrictionsPanelProps {
  * methods, and assigned warehouses (feature 026 US4).
  *
  * Empty list = "platform defaults apply" — the panel makes this
- * explicit via an inline hint underneath each section.
+ * explicit via an inline hint underneath each section. A warehouse list that
+ * leaves nothing to order on one of the Organization's channels says so.
  *
  * **A section of the organization detail's one Save** (feature 180, WP-7;
  * `specs/180-one-save-zone-editors/contracts/other-editors-save-ui.md` §2). The
@@ -70,8 +95,9 @@ export interface RestrictionsPanelProps {
  */
 export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   const t = useTranslation('core');
+  const own = useTranslation('organizations');
   const adminName = useAdminName();
-  const { organizationId, value, onChange, onLoaded, reloadKey, disabled = false } = props;
+  const { organizationId, value, onChange, onLoaded, reloadKey, disabled = false, refused = false } = props;
 
   const [paymentMethods, setPaymentMethods] = useState<MethodOption[]>([]);
   const [deliveryMethods, setDeliveryMethods] = useState<MethodOption[]>([]);
@@ -134,6 +160,35 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   }, [loadAll, reloadKey]);
 
   const shown = value ?? stored;
+
+  // Issue #3840 — asked only while a list is set: without one every channel keeps its warehouses.
+  const hasWarehouseList = (shown?.warehouseIds.length ?? 0) > 0;
+  const [ofChannels, setOfChannels] = useState<ChannelWarehouses[]>([]);
+  useEffect(() => {
+    if (!hasWarehouseList) return undefined;
+    let cancelled = false;
+    warehousesOfChannels(organizationId).then(
+      (read) => {
+        if (!cancelled) setOfChannels(read);
+      },
+      // The warning is a help beside the list; the list itself stays usable without it.
+      () => {
+        if (!cancelled) setOfChannels([]);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [organizationId, hasWarehouseList, reloadKey]);
+  const activeWarehouses = new Set(warehouses.map((warehouse) => warehouse.id));
+  const channelsLeftWithNothing = !hasWarehouseList || loading
+    ? []
+    : ofChannels.filter(({ warehouseIds }) => {
+        const active = warehouseIds.filter((id) => activeWarehouses.has(id));
+        // A channel with no active warehouse sells from the default one, as order placement does.
+        const candidates = active.length > 0 ? active : [DEFAULT_WAREHOUSE_ID];
+        return !candidates.some((id) => shown?.warehouseIds.includes(id));
+      });
   const toggle = (list: (typeof LISTS)[number], id: string): void => {
     if (shown === null || disabled) return;
     const current = shown[list];
@@ -146,6 +201,11 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
   return (
     // Issue #1515 — a section of the Commerce tab's card, not a card of its own.
     <EditorSection title={t('organizations.restrictions.title')} contentClassName="space-y-4">
+        {/* A folded section says it holds the draft the page's Save has not sent. */}
+        <EditorSectionWork
+          dirty={value !== null && stored !== null && changedRestrictionLists(value, stored) > 0}
+          invalid={refused}
+        />
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -180,6 +240,19 @@ export function RestrictionsPanel(props: RestrictionsPanelProps): ReactNode {
               disabled={disabled}
               onToggle={(id): void => toggle('warehouseIds', id)}
             />
+            {channelsLeftWithNothing.length > 0 ? (
+              <Alert
+                variant="warning"
+                live="polite"
+                data-warehouses-leave-nothing={channelsLeftWithNothing.map(({ channel }) => channel.id).join(',')}
+              >
+                <AlertDescription>
+                  {own('restrictions.warehousesLeaveNothing', {
+                    channels: channelsLeftWithNothing.map(({ channel }) => channelLabel(channel, adminName)).join(', '),
+                  })}
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </>
         )}
     </EditorSection>

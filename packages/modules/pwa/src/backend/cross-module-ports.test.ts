@@ -169,7 +169,6 @@ async function pickerApp(overrides: {
     messageService: unusedPort as PwaAdminRoutesDeps['messageService'],
     settingsWrite: unusedPort as PwaAdminRoutesDeps['settingsWrite'],
     settingsRead: unusedPort as PwaAdminRoutesDeps['settingsRead'],
-    resolveScopeChannelId: async () => null,
     channelCodeForId: async () => null,
     resolveAuditContext: () => ({ actorAdminUserId: null }),
     ...overrides,
@@ -274,6 +273,28 @@ describe('pwa — the Rule Builder pickers read published ports', () => {
     expect(response.json().data.items).toEqual([
       { id: 'cust-1', email: 'cust-1@example.test', organizationId: 'org-1' },
     ]);
+    await app.close();
+  });
+
+  it('names customers by id over customerAccountReadPort, passing on nothing but a UUID', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const asked: Array<readonly string[]> = [];
+    const app = await pickerApp({
+      customerAccounts: {
+        findByIds: async (ids: readonly string[]) => {
+          asked.push(ids);
+          return ids.map((found) => accountRecord(found, { organizationId: 'org-1' }));
+        },
+      } as unknown as CustomerAccountReadPort,
+      organizationDetails: unusedPort as OrganizationDetailsPort,
+      customerGroups: unusedPort as CustomerGroupReadPort,
+    });
+
+    const response = await app.inject({ method: 'GET', url: `/api/v1/admin/pwa/rule-targets/customers?ids=${id},cust-1` });
+
+    expect(response.statusCode).toBe(200);
+    expect(asked).toEqual([[id]]);
+    expect(response.json().data.items).toMatchObject([{ id, organizationId: 'org-1' }]);
     await app.close();
   });
 });

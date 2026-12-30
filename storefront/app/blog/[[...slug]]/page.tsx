@@ -29,6 +29,7 @@ import { stripLocalePrefix } from '../../../lib/i18n/locale-path';
 import { format } from '../../../lib/i18n/format';
 import { tForLocale } from '../../../lib/i18n/messages';
 import { pageOrigin } from '../../../lib/seo/page-origin';
+import { titledWithShop } from '../../../lib/seo/page-title';
 
 type PageSearchParams = Record<string, string | string[] | undefined>;
 
@@ -132,12 +133,19 @@ async function viewAlternates(
   return { canonical, ...(byLanguage ? { languages: byLanguage } : {}) };
 }
 
+type ListHead = Pick<Metadata, 'description'> & { title: string };
+
+/** A list the storefront names itself carries the shop's name too (issue #3797). */
+async function withShop(head: ListHead): Promise<ListHead> {
+  return { ...head, title: await titledWithShop(head.title) };
+}
+
 /**
  * A list's title and description, with the number of its page from page 2 on, so no two pages share
  * one (`specs/221-numbered-pagination/`, FR-023). A list that gives no description (`undefined`)
  * shows the layout's, which page 2 on has to name to number it; `null` is a list with none.
  */
-function listHead(title: string, description: string | null | undefined, page: number | undefined, t: ReturnType<typeof tForLocale>): Pick<Metadata, 'title' | 'description'> {
+function listHead(title: string, description: string | null | undefined, page: number | undefined, t: ReturnType<typeof tForLocale>): ListHead {
   if (page === undefined || page < 2) return { title, ...(description === undefined ? {} : { description }) };
   return listingPageHeadFields({ title, description: description === undefined ? t('chrome.layout.description') : description }, page, t);
 }
@@ -159,7 +167,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const payload = await getBlogIndex(ctx, page);
     if (!payload || malformed) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
     const alternates = await viewAlternates(payload.url, undefined, page);
-    return { ...listHead(t('content.blog.title'), undefined, page, t), alternates: { ...alternates, canonical: alternates.canonical } };
+    return { ...(await withShop(listHead(t('content.blog.title'), undefined, page, t))), alternates: { ...alternates, canonical: alternates.canonical } };
   }
 
   if (slug[0] === 'tag' && slug.length === 2) {
@@ -168,7 +176,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     const alternates = await viewAlternates(payload.tag.url, slug, page);
 
     return {
-      ...listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, page, t),
+      ...(await withShop(listHead(format(t('content.blog.tagTitle'), { tag: payload.tag.name }), undefined, page, t))),
       alternates: { ...alternates, canonical: alternates.canonical },
     };
   }
@@ -182,13 +190,16 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
       if (malformed) return { title: t('content.notFound.title'), robots: { index: false, follow: false } };
       const alternates = await entryAlternates(payload.category.url, payload.category.alternates, slug, page);
 
+      const head = listHead(
+        payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
+        payload.category.metaDescription ?? null,
+        page,
+        t,
+      );
+
       return {
-        ...listHead(
-          payload.category.metaTitle ?? format(t('content.blog.categoryTitle'), { category: payload.category.name }),
-          payload.category.metaDescription ?? null,
-          page,
-          t,
-        ),
+        // The operator's title stands as written.
+        ...(payload.category.metaTitle ? head : await withShop(head)),
         keywords: payload.category.metaKeywords ?? undefined,
         alternates: { ...alternates, canonical: alternates.canonical },
       };

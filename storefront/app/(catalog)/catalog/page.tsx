@@ -15,6 +15,7 @@ import {
   readListingPageRequest,
   withListingQuery,
 } from '../../../lib/catalog/listing-page';
+import { titledWithShop } from '../../../lib/seo/page-title';
 
 /**
  * Indexable (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010/FR-012). The
@@ -46,7 +47,8 @@ export async function generateMetadata({ searchParams }: PageProps): Promise<Met
   const t = tForLocale(locale);
   // Its own, or the page carries the layout's title, which is the home page's.
   const title = t('catalog.heading');
-  const head = page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title };
+  const numbered = page >= 2 ? listingPageHeadFields({ title, description: t('chrome.layout.description') }, page, t) : { title };
+  const head = { ...numbered, title: await titledWithShop(numbered.title) };
   if (await listingNoindex('catalog', search)) return { ...head, robots: { index: false, follow: true } };
   return {
     ...head,

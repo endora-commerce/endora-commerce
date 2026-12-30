@@ -70,6 +70,7 @@ const bundle = passthroughBundle('core', [
   'platform.modules.activation.switchLabel',
   'platform.modules.action.disable',
   'platform.modules.action.confirmDisable',
+  'platform.modules.action.confirmDisableKeepsPersonalData',
   'platform.modules.activation.noPermission',
 ]);
 
@@ -78,6 +79,9 @@ const bundle = passthroughBundle('core', [
 // resolving to themselves: the assertion below is that the ids reach the
 // sentence, which a passthrough key cannot show.
 bundle['core']!['platform.modules.error.dependentsPresent'] = 'blocked: {name} needs {modules}';
+bundle['core']!['platform.modules.activation.neededBy'] = 'needed by {modules}';
+bundle['core']!['platform.modules.activation.neededByLocked'] = 'needed by locked {modules}';
+bundle['core']!['platform.modules.activation.needsAbsent'] = 'needs {modules}';
 bundle['core']!['platform.modules.error.dependenciesAbsent'] = 'missing: {name} wants {modules}';
 bundle['core']!['platform.modules.error.pimConnectorAlreadyActive'] =
   'pim blocked: {name} vs {activeModuleId}';
@@ -174,6 +178,84 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
     expect(dialog).toHaveTextContent('platform.modules.action.confirmDisable');
 
     expect(setModuleActivation).not.toHaveBeenCalled();
+  });
+
+  it('says the erasure waits for a module that declares it keeps personal data while off', async () => {
+    // `specs/conventions/module-activation.md`: the module's manifest declares
+    // it, and the list carries the declaration. The id is one no module has, so
+    // the sentence cannot come from a list of ids in this app.
+    listed = [moduleItem({ id: 'keeps_people', name: 'Keeps people', keepsPersonalDataWhileOff: true })];
+    presence = [presenceItem({ id: 'keeps_people' })];
+    await renderPage();
+
+    await userEvent.click(
+      within(row('keeps_people')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    // Both sentences are the dialog's question, so a screen reader hears the
+    // warning with it, as text — no colour, icon or alert carries it.
+    const question = document.getElementById(dialog.getAttribute('aria-describedby')!.split(' ')[0]!)!;
+    expect(question).toHaveTextContent('platform.modules.action.confirmDisable');
+    expect(question).toHaveTextContent('platform.modules.action.confirmDisableKeepsPersonalData');
+    expect(within(dialog).queryByRole('alert')).toBeEmptyDOMElement();
+    // A statement, not a gate: the operator can still switch the module off.
+    await answerConfirm(true);
+    await waitFor(() => expect(setModuleActivation).toHaveBeenCalledWith('keeps_people', false));
+  });
+
+  it('does not say it for a module that does not declare it', async () => {
+    listed = [
+      moduleItem({ id: 'blog', name: 'Blog' }),
+      moduleItem({ id: 'faq', name: 'FAQ', keepsPersonalDataWhileOff: false }),
+    ];
+    presence = [presenceItem({ id: 'blog' }), presenceItem({ id: 'faq' })];
+    await renderPage();
+
+    for (const id of ['blog', 'faq']) {
+      await userEvent.click(
+        within(row(id)).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
+      );
+      const dialog = await answerConfirm(false);
+      expect(dialog).toHaveTextContent('platform.modules.action.confirmDisable');
+      expect(dialog).not.toHaveTextContent('platform.modules.action.confirmDisableKeepsPersonalData');
+    }
+  });
+
+  it('does not offer a switch the server would refuse, and says which modules need it', async () => {
+    listed = [
+      moduleItem({ id: 'promotions', name: 'Promotions' }),
+      moduleItem({ id: 'carts', name: 'Carts' }),
+      moduleItem({ id: 'quote_requests', name: 'Quote requests' }),
+      moduleItem({ id: 'customers', name: 'Customers' }),
+      moduleItem({ id: 'autopay', name: 'Autopay' }),
+    ];
+    presence = [
+      presenceItem({ id: 'promotions', activationBlockedBy: ['carts'] }),
+      presenceItem({ id: 'carts' }),
+      presenceItem({ id: 'quote_requests', activationBlockedBy: ['carts', 'customers'] }),
+      presenceItem({ id: 'customers', deactivatable: false, nonDeactivatableReason: 'core' }),
+      presenceItem({ id: 'autopay', present: false, activated: false, activationBlockedBy: ['promotions', 'gone'] }),
+    ];
+    await renderPage();
+
+    const reasons = {
+      promotions: 'needed by {modules}'.replace('{modules}', 'Carts'),
+      // The one with no switch of its own is the one that decides it.
+      quote_requests: 'needed by locked {modules}'.replace('{modules}', 'Customers'),
+      autopay: 'needs {modules}'.replace('{modules}', 'Promotions, gone'),
+    };
+    for (const [id, reason] of Object.entries(reasons)) {
+      const control = within(row(id)).getByRole('switch');
+      expect(control).toHaveAttribute('aria-disabled', 'true');
+      expect(control).toHaveAccessibleDescription(reason);
+      // Visible beside the switch too, not only to a screen reader.
+      expect(within(row(id)).getAllByText(reason).some((el) => el.getAttribute('aria-hidden') === 'true')).toBe(true);
+      await userEvent.click(control);
+    }
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(setModuleActivation).not.toHaveBeenCalled();
+    // A module nothing blocks keeps its switch.
+    expect(within(row('carts')).getByRole('switch')).not.toHaveAttribute('aria-disabled');
   });
 
   it('offers no control for a module the deployment does not install', async () => {

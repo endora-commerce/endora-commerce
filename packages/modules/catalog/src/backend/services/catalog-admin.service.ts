@@ -10,6 +10,7 @@ import {
   // needs one the class body cannot shadow.
   slugify as slugifyText,
   type AdminAttributeUsage,
+  type AdminProductVariantProblems,
   type AdminProductAttributeFilters,
   type CatalogAdminAuditContext,
   type CreateAttributeRequest,
@@ -174,6 +175,15 @@ export type CatalogSeoProductMetaCopy = (
 import { HttpError } from '@endora-commerce/platform/http';
 import { assertMergeWritable } from '@endora-commerce/platform/tenancy';
 import { Category } from '../entities/category.entity.js';
+import {
+  checkedVariantValues,
+  assertVariantValuesFree,
+  namesUnknownKeyOrOption,
+  variantAxesBySet,
+  variantProblems,
+  type SameVariantValues,
+} from './variant-values.js';
+import { galleryItemsByVariant } from './variant-gallery.js';
 import { Product } from '../entities/product.entity.js';
 import { ProductUrlKey } from '../entities/product-url-key.entity.js';
 import { ProductUrlRedirect } from '../entities/product-url-redirect.entity.js';
@@ -1691,6 +1701,7 @@ export class CatalogAdminService {
     // unique SKU; we allocate copies the same way as the parent SKU.
     if (source.type === 'configurable') {
       const variants = await em.find(ProductVariant, { parentProductId: source.id });
+      const copyOf: Record<string, string> = {};
       for (const v of variants) {
         const variantSku = await this.allocateCopySku(em, v.sku);
         const newVariant = em.create(ProductVariant, {
@@ -1700,8 +1711,16 @@ export class CatalogAdminService {
           ...(v.stockLevel != null ? { stockLevel: v.stockLevel } : {}),
         });
         em.persist(newVariant);
+        copyOf[v.id] = newVariant.id;
       }
       await em.flush();
+      // Issue #377 — each copy names the copies of its images.
+      await em.execute(
+        `insert into "product_variant_gallery_items" ("variant_id", "gallery_item_id")
+           select ${remap('variant_id')}, ${remap('gallery_item_id')} from "product_variant_gallery_items" o
+             join "gallery_items" i on i."id" = o."gallery_item_id" and i."product_id" = ?`,
+        [JSON.stringify(copyOf), itemsJson, source.id],
+      );
     }
 
     return {
@@ -2902,6 +2921,7 @@ export class CatalogAdminService {
     parentProductId: string,
     req: CreateVariantRequest,
     caller?: CallerOptions,
+    sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     const em = this.emFactory();
     if (!isUuidShape(parentProductId)) {
@@ -2940,17 +2960,19 @@ export class CatalogAdminService {
         `SKU "${req.sku}" already taken by an existing Product.`,
       );
     }
+    const axes = await this.#axesFor(parent, null, req.variantAttributeValues);
     const variantId = randomUUID();
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.create',
       objectType: 'product_variant',
       objectId: variantId,
       run: async ({ em: cem }) => {
+        const variantAttributeValues = await this.#checkVariantValues(cem, axes, parentProductId, null, req.variantAttributeValues, sameValues);
         const v = cem.create(ProductVariant, {
           id: variantId,
           parentProductId,
           sku: req.sku,
-          variantAttributeValues: req.variantAttributeValues,
+          variantAttributeValues,
           ...(req.stockLevel !== undefined ? { stockLevel: req.stockLevel } : {}),
         });
         try {
@@ -2976,8 +2998,10 @@ export class CatalogAdminService {
     variantId: string,
     req: UpdateVariantRequest,
     caller?: CallerOptions,
+    sameValues: SameVariantValues = 'refuse',
   ): Promise<ProductVariant> {
     let changed = false;
+    const axes = req.variantAttributeValues === undefined ? [] : await this.#axesForStored(parentProductId, variantId, req.variantAttributeValues);
     return this.#runCommand<ProductVariant>({
       action: 'product_variant.update',
       objectType: 'product_variant',
@@ -3001,7 +3025,7 @@ export class CatalogAdminService {
         const state = () => ({ sku: v.sku, variantAttributeValues: { ...v.variantAttributeValues }, stockLevel: v.stockLevel });
         const before = state();
         if (req.variantAttributeValues !== undefined) {
-          v.variantAttributeValues = req.variantAttributeValues;
+          v.variantAttributeValues = await this.#checkVariantValues(em, axes, parentProductId, v, req.variantAttributeValues, sameValues);
         }
         if (req.stockLevel !== undefined) {
           v.stockLevel = req.stockLevel;
@@ -3013,6 +3037,71 @@ export class CatalogAdminService {
       },
       event: () => (changed ? variantsChanged(parentProductId) : undefined),
     }, caller);
+  }
+
+  /**
+   * Issue #3579 — the variant axes to check values against. The definitions are cached: when they
+   * would refuse a key or an option that another process made a moment ago, they are read afresh.
+   * Asked before the write's transaction, so that the read does not wait for a second connection
+   * while the transaction holds one.
+   */
+  async #axesFor(parent: Product, stored: ProductVariant | null, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    // Also asked when what is stored is sent back: another write can change it before this one's transaction.
+    if (Object.keys(values).length === 0) return [];
+    const axes = await this.#variantAxes(this.emFactory(), parent);
+    try {
+      checkedVariantValues(axes, values, stored?.variantAttributeValues);
+    } catch (refusal) {
+      if (!namesUnknownKeyOrOption(axes, refusal)) throw refusal;
+      return this.#requireAttributeRead().withStoredDefinitions(axes);
+    }
+    return axes;
+  }
+
+  /** {@link #axesFor} a stored variant; none for one that does not exist, which the write answers. */
+  async #axesForStored(parentProductId: string, variantId: string, values: Record<string, unknown>): Promise<CatalogAttributeView[]> {
+    if (!isUuidShape(variantId) || !isUuidShape(parentProductId)) return [];
+    const em = this.emFactory();
+    const stored = await em.findOne(ProductVariant, { id: variantId, parentProductId });
+    return stored ? this.#axesFor(await em.findOneOrFail(Product, { id: parentProductId }), stored, values) : [];
+  }
+
+  /** Issue #3579 — the values to store; refuses those the variant may not have, inside the write's transaction. */
+  async #checkVariantValues(
+    em: EntityManager,
+    axes: readonly CatalogAttributeView[],
+    parentProductId: string,
+    stored: ProductVariant | null,
+    sent: Record<string, unknown>,
+    sameValues: SameVariantValues,
+  ): Promise<Record<string, unknown>> {
+    if (sameValue(stored?.variantAttributeValues ?? {}, sent)) return sent;
+    const values = checkedVariantValues(axes, sent, stored?.variantAttributeValues);
+    if (sameValues === 'accept') return values;
+    // Two writes with the same values wait for each other here, and the second sees the first.
+    await em.execute(`select 1 from products where id = ? for no key update`, [parentProductId]);
+    const others = await em.find(ProductVariant, { parentProductId, ...(stored ? { id: { $ne: stored.id } } : {}) });
+    assertVariantValuesFree(axes, values, others);
+    return values;
+  }
+
+  async #variantAxes(em: EntityManager, product: Product): Promise<CatalogAttributeView[]> {
+    const setId = product.attributeSetId;
+    return (await variantAxesBySet(em, this.#requireAttributeRead(), [setId])).get(setId ?? '') ?? [];
+  }
+
+  /** Issue #3579 — the variants of {@link listVariants} with what is wrong with their values. */
+  async listVariantsWithProblems(
+    scope: AdminProductReadScope,
+    parentProductId: string,
+  ): Promise<Array<{ variant: ProductVariant; problems: AdminProductVariantProblems; galleryItemIds: string[] }>> {
+    const variants = await this.listVariants(scope, parentProductId);
+    if (variants.length === 0) return [];
+    const em = this.emFactory();
+    const axes = await this.#variantAxes(em, await em.findOneOrFail(Product, { id: parentProductId }));
+    const problems = variantProblems(axes, variants);
+    const images = await galleryItemsByVariant(em, variants.map(({ id }) => id));
+    return variants.map((variant) => ({ variant, problems: problems.get(variant.id)!, galleryItemIds: images.get(variant.id) ?? [] }));
   }
 
   async deleteVariant(parentProductId: string, variantId: string, caller?: CallerOptions): Promise<void> {

@@ -51,6 +51,7 @@ export interface CartItem {
   /** Feature 027 — populated when `unavailable` is true. */
   unavailableReason?:
     | 'out_of_stock'
+    | 'insufficient_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
     | 'variant_required'
@@ -58,12 +59,19 @@ export interface CartItem {
     | 'no_variants'
     | 'awaiting_seller'
     | null;
+  /** On `insufficient_stock`, where the shop shows exact stock numbers: how many pieces can be ordered. */
+  orderableQuantity?: number;
   /** Feature 027 — display-ready name resolved against Accept-Language. */
   productName?: string | null;
   /** Feature 027 — for linking the row back to the PDP. */
   productSlug?: string | null;
   /** Feature 027 — surfaced above the name for buyer reference. */
   productSku?: string | null;
+  /** Issue #3799 — the product's picture; `null` when it has none, absent on an older backend. */
+  productThumbnailUrl?: string | null;
+  /** Issue #3558 — the variant's own SKU and label; `null` without a variant. */
+  variantSku?: string | null;
+  variantLabel?: string | null;
   /**
    * Feature 043 — set when the line was added as a packaging unit (pallet).
    * `displayName` already appends the unit name (e.g. "… (Paleta)").
@@ -641,6 +649,8 @@ export interface OrgCartDetailLine {
   variantId: string | null;
   displayName: string | null;
   productSku: string | null;
+  variantSku?: string | null;
+  variantLabel?: string | null;
   quantity: number;
   unitPrice: { amount: number; currency: string };
   lineTotal: { amount: number; currency: string };

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AdminUserRecord, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { createAdminBell, type BellCase } from './admin-bell.js';
+import en from '../../../../i18n/en.json' with { type: 'json' };
+import pl from '../../../../i18n/pl.json' with { type: 'json' };
 
 /**
  * `specs/180-off-platform-complaints/` T015 (FR-A03, FR-A04, research R-3): one bell
@@ -75,6 +77,8 @@ describe('the admin bell for a new case', () => {
       expect(entry.linkPath).toBe(`/returns/${CASE.id}`);
       expect(entry.subjectType).toBe('return_case');
       expect(entry.subjectId).toBe(CASE.id);
+      // Hidden while the returns module is off: its link would lead nowhere.
+      expect(entry.sourceModuleId).toBe('returns');
     }
   });
 
@@ -160,5 +164,34 @@ describe('the admin bell for a guest’s case', () => {
     await bell.announceNewCase(CASE, { done: new Set() });
     expect(recorded.map((r) => r.targetAdminUserId)).toEqual(['reader', 'owner', 'writer']);
     expect(tenantScope.resolveForAdmin).not.toHaveBeenCalled();
+  });
+});
+
+/** Issue #905 — a refund account number the hourly pass could not clear. */
+describe('the admin bell for an account number not cleared', () => {
+  it('tells the returns readers, with the case and never the number, in the returns scope', async () => {
+    const { bell, recorded } = harness();
+    const outcome = await bell.announceRefundAccountNotCleared({ id: CASE.id, reference: CASE.reference });
+    expect(outcome).toEqual({ status: 'recorded', adminUserIds: ['reader', 'owner', 'writer'] });
+    expect(recorded[0]).toMatchObject({
+      kind: 'returns.refund_account_not_cleared',
+      subjectType: 'return_case',
+      subjectId: CASE.id,
+      linkPath: `/returns/${CASE.id}`,
+      sourceModuleId: 'returns',
+      titleMessage: { scope: 'returns', key: 'notifications.refundAccountNotCleared.title', params: { reference: CASE.reference } },
+      bodyMessage: { scope: 'returns', key: 'notifications.refundAccountNotCleared.body' },
+    });
+    expect(recorded[0]!.title).toContain(CASE.reference);
+    for (const key of ['notifications.refundAccountNotCleared.title', 'notifications.refundAccountNotCleared.body']) {
+      expect((en as Record<string, string>)[key], key).toBeTruthy();
+      expect((pl as Record<string, string>)[key], key).toBeTruthy();
+    }
+  });
+
+  it('with admin_notifications absent, answers not_present', async () => {
+    const { bell, recorded } = harness(false);
+    await expect(bell.announceRefundAccountNotCleared({ id: CASE.id, reference: CASE.reference })).resolves.toEqual({ status: 'not_present' });
+    expect(recorded).toEqual([]);
   });
 });

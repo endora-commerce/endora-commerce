@@ -6,6 +6,8 @@ export interface ProductMeta {
   /** `null` when the product is not available at the basket's (channel, language) — no page to link to. */
   slug: string | null;
   sku: string | null;
+  /** The picture a listing shows of it, or `null`; an unavailable product shows none (issue #3799). */
+  thumbnailUrl: string | null;
 }
 
 /**
@@ -32,6 +34,8 @@ export function productMetaOf(
    * language), where known; else the global key.
    */
   effectiveKeys: ReadonlyMap<string, string> = new Map(),
+  /** Issue #3799 — the pictures at the basket's (channel, language), of the available products. */
+  thumbnails: ReadonlyMap<string, string | null> = new Map(),
 ): Map<string, ProductMeta> {
   const meta = new Map<string, ProductMeta>();
   for (const p of products) {
@@ -39,6 +43,7 @@ export function productMetaOf(
       name: namesAtScope.get(p.id) || p.name,
       slug: available.has(p.id) ? (effectiveKeys.get(p.id) ?? p.slug) : null,
       sku: p.sku,
+      thumbnailUrl: thumbnails.get(p.id) ?? null,
     });
   }
   return meta;

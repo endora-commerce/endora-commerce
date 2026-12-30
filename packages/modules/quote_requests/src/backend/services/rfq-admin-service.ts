@@ -92,7 +92,6 @@ import {
   predecessorsToRead,
   partyIdsOf,
   projectHistory,
-  variantLabelDirectory,
   type HistoryEventInput,
   type HistoryRevisionInput,
 } from './history/history-projection.js';
@@ -169,6 +168,7 @@ export interface AdminListFilter {
   currency?: string;
   /** Who made the quote: an operator (`admin`) or the buyer's path (`customer`); absent = both. */
   source?: QuoteRequestSource;
+  convertedOrderId?: string;
   /** Issue #317 — default `updatedAt:desc`. */
   sort?: AdminQuoteRequestListSort;
   /** Issue #317 — one-based; default 1. */
@@ -396,6 +396,7 @@ export class RfqAdminService {
     if (filter.payerOrganizationId) where['payerOrganizationId'] = filter.payerOrganizationId;
     if (filter.customerAccountId) where['customerAccountId'] = filter.customerAccountId;
     if (filter.currency) where['currency'] = filter.currency;
+    if (filter.convertedOrderId) where['convertedOrderId'] = filter.convertedOrderId;
     // The rule of `quoteRequestSource`, as a condition.
     if (filter.source) where['submittedAt'] = filter.source === 'customer' ? { $ne: null } : null;
     // Feature 157 — one condition, a member of `$and`: it narrows the
@@ -732,15 +733,15 @@ export class RfqAdminService {
       ...events.filter((event) => !event.actorAdminUserId).map((event) => event.actorCustomerAccountId),
       ...deliveries.filter((d) => d.recipientKind === 'customer').map((d) => d.recipientId),
     ]);
-    const productIds = unique(
-      revisions.flatMap((revision) =>
-        revision.itemsSnapshot.filter((line) => line.variantId).map((line) => line.productId),
-      ),
-    );
-    const [admins, customers, variants] = await Promise.all([
+    const [admins, customers, variantLabels] = await Promise.all([
       adminIds.length > 0 ? this.deps.adminUsers.findByIds(adminIds) : [],
       customerIds.length > 0 ? this.deps.customerAccounts.findByIds(customerIds, { activeOnly: true }) : [],
-      productIds.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(productIds) : [],
+      // Issue #3558 — a variant is named as on a line the operator adds.
+      this.deps.rfqService.lineVariantLabels(
+        revisions.flatMap((revision) => revision.itemsSnapshot.map((line) => line.variantId)),
+        rfq.salesChannelId ?? null,
+        null,
+      ),
     ]);
 
     const adminDirectory = adminActorDirectory(admins);
@@ -776,7 +777,7 @@ export class RfqAdminService {
         {
           admins: adminDirectory,
           customers: customerDirectory,
-          variantLabels: variantLabelDirectory(variants),
+          variantLabels,
           parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),
@@ -948,10 +949,14 @@ export class RfqAdminService {
       RfqAdminService.operatorOf(ctx),
       variants.map((variant) => ({ productId: line.productId, variantId: variant.id })),
     );
-    const labels = variantLabelDirectory(variants);
+    const labels = await this.deps.rfqService.lineVariantLabels(
+      variants.map((variant) => variant.id),
+      rfq.salesChannelId ?? null,
+      null,
+    );
     return variants
       .filter((_, index) => visible[index])
-      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id)! }));
+      .map((variant) => ({ id: variant.id, sku: variant.sku, label: labels.get(variant.id) ?? variant.sku }));
   }
 
   /** Issue #3558 — the variant of a line that has none, without a new negotiation. */

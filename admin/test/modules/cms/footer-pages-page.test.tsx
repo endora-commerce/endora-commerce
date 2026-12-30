@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { CmsFooterPageChoice, CmsFooterPagesAdminRead, PutCmsFooterPagesRequest } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
@@ -81,12 +81,20 @@ async function mount(permissions: readonly string[] = ['cms.read', 'cms.write'])
     { cms: en, core },
   );
   await chooseChannel(/Web store/);
-  await screen.findByText(copy('footerPages.legal.fixed'));
+  expect(screen.getByText(copy('footerPages.legal.fixed'))).toBeTruthy();
 }
 
 async function chooseChannel(name: RegExp): Promise<void> {
   fireEvent.click(screen.getByRole('combobox', { name: copy('footerPages.channel') }));
-  fireEvent.click(await screen.findByRole('option', { name }));
+  const option = await screen.findByRole('option', { name });
+  // The channel's read answers after the click. Inside `act` the lists it brings are committed and
+  // their effects have run, StrictMode's second run included, before the test goes on. Outside it
+  // they run in a later scheduler task, and a click that comes first is undone by that second run:
+  // the page picker's cleanup drops the search the click started, and the list's focus effect
+  // takes the pending Remove before the row is gone (issue #3811).
+  await act(async () => {
+    fireEvent.click(option);
+  });
 }
 
 const mode = (name: 'default' | 'chosen'): HTMLInputElement =>

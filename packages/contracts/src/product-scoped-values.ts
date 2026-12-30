@@ -339,14 +339,18 @@ export const scopedValueChangesSchema = z
     ),
     /** Honoured only by interactive `catalog:write` routes (163 FR-072). */
     confirmTakeover: z.array(productSlugSchema).max(URL_KEY_TAKEOVER_MAX).optional(),
-    attributes: boundedRecord(attributeKeySchema, scopedWrite(attributeValue), SCOPED_SAVE_CELLS_MAX).optional(),
+    attributes: boundedRecord(attributeKeySchema, scopedWrite(attributeValue), SCOPED_SAVE_CELLS_MAX)
+      .describe('Attribute key to the value written at this scope, or to `{ "inherit": true }`.')
+      .optional(),
     gallery: z
       .object({
         items: boundedRecord(
           uuidKeySchema,
           z.object({ altText: scopedWrite(textValue(255)), hidden: scopedWrite(z.boolean()) }).strict(),
           SCOPED_SAVE_CELLS_MAX,
-        ).optional(),
+        )
+          .describe('Gallery item id to its `altText` and `hidden` at this scope.')
+          .optional(),
         roles: z
           .object({
             baseImage: scopedWrite(uuidSchema),
@@ -368,12 +372,16 @@ export const scopedValueChangesSchema = z
         })
         .strict(),
       SCOPED_SAVE_CELLS_MAX,
-    ).optional(),
+    )
+      .describe('Attachment id to its `name`, `description` and `hidden` at this scope.')
+      .optional(),
     packagingUnits: boundedRecord(
       uuidKeySchema,
       z.object({ name: scopedWrite(z.string().min(1).max(160)) }).strict(),
       SCOPED_SAVE_CELLS_MAX,
-    ).optional(),
+    )
+      .describe('Packaging unit id to its `name` at this scope.')
+      .optional(),
     seo: z
       .object({
         title: scopedWrite(textValue(SEO_PRODUCT_META_MAX.title)),

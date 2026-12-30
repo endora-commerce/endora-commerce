@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import type { ShoppingList } from '../../../lib/api/shopping-lists';
 import { POLISH_DIACRITIC, visibleText } from './text';
 import { encodeConversionSkips } from '../../../lib/batchReport';
+import { membershipKey } from '../../../lib/shoppingListMembership';
 
 /**
  * Issue #85 — the shopping-list pages and their controls render the shop's
@@ -97,7 +98,13 @@ vi.mock('../../../lib/api/cart', async (actual) => ({
   }),
 }));
 vi.mock('../../../lib/api/catalog', () => ({
-  getProductBySlug: async () => ({ name: 'Bolt', sku: 'BOLT-1', slug: 'bolt', variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8' }] }),
+  getProductBySlug: async () => ({
+    name: 'Bolt',
+    sku: 'BOLT-1',
+    slug: 'bolt',
+    variants: [{ id: 'v1234567890', sku: 'BOLT-1-M8', values: { size: 'm8' } }],
+    variantAxes: [{ key: 'size', label: locale === 'pl-PL' ? 'Rozmiar' : 'Size', valueType: 'select', options: [{ value: 'm8', label: 'M8' }] }],
+  }),
 }));
 vi.mock('../../../lib/actions/shoppingList', () => ({
   addToDefaultListAction: async () => ({ ok: true }),
@@ -164,7 +171,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('List name');
     expect(text).toContain('Product Qty Note');
     expect(text).toContain('SKU: BOLT-1');
-    expect(text).toContain('variant BOLT-1-M8');
+    expect(text).toContain('Size: M8');
     expect(text).toContain('Convert all to cart');
     expect(text).toContain('Convert selected to a quote request');
     expect(text).toContain('Clear list');
@@ -177,7 +184,7 @@ describe('shopping-list detail — the shop language (issue #85)', () => {
     expect(text).toContain('← Wszystkie listy');
     expect(text).toContain('Nazwa listy');
     expect(text).toContain('Produkt Ilość Notatka');
-    expect(text).toContain('wariant BOLT-1-M8');
+    expect(text).toContain('Rozmiar: M8');
     expect(text).toContain('Dodaj wszystko do koszyka');
     expect(text).toContain('Dodaj zaznaczone do zapytania ofertowego');
     expect(text).toContain('Wyczyść listę');
@@ -254,8 +261,8 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
   ]);
 
   it.each([
-    ['en-US', 'Not added to the quote request', ['Bolt — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
-    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
+    ['en-US', 'Not added to the quote request', ['Bolt (Size: M8) — Product no longer available', 'Bolt — Variant no longer available'], /archived/i],
+    ['pl-PL', 'Nie dodano do zapytania ofertowego', ['Bolt (Rozmiar: M8) — Produkt nie jest już dostępny', 'Bolt — Wariant nie jest już dostępny'], /zarchiwizowan/i],
   ])('names each skipped row with its reason (%s)', async (l, heading, rows, archived) => {
     locale = l;
     for (const sp of [
@@ -276,7 +283,21 @@ describe('shopping-list detail — why a quote-request conversion skipped a row 
       rfqSkipped: '1',
       rfqSkips: encodeConversionSkips([{ itemId: 'i1', productId: 'p1', reason: 'product_archived' }]),
     });
-    expect(text).toContain('Bolt — Product archived');
+    expect(text).toContain('Bolt (Size: M8) — Product archived');
+  });
+
+  it.each([
+    ['en-US', 'Bolt (Size: M8) — Out of stock'],
+    ['pl-PL', 'Bolt (Rozmiar: M8) — Brak na stanie'],
+  ])('names the variant of a sold-out row (#3842) (%s)', async (l, row) => {
+    locale = l;
+    const itemId = detailList.items[0]!.id;
+    const text = await renderDetail({
+      cartAdded: '1',
+      cartSkipped: '1',
+      cartSkips: encodeConversionSkips([{ itemId, productId: detailList.items[0]!.productId, reason: 'out_of_stock' }]),
+    });
+    expect(text).toContain(row);
   });
 
   it('drops a hand-made skip list rather than rendering it', async () => {
@@ -334,8 +355,8 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
 
   it('words the labelled button, its picker and its confirmation in both languages', async () => {
     const { AddToShoppingListButton } = await import('../../../components/AddToShoppingListButton');
-    // state, inList, lists, menuOpen, addedTo
-    seedState('idle', true, twoLists, true, 'Site B');
+    // state, savedLines, lists, menuOpen, addedTo
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const en = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Add" locale="en-US" showLabel />,
     );
@@ -345,7 +366,7 @@ describe('shopping-list heart — the shop language (issue #85)', () => {
     expect(visibleText(en)).toContain('default');
     expect(visibleText(en)).not.toMatch(POLISH_DIACRITIC);
 
-    seedState('idle', true, twoLists, true, 'Site B');
+    seedState('idle', new Set([membershipKey('p1')]), twoLists, true, 'Site B');
     const pl = renderToString(
       <AddToShoppingListButton apiBase="" productId="p1" label="Dodaj" locale="pl-PL" showLabel />,
     );

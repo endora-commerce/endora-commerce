@@ -16,7 +16,7 @@ import type {
 } from '@endora-commerce/contracts';
 import { ContentResolver } from './services/content-resolver.js';
 import { BrandingService, type AssetUrlResolver } from './services/branding.service.js';
-import { EmbedResolver } from './services/embed-resolver.js';
+import { EmbedResolver, type EmbedResolverLog } from './services/embed-resolver.js';
 import { TransactionalEmailService } from './services/transactional-email.service.js';
 import type { ChannelContentLanguages } from './services/content-language.js';
 import { EmailBlockService } from './services/email-block.service.js';
@@ -77,6 +77,11 @@ export interface TransactionalEmailsModuleOptions {
   catalogLinks?: EmailCatalogLinkResolver;
   /** Told about a link lookup that failed; the message still goes out, without those links. */
   onCatalogLinksFailure?: (error: unknown) => void;
+  /**
+   * Issue #3776 — the module's logger: told about an embedded block or template rendered in its
+   * own first language, or not rendered at all. The app's logger when not given.
+   */
+  log?: EmbedResolverLog;
   /** Exposes the sender back to composition so owning modules can send. */
   exposeSender?: (sender: TransactionalEmailService) => void;
   /** Exposes branding so newsletter (and others) can inject logoUrl/accent. */
@@ -98,7 +103,7 @@ export function transactionalEmailsModule(
       options.resolveAssetUrl,
       options.settingsAdmin ? { admin: options.settingsAdmin, emFactory: options.emFactory } : undefined,
     );
-    const embeds = new EmbedResolver();
+    const embeds = new EmbedResolver(options.log ?? app.log);
 
     // What saved e-mail content may hold: the first-party blocks, every block a
     // composed module declares for `email`, and every registered renderer.
@@ -124,8 +129,21 @@ export function transactionalEmailsModule(
       shopName: (salesChannelId) => branding.shopName(salesChannelId),
     });
 
-    const blocks = new EmailBlockService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
-    const templates = new EmailTemplateService(options.emFactory, options.commandBus, emailSafeNames, options.assets);
+    // Issue #3776 — blocks and templates are written in the channels' content languages too.
+    const blocks = new EmailBlockService(
+      options.emFactory,
+      options.commandBus,
+      emailSafeNames,
+      options.assets,
+      options.salesChannels,
+    );
+    const templates = new EmailTemplateService(
+      options.emFactory,
+      options.commandBus,
+      emailSafeNames,
+      options.assets,
+      options.salesChannels,
+    );
 
     // Boot reconciliation: upsert definitions from manifests + registered defaults.
     const reconciler = new TransactionalEmailReconciler(

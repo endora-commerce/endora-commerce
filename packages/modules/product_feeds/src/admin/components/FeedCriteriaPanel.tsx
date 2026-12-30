@@ -41,7 +41,14 @@ interface AdminAttributeOption {
   type?: string;
 }
 
+/** Attribute types whose value is a number, typed with a comma or a dot. */
+const NUMBER_TYPES: ReadonlySet<string> = new Set(['number', 'price', 'slider']);
+/** A feed reads only the first value of these (`productSelectionRuleValueProblem`). */
+const FIRST_VALUE_OPS = ['eq', 'neq', 'contains', 'startsWith'] as const;
+
 export interface FeedCriteriaPanelProps {
+  /** Told whether a condition holds values that must not be saved (issue #3808). */
+  onInvalidChange?: (invalid: boolean) => void;
   salesChannelId: string;
   value: ProductSelectionRule;
   onChange: (next: ProductSelectionRule) => void;
@@ -164,6 +171,7 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         .map((attribute) => ({
           attributeKey: attribute.key,
           label: adminName(attribute.label, attribute.key, attribute.labelDefault),
+          kind: NUMBER_TYPES.has(attribute.type ?? '') ? ('number' as const) : ('string' as const),
         })),
     [adminName, attributes],
   );
@@ -175,12 +183,12 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
         label: adminName(category.name, category.slug),
       })),
       status: [
-        { value: 'active', label: 'active' },
-        { value: 'inactive', label: 'inactive' },
+        { value: 'active', label: t('feeds.criteria.status.active') },
+        { value: 'inactive', label: t('feeds.criteria.status.inactive') },
       ],
       productType: ['simple', 'configurable', 'grouped', 'bundle', 'virtual'].map((type) => ({
         value: type,
-        label: type,
+        label: t(`feeds.criteria.productType.${type}`),
       })),
       stockState: [
         { value: 'in_stock', label: t('feeds.criteria.stock.inStock') },
@@ -197,6 +205,8 @@ export function FeedCriteriaPanel(props: FeedCriteriaPanelProps): ReactNode {
       <RuleBuilder<ProductSelectionRule>
         value={value}
         onChange={onChange}
+        singleValueOps={FIRST_VALUE_OPS}
+        {...(props.onInvalidChange ? { onInvalidChange: props.onInvalidChange } : {})}
         builtinFields={builtinFields}
         attributeFields={attributeFields}
         fieldOptions={fieldOptions}

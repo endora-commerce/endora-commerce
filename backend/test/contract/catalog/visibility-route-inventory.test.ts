@@ -148,12 +148,13 @@ const SAMPLES: Readonly<Record<string, Sample>> = {
   'POST /api/v1/admin/catalog/products/:id/bundle-slots/:slotId/options': { body: { optionProductId: NIL() } },
   'POST /api/v1/admin/catalog/products/:productId/attachments': { body: { assetId: NIL(), attachmentTypeId: NIL(), name: 'Probe' } },
   'POST /api/v1/admin/catalog/products/:productId/gallery': { body: { assetId: NIL() } },
+  'PUT /api/v1/admin/catalog/products/:productId/gallery/:itemId/variants': { body: { variantIds: [] } },
   'PUT /api/v1/admin/catalog/products/:productId/gallery/order': { body: { orderedGalleryItemIds: [NIL()] } },
   'POST /api/v1/admin/catalog/products/:productId/packaging-units': { body: { name: 'Probe', baseQuantity: 2 } },
   'PATCH /api/v1/admin/catalog/products/:productId/packaging-units/reorder': { body: { orderedIds: [NIL()] } },
   'POST /api/v1/admin/catalog/products/:productId/variants': {
-    body: { sku: `PROBE-${Date.now()}`, variantAttributeValues: { color: 'red' } },
-    refusedBeforeLookup: { 'price field': { sku: `PROBE-P-${Date.now()}`, variantAttributeValues: { color: 'red' }, price: 10 } },
+    body: { sku: `PROBE-${Date.now()}`, variantAttributeValues: {} },
+    refusedBeforeLookup: { 'price field': { sku: `PROBE-P-${Date.now()}`, variantAttributeValues: {}, price: 10 } },
   },
   'PATCH /api/v1/admin/catalog/products/:productId/variants/:variantId': {
     body: { stockLevel: 3 },

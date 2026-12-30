@@ -67,7 +67,7 @@ export function submitEntryCommand(input: SubmitEntryInput): Command<SubmittedEn
       if (input.maxEntries !== null) {
         if (!isUuidShape(input.formId)) throw formNotAccepting('unavailable');
         const form = await em.findOne(Form, { id: input.formId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-        if (!form || form.publishedVersionId === null) throw formNotAccepting('unavailable');
+        if (!form || form.publishedVersionId == null) throw formNotAccepting('unavailable');
         if (form.status === 'closed') throw formNotAccepting('closed');
         if (form.acceptedEntryCount >= input.maxEntries) throw formNotAccepting('full');
         form.acceptedEntryCount += 1;

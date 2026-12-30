@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { uuidSchema } from './common.js';
-import { nextActionSchema } from './orders.js';
+import { nextActionSchema, placeOrderRequestSchema } from './orders.js';
 import { lineQuantitySchema, QUOTE_REQUEST_LINE_ITEMS_MAX, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 
 /**
@@ -259,6 +259,16 @@ export const quickOrderPreviewSchema = z.object({
 });
 export type QuickOrderPreview = z.infer<typeof quickOrderPreviewSchema>;
 
+/**
+ * Issue #3855 — the preview as `GET /api/v1/quick-order/preview` answers it: the stored one, and on a line of a
+ * variant the buyer can see, its label in the request's language. The label is read with the
+ * preview and never stored; a `PUT` that sends it back has it ignored.
+ */
+export const quickOrderPreviewReadSchema = quickOrderPreviewSchema.extend({
+  recognized: z.array(quickOrderPreviewRecognizedItemSchema.extend({ variantLabel: z.string().optional() })),
+});
+export type QuickOrderPreviewRead = z.infer<typeof quickOrderPreviewReadSchema>;
+
 // --- Build (confirmed import → Cart or Quote Request) ----------------------
 
 export const quickOrderTargetSchema = z.enum(['cart', 'quote_request']);
@@ -382,8 +392,14 @@ export const quickOrderSearchResultSchema = z.object({
   slug: z.string(),
   status: z.enum(['active', 'inactive']),
   matchedOn: z.array(quickOrderSearchMatchSchema).optional(),
-  /** Issue #3558 — sold in variants: it cannot be added from here, its product page offers them. */
+  /** Issue #3558 — sold in variants: it is added as one of them, from `variants` or its product page. */
   variantRequired: z.boolean(),
+  /**
+   * Issue #3855 — the product's variants whose own SKU matched, each with its label in the request's language
+   * ("Colour: Blue · Size: M"; its SKU when its values have no names). Not all its variants: at
+   * most 10, and none while the search text is part of the product's SKU. Absent when there is none.
+   */
+  variants: z.array(z.object({ variantId: uuidSchema, sku: z.string(), label: z.string() })).optional(),
 });
 export type QuickOrderSearchResult = z.infer<typeof quickOrderSearchResultSchema>;
 
@@ -455,14 +471,41 @@ export const quickOrderOneClickEligibilitySchema = z.object({
     ])
     .nullable()
     .optional(),
+  /**
+   * Issue #3892 — what the order of the product, variant, quantity and unit asked about would cost
+   * now, gross: `goods − discount + delivery + paymentSurcharge = total`. Computed as the placement
+   * computes it. `null`: it cannot be computed, see `totalRefusal`. Absent: not asked for (no
+   * `quantity`), or the buyer is not offered one-click buying.
+   */
+  total: z
+    .object({
+      goods: z.number().finite(),
+      discount: z.number().finite().nonnegative(),
+      delivery: z.number().finite().nonnegative(),
+      paymentSurcharge: z.number().finite().nonnegative(),
+      total: z.number().finite().nonnegative(),
+      currency: z.string().length(3),
+    })
+    .nullable()
+    .optional(),
+  /** Why `total` is `null`: the error code the placement would refuse this order with. */
+  totalRefusal: z.string().optional(),
 });
 export type QuickOrderOneClickEligibility = z.infer<typeof quickOrderOneClickEligibilitySchema>;
 
 export const quickOrderOneClickRequestSchema = z.object({
   productId: uuidSchema,
   variantId: uuidSchema.nullable().optional(),
+  /** Pieces, or units when `packagingUnitId` is set, as in `POST /cart/items`. Absent: the smallest order. */
   quantity: lineQuantitySchema.optional(),
+  /** Order by a packaging unit of the product, as in `POST /cart/items`. */
+  packagingUnitId: uuidSchema.optional(),
   idempotencyKey: z.string().max(200).optional(),
+  /**
+   * Issue #3892 — the total the buyer was shown, as in `POST /orders`: an order that costs more is
+   * refused with `409 ORDER_TOTAL_INCREASED` and the total it costs now. Absent: nothing is compared.
+   */
+  expectedTotal: placeOrderRequestSchema.shape.expectedTotal,
 });
 export type QuickOrderOneClickRequest = z.infer<typeof quickOrderOneClickRequestSchema>;
 

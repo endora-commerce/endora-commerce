@@ -7,6 +7,7 @@ import {
   ERROR_CODES,
   placeOrderRequestSchema,
   type AggregateCommandOptions,
+  type CartWithItems,
   type CustomFieldMerge,
   type OrderComment,
   type OrderCommandPort,
@@ -20,6 +21,8 @@ import {
   type PlacedOrderRecord,
   type PlaceOrderRequest,
   type OrderStatusTransitionInput,
+  type OrderTotalPreview,
+  type OrderTotalPreviewRequest,
   type OrderTransitionOutcome,
 } from '@endora-commerce/contracts';
 import { assertCallerSource, withCallerOptions, type CallerOptions, type CommandBus } from '@endora-commerce/platform/commands';
@@ -60,7 +63,10 @@ export interface OrderCommandServiceDeps {
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
   readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
-  readonly orders: () => Pick<OrderService, 'transitionPaymentStatus' | 'placeOrder' | 'discardRefusedWorkingBasket'>;
+  readonly orders: () => Pick<
+    OrderService,
+    'transitionPaymentStatus' | 'placeOrder' | 'previewTotal' | 'discardRefusedWorkingBasket'
+  >;
   readonly comments: () => Pick<OrderCommentService, 'addByAdmin'>;
 }
 
@@ -197,6 +203,19 @@ export class OrderCommandService implements OrderCommandPort {
     // stored order — does not carry it; it is the one thing a caller routes
     // the buyer by after a placement (feature 075).
     return { ...toOrderRecord(order), nextAction: order.nextAction ?? null };
+  }
+
+  async previewTotal(
+    ctx: OrderCustomerContext,
+    basket: CartWithItems,
+    request: OrderTotalPreviewRequest,
+    options: Pick<OrderPlaceOptions, 'language' | 'languageTag'> = {},
+  ): Promise<OrderTotalPreview> {
+    assertMayPlace();
+    const { subtotalGross, discountTotal, deliveryTotal, paymentSurcharge, total, currency } = await this.deps
+      .orders()
+      .previewTotal(ctx, request, { ...options, basket });
+    return { subtotalGross, discountTotal, deliveryTotal, paymentSurcharge, total, currency };
   }
 }
 

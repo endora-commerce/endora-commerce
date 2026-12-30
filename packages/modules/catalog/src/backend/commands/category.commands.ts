@@ -682,11 +682,9 @@ export function makeSetCategoryContentCommand(
     objectType: 'category',
     objectId: input.categoryId,
     run: async ({ em }) => {
-      const found = await em.findOne(
-        Category,
-        { id: input.categoryId, deletedAt: null },
-        { populate: ['content'] },
-      );
+      const found = isUuidShape(input.categoryId)
+        ? await em.findOne(Category, { id: input.categoryId, deletedAt: null }, { populate: ['content'] })
+        : null;
       if (!found) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Category not found.');
       // Issue #544 — an asset id the content newly embeds must be one the
       // caller may see, as for the main image.

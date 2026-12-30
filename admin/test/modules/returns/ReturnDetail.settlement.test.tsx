@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #150 — the settlement screen makes the corrective invoice legible.
@@ -29,11 +30,13 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
     '@endora-commerce/admin-kit/lib',
   );
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: (...args: unknown[]) => postSpy(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
       delete: vi.fn(),
@@ -138,6 +141,8 @@ async function settle(): Promise<void> {
   await waitFor(() =>
     expect(screen.getByText('returns.detail.settlement.settle')).toBeInTheDocument(),
   );
+  await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+  await summed();
   await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
 }
 
@@ -192,6 +197,8 @@ describe('ReturnDetail — the corrective invoice is legible after settling', ()
     await userEvent.click(
       screen.getByLabelText('returns.detail.settlement.createCorrectiveInvoice'),
     );
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByText('returns.detail.settlement.settle'));
 
     await waitFor(() =>

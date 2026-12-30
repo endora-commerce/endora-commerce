@@ -207,6 +207,10 @@ function readPort(
       calls.push(`listPurchasesOfProductForCustomer:${customer.customerAccountId}:${productId}`);
       return [];
     },
+    listSentLines: async () => {
+      calls.push('listSentLines');
+      return [];
+    },
   };
   return { port, calls: () => calls };
 }

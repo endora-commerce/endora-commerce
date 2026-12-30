@@ -10,13 +10,16 @@ import { tForLocale } from '../../../../../lib/i18n/messages';
 import { organizationAreaAccess } from '../../../../../lib/account/organization-area';
 import { RoleEditorForm } from '../../../../../components/account/RoleEditorForm';
 import { createRoleAction } from '../actions';
+import { pageTitle } from '../../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.roles.new'), robots: { index: false, follow: false } };
+}
 
 /**
  * A new custom role (`specs/170-organization-roles/`, FR-004, FR-025): a name,

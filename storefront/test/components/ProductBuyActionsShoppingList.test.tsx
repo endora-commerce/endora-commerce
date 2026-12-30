@@ -23,7 +23,8 @@ vi.mock('../../lib/actions/shoppingList', () => ({
   listShoppingListsAction: async () => ({ lists: [] }),
 }));
 vi.mock('../../lib/shoppingListMembership', () => ({
-  loadShoppingListMembership: async () => ({ listId: 'list-1', byProduct: new Map<string, string>() }),
+  loadShoppingListMembership: async () => ({ listId: 'list-1', byLine: new Map<string, string>() }),
+  membershipKey: (productId: string) => productId,
   invalidateShoppingListMembership: () => undefined,
 }));
 

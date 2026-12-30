@@ -28,6 +28,8 @@ Admin routes are gated by `orders:read` (read) / `orders:write` (mutations).
 | `POST /api/v1/admin/orders/:id/payment-status` | admin | Payment status transition (audited) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | admin | The figures behind the *refunded* mark: received, refunded, kept, and what the mark adds (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | admin | Withdraws a *refunded* mark set by hand: the order is paid again (`orders:write`, audited) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | admin | Records that the difference a customer paid above the lowered amount was returned: `amount`, `returnedOn` (`orders:write`, audited) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | admin | Withdraws such a record (`orders:write`, audited) |
 
 Server-side code writes an order through `orderCommandPort` (see *Server-side
 writes* below).
@@ -453,6 +455,32 @@ an answer, not an error: the payment is still recorded, and the order keeps its
 payment status. The admin order page's "Change…" dialog offers exactly the
 operator's targets; for a refunded order it offers none.
 
+### The amount to pay after a return
+
+A return of an unpaid order may be settled without a payout; it then lowers what the customer has
+to pay (see *An order with no recorded payment* on the `returns` page). The order keeps its total. Until it is
+paid, its page shows *Lowered by returns* and *Amount to pay* under it, and the dialog that marks it as paid says how much has
+to arrive. An organization that pays for the order sees the lowered amount too. Other
+modules read it from the `orderAmountDueReadPort` port. With `returns` switched off, the order shows its full
+total only.
+
+A payment opened before the return can still take the full total. The order page then says how much the customer
+paid and how much is **owed to them**. Return it outside the platform, and record it there:
+
+- the form proposes the whole amount owed. A lower one leaves the rest owed; a higher one, or a day that has not
+  come yet, is refused (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`, `future_date`, or
+  `nothing_owed` when the order owes nothing);
+- the record counts as given back on an invoice issued afterwards and in the figures of the *refunded* mark. When
+  the payment provider reports a refund of the same difference, that refund is counted and the record only for the
+  rest, so the money is counted once;
+- a record made by mistake is withdrawn, and the amount is owed again. Both are in the order's history
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+An order that an operator marked as paid shows nothing owed: nobody recorded how much arrived.
+
+Before an unpaid order is marked as paid, the dialog also lists the money a payment provider reported that was not
+booked, because it differs from the amount due.
+
 ### The refunded mark
 
 An operator who marks an order **refunded** states that the whole amount
@@ -461,7 +489,8 @@ refused on the strength of it (see the `invoices` page), so the dialog shows,
 before the mark is confirmed:
 
 - what was received: the captured payments, or the order's total when a person
-  recorded it as paid;
+  recorded it as paid, less what returns took off the amount to pay or off a debt on a
+  credit limit;
 - what was refunded so far: by the payment gateway, and by settled returns once
   their transfer is confirmed, each refund once;
 - what a return kept, as damages and as a fee;
@@ -613,6 +642,30 @@ It also copies the cart line's `price_source` — `agreed`, `base`, `catalogue`,
 `buyer` or `sale`, the price-book step (or the quote agreement) that priced the
 line — into `order_items.price_source`; the column is stored for reporting and
 for a later promotions rule, and is not part of the order API's answer.
+
+### The variant of a line {#line-variant}
+
+A line of a product sold in variants says which variant was ordered:
+
+| Field | What it holds |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | The product's, as before |
+| `variantId` | The variant ordered |
+| `variantSnapshot` | `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`; `null` for a product without variants and on an order placed before the variant was recorded |
+| `variantCurrent` | Only in the reply with one order's details, and only on a line that names a variant and recorded none: `{ sku, label }` the variant has **today**, or `null` when it was deleted. Nothing is written to the order |
+
+The label lists the variant's attributes in the order of the product's attribute
+set, with the names of its options. It is kept in every language of the order's
+channel, and `variantSnapshot.label` is in the language of the order. A variant
+renamed or deleted later does not change it.
+
+The order's screens in the shop and in the admin show the label and the
+variant's SKU; on an older order they show the present ones and say so. In the
+order confirmation e-mail each line's name ends with the label and its SKU is
+the variant's; a template of your own can print them apart, as `productName`,
+`productSku` and `variantLabel` of each item of `order.items`. An invoice and a
+return name the line in the same way. The
+`order.*` events and webhooks carry no lines, and neither does a shipment.
 
 ## Events emitted
 
@@ -1508,6 +1561,10 @@ calling module's manifest `dependencies`.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (see *External system references*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` for an administrator, below) | `POST /api/v1/orders`, the buyer's checkout |
 
+`previewTotal(customer, basket, request, options?)` writes nothing: it answers what
+`place` would charge for an order from `basket`, gross, which need not be a stored one
+(`CartWritePort.previewItem`).
+
 **One write path.** Each method runs the same Command the admin endpoint runs,
 so the two cannot write differently: one audit entry with the same state, the
 same follow-ups and the same announcements. A status change validates against
@@ -1627,6 +1684,10 @@ payment row, through `orderPaymentStatusApplyPort` (`@endora-commerce/mod-orders
 That port stays: `applyPaymentStatus` is the operator's change, judged by the
 operator's moves and audited, and it opens its own transaction.
 
+`orderPaymentStatusLockPort`, beside it, answers whether a payment is recorded for an order and keeps
+the order's row locked until the caller's transaction ends. `returns` asks it as it finishes a return
+that pays nothing out.
+
 `orders` cannot be switched off, so the port is always available.
 
 ## The `order.place` hookable action {#order-place-hookable-action}
@@ -1741,9 +1802,9 @@ sent (best effort).
   mounted once, in a sidebar card beside the tabs, and hands a contribution the
   same `{ orderId }`. Each contribution is a section of that one card. The
   sidebar is drawn only while something fills it, so with nothing contributed
-  the screen has one column, exactly as without the zone. The CRM, Projects and
-  Tasks modules contribute the linked opportunity, the project and the tasks
-  here; contributions to `order.detail.after` keep working unchanged.
+  the screen has one column, exactly as without the zone. The Returns, CRM,
+  Projects and Tasks modules contribute the order's returns, the linked
+  opportunity, the project and the tasks here; contributions to `order.detail.after` keep working unchanged.
 - **Tabs on the order screen** — other modules may add tabs to the order
   screen through the record-tab zone `order.detail.tabs`, which hands a
   contribution the same `{ orderId }`. Contributed tabs come after

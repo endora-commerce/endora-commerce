@@ -449,7 +449,8 @@ nie należy do nikogo (`sameAddress`). Zapis, którego adres zweryfikowało od t
 tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
-wyłączonym newsletterze, wychwytuje codzienne sprawdzenie, które usuwa też subskrybentów kont, które
+wyłączonym newsletterze, opisuje sekcja *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
+modułu*; tutaj tym przebiegiem jest codzienne sprawdzenie, które usuwa też subskrybentów kont, które
 już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.

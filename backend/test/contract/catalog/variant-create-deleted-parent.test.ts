@@ -52,7 +52,7 @@ describe('POST /admin/catalog/products/:productId/variants — deleted parent (i
     return h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${productId}/variants`,
-      payload: { sku, variantAttributeValues: { color: 'red' }, stockLevel: 1 },
+      payload: { sku, variantAttributeValues: {}, stockLevel: 1 },
       ...admin,
     });
   }

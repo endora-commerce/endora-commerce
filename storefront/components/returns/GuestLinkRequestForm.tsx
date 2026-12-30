@@ -34,21 +34,24 @@ export function GuestLinkRequestForm({
     <LocalizedForm method="post" action="/returns/guest/request" className="b2b-auth__form" noValidate>
       <input type="hidden" name="origin" value={origin} />
       {from ? <input type="hidden" name="from" value={from} /> : null}
-      <div className="b2b-auth__field">
-        <label htmlFor="guest-email">{t('returns.guest.entry.email')}</label>
-        <input
-          id="guest-email"
-          name="email"
-          type="email"
-          inputMode="email"
-          required
-          maxLength={254}
-          autoComplete="email"
-          placeholder=" "
-          defaultValue={email}
-          aria-describedby={invalid ? 'guest-email-hint guest-email-error' : 'guest-email-hint'}
-          {...(invalid ? { 'aria-invalid': true } : {})}
-        />
+      <div className="grid gap-[8px]">
+        {/* The field holds only the label and its control: the label is centred on it. */}
+        <div className="b2b-auth__field">
+          <label htmlFor="guest-email">{t('returns.guest.entry.email')}</label>
+          <input
+            id="guest-email"
+            name="email"
+            type="email"
+            inputMode="email"
+            required
+            maxLength={254}
+            autoComplete="email"
+            placeholder=" "
+            defaultValue={email}
+            aria-describedby={invalid ? 'guest-email-hint guest-email-error' : 'guest-email-hint'}
+            {...(invalid ? { 'aria-invalid': true } : {})}
+          />
+        </div>
         {invalid ? (
           <p id="guest-email-error" className="b2b-auth__error m-0">
             {t('returns.guest.errors.email')}

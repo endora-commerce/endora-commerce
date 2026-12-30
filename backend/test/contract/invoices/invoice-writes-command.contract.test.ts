@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -10,6 +9,7 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, seedReturnableOrder } from '../../integration/returns/helpers.js';
 import { setSellerSettings } from '../../integration/invoices/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #2474 — issuing an invoice and issuing a correction are the
@@ -120,7 +120,7 @@ describe('invoice writes run as Commands (#2474)', () => {
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: detail.items[0]!.id, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       },
     });

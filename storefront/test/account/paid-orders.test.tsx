@@ -78,6 +78,13 @@ describe('Orders we pay for (FR-070)', () => {
     expect(html).not.toContain('<form');
     for (const word of ['Cancel', 'Reorder', 'quote', 'Return']) expect(html).not.toContain(word);
   });
+
+  it('says what a return lowered the amount to pay to, until it is paid (#3765)', () => {
+    const shown = (paymentStatus: PaidOrderDetail['paymentStatus']) =>
+      renderToString(<PaidOrderDetailView timeZone="Europe/Warsaw" order={{ ...DETAIL, paymentStatus, amountDue: { lowered: 9.18, due: 40 } }} locale="en-US" />);
+    expect(shown('awaiting_payment')).toMatch(/Left to pay: .*40\.00/);
+    expect(shown('paid')).not.toContain('Left to pay');
+  });
 });
 
 describe('the account entry (FR-070, FR-101)', () => {
@@ -87,6 +94,11 @@ describe('the account entry (FR-070, FR-101)', () => {
   });
   const present = { isPresent: () => true };
   const absent = { isPresent: (id: string) => id !== 'related_payers' };
+
+  it('is not shown to a private person, who pays for nobody (#3822)', () => {
+    const personal = { ...me([], 'administrator'), organization: { isPersonal: true } };
+    expect(showsPaidOrders(personal as never, present)).toBe(false);
+  });
 
   it('is shown to a holder of view_paid_orders while the module is present', () => {
     expect(showsPaidOrders(me(['related_payers.view_paid_orders']) as never, present)).toBe(true);

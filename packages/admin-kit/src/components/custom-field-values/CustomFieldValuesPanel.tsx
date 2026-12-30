@@ -15,6 +15,7 @@ import { ApiError, apiClient } from '../../lib/index.js';
 import { Alert, AlertDescription } from '../../ui/alert.js';
 import { Button } from '../../ui/button.js';
 import { DateInput } from '../../ui/date-input.js';
+import { DecimalInput } from '../../ui/decimal-input.js';
 import { EditorSection, type EditorSectionChrome, type EditorSectionHeading } from '../../ui/editor-section.js';
 import { Input } from '../../ui/input.js';
 import { Label } from '../../ui/label.js';
@@ -552,13 +553,13 @@ function renderInput(
       );
     case 'number':
       return (
-        <Input
+        <DecimalInput
           id={`${prefix}-${def.key}`}
           {...invalid}
-          type="number"
           className={controlWidth}
-          value={value === undefined || value === null ? '' : String(value)}
-          onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+          value={value === undefined || value === null ? null : String(value)}
+          // Text that is no number goes on as it is, for the server to refuse at this field.
+          onValueChange={(text, readable) => onChange(text === '' ? null : readable ? Number(text) : text)}
         />
       );
     case 'date':

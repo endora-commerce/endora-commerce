@@ -103,11 +103,43 @@ function isSupportSession(request: FastifyRequest): boolean {
 export const WITHDRAWAL_RATE_LIMIT_MAX = 10;
 
 /**
+ * Issue #905 — whether a confirmation is a repetition of the account's
+ * own statement, which the limit lets through: a consumer who lost the answer and tries again gets
+ * their statement back however often, and a repetition mails nobody, which is what the limit is for.
+ *
+ * Only the authenticated account's own submission matches: the same `submissionId` filed by this
+ * account, for this order, with the same content — the digest the replay itself is answered by.
+ * Anything else is counted as before: another account's id, another order, other content, a body
+ * that is no statement, or a check that fails. So the limit answers nothing about anybody else's ids:
+ * whether a request was let through says only what the account already knows of its own statement,
+ * and another account's id is counted and answered exactly as it was before.
+ */
+export function withdrawalReplayOutsideLimit(
+  caseService: Pick<ReturnCaseService, 'isOwnRepeatedWithdrawal'>,
+  accountOf: (request: FastifyRequest) => string,
+): (request: FastifyRequest) => Promise<boolean> {
+  return async (request) => {
+    try {
+      const parsed = submitWithdrawalRequestSchema.safeParse(request.body);
+      const orderId = (request.params as { orderId?: unknown } | undefined)?.orderId;
+      if (!parsed.success || typeof orderId !== 'string') return false;
+      return await caseService.isOwnRepeatedWithdrawal(orderId, parsed.data, accountOf(request));
+    } catch {
+      return false;
+    }
+  };
+}
+
+/**
  * Route options with that limit, read by `@fastify/rate-limit` from `config` and typed here as in
  * `routes.guest.ts`. Counted after the customer guard, so a refused caller uses up nothing of the
- * account's, and refused with the time to try again.
+ * account's, and refused with the time to try again. A repetition of the account's own statement is
+ * not counted ({@link withdrawalReplayOutsideLimit}).
  */
-function withdrawalRateLimited(accountOf: (request: FastifyRequest) => string): RouteShorthandOptions {
+function withdrawalRateLimited(
+  accountOf: (request: FastifyRequest) => string,
+  replay: (request: FastifyRequest) => Promise<boolean>,
+): RouteShorthandOptions {
   return {
     config: {
       rateLimit: {
@@ -115,6 +147,7 @@ function withdrawalRateLimited(accountOf: (request: FastifyRequest) => string): 
         timeWindow: '1 hour',
         hook: 'preHandler',
         keyGenerator: (request: FastifyRequest): string => `returns-withdrawal:${accountOf(request)}`,
+        allowList: (request: FastifyRequest): Promise<boolean> => replay(request),
         errorResponseBuilder: (_request: FastifyRequest, limit: { ttl: number }): Error => {
           const minutes = Math.max(1, Math.ceil(limit.ttl / 60_000));
           return new HttpError(
@@ -179,6 +212,7 @@ export async function registerReturnsCustomerRoutes(
       const data = await caseService.withdrawalAvailability(
         request.params.orderId,
         customerContextOf(request, resolveCustomerAccountId),
+        await request.responseLanguage(),
       );
       return { data };
     },
@@ -186,7 +220,7 @@ export async function registerReturnsCustomerRoutes(
 
   app.post<{ Params: { orderId: string } }>(
     '/api/v1/orders/:orderId/withdrawal',
-    { ...withdrawalRateLimited(resolveCustomerAccountId), preHandler: requireCustomer, schema: { body: submitWithdrawalRequestSchema } },
+    { ...withdrawalRateLimited(resolveCustomerAccountId, withdrawalReplayOutsideLimit(caseService, resolveCustomerAccountId)), preHandler: requireCustomer, schema: { body: submitWithdrawalRequestSchema } },
     async (request, reply) => {
       const channel = getResolvedChannel(request);
       const filed = await caseService.submitWithdrawal(

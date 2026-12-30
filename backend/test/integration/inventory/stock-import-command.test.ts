@@ -30,7 +30,7 @@ describe('InventoryStockImportService — one Command per run [real DB]', () => 
   beforeAll(async () => {
     h = await setupBackendServer();
     const commandBus = new CommandBus(h.orm, h.auditLogService, h.eventBus);
-    service = new InventoryStockImportService(commandBus, new CatalogProductReadService(h.em));
+    service = new InventoryStockImportService(commandBus, new CatalogProductReadService(h.em), h.em);
   });
 
   afterAll(async () => {

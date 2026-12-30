@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isAlreadyGone } from './return-erasure-service.js';
+import { ERASED_FIELDS, isAlreadyGone } from './return-erasure-service.js';
+import { RETURN_CASE_AUDIT_KEYS } from './return-audit-state.js';
 
 /**
  * `specs/180-off-platform-complaints/` FR-B43 — an erasure re-run after a rollback meets
@@ -19,5 +20,22 @@ describe('isAlreadyGone', () => {
     expect(isAlreadyGone({ cause: { code: 'EACCES' } })).toBe(false);
     expect(isAlreadyGone({ cause: { statusCode: 503 } })).toBe(false);
     expect(isAlreadyGone(undefined)).toBe(false);
+  });
+});
+
+/** Issue #905 — the comment sent with a withdrawal is erased like the other free text. */
+describe('what the erasure of an account names', () => {
+  it('names the comment sent with a withdrawal', () => {
+    expect(ERASED_FIELDS).toContain('withdrawalComment');
+  });
+});
+
+/**
+ * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+ * until 30 days after payout) — the entry says how many cases kept one, never the number.
+ */
+describe('what the erasure of an account records of the numbers it kept', () => {
+  it('records a count, which the audit allowlist takes', () => {
+    expect(RETURN_CASE_AUDIT_KEYS.has('refundAccountsKept')).toBe(true);
   });
 });

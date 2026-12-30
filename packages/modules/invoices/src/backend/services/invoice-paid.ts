@@ -1,4 +1,4 @@
-import { compareDecimals, moneyDifference, moneySum, refundsOutsidePayments, type OrderReturnRefund } from '@endora-commerce/contracts';
+import { amountGivenBack, amountLowered, compareDecimals, moneyDifference, moneySum, refundedThroughPayments, refundsOutsidePayments, totalLessLowered, type OrderReturnRefund } from '@endora-commerce/contracts';
 
 /** What an invoice is told about the order's money when it is issued. */
 export interface InvoicePaidInput {
@@ -8,8 +8,8 @@ export interface InvoicePaidInput {
   readonly paymentStatus: string;
   /** The kind of the order's payment method, as placement stamped it; `null` when unknown. */
   readonly paymentKind: string | null;
-  /** What `payments` captured and refunded over the captured attempts; `null` when nothing was captured or `payments` is absent. */
-  readonly payments: { readonly captured: string; readonly refunded: string } | null;
+  /** What `payments` captured and refunded over the captured attempts; `null` when nothing was captured or `payments` is absent. `reportedOfPaidByHand`: `PaymentRecord`'s, summed. `returnedOutside`: what an operator gave back of a payment above the lowered amount (issue #3765). */
+  readonly payments: { readonly captured: string; readonly refunded: string; readonly reportedOfPaidByHand?: string; readonly returnedOutside?: string } | null;
   /** The money-moving resolutions of the order's settled return cases; empty when `returns` is absent. */
   readonly returnRefunds: readonly OrderReturnRefund[];
   /**
@@ -39,18 +39,22 @@ export interface InvoicePaidPosition {
  *
  * **Received.** What `payments` captured, over the captured attempts; with
  * nothing captured, the order's stored total when the order is recorded as paid
- * (a transfer an operator confirmed) or as refunded (it was paid, then refunded);
+ * (a transfer an operator confirmed) or as refunded (it was paid, then refunded),
+ * less what returns lowered the amount to pay or its debt on a credit limit by
+ * (issues #3757, #3764);
  * otherwise nothing — an order on credit terms is unpaid by arrangement.
  *
  * **Refunded, each refund once.**
  * - What `payments` recorded as refunded from the captured attempts — a gateway
  *   refund, reflected by the gateway's webhook.
  * - The issued refunds of the order's settled returns that `payments` never
- *   sees: every credit-limit top-up, and every money refund of an order whose
- *   method is not a gateway (the payments provider records those as issued and
- *   an operator makes the transfer). A gateway order's money refund is the
- *   gateway's, and `payments` already counts it. A refund still waiting for a
- *   person (`pending_manual`) has not happened and is not counted.
+ *   sees: every credit-limit top-up, and every refund that a person sends, once an
+ *   operator confirmed that it went out (issue #3819); until then it has not
+ *   happened. A gateway order's other money refund is the gateway's, and
+ *   `payments` already counts it. When the provider reports a refund paid by
+ *   hand as well, it is counted once.
+ * - What an operator recorded as given back of a payment that took more than the order's returns had left to pay
+ *   (issue #3765), as `orders` counts it: less what `payments` has recorded of the same difference.
  * - An order an operator marked refunded was refunded everything received —
  *   with nothing captured, its stored total; with a captured payment, what was
  *   captured (a refund settled by hand, e.g. after a refund anomaly). The mark
@@ -77,21 +81,23 @@ export interface InvoicePaidPosition {
 export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPosition {
   const deferred = (refund: OrderReturnRefund): boolean =>
     input.excludeAwaitingCorrection === true && refund.awaitingCorrection === true;
+  // Issues #3757, #3764 — the part of a refund that only lowered the amount to pay, or a debt on a credit limit,
+  // moved no money: it is less received, never a refund. `amountGivenBack` is the rest.
   const counted = input.returnRefunds.filter((refund) => !deferred(refund));
-  // A money refund of a gateway order: the one kind `payments` can reflect.
+  // A money refund of a gateway order: the one kind `payments` can reflect. One paid out by hand is not on it (issue #3819).
   const throughGateway = (refund: OrderReturnRefund): boolean =>
-    refund.resolutionType !== 'credit' && input.paymentKind === 'gateway';
+    refund.resolutionType !== 'credit' && input.paymentKind === 'gateway' && refund.payout !== 'paid_out';
   // The complaint refunds of such an order, whatever their state: one still
   // waiting for a person may be paid out through the gateway later, and is
   // never the invoice's to net out either way (review of #2756).
   const deferredThroughGateway = moneySum(
-    input.returnRefunds.filter((refund) => deferred(refund) && throughGateway(refund)).map((refund) => refund.amount),
+    input.returnRefunds.filter((refund) => deferred(refund) && throughGateway(refund)).map(amountGivenBack),
   );
   // The order's other gateway refunds that `payments` may already reflect.
   const otherThroughGateway = moneySum(
     counted
       .filter((refund) => throughGateway(refund) && refund.settlementState !== 'failed')
-      .map((refund) => refund.amount),
+      .map(amountGivenBack),
   );
   const outsidePayments = refundsOutsidePayments(counted, input.paymentKind);
 
@@ -99,19 +105,20 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   let refunded: string;
   if (input.payments) {
     received = moneySum([input.payments.captured]);
+    const recorded = refundedThroughPayments(input.payments.refunded, input.payments.reportedOfPaidByHand ?? '0.00', input.returnRefunds);
     // Of what `payments` recorded, the complaint refunds can be at most what
     // the order's other gateway refunds do not account for: the webhook may
     // have reflected another refund and not yet theirs, or theirs only later.
-    const attributable = atLeastZero(moneyDifference(input.payments.refunded, otherThroughGateway));
+    const attributable = atLeastZero(moneyDifference(recorded, otherThroughGateway));
     const deferredRecorded =
       compareDecimals(deferredThroughGateway, attributable) < 0 ? deferredThroughGateway : attributable;
-    refunded = moneySum([moneyDifference(input.payments.refunded, deferredRecorded), outsidePayments]);
+    refunded = moneySum([moneyDifference(recorded, deferredRecorded), outsidePayments, input.payments.returnedOutside ?? '0.00']);
   } else if (input.paymentStatus === 'paid') {
-    received = moneySum([input.orderTotal]);
+    received = totalLessLowered(input.orderTotal, input.returnRefunds);
     refunded = outsidePayments;
   } else if (input.paymentStatus === 'refunded') {
     // Paid, then refunded: received its stored total (the mark below refunds it).
-    received = moneySum([input.orderTotal]);
+    received = totalLessLowered(input.orderTotal, input.returnRefunds);
     refunded = outsidePayments;
   } else {
     received = '0.00';
@@ -135,7 +142,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
     const deferredTotal = moneySum(
       input.returnRefunds
         .filter((refund) => deferred(refund) && refund.settlementState !== 'failed')
-        .flatMap((refund) => [refund.amount, refund.damages ?? '0.00']),
+        .flatMap((refund) => [amountGivenBack(refund), refund.damages ?? '0.00']),
     );
     const marked = atLeastZero(moneyDifference(received, deferredTotal));
     if (compareDecimals(refunded, marked) < 0) refunded = marked;
@@ -149,6 +156,7 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
   const damages = moneySum(
     counted.filter((refund) => refund.settlementState !== 'failed').map((refund) => refund.damages ?? '0.00'),
   );
+  const gone = moneySum([refunded, ...counted.map(amountLowered)]);
   const kept = moneyDifference(moneyDifference(received, refunded), damages);
   return {
     paid: compareDecimals(kept, 0) > 0 ? kept : '0.00',
@@ -156,10 +164,11 @@ export function invoicePaidPosition(input: InvoicePaidInput): InvoicePaidPositio
     // Something must actually have been refunded: a zero-total order (a 100 %
     // coupon, free delivery) has received and refunded nothing, and it is a
     // sale to document, not an order refunded in full (review of PR #434).
+    // What a return lowered is no sale left either (issues #3757, #3764).
     refundedInFull:
-      compareDecimals(refunded, 0) > 0 &&
+      compareDecimals(gone, 0) > 0 &&
       compareDecimals(refunded, received) >= 0 &&
-      compareDecimals(refunded, input.orderTotal) >= 0,
+      compareDecimals(gone, input.orderTotal) >= 0,
   };
 }
 

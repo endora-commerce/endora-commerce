@@ -17,12 +17,25 @@ and surfaces the result in the cart and on the placed order.
   fields (cart total, payment method, delivery method, delivery country,
   delivery postal code, organization, customer group, product category) and
   promo-eligible product attributes. Conditions carry an operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/
-  `startsWith`) and values; groups combine children with `AND`/`OR` (max depth
+  (*is*, *is not*, *more than*, *from*, *less than*, *up to*, *between*, *is one
+  of*, *is none of*, *contains*, *starts with*; *from*, *up to* and *between*
+  include the values you enter; stored as `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/
+  `between`/`in`/`notIn`/`contains`/`startsWith`) and values; groups combine children with `AND`/`OR` (max depth
   5). A rule may be authored inline or referenced from the **named-rule**
   library (`promotion_rules`). A stored value that a picker does not list, such
   as an organization you have no access to or one that no longer exists, is shown
-  as *Not in the list* and stays in the condition until you take it off.
+  as *Not in the list* and stays in the condition until you take it off. The
+  library offers the same lists as the rule of a promotion. The organization list
+  shows the first 200 by name; type a part of the name to find any other.
+- **Typed values** — an amount takes a comma or a dot as its decimal sign:
+  `500,50` and `500.50` are the same. *Between* has two fields. *Is one of* and
+  *is none of* take a list: separate its values with a semicolon, a new line, or
+  a comma and a space. When you leave the field, the line below it says how the
+  value was read; text that is not a number, or an amount left empty, is refused
+  there. A stored condition
+  with more values than its operator uses is shown with what counts and what was
+  probably meant, and the rule is saved only after you choose. Until then the
+  promotion works as before.
 - **Action** — one configured effect from the registry. Built-ins:
   `free_delivery`, `percentage_off_cart`, `amount_off_cart`,
   `buy_x_get_y_free` (cheapest/most-expensive target), `spend_x_percent_off`,
@@ -145,7 +158,7 @@ meant for, `null` for everybody; the caller compares them with its buyer.
 | `GET /api/v1/admin/promotions?page=&pageSize=` | One page of promotions by name, with `meta: { page, pageSize, total }`; without `pageSize` the whole list (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Action catalogue for the editor |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Promo-eligible attributes |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. The payment or delivery method picker is empty while the module that owns it is off. |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. `organizations` answers the first 200 by name; `?search=` finds others by a part of the name, and `?ids=` (at most 100, comma-separated) names the ones a rule holds. The payment or delivery method picker is empty while the module that owns it is off. |
 | `POST /api/v1/admin/promotions/preview` | Apply against a `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Single-coupon management |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |
@@ -244,6 +257,7 @@ token in front of the message until issue #628; the status is unchanged.
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — another rule has this name | `name` |
 | `PROMOTION_RULE_IN_USE` | `409` | `DELETE /api/v1/admin/promotion-rules/:id` — promotions use the rule | `ruleId`, `promotionCount` |
 | `PROMOTION_ATTRIBUTE_NOT_ELIGIBLE` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — a criterion names an attribute not usable in promotion rules | `attributeKey` |
+| `PROMOTION_RULE_VALUES_INVALID` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]`, `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — the values of a condition do not fit its operator. The stored rule, sent back unchanged, is accepted | `code` (`too_many_values`, `two_values_needed` or `not_a_number`), `ruleField`, `op` |
 
 A batch larger than the generator's bound, an unknown action type, rule or
 attribute, an operator the attribute's type does not allow and an option the

@@ -61,7 +61,9 @@ otworzyć z palety poleceń (⌘K / CTRL+K, **Nowe pole niestandardowe**):
    zapis jej nie usuwa.
 3. **Opcje**, dla *Pojedynczego wyboru* i *Wielokrotnego wyboru* — **Dodaj opcję** dodaje wiersz z:
    - **zapisaną wartością**, którą przechowują rekordy — niepowtarzalną w obrębie pola;
-   - **etykietą domyślną** (wymaganą) i etykietą w każdym włączonym języku;
+   - **etykietą domyślną** (wymaganą) i etykietą w każdym włączonym języku. Gdy języków jest więcej
+     niż dwa, są zwinięte pod przyciskiem **Tłumaczenia**, który podaje, ile z nich wypełniono;
+     **Pokaż wszystkie tłumaczenia** nad opcjami rozwija je we wszystkich opcjach naraz;
    - **Domyślna** — opcją, od której zaczyna nowy rekord. Pole *Pojedynczego wyboru* może mieć
      najwyżej jedną opcję domyślną, pole *Wielokrotnego wyboru* — kilka. Żadne nie musi jej mieć;
    - **Przesuń w górę** / **Przesuń w dół** — kolejnością, w jakiej opcje są oferowane, oraz
@@ -451,7 +453,8 @@ oraz pola dodawane do niego przez inne moduły:
   włączonym na ekranie Języki. Gdy wypełnisz którykolwiek język, angielski jest wymagany, bo widzi go
   czytający, w którego języku nie ma tekstu; pozostałe są nieobowiązkowe. Zostaw wszystkie języki
   puste, aby zachować tekst wdrożenia albo rdzenia. Tekst w języku, który nie jest już włączony,
-  zostaje w formularzu i zapis go nie usuwa.
+  zostaje w formularzu i zapis go nie usuwa. Gdy języków jest więcej niż dwa, angielski pozostaje
+  widoczny, a pozostałe są zwinięte pod przyciskiem **Tłumaczenia**; zbyt długi tekst sam je rozwija.
 - **Pozycja.** Przesuń pole w górę lub w dół w obrębie sekcji strzałkami albo wybierz pozycję:
   koniec sekcji albo miejsce przed innym polem lub za nim.
 - **Ukrycie** i **tylko do odczytu.** Zmieniają wyłącznie wygląd formularza. **Nie** ograniczają

@@ -1,4 +1,4 @@
-import { purchaseConversionClaimResponseSchema, type OrderPayer } from '@endora-commerce/contracts';
+import { purchaseConversionClaimResponseSchema, type CheckoutExtensions, type OrderAddressSnapshot, type OrderPayer } from '@endora-commerce/contracts';
 import { apiGetAuthed, apiMutate } from './mutations';
 import type { RequestContext } from './client';
 import type { CheckoutBelowMinimumLine } from '../cartMinimum';
@@ -76,6 +76,8 @@ export interface OrderItem {
   lineTotal: number;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null | undefined;
   /** Feature 159 — the line's group (`itemGroups[].id`), `null` = ungrouped. */
   groupId?: string | null;
   /** Feature 159 — 0-based order within the line's section. */
@@ -104,16 +106,18 @@ export interface OrderSummary {
   statusName?: Record<string, string>;
   statusDefaultName?: string;
   paymentStatus: string;
-  deliveryAddress: Record<string, string>;
-  billingAddress: Record<string, string>;
+  /** As stored when the order was placed; the invoice address is the payer's when another company pays. */
+  deliveryAddress: OrderAddressSnapshot;
+  billingAddress: OrderAddressSnapshot;
   deliveryPoint?: {
     provider: string;
     pointId: string;
     label?: string | null;
     address?: string | null;
   } | null;
-  deliveryMethod: { id: string; code: string; name: Record<string, string>; cost: number };
-  paymentMethod: { id: string; code: string; name: Record<string, string>; kind: string };
+  /** The names the methods had when the order was placed, in the language it was placed in. */
+  deliveryMethod: { id: string; code: string; name: string; cost: number };
+  paymentMethod: { id: string; code: string; name: string; kind: string };
   /** Feature 159 — the order's groups, in order; absent on an older backend. */
   itemGroups?: OrderItemGroup[];
   /** In display order: each group's lines, then the ungrouped ones. */
@@ -135,6 +139,8 @@ export interface OrderSummary {
   paymentSurchargeNet?: number;
   vatRows?: OrderVatRow[] | null;
   total: number;
+  /** Issue #3757 — returns of an unpaid order lowered what is left to pay; `due` is `total` less `lowered`. */
+  amountDue?: { lowered: number; due: number };
   currency: string;
   customerNote: string | null;
   /** `specs/182-related-payers/` FR-073 — the Organization billed, when not the buyer; absent on an older backend. */
@@ -175,6 +181,11 @@ export interface PlaceOrderPayload {
   shippingAdapterData?: Record<string, unknown>;
   /** Issue #3654 — the total the buyer was shown: an order that costs more is refused. */
   expectedTotal?: { amount: string; currency: string };
+  /**
+   * Issue #2681 — the checkout sections' input for their modules' `order.place` hooks, per module
+   * id. Sent only when a section hands a value (`lib/checkout/sections/host.tsx`).
+   */
+  extensions?: CheckoutExtensions;
 }
 
 /** The VAT of an order at one rate, a fraction (`0.23`). */

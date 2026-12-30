@@ -144,6 +144,21 @@ function parseOr400<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
+const basePricesQuerySchema = z.object({ productId: z.string().refine(isUuidShape, 'productId must be a uuid') });
+const targetSalesChannelsQuerySchema = z.object({ currency: z.string().regex(/^[A-Za-z]{3}$/).optional() });
+const targetOrganizationsQuerySchema = z
+  .object({
+    search: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    // 161 G12 — label stored members: a comma-separated list, at most an audience's worth.
+    ids: z
+      .string()
+      .transform((raw) => [...new Set(raw.split(',').map((id) => id.trim()).filter((id) => id.length > 0))])
+      .pipe(z.array(z.string().refine(isUuidShape, 'ids must be uuids')).min(1).max(PRICE_BOOK_MAX_MEMBERS))
+      .optional(),
+  })
+  .refine((q) => q.ids === undefined || q.search === undefined, { message: 'Name organizations by ids or search them, not both.', path: ['ids'] });
+
 export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceBookRoutesDeps): Promise<void> {
   const readGate = deps.requireAdmin(PRICE_LIST_PERMISSIONS.READ);
   const writeGate = deps.requireAdmin(PRICE_LIST_PERMISSIONS.WRITE);
@@ -152,12 +167,12 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Books -------------------------------------------------------------------
 
-  app.get(base, { preHandler: readGate }, async (request) => {
+  app.get(base, { preHandler: readGate, config: { request: { query: priceBookListQuerySchema } } }, async (request) => {
     const query = parseOr400(priceBookListQuerySchema, request.query);
     return deps.reads.list(query, await currentPriceBookScope(), await deps.productScopeOf(request));
   });
 
-  app.post(base, { preHandler: writeGate }, async (request, reply) => {
+  app.post(base, { preHandler: writeGate, config: { request: { body: priceBookCreateSchema } } }, async (request, reply) => {
     const body = parseOr400(priceBookCreateSchema, request.body);
     const created = await books.createBook(body, await currentPriceBookScope());
     reply.status(201);
@@ -170,7 +185,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     data: { value: await readShowListPrice(deps.settingsRead) },
   }));
 
-  app.put(`${base}/settings/show-list-price`, { preHandler: writeGate }, async (request) => {
+  app.put(`${base}/settings/show-list-price`, { preHandler: writeGate, config: { request: { body: showListPriceWriteSchema } } }, async (request) => {
     const body = parseOr400(showListPriceWriteSchema, request.body);
     if (!deps.commandBus || !deps.settingsAdmin) {
       throw new Error('price_lists: the show-list-price write needs the Command Bus and the settings admin port.');
@@ -228,12 +243,12 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Base prices (FR-009) ------------------------------------------------------
 
-  app.get(`${base}/base-prices`, { preHandler: readGate }, async (request) => {
-    const { productId } = parseOr400(z.object({ productId: z.string().refine(isUuidShape, 'productId must be a uuid') }), request.query);
+  app.get(`${base}/base-prices`, { preHandler: readGate, config: { request: { query: basePricesQuerySchema } } }, async (request) => {
+    const { productId } = parseOr400(basePricesQuerySchema, request.query);
     return { data: await books.basePrices(productId, await currentPriceBookScope()) };
   });
 
-  app.put<{ Params: { productId: string }; Querystring: { dryRun?: string } }>(`${base}/base-prices/:productId`, { preHandler: writeGate }, async (request) => {
+  app.put<{ Params: { productId: string }; Querystring: { dryRun?: string } }>(`${base}/base-prices/:productId`, { preHandler: writeGate, config: { request: { body: basePricesWriteSchema } } }, async (request) => {
     if (!isUuidShape(request.params.productId)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Product not found.');
     // Base books are everyone's prices: a representative reads them and does not write them.
     if (!(await currentPriceBookScope()).all) throw new HttpError(403, ERROR_CODES.FORBIDDEN, 'Base prices are read-only for you.');
@@ -250,22 +265,8 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Targets (pickers) ----------------------------------------------------------
 
-  app.get(`${base}/targets/organizations`, { preHandler: readGate }, async (request) => {
-    const query = parseOr400(
-      z
-        .object({
-          search: z.string().max(200).optional(),
-          limit: z.coerce.number().int().min(1).max(200).default(50),
-          // 161 G12 — label stored members: a comma-separated list, at most an audience's worth.
-          ids: z
-            .string()
-            .transform((raw) => [...new Set(raw.split(',').map((id) => id.trim()).filter((id) => id.length > 0))])
-            .pipe(z.array(z.string().refine(isUuidShape, 'ids must be uuids')).min(1).max(PRICE_BOOK_MAX_MEMBERS))
-            .optional(),
-        })
-        .refine((q) => q.ids === undefined || q.search === undefined, { message: 'Name organizations by ids or search them, not both.', path: ['ids'] }),
-      request.query,
-    );
+  app.get(`${base}/targets/organizations`, { preHandler: readGate, config: { request: { query: targetOrganizationsQuerySchema } } }, async (request) => {
+    const query = parseOr400(targetOrganizationsQuerySchema, request.query);
     const scope = await currentPriceBookScope();
     if (query.ids) {
       // Scope-filtered exactly as the search: an organization out of the
@@ -337,8 +338,8 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     };
   });
 
-  app.get(`${base}/targets/sales-channels`, { preHandler: readGate }, async (request) => {
-    const { currency } = parseOr400(z.object({ currency: z.string().regex(/^[A-Za-z]{3}$/).optional() }), request.query);
+  app.get(`${base}/targets/sales-channels`, { preHandler: readGate, config: { request: { query: targetSalesChannelsQuerySchema } } }, async (request) => {
+    const { currency } = parseOr400(targetSalesChannelsQuerySchema, request.query);
     const rows = await deps.emFactory().find(SalesChannel, {}, { orderBy: { code: 'asc' } });
     const offers = (c: SalesChannel, code: string) =>
       [...(c.currencies ?? []), c.defaultCurrency].map((x) => x.toUpperCase()).includes(code.toUpperCase());
@@ -378,7 +379,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
 
   // ---- Explanation (FR-020, FR-038) ----------------------------------------------
 
-  app.post(`${base}/resolve`, { preHandler: readGate }, async (request) => {
+  app.post(`${base}/resolve`, { preHandler: readGate, config: { request: { body: priceBookResolveRequestSchema } } }, async (request) => {
     const body = parseOr400(priceBookResolveRequestSchema, request.body);
     const buyer = await authorizeBuyer(request, {
       organizationId: body.buyer.organizationId ?? null,
@@ -459,7 +460,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     return { data: await deps.reads.get(request.params.id, await currentPriceBookScope(), await deps.productScopeOf(request)) };
   });
 
-  app.patch<{ Params: { id: string } }>(`${base}/:id`, { preHandler: writeGate }, async (request) => {
+  app.patch<{ Params: { id: string } }>(`${base}/:id`, { preHandler: writeGate, config: { request: { body: priceBookPatchRequestSchema } } }, async (request) => {
     const id = request.params.id;
     if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const scope = await currentPriceBookScope();
@@ -493,7 +494,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
     return { data: await deps.reads.get(request.params.id, scope, await deps.productScopeOf(request)) };
   });
 
-  app.post<{ Params: { id: string } }>(`${base}/:id/duplicate`, { preHandler: writeGate }, async (request, reply) => {
+  app.post<{ Params: { id: string } }>(`${base}/:id/duplicate`, { preHandler: writeGate, config: { request: { body: priceBookDuplicateSchema } } }, async (request, reply) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const scope = await currentPriceBookScope();
     await deps.reads.header(request.params.id, scope);
@@ -537,7 +538,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
   });
 
   // 161 (Checkpoint 5 review) — which picked products already have a line, in one read.
-  app.get<{ Params: { id: string } }>(`${base}/:id/product-lines`, { preHandler: readGate }, async (request) => {
+  app.get<{ Params: { id: string } }>(`${base}/:id/product-lines`, { preHandler: readGate, config: { request: { query: priceBookProductLinesQuerySchema } } }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const { productIds } = parseOr400(priceBookProductLinesQuerySchema, request.query);
     return { data: { productIds: await deps.reads.productLines(request.params.id, productIds, await currentPriceBookScope()) } };
@@ -548,7 +549,7 @@ export async function registerPriceBookRoutes(app: FastifyInstance, deps: PriceB
   // The book's own value-change store, keyset-paged; the book is loaded through
   // the price-book scope first, so an out-of-reach book answers as an unknown one.
 
-  app.get<{ Params: { id: string } }>(`${base}/:id/price-history`, { preHandler: readGate }, async (request) => {
+  app.get<{ Params: { id: string } }>(`${base}/:id/price-history`, { preHandler: readGate, config: { request: { query: priceBookHistoryQuerySchema } } }, async (request) => {
     if (!isUuidShape(request.params.id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Price book not found.');
     const query = parseOr400(priceBookHistoryQuerySchema, request.query);
     return deps.history.changes(

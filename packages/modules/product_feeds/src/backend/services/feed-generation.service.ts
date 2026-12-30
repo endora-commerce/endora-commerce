@@ -885,10 +885,10 @@ export class FeedGenerationService {
           })
         : null;
       const productGallery = galleryRows.filter((r) => r.productId === product.id);
-      const images = productGallery
-        .map((r) => publicUrls.get(r.assetId))
-        .filter((url): url is string => typeof url === 'string');
-      const privateImageCount = productGallery.length - images.length;
+      const imagesOf = (rows: typeof productGallery): Pick<FeedItemSource, 'imageUrls' | 'privateImageCount'> => {
+        const imageUrls = rows.map((r) => publicUrls.get(r.assetId)).filter((url): url is string => typeof url === 'string');
+        return { imageUrls, privateImageCount: rows.length - imageUrls.length };
+      };
       const stock = availability.get(product.id) ?? null;
 
       // One rate for every item of the product: a variant shares its product's tax class.
@@ -906,8 +906,7 @@ export class FeedGenerationService {
         salePrice: null,
         inStock: stock ? stock.inStock : null,
         stockQuantity: null,
-        imageUrls: images,
-        privateImageCount,
+        ...imagesOf(productGallery),
         categoryPath: path,
         providerCategory: providerCategory?.nodeExternalId ?? null,
         providerCategoryMissReason: providerCategory ? providerCategory.missReason : null,
@@ -916,8 +915,11 @@ export class FeedGenerationService {
       const productVariants = variantsByProduct.get(product.id) ?? [];
       if (prepared.itemGranularity === 'variant' && productVariants.length > 0) {
         for (const variant of productVariants) {
+          // Issue #377 — the images chosen for the variant, else the product's, as on its page.
+          const own = productGallery.filter((r) => r.variantIds?.includes(variant.id));
           out.push({
             ...base,
+            ...(own.length > 0 ? imagesOf(own) : {}),
             variantId: variant.id,
             sku: variant.sku,
             groupingId: product.id,

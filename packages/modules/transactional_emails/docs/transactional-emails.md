@@ -54,6 +54,32 @@ substitutes at send time.
   `DELETE /api/v1/admin/transactional-emails/templates/:id` answers
   `409 TRANSACTIONAL_EMAIL_SYSTEM_TEMPLATE` (`details`: `templateId`, `templateCode`), with a
   sentence in the operator's language. Both were `409 VALIDATION_FAILED` until issue #638.
+
+  **Languages of a block or template.** A block or template is written in the content
+  languages of the sales channels it can be used in, by the same rule as an e-mail: the
+  channels it is linked to, or every channel when it is linked to none, each language kept
+  while it is enabled on the Languages screen. The Languages screen itself adds no language
+  to the list. A new block or template starts in those languages, the shop's default channel's
+  first, and in the platform's default language — the default channel's default language,
+  else `en-US` — when the channels offer none. An integrator may still name the languages in
+  `POST …/blocks` or `POST …/templates`. The detail response lists the languages it may be
+  written in as `editableLanguages`. Saving content under a new language adds it, and the
+  languages the block or template already holds stay; a save under a language that it neither
+  holds nor may be written in is refused with `422 VALIDATION_FAILED`, as for an e-mail.
+
+  **An embedded block or template in an e-mail's language.** An embed is looked up in the
+  e-mail's own order above: the recipient's language, then English, then the e-mail's first
+  language. When none of these has content, the embed is shown in its own first language that
+  has content, so a block written only in Polish still appears in a German e-mail, in Polish.
+  The module then logs one warning per message, listing the codes of the blocks and templates
+  shown in their own language and of any embed that cannot be shown at all, with the language
+  asked for; it carries no recipient data. The preview shows the embeds as the send renders
+  them: the server preview looks them up in the same language as the send, and the e-mail
+  editor's preview draws what `GET /api/v1/admin/transactional-emails/embeds` picks (query
+  `language`, optional `salesChannelId` and `fallbackLanguage`). Above the canvas, the e-mail
+  editor names each block or template that is shown in another language than the one chosen.
+  The shipped default header and footer take a new language like any other block; they ship no
+  German text.
 - **Branding** — header logo, accent color, and the default header/footer block
   codes, resolved per scope through the Settings module
   (`transactional_emails.*`). The resolved logo is exposed to every email as
@@ -79,10 +105,17 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   e-mail's own languages and every content language of a sales channel whose
   language is enabled on the Languages screen, named in the admin's language; a
   save under any other language is refused with `422 VALIDATION_FAILED`, and the
-  detail response lists the offered languages as `editableLanguages`. A regional
-  variant with no content of its own (`de-AT`) opens on the content of its
-  primary language (`de-DE`), which is also what its recipients get until it is
-  saved. The editor opens in the administrator's own language where the e-mail has
+  detail response lists the offered languages as `editableLanguages`. A language
+  with no text of its own opens empty, subject and canvas, with a note that saving
+  adds it. It never opens on the text its recipients get until then: English, or for
+  a regional variant such as `de-AT` its primary language's `de-DE`. **Copy from …** (for example
+  **Copy from English (United States)**) puts another language's subject and text on the canvas: the button
+  copies from the language a send falls back to, and the menu beside it from any other
+  language with text. Nothing is stored until **Save**, and copying over unsaved changes
+  asks first. The detail response names the language its text is in as
+  `effective.language`; when that is not the language asked for, that language has no
+  text of its own. It lists the languages with text at the scope as `contentLanguages`.
+  Sending and the preview still fall back as described above. The editor opens in the administrator's own language where the e-mail has
   content in it, and otherwise in the default content language of the sales channel —
   for all channels, of the shop's default channel — or in the e-mail's first language.
   This only chooses what is shown first; which language is saved or sent does not
@@ -90,7 +123,15 @@ The transactional (and newsletter) editors share `EmailEditorPane`:
   language in the same way. Unlike the CMS and blog editors
   it has no collapsible settings panel — those three say which message is on the
   canvas or are part of it, so they are never hidden. The e-mail block and e-mail
-  template editors use the same shell with the **Language** alone.
+  template editors use the same shell with the **Language** alone. Their **Language** list
+  offers the languages the block or template may be written in (see *Languages of a block
+  or template* above) and any other language it already holds, named in the admin's
+  language. A language with no text yet opens on an empty canvas, with a note that saving
+  adds it; another language's text is never copied into it. Switching the language with
+  unsaved changes asks first, as leaving the page does. In the e-mail editor, the text of
+  the chosen channel and language is read after each choice. Until it is there, the canvas
+  shows that it loads, and nothing can be edited, saved, reset or previewed. A save goes to
+  the channel and language the text was read for.
 - Email-safe Puck palette from `@endora-commerce/email-components` (no CMS breakpoints /
   responsive stacking). **Row** opens a column-layout picker (1–6 columns) like
   CMS; columns use a fixed table at send time and the CMS 12-col grid on the

@@ -2,6 +2,7 @@
   "module.name": "Płatności",
   "errors.PAYMENT_NOT_DUE": "To zamówienie nie oczekuje na płatność.",
   "errors.PAYMENT_ORDER_CLOSED": "To zamówienie zostało zamknięte i nie można go już opłacić.",
+  "errors.PAYMENT_AMOUNT_LOWERED": "Zwrot obniżył kwotę do zapłaty za to zamówienie, więc nie można zapłacić online pełnej kwoty.",
   "errors.PAYMENT_ADAPTER_UNAVAILABLE": "Metoda płatności wybrana przy składaniu tego zamówienia nie jest już dostępna.",
   "errors.PAYMENT_ALREADY_PAID": "Ta płatność jest już opłacona.",
   "errors.PAYMENT_ALREADY_PAID.retry": "To zamówienie jest już opłacone, więc nie ma czego ponawiać.",
@@ -16,7 +17,13 @@
   "settingLabels.payments.status_email_recipients.description": "Do 10 adresów, które dostają kopię każdego e-maila o płatności do klienta. Te osoby widzą w niej dane klienta.",
   "email.paymentStatus.paid": "opłacone",
   "email.paymentStatus.failed": "płatność nieudana",
+  "email.paymentFailureReason": "Płatność nie została przyjęta.",
   "transactionalEmails.payment_status_changed.name": "Zmiana statusu płatności",
   "module.description": "Obsługa płatności na platformie: wbudowane adaptery (przelew, płatność przy odbiorze osobistym, limit kredytowy, bramka), zapis płatności przy każdym zamówieniu i proces rozliczenia, do którego podłączają się integracje z operatorami płatności. Po wyłączeniu zamówienie nie oferuje żadnej metody płatności, a sklep nie przyjmuje zamówień.",
-  "orderPayments.settlementMismatch": "Nie zaksięgowano: rozliczenie na {notified} różni się od należnej kwoty {expected}. Płatność pozostaje oczekująca do wyjaśnienia."
+  "orderPayments.settlementMismatch": "Nie zaksięgowano: rozliczenie na {notified} różni się od należnej kwoty {expected}. Płatność pozostaje oczekująca do wyjaśnienia.",
+  "orderPayments.outside.attempts": "Płatność nie przeszła przez żadną z prób poniżej, dlatego ich statusy się nie zmieniły.",
+  "orderPayments.outside.paid": "Zamówienie jest oznaczone jako opłacone.",
+  "orderPayments.outside.paidOn": "Zamówienie oznaczono jako opłacone {date}.",
+  "orderPayments.outside.refunded": "Zamówienie jest oznaczone jako zwrócone.",
+  "orderPayments.outside.refundedOn": "Zamówienie oznaczono jako zwrócone {date}."
 }

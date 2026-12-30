@@ -15,6 +15,7 @@ import {
   RETURN_STATUS_RESOLVED,
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
+import { nothingComesBack } from '../domain/reimbursement-deadline.js';
 import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
 import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -277,6 +278,8 @@ export class ReturnTransitionService {
     } else if (actor.source === 'settlement') {
       // Issue #3284 — how the case was settled, instead of the status it entered.
       await this.entryEffects.enqueueNotification?.({ kind: 'case_settled', returnCaseId: rc.id });
+    } else if (to === RETURN_STATUS_RECEIVED && nothingComesBack(rc)) {
+      // Issue #905 — nothing ever left the shop, so the consumer is not told that it arrived.
     } else if (graph.get(to)?.notifyCustomerOnEntry && actor.kind !== 'customer') {
       // FR-A31 — the status e-mail, for an entry an operator or the platform made;
       // never for the customer's own transition (D-13). Filing creates a case in the
@@ -309,7 +312,8 @@ export class ReturnTransitionService {
     reason: string | null,
   ): Promise<void> {
     // Issue #905 — the goods came back; the trader may no longer withhold a withdrawal's refund for them.
-    if (to === RETURN_STATUS_RECEIVED) rc.goodsReceivedAt ??= new Date();
+    // Of goods that never left, the status is only the way to the settlement: nothing was received.
+    if (to === RETURN_STATUS_RECEIVED && !nothingComesBack(rc)) rc.goodsReceivedAt ??= new Date();
     if (to === RETURN_STATUS_AUTHORIZED) {
       if (!rc.rmaNumber && this.entryEffects.rmaGenerator) {
         rc.rmaNumber = await this.entryEffects.rmaGenerator.generate(em, rc.salesChannelId);

@@ -21,6 +21,8 @@ import {
 export const paymentsErrorCodes = defineModuleErrorCodes([
   'PAYMENT_NOT_DUE',
   'PAYMENT_ORDER_CLOSED',
+  // Issue #3757 — settled returns lowered what is left to pay.
+  'PAYMENT_AMOUNT_LOWERED',
   'PAYMENT_ADAPTER_UNAVAILABLE',
   // Issue #630 (#86) — a payment whose own state refuses the request, at the
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
@@ -190,6 +192,7 @@ export const manifest = defineModuleManifest({
   errorCodes: [
     { code: paymentsErrorCodes.PAYMENT_NOT_DUE },
     { code: paymentsErrorCodes.PAYMENT_ORDER_CLOSED },
+    { code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED },
     { code: paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE },
     // Issue #630 (#86) — the payment's own state refuses the request; they were
     // `409 VALIDATION_FAILED` with an English literal. A retry of a paid order
@@ -223,7 +226,7 @@ export const manifest = defineModuleManifest({
       variables: [
         { key: 'order.businessId', label: 'Order number', sampleValue: 'ORD-1042' },
         { key: 'payment.statusLabel', label: 'Payment status', sampleValue: 'Paid' },
-        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'Card declined' },
+        { key: 'payment.failureReason', label: 'Failure reason', sampleValue: 'The payment was not accepted.' },
       ],
     },
   ],

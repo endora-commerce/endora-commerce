@@ -13,6 +13,12 @@ partner-documentable scope of the live OpenAPI document
 (`/api/v1/catalog/…`) and customer-session endpoints (`/api/v1/orders…`) are
 not partner surfaces — they ignore API-key credentials entirely.
 
+That document lists the parameters and the request body of every
+`/api/v1/external/*` route, so a client can be generated from it. What is
+answered, and the headers, are on this page;
+[API contracts](../contracts/README.md#what-the-document-says-about-a-route)
+says what else the document contains and what it does not.
+
 ## Authentication
 
 Every `/api/v1/external/*` request must carry an API-key bearer token:
@@ -102,7 +108,8 @@ items additionally carry:
   the same price-book resolution as the cart (`null` when no price book prices
   the product for it);
 - `priceUnavailable: true` — marker when the org price could not be resolved;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, by the pieces an order on the bound channel
+  can still take: on hand less reserved, in the warehouses the Organization's orders take stock from.
 
 ### Incremental sync with `changedSince`
 
@@ -263,9 +270,9 @@ the old one is refused from then on. A synchronisation not completed within
 arrive in any order and in parallel. Sending the same number again
 **replaces** that batch, so a retry after a timeout is safe.
 
-- `sku` matches a product's SKU exactly (no trimming, no case folding). An
-  unknown SKU — a variant SKU among them — does not fail the batch: it is
-  listed in `unknownSkus` and skipped.
+- `sku` matches the SKU of a product or of a variant exactly (no trimming, no
+  case folding). An unknown SKU does not fail the batch: it is listed in
+  `unknownSkus` and skipped.
 - `quantity` is an integer. A negative quantity is stored as 0; a fraction is
   `400 VALIDATION_FAILED`.
 - One SKU twice in a batch, or in two batches, is
@@ -302,17 +309,45 @@ arrive in any order and in parallel. Sending the same number again
   "sourceSystem": "erp", "startedAt": "…", "expiresAt": "…", "completedAt": "…",
   "receivedBatches": [1, 2, 3, 4, 5],
   "counts": { "received": 4980, "recognised": 4975, "unknown": 5, "changed": 312, "zeroed": 7, "releasedAllocations": 3 },
-  "unknownSkus": ["…"]
+  "unknownSkus": ["…"],
+  "variantStock": {
+    "switchedToPerVariant": { "count": 1, "skus": ["SHIRT"] },
+    "stockLeftElsewhere": { "count": 0, "skus": [] },
+    "partialProducts": { "count": 0, "skus": [] },
+    "variantsNotInRun": { "count": 0, "skus": [] },
+    "ignoredProductQuantities": { "count": 0, "skus": [] }
+  }
 }
 ```
 
 `status` is `open`, `completed`, `superseded` or `expired`. `received` counts
-the items staged, `recognised` the ones a product holds and `unknown` the rest;
+the items staged, `recognised` the ones a product or a variant holds and `unknown` the rest;
 `unknownSkus` lists at most 100 of them, ascending. `changed` counts the stock
-levels of named products whose quantity changed, `zeroed` the levels of
-products left out that went from a non-zero quantity to 0, and
+levels of the products and variants named whose quantity changed, `zeroed` the levels of
+products and variants left out that went from a non-zero quantity to 0, and
 `releasedAllocations` the order allocations released (below); the three are 0
 until the synchronisation completed.
+
+### Products with variants {#products-with-variants}
+
+The variants of a product share its stock, or each has its own. Send the SKU of
+the product for shared stock, and the SKUs of **all** its variants to give each
+its own. The answer to a completion says in `variantStock` what was done; each
+list has a `count` and at most 100 SKUs.
+
+| Field | What it lists |
+| --- | --- |
+| `switchedToPerVariant` | Products whose stock was shared. The run named all their variants and no other warehouse had stock of them, so each variant has its own stock from now on, **in every warehouse** |
+| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched**: the product has the sum of its variants in this warehouse, or the quantity sent under its own SKU. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
+| `partialProducts` | Products with shared stock of which some variant was missing. **Nothing was switched**: the product has the sum of the variants named, or the quantity sent under its own SKU |
+| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse. Send a variant that is sold out with the quantity 0 rather than leave it out |
+| `ignoredProductQuantities` | Products that count per variant and were sent only under their own SKU, with a quantity above 0. It was not used, and the variants kept theirs |
+
+A product that counts per variant and that the run leaves out, or sends under its
+own SKU with the quantity 0, has no stock in the warehouse: all its variants are
+set to 0.
+
+`variantStock` is `null` until the synchronisation completed.
 
 ### Orders {#orders}
 

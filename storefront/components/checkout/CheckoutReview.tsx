@@ -11,6 +11,7 @@ import { blockTitle, placeOrderBlock } from '../../lib/checkout/place-order-gate
 import { commerceApiErrorKey } from '../../lib/commerce-errors';
 import { format } from '../../lib/i18n/format';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
+import type { MessageKey } from '../../lib/i18n/messages';
 import { formatMoney } from '../../lib/i18n/money';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 import { orderTotalRows, percentIn } from '../../lib/orders/total-rows';
@@ -48,7 +49,7 @@ export interface RefusedTotal {
 
 export type CheckoutPreviewAction = (selection: PreviewSelection) => Promise<CheckoutPreview>;
 export interface InitialCheckoutPreview { selection: PreviewSelection; result: CheckoutPreview }
-type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'unavailable' | 'belowMinimum' | 'lineGross'>;
+type ReviewItem = Pick<CartItem, 'id' | 'productId' | 'quantity' | 'unitPrice' | 'displayName' | 'productName' | 'productSku' | 'variantSku' | 'variantLabel' | 'unavailable' | 'unavailableReason' | 'orderableQuantity' | 'belowMinimum' | 'lineGross'>;
 type ReviewCart = Pick<CartSummary, 'subtotal' | 'discount' | 'grandTotal'> & {
   items: readonly ReviewItem[];
   /** What the discount takes off the net subtotal; absent on an older backend. */
@@ -92,11 +93,17 @@ function cartMinimums(cart: ReviewCart): CheckoutBelowMinimumLine[] {
   return lines;
 }
 
+/** The preview's lines and the cart's own refusals: a line the cart will not order is not offered here either. */
+function withCartRefusals(lines: readonly CheckoutBelowMinimumLine[], cart: ReviewCart): CheckoutBelowMinimumLine[] {
+  const named = new Set(lines.map((line) => line.cartItemId));
+  return [...lines, ...cartMinimums(cart).filter((line) => line.kind === 'product_unavailable' && !named.has(line.cartItemId))];
+}
+
 const absDecimal = (value: string): string => value.replace(/^-/, '');
 
 /** One preview for the review, payer totals and placement gate, read from the existing checkout form. */
 export function CheckoutReview({
-  action, initial, cart, locale, deliveryMethodCount, canTransact, moderationMessage,
+  action, initial, cart, locale, deliveryMethodCount, canTransact, placeOrderKey, moderationMessage,
   quoteRequestsPresent, creditLimit, creditSummary, buyerCreditMethodIds = [], payerCredits = {}, side = 'net',
   initialPaymentNotice = null, refusedTotal = null,
 }: {
@@ -106,6 +113,8 @@ export function CheckoutReview({
   locale: string;
   deliveryMethodCount: number;
   canTransact: boolean;
+  /** The order button's message key, by who buys (`placeOrderLabelKey`). */
+  placeOrderKey: MessageKey;
   moderationMessage: string | null;
   quoteRequestsPresent: boolean;
   creditLimit: Pick<CreditLimitView, 'availableAmount' | 'currency'> | null;
@@ -187,7 +196,7 @@ export function CheckoutReview({
   }, [action, initial, cartRevision]);
 
   const totals = result.kind === 'ready' ? result.totals : null;
-  const lines = totals ? totals.belowMinimumLines ?? [] : cartMinimums(cart);
+  const lines = totals ? withCartRefusals(totals.belowMinimumLines ?? [], cart) : cartMinimums(cart);
   const quote = totals?.quoteCommitmentRefusal ?? null;
   // Issue #3309 — the payer the quote names: refused, or not the one this page shows any more.
   const namedPayer = totals?.quotePayer ?? null;
@@ -287,9 +296,6 @@ export function CheckoutReview({
       <QuotePayerNotice id="checkout-quote-payer" refusal={quote === null ? quotePayer : null} locale={locale} t={t} />
       <BelowMinimumSummary id="checkout-below-minimum" rows={checkoutBelowMinimumRows(lines, cart.items, locale)} locale={locale} t={t} />
       <div aria-live="polite">{checking ? <p id="checkout-preview-status" className="b2b-auth__hint">{notice}</p> : null}</div>
-      {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (
-        <p id="checkout-preview-status" role="alert" className="b2b-auth__hint">{notice}</p>
-      ) : null}
       {creditSummary && creditLimit && currency && !isPayer && !checking ? (
         <div className="mt-[16px]">
           {creditSummary}
@@ -299,7 +305,7 @@ export function CheckoutReview({
         </div>
       ) : null}
 
-      <h3>{t('commerce.checkout.review')}</h3>
+      <h3 className="mt-[16px]">{t('commerce.checkout.review')}</h3>
       <TableScroll label={t('commerce.checkout.review')}>
         <table className="b2b-account__table">
           <tbody>
@@ -307,7 +313,10 @@ export function CheckoutReview({
               <tr key={item.id}>
                 <td style={{ fontFamily: 'var(--font-sans)' }}>
                   <div>{item.displayName || item.productName || item.productId}</div>
-                  {item.productSku ? <div className="font-mono text-[11px] uppercase text-muted">{item.productSku}</div> : null}
+                  {item.variantLabel ? <div className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{item.variantLabel}</div> : null}
+                  {(item.variantSku ?? item.productSku) ? (
+                    <div className="font-mono text-[11px] uppercase text-muted">{item.variantSku ?? item.productSku}</div>
+                  ) : null}
                 </td>
                 <td className="text-right">{format(t('commerce.checkout.quantity'), { count: formatCount(item.quantity, locale) })}</td>
                 {previewLineAmountsMatch || (snapshot && !checking) ? <td className="text-right">{lineMoney(item)}</td> : null}
@@ -360,11 +369,15 @@ export function CheckoutReview({
         <p role="alert" className="b2b-auth__error">{tellsRefused ? refused.text : refused.bare}</p>
       ) : null}
 
+      {/* Right above the button it is the reason for. */}
+      {notice && !checking && !(isPayer && result.kind === 'unavailable') ? (
+        <p id="checkout-preview-status" role="alert" className="b2b-auth__hint">{notice}</p>
+      ) : null}
       <div className="b2b-auth__actions items-center justify-between">
         <LocalizedLink href="/cart" className="inline-flex items-center gap-2 rounded-sm border border-line bg-surface px-[16px] py-[10px] text-sm font-medium text-fg-soft transition-[background-color,border-color,color] duration-150 hover:border-line-strong hover:bg-surface-alt hover:text-[color:var(--ink-900)]">
           ← {t('commerce.checkout.backToCart')}
         </LocalizedLink>
-        <PlaceOrderButton blocked={blocked} label={t('commerce.checkout.placeOrder')} pendingLabel={t('commerce.checkout.placingOrder')}
+        <PlaceOrderButton blocked={blocked} label={t(placeOrderKey)} pendingLabel={t('commerce.checkout.placingOrder')}
           title={blocked === 'preview' ? notice ?? undefined : blockTitle(block, t, moderationMessage)} describedBy={blockedBy} />
       </div>
     </div>

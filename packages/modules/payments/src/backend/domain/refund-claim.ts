@@ -130,6 +130,26 @@ export function excessReported(input: RefundEvidence): { refunded: string; accou
   return compareDecimals(refundedAmount, accounted) > 0 ? { refunded: refundedAmount, accounted } : null;
 }
 
+/** Whether an operator stated that they paid the refund by hand, so no gateway made it. */
+const paidByHand = (record: Pick<RefundRecordView, 'state' | 'result'>): boolean =>
+  record.state === 'issued' && record.result?.providerDetails?.['paidByHand'] === true;
+
+/**
+ * How much of the provider's refunded total is refunds an operator stated they paid by hand (issue
+ * #3819): the same money made or reported there too. It is what the total holds beyond the refunds
+ * the gateway made and what was reported before, and at most what was paid by hand.
+ */
+export function reportedOfPaidByHand(
+  refundedAmount: string,
+  records: ReadonlyArray<Pick<RefundRecordView, 'amount' | 'state' | 'result'> & { reportedElsewhere: string | null }>,
+): string {
+  const byHand = records.filter(paidByHand);
+  const before = byHand.map((r) => r.reportedElsewhere ?? '0.00').reduce((a, b) => (compareDecimals(a, b) < 0 ? b : a), '0.00');
+  const reported = reportedBeyond(refundedAmount, [before, issuedTotal(records.filter((r) => !paidByHand(r)))]);
+  const paid = moneySum(byHand.map((r) => r.amount));
+  return compareDecimals(reported, paid) < 0 ? reported : paid;
+}
+
 const issuedTotal = (records: RefundEvidence['others']): string =>
   moneySum(records.filter((r) => r.state === 'issued').map((r) => r.amount));
 const reportedBeyond = (refundedAmount: string, explained: readonly string[]): string =>

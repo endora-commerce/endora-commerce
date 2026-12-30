@@ -99,6 +99,7 @@ function harness() {
       listForOrder: async (orderId: string) =>
         orderId === ORDERS[0]!.id ? ([{ id: '00000000-0000-4000-8000-0000000000a9', number: 'FV/1/2026', kind: 'invoice', status: 'ready' }] as never) : [],
     }),
+    amountDue: { of: async () => ({ lowered: 30, due: 107.5, overpaid: { paid: 137.5, owed: 30 } }) },
     lineLinks: {
       availability: {
         filterAvailable: async (ids, scope) => {
@@ -108,6 +109,7 @@ function harness() {
       },
       urlKeys: { effectiveKeys: async (ids) => new Map(ids.map((id) => [id, new Map([['pl-PL', 'sruba-m8']])])) },
     },
+    variants: { describeVariants: async () => [] },
   });
   return { service, modes, linkReads };
 }
@@ -118,6 +120,11 @@ describe('PaidOrderReadService (paidOrderReadPort)', () => {
     const detail = paidOrderDetailSchema.parse(await service.find(Y, ORDERS[0]!.id));
     expect(detail.paymentSurcharge).toBe(4.5);
     expect(detail.subtotal + detail.taxTotal + detail.deliveryTotal + detail.paymentSurcharge - detail.discountTotal).toBe(detail.total);
+  });
+
+  it('says what returns lowered the amount to pay to, and not what the shop owes (#3765)', async () => {
+    const { service } = harness();
+    expect((await service.find(Y, ORDERS[0]!.id))?.amountDue).toEqual({ lowered: 30, due: 107.5 });
   });
 
   it('lists only the orders naming the payer, newest first, under a system scope', async () => {

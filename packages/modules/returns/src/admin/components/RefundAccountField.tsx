@@ -35,7 +35,10 @@ const grouped = (iban: string): string => iban.replace(/(.{4})(?=.)/g, '$1 ');
  * The number is masked until somebody who settles asks for it; the server records each such read.
  */
 export function RefundAccountField(props: {
-  rc: Pick<ReturnCaseDetail, 'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark'>;
+  rc: Pick<
+    ReturnCaseDetail,
+    'id' | 'submittedAt' | 'refundAccount' | 'resolutionType' | 'reimbursement' | 'withdrawalMark' | 'personalDataErasedAt' | 'refundPayout' | 'refundAccountWritable'
+  >;
   /** The case's status is terminal in the configured graph. */
   closed: boolean;
   /** Reloads the case. */
@@ -54,7 +57,11 @@ export function RefundAccountField(props: {
   const account = rc.refundAccount ?? null;
   const canSettle = hasPermission('returns:write');
   // A settled refund may still wait for its transfer; a case that ended without one takes no number.
+  // Issue #905 — nor does the case of a customer who deleted their account: the number kept for a payout stays as given.
+  const erased = Boolean(rc.personalDataErasedAt);
   const editable = canSettle && (!closed || rc.resolutionType === 'refund');
+  // Issue #905 — a number only while a refund is owed or can still be, by the server's rule; deleting one stays.
+  const recordable = !erased && rc.refundAccountWritable === true;
 
   const reveal = async (): Promise<void> => {
     setError(null);
@@ -82,6 +89,7 @@ export function RefundAccountField(props: {
           <AlertDescription>{t('refundAccount.rejected')}</AlertDescription>
         </Alert>
       )}
+      <KeptAfterErasure account={account} language={language} />
       {account?.accountNumberMasked ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-mono">{whole ? grouped(whole) : account.accountNumberMasked}</span>
@@ -107,9 +115,11 @@ export function RefundAccountField(props: {
       <ConsentFacts consent={account?.consent ?? null} language={language} />
       {editable && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setDialog('record')}>
-            {account?.accountNumberMasked ? t('refundAccount.change') : t('refundAccount.record')}
-          </Button>
+          {recordable && (
+            <Button type="button" size="sm" variant="outline" onClick={() => setDialog('record')}>
+              {account?.accountNumberMasked ? t('refundAccount.change') : t('refundAccount.record')}
+            </Button>
+          )}
           {(account?.accountNumberMasked || account?.consent) && (
             <Button
               type="button"
@@ -137,6 +147,29 @@ export function RefundAccountField(props: {
         <ClearAccountDialog caseId={rc.id} onClose={() => setDialog(null)} onCleared={() => saved(t('refundAccount.clearedInfo'))} />
       )}
     </div>
+  );
+}
+
+/**
+ * Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept
+ * until 30 days after payout) — that the customer deleted their account, and until when the number is kept.
+ */
+function KeptAfterErasure(props: { account: RefundAccountView | null; language: string }): ReactNode {
+  const t = useTranslation('returns');
+  const kept = props.account?.keptAfterErasure;
+  if (!kept) return null;
+  return (
+    <Alert>
+      <AlertDescription>
+        <p>
+          {kept.until
+            ? t('refundAccount.keptAfterErasure', { date: formatDateTime(kept.until, props.language) })
+            : t('refundAccount.keptAfterErasureUntilPayout')}
+        </p>
+        {/* Issue #905 — the name goes with the erasure; the order keeps its address snapshots. */}
+        <p>{t('refundAccount.keptAfterErasureName')}</p>
+      </AlertDescription>
+    </Alert>
   );
 }
 

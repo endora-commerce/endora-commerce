@@ -13,9 +13,12 @@ import { getServerContext } from '../../../../lib/server-context';
 import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { GuestLinkRequestForm } from '../../../../components/returns/GuestLinkRequestForm';
 import { GuestDisabledNotice } from '../../../../components/returns/GuestNotices';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011); `Referrer-Policy: no-referrer` comes from `next.config.js` (F-5). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.guest.verify.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * The verification link's page, `/returns/guest/verify` (`specs/181-guest-complaints/`

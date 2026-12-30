@@ -246,7 +246,8 @@ const SUBJECTS: readonly Subject[] = [
     // Organization's Sales tab; its proof (present, switched off, permission
     // withheld, restored) is
     // `admin/test/modules/quote_requests/organization-new-quote-request.test.tsx`.
-    zones: ['organization.detail.after', 'customer.detail.after', 'organization.detail.sales'],
+    // `order.detail.sidebar` in `admin/test/modules/quote_requests/order-quote-zone.test.tsx`.
+    zones: ['order.detail.sidebar', 'organization.detail.after', 'customer.detail.after', 'organization.detail.sales'],
     locked: false,
   },
 ];

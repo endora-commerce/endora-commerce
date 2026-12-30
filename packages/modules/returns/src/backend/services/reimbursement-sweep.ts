@@ -1,6 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
-import { reimbursementAlert, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
+import { goodsUnknownUntil, reimbursementAlert, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
 import type { ReturnCase } from '../entities/return-case.entity.js';
 import { payoutsPending, reimbursementOf } from './return-reimbursement-service.js';
 import type { WorkRows } from './scheduled-work-probe.js';
@@ -58,5 +58,8 @@ export async function reimbursementAlertOf(
     closed: closed.has(rc.statusCode),
     now,
   });
-  return reimbursementAlert(shown?.state ?? null, shown?.pastDue ?? false);
+  return reimbursementAlert(shown?.state ?? null, {
+    pastDue: shown?.pastDue ?? false,
+    goodsAskable: !rc.goodsStatedAt && !!rc.reimbursementDueAt && rc.reimbursementDueAt <= goodsUnknownUntil(now),
+  });
 }

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
+import type { CartApprovalLimitService } from '../../../../packages/modules/carts/src/backend/services/cart-approval-limit-service.js';
 import type { CartPlacementApplyPort } from '../../../../packages/modules/carts/src/ports/index.js';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import { seedCartOrganization, type CartFixtureOrganization } from '../../helpers/cart-approval-roles.js';
@@ -347,12 +348,17 @@ describe('carts — automatic approval of a cart up to the organization limit', 
         cartId,
         organizationId: org.organizationId,
       });
-    async function approvedAtAnOldPrice(): Promise<{ id: string; net: number }> {
+    /** Submitted while its line is stored at `change` more than it costs now; `net` is what it costs now. */
+    async function submittedAtAnOldPrice(change = 1): Promise<{ id: string; net: number }> {
       const { id, grandTotal } = await basket();
-      await sql(`update "cart_items" set "unit_price" = "unit_price" + 1 where "cart_id" = ?`, [id]);
+      await sql(`update "cart_items" set "unit_price" = "unit_price" + ? where "cart_id" = ?`, [change, id]);
       expect((await submit()).statusCode).toBe(200);
-      await approve(id);
       return { id, net: grandTotal.amount };
+    }
+    async function approvedAtAnOldPrice(change = 1): Promise<{ id: string; net: number }> {
+      const { id, net } = await submittedAtAnOldPrice(change);
+      await approve(id);
+      return { id, net };
     }
 
     it('asks nobody again when the limit covers the cart as it is now', async () => {
@@ -380,6 +386,39 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       await refreshPrices(id);
       expect(await stored(id)).toEqual({ status: 'active', approval: 'pending' });
       expect(asked(id)).toBe(2);
+    });
+
+    it.each([
+      ['a limit between a lower stored price and the price now', -1, -0.5, 'pending'],
+      ['a limit between a higher stored price and the price now', 1, 0.5, 'not_required'],
+    ] as const)('is judged at the price now, not at the stored one: %s', async (_what, change, over, approval) => {
+      const { id, net } = await approvedAtAnOldPrice(change);
+      await setLimit(net + over);
+      await refreshPrices(id);
+      expect(await stored(id)).toEqual({ status: 'active', approval });
+      expect(asked(id)).toBe(approval === 'pending' ? 2 : 1);
+      expect(await sql(`select "unit_price"::numeric(14,2)::text as "price" from "cart_items" where "cart_id" = ?`, [id])).toEqual([
+        { price: net.toFixed(2) },
+      ]);
+    });
+
+    it('a cart approved after it was read is valued as an approved one', async () => {
+      const { id, net } = await submittedAtAnOldPrice();
+      await setLimit(net);
+      const service = (h.container.cradle as unknown as { cartApprovalLimitService: CartApprovalLimitService }).cartApprovalLimitService;
+      const valuationOf = service.valuationOf.bind(service);
+      const valued = vi.spyOn(service, 'valuationOf').mockImplementationOnce(async (...args) => {
+        const valuation = await valuationOf(...args);
+        expect(valuation).toEqual({ contents: null, automatic: null });
+        await approve(id);
+        return valuation;
+      });
+      await refreshPrices(id);
+      expect(valued).toHaveBeenCalledTimes(2);
+      valued.mockRestore();
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'not_required' });
+      expect(await history(id, 'approval_policy_reset')).toHaveLength(1);
+      expect(asked(id)).toBe(1);
     });
 
     it('a dropped coupon follows the same rule', async () => {
@@ -434,6 +473,69 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       });
       expect(await stored(id)).toEqual({ status: 'active', approval: 'pending' });
       expect(asked(id)).toBe(2);
+    });
+  });
+
+  describe('the value of a cart against the limit', () => {
+    const limits = () =>
+      (h.container.cradle as unknown as { cartApprovalLimitService: CartApprovalLimitService }).cartApprovalLimitService;
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    async function approvedWithExpiredCoupon(): Promise<{ id: string; net: number }> {
+      const { id, grandTotal } = await basket();
+      await ok(call('member', 'POST', '/api/v1/cart/coupon', { code: CODE }));
+      expect((await submit()).statusCode).toBe(200);
+      await approve(id);
+      await expireCoupon();
+      return { id, net: grandTotal.amount };
+    }
+
+    it('is worked out again for a cart that changed after it was valued', async () => {
+      const { id, net } = await approvedWithExpiredCoupon();
+      await setLimit(net);
+      const service = limits();
+      const valuationOf = service.valuationOf.bind(service);
+      const valued = vi.spyOn(service, 'valuationOf').mockImplementationOnce(async (...args) => {
+        const valuation = await valuationOf(...args);
+        expect(valuation.automatic).toMatchObject({ amount: net.toFixed(2) });
+        await sql(`update "cart_items" set "quantity" = 2 where "cart_id" = ?`, [id]);
+        return valuation;
+      });
+      // Two pieces are above the limit, whatever one piece was.
+      expect(await readCart()).toMatchObject({ approvalStatus: 'pending', couponDroppedThisRead: { code: CODE } });
+      expect(valued).toHaveBeenCalledTimes(2);
+      expect(await history(id, 'approval_policy_reset')).toEqual([]);
+      expect(await history(id, 'approval_resubmission_required')).toHaveLength(1);
+      expect(asked(id)).toBe(2);
+    });
+
+    it('that cannot be worked out changes no cart and asks no approver', async () => {
+      const { id, net } = await approvedWithExpiredCoupon();
+      await setLimit(net);
+      const failing = vi.spyOn(limits(), 'approvalWithin').mockRejectedValue(new Error('taxes do not answer'));
+      expect(await readCart()).toMatchObject({ approvalStatus: 'approved', couponDroppedThisRead: null });
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'approved' });
+      expect(asked(id)).toBe(1);
+
+      failing.mockRestore();
+      expect(await readCart()).toMatchObject({
+        approvalStatus: 'not_required',
+        primaryCta: 'checkout',
+        couponDroppedThisRead: { code: CODE },
+      });
+      expect(asked(id)).toBe(1);
+    });
+
+    it('that cannot be worked out sends no cart for approval', async () => {
+      const { id, grandTotal } = await basket();
+      await setLimit(grandTotal.amount);
+      vi.spyOn(limits(), 'approvalWithin').mockRejectedValue(new Error('taxes do not answer'));
+      // The cart is still read.
+      expect(await readCart()).toMatchObject({ primaryCta: 'submit_for_approval' });
+      expect((await submit()).statusCode).toBeGreaterThanOrEqual(500);
+      expect(await stored(id)).toEqual({ status: 'active', approval: 'not_required' });
+      expect(asked(id)).toBe(0);
     });
   });
 

@@ -10,6 +10,7 @@ Disallow: /quick-order
 Disallow: /quote-request
 Disallow: /quote-requests
 Disallow: /returns
+Disallow: /withdraw
 Disallow: /shopping-lists
 Disallow: /newsletter
 Disallow: /compare

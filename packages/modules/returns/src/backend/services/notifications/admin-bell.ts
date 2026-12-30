@@ -37,6 +37,7 @@ import {
 export const RETURNS_READ_PERMISSION = 'returns:read';
 export const NEW_CASE_BELL_KIND = 'returns.case_submitted';
 export const UNSENT_ACKNOWLEDGEMENT_BELL_KIND = 'returns.withdrawal_acknowledgement_unsent';
+export const REFUND_ACCOUNT_NOT_CLEARED_BELL_KIND = 'returns.refund_account_not_cleared';
 
 export interface BellCase {
   readonly id: string;
@@ -58,6 +59,8 @@ export interface AdminBell {
   announceNewCase(rc: BellCase, attempt: BellAttempt): Promise<BellOutcome>;
   /** Issue #905 — a withdrawal's acknowledgement was tried and could not be sent: somebody has to. */
   announceUnsentAcknowledgement(rc: Pick<BellCase, 'id' | 'reference'>): Promise<BellOutcome>;
+  /** Issue #905 — the hourly pass could not clear a refund account number after its 30 days. */
+  announceRefundAccountNotCleared(rc: Pick<BellCase, 'id' | 'reference'>): Promise<BellOutcome>;
 }
 
 export interface AdminBellDeps {
@@ -106,6 +109,7 @@ export function newCaseBellEntry(rc: BellCase, adminUserId: string): RecordAdmin
     kind: NEW_CASE_BELL_KIND,
     subjectType: 'return_case',
     subjectId: rc.id,
+    sourceModuleId: 'returns',
     title: rc.kind === 'complaint' ? `New complaint ${rc.reference}` : `New return ${rc.reference}`,
     body: `Filed on ${day}.`,
     linkPath: `/returns/${rc.id}`,
@@ -125,8 +129,9 @@ export function unsentAcknowledgementBellEntry(
     kind: UNSENT_ACKNOWLEDGEMENT_BELL_KIND,
     subjectType: 'return_case',
     subjectId: rc.id,
+    sourceModuleId: 'returns',
     title: `Withdrawal ${rc.reference}: acknowledgement not sent`,
-    body: 'The e-mail that confirms the withdrawal could not be sent. Send the customer the confirmation yourself.',
+    body: 'The e-mail that confirms the withdrawal has not gone out. The case says why. Send it again from there, or send the customer its text yourself.',
     linkPath: `/returns/${rc.id}`,
     titleMessage: {
       scope: 'returns',
@@ -134,6 +139,30 @@ export function unsentAcknowledgementBellEntry(
       params: { reference: rc.reference },
     },
     bodyMessage: { scope: 'returns', key: 'notifications.unsentAcknowledgement.body' },
+  };
+}
+
+/** The entry about an account number the pass could not clear: the case, never the number. */
+export function refundAccountNotClearedBellEntry(
+  rc: Pick<BellCase, 'id' | 'reference'>,
+  adminUserId: string,
+): RecordAdminNotificationInput {
+  return {
+    audience: 'admin_user',
+    targetAdminUserId: adminUserId,
+    kind: REFUND_ACCOUNT_NOT_CLEARED_BELL_KIND,
+    subjectType: 'return_case',
+    subjectId: rc.id,
+    sourceModuleId: 'returns',
+    title: `Case ${rc.reference}: account number not cleared`,
+    body: 'The bank account number of the refund is kept longer than it is needed: the hourly pass could not clear it. It keeps trying. Clear it on the case if it is still there tomorrow.',
+    linkPath: `/returns/${rc.id}`,
+    titleMessage: {
+      scope: 'returns',
+      key: 'notifications.refundAccountNotCleared.title',
+      params: { reference: rc.reference },
+    },
+    bodyMessage: { scope: 'returns', key: 'notifications.refundAccountNotCleared.body' },
   };
 }
 
@@ -157,6 +186,14 @@ export function createAdminBell(deps: AdminBellDeps): AdminBell {
       const recipients = await bellRecipients(deps);
       for (const adminUserId of recipients) {
         await deps.notifications.record(unsentAcknowledgementBellEntry(rc, adminUserId));
+      }
+      return { status: 'recorded', adminUserIds: recipients };
+    },
+    async announceRefundAccountNotCleared(rc) {
+      if (!deps.isPresent()) return { status: 'not_present' };
+      const recipients = await bellRecipients(deps);
+      for (const adminUserId of recipients) {
+        await deps.notifications.record(refundAccountNotClearedBellEntry(rc, adminUserId));
       }
       return { status: 'recorded', adminUserIds: recipients };
     },

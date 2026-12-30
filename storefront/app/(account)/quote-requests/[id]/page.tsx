@@ -26,6 +26,7 @@ import { getSalesChannelAccess } from '../../../../lib/api/sales-channel';
 import { redirect } from 'next/navigation';
 import { lineAmountHalfUp } from '@endora-commerce/contracts';
 import { GroupedLineRows, quoteSectionTotals } from '../../../../components/line-groups/GroupedLineRows';
+import { rfqSectionHref } from '../../../../lib/quote-requests/sections';
 import { quoteRequestHistory } from '../../../../lib/quote-requests/history';
 import { describeRfqDiff } from '../../../../lib/quote-requests/describe-diff';
 import type { Metadata } from 'next';
@@ -43,13 +44,22 @@ import {
 import { FOLDED_WHEN_NARROW, FoldingTable, SHOWN_WHEN_FOLDED } from '../../../../components/account/FoldingTable';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDayAndTime } from '../../../../lib/i18n/moment';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const session = await getSessionCookie();
+    if (!session || !isRecordId(id)) return null;
+    return ['account.quoteRequest.heading', { number: (await getRfqById(session, id)).businessId }];
+  }, 'account.quoteRequests.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /** A cell that stays when the table is narrow: less padding, so that the amounts fit on the smallest phone. */
 const CELL = '@max-[600px]:px-2 @max-[600px]:text-[12px]';
@@ -150,7 +160,7 @@ export default async function QuoteRequestDetailPage({
 
   return (
     <div className="mx-auto max-w-[1360px] px-[24px]" style={{ paddingTop: 24, paddingBottom: 48 }}>
-      <LocalizedLink href="/quote-requests" className="btn btn--ghost btn--sm" style={{ marginBottom: 8 }}>
+      <LocalizedLink href={rfqSectionHref(rfq.status)} className="btn btn--ghost btn--sm" style={{ marginBottom: 8 }}>
         {t('account.quoteRequest.backToList')}
       </LocalizedLink>
 
@@ -299,6 +309,7 @@ export default async function QuoteRequestDetailPage({
                       <tr key={it.id}>
                         <td className={`${CELL} [overflow-wrap:anywhere]`}>
                           <strong>{it.productName}</strong>
+                          {it.variantLabel ? <small className="block">{it.variantLabel}</small> : null}
                           {/* Issue #3339 — the three middle columns, while the table is too narrow for them. */}
                           <small aria-hidden="true" className={SHOWN_WHEN_FOLDED}>
                             {it.agreedUnitPrice !== null

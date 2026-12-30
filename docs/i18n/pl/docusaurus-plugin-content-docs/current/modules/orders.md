@@ -28,6 +28,8 @@ Trasy administracyjne są chronione przez `orders:read` (odczyt) i `orders:write
 | `POST /api/v1/admin/orders/:id/payment-status` | administrator | Zmiana statusu płatności (audytowana) |
 | `GET /api/v1/admin/orders/:id/refund-mark` | administrator | Kwoty stojące za oznaczeniem zwrotu: otrzymane, zwrócone, zatrzymane i to, co doda oznaczenie (`orders:write`) |
 | `DELETE /api/v1/admin/orders/:id/refund-mark` | administrator | Wycofuje oznaczenie zwrotu ustawione ręcznie: zamówienie jest znów opłacone (`orders:write`, w dzienniku audytu) |
+| `POST /api/v1/admin/orders/:id/overpayment-returns` | administrator | Zapisuje, że oddano różnicę, którą klient zapłacił ponad obniżoną kwotę: `amount`, `returnedOn` (`orders:write`, w dzienniku audytu) |
+| `DELETE /api/v1/admin/orders/:id/overpayment-returns/:returnId` | administrator | Wycofuje taki wpis (`orders:write`, w dzienniku audytu) |
 
 Kod po stronie serwera zmienia zamówienie przez `orderCommandPort` (zob. *Zapisy po stronie
 serwera* niżej).
@@ -429,13 +431,40 @@ zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmie
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
 
+### Kwota do zapłaty po zwrocie {#the-amount-to-pay-after-a-return}
+
+Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
+zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
+Dopóki zamówienie nie jest opłacone, jego strona pokazuje pod sumą *Obniżone przez zwroty* i *Kwota do zapłaty*,
+a okno oznaczania jako opłacone mówi, ile ma wpłynąć. Obniżoną kwotę widzi też organizacja, która płaci za
+zamówienie. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+zamówienie pokazuje tylko pełną sumę.
+
+Płatność otwarta przed zwrotem może jeszcze objąć pełną sumę. Strona zamówienia mówi wtedy, ile klient zapłacił i
+ile **mu się należy**. Oddaj tę kwotę poza platformą i zapisz to na stronie zamówienia:
+
+- formularz podpowiada całą należną kwotę. Po wpisaniu niższej reszta nadal się należy; wyższa albo dzień, który
+  jeszcze nie nadszedł, są odrzucane (`409 ORDER_OVERPAYMENT_RETURN_REFUSED`, `details.code` `more_than_owed`,
+  `future_date` albo `nothing_owed`, gdy nic się nie należy);
+- wpis liczy się jako zwrócone pieniądze na fakturze wystawionej później i w kwotach przy oznaczeniu zwrotu. Gdy
+  operator płatności zgłosi zwrot tej samej różnicy, liczy się ten zwrot, a wpis tylko co do reszty, więc pieniądze
+  są policzone raz;
+- omyłkowy wpis można wycofać, a kwota znów się należy. Jedno i drugie widać w historii zamówienia
+  (`order.overpayment_return.record`, `order.overpayment_return.withdraw`).
+
+Zamówienie, które operator oznaczył jako opłacone, nie pokazuje należnej kwoty: nikt nie zapisał, ile wpłynęło.
+
+Zanim nieopłacone zamówienie zostanie oznaczone jako opłacone, okno pokazuje też pieniądze, które operator płatności
+zgłosił, ale których nie zaksięgowano, bo ich kwota różni się od należnej.
+
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
 Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
 może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
 
-- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile otrzymano: pobrane płatności albo, gdy opłacenie zapisała osoba, wartość zamówienia
+  pomniejszona o to, co zwroty odjęły od kwoty do zapłaty albo od długu w limicie kredytowym;
 - ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
   przelew potwierdzono; każdy zwrot liczy się raz;
 - ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
@@ -578,6 +607,28 @@ angielską, potem dowolną inną, jak w kasie. `OrderItem` kopiuje też `price_s
 `catalogue`, `buyer` albo `sale`, czyli krok wyceny w cennikach (albo uzgodnienie z oferty), który
 ustalił cenę — do `order_items.price_source`; kolumna jest przechowywana na potrzeby raportowania i
 przyszłej reguły promocji i nie wchodzi do odpowiedzi API zamówień.
+
+### Wariant pozycji {#line-variant}
+
+Pozycja produktu sprzedawanego w wariantach mówi, który wariant zamówiono:
+
+| Pole | Co zawiera |
+| --- | --- |
+| `productSnapshot.sku`, `productSnapshot.name` | Dane produktu, jak dotychczas |
+| `variantId` | Zamówiony wariant |
+| `variantSnapshot` | `{ sku, label }`, które wariant miał przy złożeniu zamówienia, na przykład `Kolor: Czerwony · Rozmiar: M`; `null` dla produktu bez wariantów i w zamówieniu złożonym, zanim wariant był zapisywany |
+| `variantCurrent` | Tylko w odpowiedzi ze szczegółami jednego zamówienia i tylko w pozycji, która wskazuje wariant, ale go nie zapisała: `{ sku, label }`, które wariant ma **dzisiaj**, albo `null`, gdy go usunięto. W zamówieniu nic się nie zapisuje |
+
+Etykieta wymienia atrybuty wariantu w kolejności z zestawu atrybutów produktu, z nazwami ich opcji.
+Jest zachowana w każdym języku kanału zamówienia, a `variantSnapshot.label` jest w języku
+zamówienia. Późniejsza zmiana nazwy albo usunięcie wariantu jej nie zmienia.
+
+Ekrany zamówienia w sklepie i w panelu pokazują etykietę i SKU wariantu; w starszym zamówieniu
+pokazują obecne i mówią o tym. W e-mailu z potwierdzeniem zamówienia nazwa każdej pozycji kończy się
+etykietą, a jej SKU jest SKU wariantu; własny szablon może podać je osobno jako `productName`,
+`productSku` i `variantLabel` każdego elementu `order.items`. Faktura i zwrot nazywają pozycję tak
+samo. Zdarzenia
+i webhooki `order.*` nie zawierają pozycji, przesyłka także nie.
 
 ## Emitowane zdarzenia
 
@@ -1421,6 +1472,10 @@ modułu wywołującego.
 | `setExternalReference(id, system, value, options?)` | `order.external_reference.set` | — (zob. *Numery z systemów zewnętrznych*) |
 | `place(customer, request, options?)` | `order.place` (`order.place_on_behalf` dla administratora, niżej) | `POST /api/v1/orders`, kasa kupującego |
 
+`previewTotal(customer, basket, request, options?)` niczego nie zapisuje: podaje kwotę brutto, jaką
+`place` naliczyłoby za zamówienie z koszyka `basket`, który nie musi być zapisany
+(`CartWritePort.previewItem`).
+
 **Jedna ścieżka zapisu.** Każda metoda uruchamia tę samą komendę co punkt końcowy panelu, więc oba
 nie mogą zapisać inaczej: jeden wpis audytu o tym samym stanie, te same działania następcze i te
 same ogłoszenia. Zmiana statusu jest sprawdzana względem skonfigurowanego grafu, uruchamia
@@ -1522,6 +1577,10 @@ zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez k
 w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPaymentStatusApplyPort`
 (`@endora-commerce/mod-orders/ports`). Ten port zostaje: `applyPaymentStatus` to zmiana operatora,
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
+
+`orderPaymentStatusLockPort`, obok niego, odpowiada, czy zamówienie ma zapisaną wpłatę, i blokuje
+wiersz zamówienia do końca transakcji wywołującego. Pyta go `returns`, gdy kończy zwrot, który niczego
+nie wypłaca.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
 
@@ -1626,7 +1685,8 @@ po zatwierdzeniu transakcji, a e-mail z potwierdzeniem jest wysyłany (w miarę 
   osadzona raz, w karcie panelu bocznego obok zakładek, i przekazuje wkładowi ten sam
   `{ orderId }`. Każdy wkład jest sekcją tej jednej karty. Panel boczny jest rysowany tylko wtedy,
   gdy coś go wypełnia, więc gdy nikt nic nie wnosi, ekran ma jedną kolumnę — dokładnie taki jak bez
-  strefy. Moduły CRM, Projekty i Zadania wnoszą tu powiązaną szansę, projekt i zadania; wkłady do
+  strefy. Moduły Zwroty, CRM, Projekty i Zadania wnoszą tu zwroty zamówienia, powiązaną szansę,
+  projekt i zadania; wkłady do
   `order.detail.after` działają bez zmian.
 - **Karty ekranu zamówienia** — inne moduły mogą dodawać karty do ekranu zamówienia przez
   strefę zakładek rekordu `order.detail.tabs`, która przekazuje wkładowi ten sam `{ orderId }`.

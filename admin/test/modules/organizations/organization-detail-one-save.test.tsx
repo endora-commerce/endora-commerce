@@ -301,6 +301,8 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     // The sales channels are a section of the Commerce tab (#1515).
     // Its name says it holds the staged e-mails: "Commerce (unsaved changes)".
     fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${orgEn['detail.tabs.commerce']!}`) }));
+    // Commerce's sections fold, but the channels start open: they decide whether members sign in.
+    expect(await screen.findByRole('button', { name: new RegExp(`^${orgEn['salesChannels.title']!}`) })).toHaveAttribute('aria-expanded', 'true');
     const trade = await screen.findByRole('checkbox', { name: /Trade/ });
     fireEvent.click(trade);
     await waitFor(() => expect(writes).toEqual([`PUT ${CHANNELS_URL}`]));
@@ -488,6 +490,27 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
     expect(writes).toEqual([`PUT ${RESTRICTIONS_URL}`]);
   });
 
+  it('opens the folded restrictions section when their write is refused without a field error', async () => {
+    putSpy.mockImplementation(async (url: string) => {
+      if (url === RESTRICTIONS_URL) {
+        throw new ApiError(422, { error: { code: 'RESTRICTION_REFUSED', message: 'A method is unavailable.', requestId: 'r' } } as never);
+      }
+      return { data: {} };
+    });
+    renderDetail();
+    await ready();
+    // The Commerce tab is not the one shown, so its controls are outside the accessibility tree.
+    const disclosure = screen.getByRole('button', { name: coreEn['organizations.restrictions.title']!, hidden: true });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByLabelText('Card'));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(putSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(disclosure).toHaveAttribute('aria-expanded', 'true'));
+    // Fixing it does not fold it away under the operator.
+    fireEvent.click(screen.getByLabelText('Card'));
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('keeps the host saved when a panel write fails, and retries only that panel', async () => {
     putSpy.mockImplementation(async (url: string, body: unknown) => {
       if (url === MODE_URL && putSpy.mock.calls.filter(([u]) => u === MODE_URL).length === 1) {
@@ -544,14 +567,12 @@ describe('organization detail — one Save (feature 180, WP-7)', () => {
   it('without customers:manage the screen\'s own sections are read-only and there is no Save', async () => {
     renderDetail({ permissions: ['customers:read', 'custom_fields:read', 'price_lists:read'] });
     await screen.findByText('Ada');
-    await screen.findByLabelText('Card');
-    for (const control of [
-      emailsField(),
-      screen.getByLabelText(coreEn['fulfilment.label']!),
-      screen.getByLabelText('Card'),
-    ]) {
+    for (const control of [emailsField(), screen.getByLabelText(coreEn['fulfilment.label']!)]) {
       expect(control).toBeDisabled();
     }
+    // The server refuses to read these two without `customers:manage`, so they are not offered.
+    expect(screen.queryByText(coreEn['organizations.restrictions.title']!)).toBeNull();
+    expect(screen.queryByText(coreEn['organizations.applicablePriceLists.title']!)).toBeNull();
     // The custom field is shown as its value, with no input to type into.
     expect(screen.queryByRole('textbox', { name: 'Account manager' })).toBeNull();
     expect(screen.queryByRole('button', { name: SAVE })).toBeNull();

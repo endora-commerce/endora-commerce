@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { QueryOrder, raw, type EntityManager, type QueryOrderMap } from '@mikro-orm/postgresql';
+import { QueryOrder, raw, type EntityManager, type FilterQuery, type QueryOrderMap } from '@mikro-orm/postgresql';
 import {
   type CustomFieldValuePort,
   ERROR_CODES,
@@ -7,6 +7,9 @@ import {
   type ProductAudience,
   type QuoteRequest as RfqDto,
   type QuoteRequestSummary,
+  CLOSED_SECTION_QUOTE_REQUEST_STATUSES,
+  type CustomerQuoteRequestSection,
+  type CustomerQuoteRequestSectionCounts,
   type CreateQuoteRequest,
   type PatchQuoteRequest,
   type ResubmitQuoteRequest,
@@ -404,6 +407,29 @@ export class RfqService {
   }
 
   /**
+   * Issue #3558 — the labels a quote's lines keep for their variants, by variant id, in the language
+   * {@link lineNames} names the products in. A variant that was deleted has none.
+   */
+  async lineVariantLabels(
+    variantIds: ReadonlyArray<string | null | undefined>,
+    channelId: string | null,
+    languageTag: string | null | undefined,
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(variantIds.flatMap((id) => id ?? []))];
+    if (ids.length === 0) return new Map();
+    const raisedIn = languageTag === null ? null : raisedInScopeLanguage(languageTag, channelId);
+    const language =
+      raisedIn ?? (channelId === null ? null : await this.deps.conversionChannels.getById(channelId))?.defaultLanguage ?? 'en-US';
+    const described = await this.deps.catalogProducts.describeVariants(ids, [language]);
+    const labels = new Map(described.map((variant) => [variant.variantId, (variant.labels[language] ?? variant.sku).slice(0, 255)]));
+    // Keyed as asked: a request may write an id in capitals.
+    return new Map(ids.flatMap((id): Array<[string, string]> => {
+      const label = labels.get(id.toLowerCase());
+      return label === undefined ? [] : [[id, label]];
+    }));
+  }
+
+  /**
    * Feature 155 (FR-026, R13.1) — resolves each line's packaging against the
    * catalogue, or refuses the whole write with `422 PACKAGING_UNIT_MISMATCH`.
    *
@@ -555,6 +581,26 @@ export class RfqService {
   }
 
   /**
+   * `specs/225-quote-decline-reasons/` (FR-038, R-12) — `GET /api/v1/quote-requests?section=…`: the
+   * quotes of one section, in the list's order, and how many each section holds. Rows and counts read
+   * one `where`, so a quote the caller may not list is never counted.
+   */
+  async listSectionForCustomer(
+    ctx: CustomerContext,
+    section: CustomerQuoteRequestSection,
+  ): Promise<{ data: QuoteRequestSummary[]; counts: CustomerQuoteRequestSectionCounts }> {
+    const em = this.deps.emFactory();
+    const where = await this.#customerListWhere(ctx, await this.#seesOrganization(ctx));
+    const closed = { status: { $in: [...CLOSED_SECTION_QUOTE_REQUEST_STATUSES] } };
+    const current = { status: { $nin: [...CLOSED_SECTION_QUOTE_REQUEST_STATUSES] } };
+    const counts = {
+      current: await em.count(QuoteRequest, { ...where, ...current }),
+      closed: await em.count(QuoteRequest, { ...where, ...closed }),
+    };
+    return { data: await this.#summariesOf(em, { ...where, ...(section === 'closed' ? closed : current) }), counts };
+  }
+
+  /**
    * Whether the caller sees every quote request of its Organization: its role
    * is one of {@link orgWideViewerRoleIds} — until P3 the *Administrator* role
    * (research R-30), never the legacy `role` column. The role is the one the
@@ -572,7 +618,10 @@ export class RfqService {
   }
 
   async #listSummaries(ctx: CustomerContext, seesOrganization: boolean): Promise<QuoteRequestSummary[]> {
-    const em = this.deps.emFactory();
+    return this.#summariesOf(this.deps.emFactory(), await this.#customerListWhere(ctx, seesOrganization));
+  }
+
+  async #customerListWhere(ctx: CustomerContext, seesOrganization: boolean) {
     // Feature 056 (T032) — an Organization's administrator sees "their org(s)";
     // the org predicate is enforced by the always-on tenant filter (single-org,
     // or the SUBTREE for a roll-up-enabled head-office login), so we do not pin
@@ -581,11 +630,14 @@ export class RfqService {
     // the customer has not been shared yet is no customer's to list, whoever
     // reads: own account, Organization Administrator or roll-up login.
     const visible = quoteVisibilityWhere(await this.deps.quoteVisibility.current());
-    const where = {
+    return {
       ...(seesOrganization ? {} : { customerAccountId: ctx.customerAccountId }),
       sharedWithCustomer: true,
       ...(visible !== null ? { $and: [visible] } : {}),
     };
+  }
+
+  async #summariesOf(em: EntityManager, where: FilterQuery<QuoteRequest>): Promise<QuoteRequestSummary[]> {
     const rfqs = await em.find(QuoteRequest, where, { orderBy: customerListOrder() });
     if (rfqs.length === 0) return [];
 
@@ -717,6 +769,11 @@ export class RfqService {
     const capturedAt = new Date();
 
     const lineNames = await this.lineNames([...productById.values()], salesChannelId, options.languageTag);
+    const variantLabels = await this.lineVariantLabels(
+      input.items.map((line) => line.variantId),
+      salesChannelId,
+      options.languageTag,
+    );
     // Issue #303 — decided here, once: the raised-on channel's currency.
     const lineCurrency = await channelCurrency(em, salesChannelId);
 
@@ -735,6 +792,7 @@ export class RfqService {
         productName: unit.packagingUnitName ? `${baseName} (${unit.packagingUnitName})` : baseName,
         productSlug: product.slug,
         variantId: lineInput.variantId ?? null,
+        variantLabel: lineInput.variantId ? (variantLabels.get(lineInput.variantId) ?? null) : null,
         quantity: lineInput.quantity,
         packagingUnitId: unit.packagingUnitId,
         packagingUnitName: unit.packagingUnitName,
@@ -901,6 +959,11 @@ export class RfqService {
         rfq.salesChannelId ?? null,
         options.languageTag,
       );
+      const variantLabels = await this.lineVariantLabels(
+        body.items.map((line) => line.variantId),
+        rfq.salesChannelId ?? null,
+        options.languageTag,
+      );
       // Feature 159 (R-13, FR-025) — a customer body carries no grouping: a
       // paired line keeps its group, a new line is ungrouped, no group changes;
       // positions follow the body order within each section.
@@ -931,9 +994,9 @@ export class RfqService {
           productSlug: product.slug,
           variantId: lineInput.variantId ?? null,
           variantLabel:
-            row !== null && (row.variantId ?? null) === (lineInput.variantId ?? null)
-              ? (row.variantLabel ?? null)
-              : null,
+            (row !== null && (row.variantId ?? null) === (lineInput.variantId ?? null) ? row.variantLabel : null) ??
+            (lineInput.variantId ? variantLabels.get(lineInput.variantId) : null) ??
+            null,
           quantity: lineInput.quantity,
           packagingUnitId: unit.packagingUnitId,
           packagingUnitName: unit.packagingUnitName,
@@ -1119,6 +1182,7 @@ export class RfqService {
           productName: src.productName,
           productSlug: src.productSlug ?? null,
           variantId: src.variantId ?? null,
+          variantLabel: src.variantLabel ?? null,
           quantity: src.quantity,
           desiredUnitPrice: null,
           lineNote: src.lineNote ?? null,

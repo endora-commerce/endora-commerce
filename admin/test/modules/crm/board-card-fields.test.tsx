@@ -562,13 +562,13 @@ describe('OpportunityBoardPage — the fields a card shows', () => {
     // Folded away, and counted: the lead source and the seats (issue #1505).
     expect(screen.getByRole('button', { name: 'More filters (2)' })).toBeInTheDocument();
     await openMoreFilters();
-    expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue(9);
+    expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue('9');
 
     await userEvent.click(screen.getByRole('button', { name: 'Clear all filters' }));
     await waitFor(() => expect(address()).toBe(''));
     await waitFor(() => expect(lastFieldFilters()).toBeNull());
     expect(screen.getByLabelText(en('opportunity.list.filter.search'))).toHaveValue('');
-    expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue(null);
+    expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue('');
     expect(screen.queryByRole('button', { name: 'Clear all filters' })).not.toBeInTheDocument();
   });
 
@@ -576,7 +576,7 @@ describe('OpportunityBoardPage — the fields a card shows', () => {
     // `seats` is the card's fourth field and `lead_source` its first; `max` is written before `min`.
     await renderBoard('/crm/board?f.custom:seats.max=9&f.custom:seats.min=2&f.custom:lead_source.in=referral');
     await openMoreFilters();
-    await waitFor(() => expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue(9));
+    await waitFor(() => expect(screen.getByLabelText(en('board.filter.max', { label: 'Seats' }))).toHaveValue('9'));
     // Long enough for a second read to have been asked for.
     await new Promise((resolve) => setTimeout(resolve, 50));
     const reads = getSpy.mock.calls.map(([url]) => url as string).filter((url) => url.startsWith(`${BOARD_PATH}?`));

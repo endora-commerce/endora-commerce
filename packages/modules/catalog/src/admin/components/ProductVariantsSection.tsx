@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, TriangleAlert } from 'lucide-react';
+import type { AdminProductVariantProblems } from '@endora-commerce/contracts';
 import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import {
   Alert,
@@ -23,6 +24,8 @@ import { AppLanguageContext, useTranslation } from '@endora-commerce/admin-kit/i
 import { useConfirmRemoval } from './editor/confirm-removal.js';
 import { RowRemoveButton } from './editor/RowRemoveButton.js';
 import { useProductEditor } from './editor/editor-context.js';
+import { galleryItemName } from './ProductGallerySection.js';
+import { ProductVariantImagesSection } from './ProductVariantImagesSection.js';
 import {
   OPTION_VALUE_TYPES,
   buildVariantAttributeValues,
@@ -58,6 +61,13 @@ interface AdminVariant {
   stockLevel: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A variant as the list answers it, with what is wrong with its values (issue #3579). */
+interface ListedVariant extends AdminVariant {
+  problems: AdminProductVariantProblems;
+  /** The images chosen for it (issue #377). */
+  galleryItemIds: string[];
 }
 
 interface AxisOptionRow {
@@ -126,7 +136,7 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
   const setId = ctx.state.data?.product.attributeSetId ?? '';
   const { axes, failed: axesFailed } = useVariantAxes(setId, language);
   const { ask, dialog: removalDialog } = useConfirmRemoval();
-  const [variants, setVariants] = useState<AdminVariant[]>([]);
+  const [variants, setVariants] = useState<ListedVariant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -139,7 +149,7 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
       // Issue #410 — the admin read answers every variant whatever the product's status or
       // channels; the storefront's product read answers an inactive product 410 and an
       // out-of-channel one 404.
-      const res = await apiClient.get<{ data: AdminVariant[] }>(`/api/v1/admin/catalog/products/${productId}/variants`);
+      const res = await apiClient.get<{ data: ListedVariant[] }>(`/api/v1/admin/catalog/products/${productId}/variants`);
       setVariants(res.data);
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('productEditor.variants.error.load'));
@@ -214,7 +224,16 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
     empty: '—',
   };
 
+  const images = [...(ctx.state.data?.gallery.items ?? [])]
+    .sort((a, b) => a.position - b.position)
+    .map(({ id, url }, index) => ({
+      id,
+      url,
+      name: galleryItemName(t, index, url),
+    }));
+
   return (
+    <>
     <EditorSection
       title={
         <>
@@ -271,7 +290,10 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
                 />
               ) : (
                 <TableRow key={v.id}>
-                  <TableCell className="font-mono">{v.sku}</TableCell>
+                  <TableCell>
+                    <span className="font-mono">{v.sku}</span>
+                    <VariantProblems variant={v} axes={axisList} variants={variants} />
+                  </TableCell>
                   {axisList.map((axis) => (
                     <TableCell key={axis.key}>{formatVariantAxisValue(axis, v.variantAttributeValues[axis.key], valueLabels)}</TableCell>
                   ))}
@@ -318,6 +340,55 @@ export function ProductVariantsSection({ productId, readOnly = false }: { produc
       )}
       {removalDialog}
     </EditorSection>
+    {variants.length > 0 && axes !== null ? (
+      <ProductVariantImagesSection
+        productId={productId}
+        images={images}
+        variants={variants.map((variant) => ({
+          id: variant.id,
+          label: [
+            ...axisList.filter(({ key }) => variant.variantAttributeValues[key] !== undefined).map((axis) => formatVariantAxisValue(axis, variant.variantAttributeValues[axis.key], valueLabels)),
+            variant.sku,
+          ].join(' · '),
+          galleryItemIds: variant.galleryItemIds,
+        }))}
+        readOnly={readOnly}
+        onChanged={refresh}
+      />
+    ) : null}
+    </>
+  );
+}
+
+/** What is wrong with the values of this variant; nothing when they are right (issue #3579). */
+function VariantProblems({
+  variant: { problems },
+  axes,
+  variants,
+}: {
+  variant: ListedVariant;
+  axes: readonly VariantAxis[];
+  variants: readonly ListedVariant[];
+}): ReactNode {
+  const t = useTranslation('catalog');
+  const labels = (keys: readonly string[]): string => axes.filter((axis) => keys.includes(axis.key)).map((axis) => axis.label).join(', ');
+  const same = variants.filter((other) => problems.sameValuesAs.includes(other.id)).map((other) => other.sku);
+  const lines = [
+    problems.missingAxes.length > 0 ? t('productEditor.variants.problem.incomplete', { attributes: labels(problems.missingAxes) }) : null,
+    problems.wrongValues.length > 0 ? t('productEditor.variants.problem.wrongValue', { attributes: labels(problems.wrongValues) }) : null,
+    problems.unknownKeys.length > 0 ? t('productEditor.variants.problem.unknownKey', { attributes: problems.unknownKeys.join(', ') }) : null,
+    same.length > 0 ? t('productEditor.variants.problem.duplicate', { skus: same.join(', ') }) : null,
+  ].filter((line) => line !== null);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-0.5 text-xs text-[var(--warn-soft-fg)]">
+      {lines.map((line) => (
+        <li key={line} className="flex items-start gap-1">
+          <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+          {line}
+        </li>
+      ))}
+    </ul>
   );
 }
 

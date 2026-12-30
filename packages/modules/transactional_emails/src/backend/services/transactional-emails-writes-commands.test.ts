@@ -237,8 +237,10 @@ function harness(stored: Map<unknown, Row[]> = new Map()) {
   // still built the old way fails on what it records rather than on a
   // missing method.
   const busOrAudit = Object.assign({ run }, handPort) as never;
-  const blocks = new EmailBlockService(em, busOrAudit, undefined, assets);
-  const templates = new EmailTemplateService(em, busOrAudit, undefined, assets);
+  // Issue #3776 — a channel offering Polish, so a save may add `pl-PL`.
+  const channels = async () => [{ defaultLanguage: 'en-US', languages: ['en-US', 'pl-PL'] }];
+  const blocks = new EmailBlockService(em, busOrAudit, undefined, assets, channels);
+  const templates = new EmailTemplateService(em, busOrAudit, undefined, assets, channels);
   const emails = new TransactionalEmailService({
     emFactory: em,
     contentResolver,

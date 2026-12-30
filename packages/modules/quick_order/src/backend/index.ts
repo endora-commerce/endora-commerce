@@ -176,21 +176,17 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
   );
 
+  const catalogProducts = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+  const catalogLookup = new CatalogPortLookup(
+    catalogProducts,
+    // Issue #259 / feature 163 — the availability gate on the
+    // pasted-SKU seam: `catalog`'s answer, with the kernel's channel
+    // membership inside it.
+    lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
+  );
+
   ctx.di.register({
-    quickOrderPipeline: ctx
-      .asFunction(
-        () =>
-          new QuickOrderImportPipeline(
-            new CatalogPortLookup(
-              lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
-              // Issue #259 / feature 163 — the availability gate on the
-              // pasted-SKU seam: `catalog`'s answer, with the kernel's channel
-              // membership inside it.
-              lazyPort<CatalogProductAvailabilityPort>(ctx, 'catalogProductAvailabilityPort'),
-            ),
-          ),
-      )
-      .singleton(),
+    quickOrderPipeline: ctx.asFunction(() => new QuickOrderImportPipeline(catalogLookup)).singleton(),
 
     quickOrderBuildService: ctx
       .asFunction(
@@ -377,6 +373,7 @@ export function registerModule(ctx: ModuleContext): void {
       // Issue #174 — one port where three deps used to be, and the type-ahead
       // is scoped to the request's sales channel because `catalog` scopes it.
       catalogQuickSearch: lazyPort<CatalogQuickSearchPort>(ctx, 'catalogQuickSearchPort'),
+      catalogProducts,
       organizationPermissions,
     });
 
@@ -386,6 +383,7 @@ export function registerModule(ctx: ModuleContext): void {
       resolveCustomerContext,
       organizationPermissions,
       resolveImportMaxRows,
+      variants: { lookup: catalogLookup, names: catalogProducts },
     });
 
     await registerQuickOrderAdminRoutes(app, {

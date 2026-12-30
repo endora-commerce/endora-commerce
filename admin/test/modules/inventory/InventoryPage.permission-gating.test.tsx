@@ -50,6 +50,7 @@ const roster = {
       productSku: 'GATING-SKU',
       productName: 'Gating product',
       cumulativeOnHand: 5,
+      cumulativeReserved: 0, cumulativeReservedNotSent: 0, cumulativeReservedSent: 0, cumulativeAvailable: 5,
       displayBand: 'high',
       lowStockThreshold: 1,
       perWarehouse: [],

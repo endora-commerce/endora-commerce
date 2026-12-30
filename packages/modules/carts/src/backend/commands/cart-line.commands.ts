@@ -9,7 +9,11 @@ import type { CartAuditActorType, CartAuditEntry } from '../entities/cart-audit-
 import { CartItem } from '../entities/cart-item.entity.js';
 import { stageCartHistory, type CartAuditRecordInput } from '../services/cart-audit-service.js';
 import type { COUPON_DROPPED } from '../services/cart-approval-return.js';
-import type { AutomaticCartApproval } from '../services/cart-approval-limit-service.js';
+import {
+  valuedCartContents,
+  type AutomaticCartApproval,
+  type CartApprovalValuation,
+} from '../services/cart-approval-valuation.js';
 import type { DroppedCoupon } from '../services/cart-coupon-check.js';
 import { lockCart } from './cart-row-lock.js';
 
@@ -43,6 +47,17 @@ export class StaleCartLinePlan extends Error {
   constructor() {
     super('[carts] the line changed between its price and its write');
     this.name = 'StaleCartLinePlan';
+  }
+}
+
+/**
+ * The cart is not the one its value was worked out for: the caller values it
+ * again. The transaction rolls back, so nothing of the change is kept.
+ */
+export class StaleCartValuation extends Error {
+  constructor() {
+    super('[carts] the cart changed between its valuation and its write');
+    this.name = 'StaleCartValuation';
   }
 }
 
@@ -118,8 +133,21 @@ export type CartSystemChange =
   | ({ readonly cause: typeof COUPON_DROPPED } & DroppedCoupon)
   | { readonly cause: 'prices_updated' };
 
-/** `CartApprovalLimitService.approvalWithin`: asked on the Command's manager, once the change is on it. */
-export type CartApprovalLimitCheck = (em: EntityManager, cart: Cart) => Promise<AutomaticCartApproval | null>;
+/**
+ * The approval the limit gives the cart as the system left it, from the value worked
+ * out before the transaction. The cart is locked and the change is on it, so other
+ * contents than those valued are refused ({@link StaleCartValuation}).
+ */
+async function automaticApprovalOf(
+  em: EntityManager,
+  cart: Cart,
+  valuation: CartApprovalValuation | undefined,
+): Promise<AutomaticCartApproval | null> {
+  if (!valuation) return null;
+  const items = await em.find(CartItem, { cartId: cart.id });
+  if (valuation.contents !== valuedCartContents(cart, items)) throw new StaleCartValuation();
+  return valuation.automatic;
+}
 
 /**
  * `cart.approval_resubmission_required` — the re-arm of a content change, run by the write's Command as its child on the same transaction, with
@@ -131,8 +159,8 @@ export function makeCartApprovalReArmCommand(input: {
   readonly customerAccountId: string;
   /** Set when the system made the change: the history row is its own then, and says why. */
   readonly system?: CartSystemChange;
-  /** What the Organization's approval limit gives the cart as the system left it. */
-  readonly approvalWithin?: CartApprovalLimitCheck;
+  /** The cart as the system leaves it, valued against the Organization's approval limit; absent, there is no limit. */
+  readonly valuation?: CartApprovalValuation | undefined;
 }): Command<CartAuditEntry | null> {
   return {
     action: 'cart.approval_resubmission_required',
@@ -141,7 +169,7 @@ export function makeCartApprovalReArmCommand(input: {
     async run({ em }) {
       const automatic =
         input.system && input.cart.approvalStatus === 'approved'
-          ? ((await input.approvalWithin?.(em, input.cart)) ?? null)
+          ? await automaticApprovalOf(em, input.cart, input.valuation)
           : null;
       const moved = applyApprovalReArm(input.cart, input.system ? 'system' : 'buyer', automatic !== null);
       if (!moved) return { result: null, skipAudit: true };
@@ -179,7 +207,7 @@ export function makeCartContentsReArmCommand(input: {
   readonly customerAccountId: string;
   readonly write: CartContentsWrite;
   readonly system?: CartSystemChange;
-  readonly approvalWithin?: CartApprovalLimitCheck;
+  readonly valuation?: CartApprovalValuation | undefined;
 }): Command<Cart> {
   return {
     action: 'cart.approval_resubmission_required',
@@ -192,7 +220,7 @@ export function makeCartContentsReArmCommand(input: {
         cart,
         customerAccountId: input.customerAccountId,
         ...(input.system ? { system: input.system } : {}),
-        ...(input.approvalWithin ? { approvalWithin: input.approvalWithin } : {}),
+        valuation: input.valuation,
       }).run(ctx);
       return row ? { ...entry, result: cart } : { result: cart, skipAudit: true };
     },

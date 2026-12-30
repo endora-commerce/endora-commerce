@@ -28,6 +28,7 @@ typed conflict error rather than silent data corruption.
 | `PUT /api/v1/admin/catalog/products/:id/scoped-values` | admin | Alt text, hidden flag and role holders at Global, a channel, or a channel and language (see below) |
 | `DELETE /api/v1/admin/catalog/products/:id/gallery/:itemId` | admin | Remove from gallery (Asset row survives) |
 | `PUT /api/v1/admin/catalog/products/:id/gallery/order` | admin | Reorder by id list |
+| `PUT /api/v1/admin/catalog/products/:id/gallery/:itemId/variants` | admin | Which variants the item shows, all of them at once (see [below](#images-of-a-variant)) |
 
 ## Atomic label swap
 
@@ -36,6 +37,34 @@ on another item when adding it returns `409 GALLERY_LABEL_ALREADY_TAKEN`. With i
 service drops the conflicting assignments first then inserts the new
 one — all in a single transaction, so concurrent admins never see a
 half-applied state.
+
+## Images of a variant
+
+An image can be chosen for some variants of the product: the front of the red shirt for every size of
+the red one. The **Variants** tab of the product editor lists the images in the section **Variant
+images**. Choose the variants of an image and press **Apply**, or press **All variants**. The section
+says which images are not chosen for any variant, and which variants have no image of their own.
+
+- A variant with images of its own shows **only those**, in the order of the gallery. They open with
+  the Base Image when it is one of them, else with the first.
+- A variant without any shows the whole gallery, and so does one whose images are all hidden in the
+  sales channel or the language. So does the product page before a choice.
+- While the buyer still chooses, the page shows the images of the variants that are left.
+- A link preview of a variant's address (`?variant=<sku>`) carries the variant's image. A product feed
+  with one item per variant lists the variant's images.
+
+An image that belongs to every variant, such as a size chart, has to be chosen for all of them: once a
+variant has one image of its own, it no longer shows the others.
+
+`PUT …/gallery/:itemId/variants` takes `{ "variantIds": [] }`, the complete list for that image; an
+empty list takes the choice back. A variant of another product, or one the administrator may not see,
+is refused with `400 VALIDATION_FAILED`, and nothing is stored. A variant hidden from the
+administrator that had the image keeps it. The write is the audited Command `product.media.update`,
+with `galleryItemId` and `variantIds` before and after, and announces `product.updated.v1`.
+
+`GET /api/v1/admin/catalog/products/:id/variants` answers `galleryItemIds` for each variant, and
+`productDetail.variants[]` the same without images hidden at the request's scope. Deleting an image
+or a variant removes the choice with it, and a copied product has the same choices for its own images.
 
 ## Per scope: Global, Channel, Channel × language
 
@@ -131,3 +160,5 @@ or a channel and language, and `gallery_role_scope_overrides` a role's holder th
 (`gallery_item_id` `null` = no image holds it). Both reference the item together with
 its product, so an override cannot point at another product's image, and both cascade
 on the product's, the item's and the channel's delete.
+`product_variant_gallery_items` (primary key `variant_id`, `gallery_item_id`) holds the images of a
+variant and cascades on both.

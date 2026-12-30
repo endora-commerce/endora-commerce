@@ -11,6 +11,7 @@ import type {
   PromotionCodePort,
 } from '@endora-commerce/contracts';
 import type { CartApprovalService } from './cart-approval-service.js';
+import type { ValuedCart } from './cart-approval-valuation.js';
 import { couponBuyerOf, type CartCouponCheck, type DroppedCoupon } from './cart-coupon-check.js';
 import { resolvePromotionGroupId } from './customer-group-resolver.js';
 import { cartGoodsGross, cartShortfall } from './cart-money.js';
@@ -114,7 +115,7 @@ export class CartCouponService {
    * commercial terms the payer and its customer group, with no customer account (A-18);
    * otherwise the buyer and its effective group.
    */
-  private async promotionBuyerOf(cart: Cart): Promise<{ organizationId: string | null; customerGroupId: string | null }> {
+  private async promotionBuyerOf(cart: ValuedCart): Promise<{ organizationId: string | null; customerGroupId: string | null }> {
     return {
       organizationId: couponBuyerOf(cart).organizationId,
       customerGroupId: await resolvePromotionGroupId(
@@ -256,7 +257,7 @@ export class CartCouponService {
    * them the figure is the net one and disagrees with the order's.
    */
   async computeApplication(
-    cart: Cart,
+    cart: ValuedCart,
     items: ReadonlyArray<Pick<CartItem, 'id' | 'productId' | 'variantId' | 'quantity' | 'unitPrice' | 'currency'>>,
     taxRates?: ReadonlyMap<string, number> | null,
   ): Promise<PromotionApplication> {
@@ -287,7 +288,7 @@ export class CartCouponService {
   }
 
   async clear(cart: Cart): Promise<void> {
-    if (cart.appliedPromotionCode === null) return;
+    if (cart.appliedPromotionCode == null) return;
     const em = this.emFactory();
     const managedCart = await em.findOne(Cart, { id: cart.id });
     if (!managedCart) return;

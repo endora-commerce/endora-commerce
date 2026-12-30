@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomUUID, randomBytes } from 'node:crypto';
 import {
+  PwaAdminConfigSchema,
   PwaPublicConfigSchema,
   PWA_SETTING_CODES,
+  type PwaAdminConfig,
   type PushProvider,
   type PushSendResult,
 } from '@endora-commerce/contracts';
@@ -17,6 +19,7 @@ import {
   TEST_CUSTOMER_RFQ_ID,
   TEST_ORGANIZATION_ID,
 } from '../../helpers/test-actors.js';
+import { PushSubscription } from '../../helpers/package-entities.js';
 import { seedShippedOrder, RFQ_SHIPPED_ORDER_ID } from '../../helpers/seed-commerce.js';
 import { seedOtherTestOrganization } from '../../helpers/seed-organizations.js';
 import { withModuleOff } from '../../helpers/off-state.js';
@@ -168,6 +171,80 @@ describe('PWA module — admin + storefront', () => {
   });
 
   // ---- specs/149-pwa-order-status-push/ T017 — status push category switches ----
+  // Issue #3849 — *Global* used to be read through the system default channel.
+  describe('the global scope and the default channel', () => {
+    const configOf = async (query = ''): Promise<PwaAdminConfig> => {
+      const r = await h.app.inject({ method: 'GET', url: `/api/v1/admin/pwa/config${query}`, cookies: adminCookie });
+      expect(r.statusCode).toBe(200);
+      return PwaAdminConfigSchema.parse(r.json());
+    };
+    const save = async (payload: Record<string, unknown>): Promise<void> => {
+      const r = await h.app.inject({ method: 'PUT', url: '/api/v1/admin/pwa/config', cookies: adminCookie, payload });
+      expect(r.statusCode).toBe(200);
+      await settleEvents();
+    };
+    const defaultChannelId = async (): Promise<string> =>
+      (await h.salesChannels.resolver.getSystemDefault()).id;
+
+    it('answers and stores the global values, and leaves the channel its own', async () => {
+      const channelId = await defaultChannelId();
+      await save({ appName: 'Global name', shortName: 'Global' });
+      expect((await configOf()).channelsWithOwnValues).toEqual([]);
+
+      await save({ salesChannelId: channelId, appName: 'Channel name' });
+      const global = await configOf();
+      expect(global.appName).toBe('Global name');
+      expect(global.channelsWithOwnValues).toEqual([channelId]);
+
+      await save({ appName: global.appName, shortName: 'New short' });
+      expect(await configOf()).toMatchObject({ appName: 'Global name', shortName: 'New short' });
+      expect(await configOf(`?salesChannelId=${channelId}`)).toMatchObject({
+        appName: 'Channel name',
+        shortName: 'New short',
+        channelsWithOwnValues: [channelId],
+      });
+
+      const reset = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/pwa/config/reset',
+        cookies: adminCookie,
+        payload: { salesChannelId: channelId },
+      });
+      expect(reset.statusCode).toBe(200);
+      await settleEvents();
+      expect(await configOf(`?salesChannelId=${channelId}`)).toMatchObject({
+        appName: 'Global name',
+        channelsWithOwnValues: [],
+      });
+    });
+
+    it('counts the subscribed devices of every channel under the global scope', async () => {
+      const stats = async (query = ''): Promise<{ active: number }> =>
+        (await h.app.inject({ method: 'GET', url: `/api/v1/admin/pwa/subscriptions${query}`, cookies: adminCookie })).json();
+      const defaultId = await defaultChannelId();
+      const before = { all: await stats(), standard: await stats(`?salesChannelId=${defaultId}`) };
+
+      const em = h.em();
+      const now = new Date();
+      em.persist(
+        em.create(PushSubscription, {
+          endpoint: `https://push.example/${randomUUID()}`,
+          p256dh: 'key',
+          auth: 'auth',
+          salesChannelId: randomUUID(),
+          provider: 'web_push',
+          status: 'active',
+          createdAt: now,
+          lastSeenAt: now,
+        }),
+      );
+      await em.flush();
+
+      expect((await stats()).active).toBe(before.all.active + 1);
+      expect((await stats(`?salesChannelId=${defaultId}`)).active).toBe(before.standard.active);
+    });
+  });
+
   it('reads both category switches, default on, for the global and a channel scope', async () => {
     const channelId = (await h.salesChannels.resolver.getSystemDefault()).id;
     for (const url of ['/api/v1/admin/pwa/config', `/api/v1/admin/pwa/config?salesChannelId=${channelId}`]) {

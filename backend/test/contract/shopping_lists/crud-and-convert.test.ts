@@ -177,6 +177,7 @@ describe('Shopping list CRUD + convert-to-cart', () => {
       const em = h.em();
       const channels = await buyerChannelIds(em);
       A = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `SLM-A-${RUN}`,
         nameEn: `Anchor ${RUN}`,
         namePl: `Kotwa ${RUN}`,
@@ -184,12 +185,14 @@ describe('Shopping list CRUD + convert-to-cart', () => {
         channelIds: channels,
       });
       D = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `SLM-D-${RUN}`,
         nameEn: `Dowel ${RUN}`,
         namePl: `Kolek ${RUN}`,
         channelIds: channels,
       });
       H = await createMinimumProduct(em, {
+        manageStock: false,
         sku: `SLM-H-${RUN}`,
         nameEn: `Hinge ${RUN}`,
         namePl: `Zawias ${RUN}`,

@@ -220,7 +220,9 @@ function resolveSource(
       // language, under that language's path prefix; `productPath` is the one
       // product URL composer.
       const path = productPath({ key: item.slug, languageCode: feedLinkLanguage(context), channel: context.channelUrl });
-      return { value: `${origin}${path}`, issues: [] };
+      // Issue #377 — the page of a variant opens with that variant chosen: its price, stock and images.
+      const variant = item.variantId !== null && item.sku ? `?variant=${encodeURIComponent(item.sku)}` : '';
+      return { value: `${origin}${path}${variant}`, issues: [] };
     }
     case 'image_link': {
       const first = item.imageUrls[0];

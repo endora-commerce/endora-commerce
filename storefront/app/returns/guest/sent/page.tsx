@@ -7,9 +7,12 @@ import { LocalizedForm, LocalizedLink } from '../../../../lib/i18n/localized-lin
 import { GUEST_RESEND_AFTER_MS, RETURNS_GUEST_PENDING_COOKIE, decodeGuestPending } from '../../../../lib/returns/guest';
 import { getServerContext } from '../../../../lib/server-context';
 import { ResendButton } from '../../../../components/returns/ResendButton';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed (FR-011). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('returns.guest.sent.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * *Check your inbox*, `/returns/guest/sent` (`specs/181-guest-complaints/` FR-021, US1

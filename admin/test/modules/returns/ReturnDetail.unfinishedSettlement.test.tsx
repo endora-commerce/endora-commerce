@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { summed } from './return-detail-fixture';
 
 /**
  * Issue #2903 — a settlement that was started and not finished: the case page
@@ -17,11 +18,13 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  const { asksForSum, previewAnswer } = await import('./return-detail-fixture');
   return {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => api.get(...args),
-      post: (...args: unknown[]) => api.post(...args),
+      post: (...args: unknown[]) =>
+        asksForSum(args[0]) ? Promise.resolve({ data: previewAnswer(args[1]) }) : api.post(...args),
       put: (...args: unknown[]) => api.put(...args),
       patch: (...args: unknown[]) => api.patch(...args),
       delete: (...args: unknown[]) => api.delete(...args),
@@ -173,7 +176,7 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     expect(await screen.findByText(MAY_HAVE_GONE_OUT)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
-    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /approvedFor/ })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: FINISH }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
@@ -245,6 +248,8 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await userEvent.click(await screen.findByRole('checkbox', { name: 'detail.refundMade.checkbox' }));
     await userEvent.type(screen.getByLabelText('detail.refundMade.reference'), 're_2');
     await userEvent.type(screen.getByLabelText('detail.refundMade.date'), '2026-01-15');
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ refundMade: { reference: 're_2', date: '2026-01-15' } });
@@ -262,6 +267,8 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     await userEvent.click(screen.getByRole('button', { name: 'detail.refundUnconfirmed.back' }));
     await userEvent.click(screen.getByRole('button', { name: anew }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'detail.refundUnconfirmed.confirm' }));
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ refundNotMade: true });
@@ -352,7 +359,9 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     stub(RECEIVED, PREFILL, { ...PREFILL, decision: DECISION });
     api.post.mockRejectedValue(new ApiError(500, { error: { code: 'INTERNAL', message: 'Internal server error.', requestId: 'r' } } as never));
     render();
-    await userEvent.click(await screen.findByRole('button', { name: SETTLE }));
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
+    await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     expect(await screen.findByRole('button', { name: FINISH })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SETTLE })).toBeNull();
   });
@@ -372,6 +381,8 @@ describe('ReturnDetail — a settlement started and not finished (#2903)', () =>
     render();
     expect(await screen.findByText(/detail\.earlierAttempt\.unknown/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: 'detail.earlierAttempt.confirm' }));
+    await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
+    await summed();
     await userEvent.click(screen.getByRole('button', { name: SETTLE }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     expect(api.post.mock.calls[0]![1]).toMatchObject({ nothingDoneEarlier: true });

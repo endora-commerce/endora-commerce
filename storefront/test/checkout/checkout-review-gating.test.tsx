@@ -61,7 +61,7 @@ async function renderCheckout(input: {
   preview: CheckoutPreviewAction;
   firstPreview?: CheckoutPreview;
   firstSelection?: boolean;
-  cartItems?: typeof lines;
+  cartItems?: ReadonlyArray<(typeof lines)[number] & { unavailable?: boolean; unavailableReason?: 'out_of_stock' }>;
   cartSubtotal?: number;
   canTransact?: boolean;
   couponAction?: CouponAction;
@@ -86,6 +86,7 @@ async function renderCheckout(input: {
           locale="en-US"
           deliveryMethodCount={1}
           canTransact={input.canTransact ?? true}
+          placeOrderKey="commerce.checkout.placeOrder"
           moderationMessage={null}
           quoteRequestsPresent
           creditLimit={null}
@@ -276,6 +277,17 @@ describe('checkout review preview lines and submit gate', () => {
     await act(async () => { form.dispatchEvent(submit); });
     expect(submit.defaultPrevented).toBe(true);
     expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('does not offer the order while the cart says a line is sold out, whatever the preview adds up', async () => {
+    const { placeOrder } = await renderCheckout({
+      preview: vi.fn<CheckoutPreviewAction>(async () => ({ kind: 'ready', totals: readyTotals(25) })),
+      cartItems: [lines[0]!, { ...lines[1]!, unavailable: true, unavailableReason: 'out_of_stock' }],
+    });
+    expect(placeOrder).not.toHaveBeenCalled();
+    expect(host!.textContent).toContain('Widget Beta — Out of stock. Remove this line to place the order.');
+    expect(host!.textContent).not.toContain('Widget Alpha — ');
+    expect(host!.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
   });
 
   it('disables placement while a coupon update is pending even if preview is unavailable', async () => {

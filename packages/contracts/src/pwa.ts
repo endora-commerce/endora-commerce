@@ -254,6 +254,8 @@ export type PushSubscriptionStats = z.infer<typeof PushSubscriptionStatsSchema>;
 /** Admin-readable PWA config. Secrets are reported as `*IsSet` flags only. */
 export const PwaAdminConfigSchema = z.object({
   salesChannelId: z.string().uuid().nullable(), // null = global scope
+  /** The channels with a value of their own for any PWA setting; a global save leaves those alone. */
+  channelsWithOwnValues: z.array(z.string().uuid()),
   appName: z.string(),
   shortName: z.string(),
   themeColor: z.string(),

@@ -182,6 +182,27 @@ describe('a quote line names its variant (issue #3558)', () => {
     expect(await told(quote.id)).toEqual(['customer_email', 'customer_in_app', 'customer_push']);
   });
 
+  it('the history names the variant with the words of the line', async () => {
+    await sql(`update "product_variants" set "variant_attribute_values" = '{"color":"red"}'::jsonb where "id" = ?`, [red]);
+    const asked = await call('POST', '/quote-requests', { items: [{ productId: SHIRT, variantId: red, quantity: 1 }] });
+    expect(asked.statusCode, asked.body).toBe(201);
+    const quote = await adminQuote((asked.json() as { data: Quote }).data.id);
+    expect(quote.items[0]!.variantLabel).toMatch(/^(Color|Kolor): red$/);
+    const changed = await call(
+      'PATCH',
+      `/admin/quote-requests/${quote.id}`,
+      { items: [{ id: quote.items[0]!.id, productId: SHIRT, quantity: 4, agreedUnitPrice: 10 }] },
+      quote.version,
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    const history = (await call('GET', `/admin/quote-requests/${quote.id}/history`)).json() as {
+      data: { entries: Array<{ changes: Array<{ kind: string; line: { variantLabel: string } }> | null }> };
+    };
+    const lines = history.data.entries.flatMap((entry) => entry.changes ?? []).map((change) => change.line);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toMatchObject({ variantId: red, variantLabel: quote.items[0]!.variantLabel });
+  });
+
   it('completing refuses another product’s variant, a line that has one, a stale version and a closed quote', async () => {
     const quote = await oldAccepted();
     const foreign = await complete(quote, ofAnother);

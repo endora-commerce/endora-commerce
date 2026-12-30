@@ -597,9 +597,9 @@ Gdy konto klienta zostaje zanonimizowane, jego opinie zachowują ocenę, tekst i
 z zamówieniem. Zgłoszenia nadużyć wysłane przez klienta i prośby
 o opinię do niego są usuwane.
 
-Wyłączony moduł nie dowiaduje się o anonimizacji, więc nazwy pozostają zapisane, choć nic ich nie
-pokazuje. Pierwsza codzienna konserwacja po ponownym włączeniu modułu anonimizuje opinie wszystkich
-pominiętych kont.
+Anonimizacja przy wyłączonym module podlega sekcji *Dane osobowe w wyłączonym module* przewodnika
+*Cykl życia modułu*: nazwy pozostają zapisane, choć nic ich nie pokazuje, do pierwszej codziennej
+konserwacji po ponownym włączeniu modułu.
 
 ## Jak długo dane są przechowywane {#retention}
 
