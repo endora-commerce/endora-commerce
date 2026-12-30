@@ -40,7 +40,7 @@ describe('QuoteRequestCommandPort', () => {
       (id: string, input: { adminUserId: string | null }, options?: AggregateCommandOptions) => Promise<QuoteRequestRecord>
     >();
     expectTypeOf<QuoteRequestCommandPort['reassign']>().toEqualTypeOf<
-      (
+      <EM = unknown>(
         id: string,
         input: {
           toAdminUserId: string;
@@ -48,11 +48,18 @@ describe('QuoteRequestCommandPort', () => {
           expectedAdminUserId: string | null;
           orUnassigned?: boolean;
           requireOpen?: boolean;
-          journal?: HandoverJournal;
+          journal?: HandoverJournal<EM>;
         },
         options?: AggregateCommandOptions,
       ) => Promise<HandoverMoveResult>
     >();
+    // `specs/228-bulk-owner-reassignment/` `contracts/ports-and-events.md` — a caller's journal is typed
+    // on its own EntityManager, as a consumer writes `HandoverJournal<EntityManager>`.
+    type CallerEm = { readonly transactional: true };
+    const journal: HandoverJournal<CallerEm> = async () => {};
+    const call = (port: QuoteRequestCommandPort) =>
+      port.reassign('id', { toAdminUserId: 'to', operationId: 'op', expectedAdminUserId: null, journal });
+    expectTypeOf(call).returns.toEqualTypeOf<Promise<HandoverMoveResult>>();
     expectTypeOf<QuoteRequestCommandPort['approve']>().toEqualTypeOf<
       (id: string, input: AdminApproveQuoteRequest, options?: AggregateCommandOptions) => Promise<QuoteRequestRecord>
     >();

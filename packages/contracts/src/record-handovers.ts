@@ -11,7 +11,7 @@
 // rule both actions share: who is told, and how much (FR-030).
 
 import { z } from 'zod';
-import { uuidSchema } from './common.js';
+import { canonicalUuidSchema, uuidSchema } from './common.js';
 
 // --- reasons and outcomes ----------------------------------------------------
 
@@ -91,11 +91,15 @@ function unique(values: readonly string[]): boolean {
 /**
  * The selection action on quotes and opportunities: set `toAdminUserId` as the assignee of each
  * record still held by the holder the screen showed (`expectedAdminUserId`, `null` = nobody).
+ *
+ * Every id is read lower-case (`canonicalUuidSchema`) before the uniqueness and recipient checks:
+ * the owner compares holders as strings, so a holder named upper-case would otherwise be told apart
+ * from the same person, and one record named in two cases would pass as two.
  */
 export const recordSelectionAssignRequestSchema = z.object({
-  toAdminUserId: uuidSchema,
+  toAdminUserId: canonicalUuidSchema,
   records: z
-    .array(z.object({ id: uuidSchema, expectedAdminUserId: uuidSchema.nullable() }))
+    .array(z.object({ id: canonicalUuidSchema, expectedAdminUserId: canonicalUuidSchema.nullable() }))
     .min(1)
     .max(RECORD_SELECTION_MAX)
     .refine((records) => unique(records.map((record) => record.id)), { message: DUPLICATE_ID_ISSUE }),
@@ -105,16 +109,16 @@ export type RecordSelectionAssignRequest = z.infer<typeof recordSelectionAssignR
 /**
  * The selection action on organisations, projects and tasks: replace the people named with
  * `toAdminUserId` on each record, leaving every other holder; a record held by nobody gets the
- * recipient. The recipient is not among the people replaced.
+ * recipient. The recipient is not among the people replaced. Ids are read lower-case, as above.
  */
 export const recordSelectionReplaceRequestSchema = z
   .object({
-    toAdminUserId: uuidSchema,
+    toAdminUserId: canonicalUuidSchema,
     replaceAdminUserIds: z
-      .array(uuidSchema)
+      .array(canonicalUuidSchema)
       .max(RECORD_SELECTION_MAX)
       .refine(unique, { message: 'each person may be named once' }),
-    ids: z.array(uuidSchema).min(1).max(RECORD_SELECTION_MAX).refine(unique, { message: DUPLICATE_ID_ISSUE }),
+    ids: z.array(canonicalUuidSchema).min(1).max(RECORD_SELECTION_MAX).refine(unique, { message: DUPLICATE_ID_ISSUE }),
   })
   .refine((body) => !body.replaceAdminUserIds.includes(body.toAdminUserId), {
     message: 'the recipient cannot be among the people replaced',

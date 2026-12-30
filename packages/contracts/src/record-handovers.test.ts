@@ -89,6 +89,25 @@ describe('planReassignmentDigest (FR-030, SC-003)', () => {
     expect(plan).toEqual([]);
   });
 
+  it('writes one entry per person, also when a person is named twice or is the recipient as well', () => {
+    const plan = planReassignmentDigest({
+      actorAdminUserId: ACTOR,
+      recipient: { adminUserId: B, active: true },
+      replaced: [
+        { adminUserId: A, active: true },
+        { adminUserId: A, active: true },
+        { adminUserId: B, active: true },
+      ],
+      moved: [moved(id(1), [A]), moved(id(2), [A, B])],
+      visibleToRecipient: visible(id(1), id(2)),
+    });
+
+    expect(counts(plan)).toEqual([
+      { adminUserId: B, role: 'recipient', counts: { quote_request: 2 } },
+      { adminUserId: A, role: 'replaced', counts: { quote_request: 2 } },
+    ]);
+  });
+
   it('tells nobody to or from whom nothing moved', () => {
     const plan = planReassignmentDigest({
       actorAdminUserId: ACTOR,
@@ -134,6 +153,36 @@ describe('selection requests (FR-035)', () => {
     expect(
       recordSelectionReplaceRequestSchema.safeParse({ toAdminUserId: B, replaceAdminUserIds: [A], ids: [id(1), id(1)] })
         .success,
+    ).toBe(false);
+  });
+
+  it('reads every id lower-case, so one record or person in two cases is still one (spec 202 canonical ids)', () => {
+    const upper = (value: string) => value.toUpperCase();
+    const recordId = '00000000-0000-4000-8000-00000000abcd';
+    const assign = recordSelectionAssignRequestSchema.parse({
+      toAdminUserId: upper('00000000-0000-4000-8000-00000000b0ff'),
+      records: [{ id: upper(recordId), expectedAdminUserId: upper('00000000-0000-4000-8000-00000000c0ff') }],
+    });
+    expect(assign).toEqual({
+      toAdminUserId: '00000000-0000-4000-8000-00000000b0ff',
+      records: [{ id: recordId, expectedAdminUserId: '00000000-0000-4000-8000-00000000c0ff' }],
+    });
+    const replace = recordSelectionReplaceRequestSchema.parse({ toAdminUserId: upper(B), replaceAdminUserIds: [upper(A)], ids: [upper(recordId)] });
+    expect(replace).toEqual({ toAdminUserId: B, replaceAdminUserIds: [A], ids: [recordId] });
+
+    const mixed = [
+      { id: recordId, expectedAdminUserId: null },
+      { id: upper(recordId), expectedAdminUserId: null },
+    ];
+    expect(recordSelectionAssignRequestSchema.safeParse({ toAdminUserId: B, records: mixed }).success).toBe(false);
+    expect(
+      recordSelectionReplaceRequestSchema.safeParse({ toAdminUserId: B, replaceAdminUserIds: [A], ids: [recordId, upper(recordId)] }).success,
+    ).toBe(false);
+    expect(
+      recordSelectionReplaceRequestSchema.safeParse({ toAdminUserId: B, replaceAdminUserIds: [A, upper(A)], ids: [recordId] }).success,
+    ).toBe(false);
+    expect(
+      recordSelectionReplaceRequestSchema.safeParse({ toAdminUserId: B, replaceAdminUserIds: [upper(B)], ids: [recordId] }).success,
     ).toBe(false);
   });
 

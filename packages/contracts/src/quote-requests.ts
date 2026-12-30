@@ -2199,9 +2199,19 @@ export interface QuoteRequestCommandPort {
    * - `moved` otherwise: the entry's after-state carries `operationId`, and `journal` is called
    *   once, on the write's own transaction, before it commits.
    *
-   * A quote the caller may not see answers `404 NOT_FOUND`, as an unknown id does. Notifies nobody.
+   * **Whose sight.** The ambient actor's, as for every method here: an administrator, or work done
+   * on one's behalf (`withSystemScopeActingFor`), reaches only quotes of Organizations they reach and
+   * sees them through `quote_requests.visibility`; a quote they may not see answers `404 NOT_FOUND`,
+   * as an unknown id does. In the system scope (a worker, a subscriber, `withSystemScope`, an API
+   * key) the reach is platform-wide and the visibility setting narrows nothing; an administrator's
+   * context with no id throws rather than falling back to it. **The caller must have checked the
+   * actor's permission (`rfqs:handle`) itself**: the port answers for the record, never for who may
+   * ask. Ids are read lower-case. Notifies nobody.
+   *
+   * `EM` is the caller's MikroORM `EntityManager`, which `journal` is handed: a type parameter,
+   * because this package holds no `@mikro-orm` import (`contracts/ports-and-events.md`).
    */
-  reassign(
+  reassign<EM = unknown>(
     id: string,
     input: {
       toAdminUserId: string;
@@ -2209,7 +2219,7 @@ export interface QuoteRequestCommandPort {
       expectedAdminUserId: string | null;
       orUnassigned?: boolean;
       requireOpen?: boolean;
-      journal?: HandoverJournal;
+      journal?: HandoverJournal<EM>;
     },
     options?: AggregateCommandOptions,
   ): Promise<HandoverMoveResult>;
