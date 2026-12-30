@@ -1,3 +1,4 @@
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -36,8 +37,12 @@ import type {
   CreditTopupReadPort,
   IssuedCorrectionReadPort,
   PaymentRefundRecordReadPort,
+  PaymentMethodReadPort,
   PaymentRefundRouteReadPort,
+  ShipmentReadPort,
   WithdrawalFunctionReadPort,
+  CatalogReturnableReadPort,
+  PersonalOrganizationReadPort,
   UnfinishedSettlementReadPort,
   InvoiceReadPort,
   CustomerAccountReadPort,
@@ -46,6 +51,7 @@ import type {
   EmailMailerPort,
   OrderEmailLanguagePort,
   OrderReadPort,
+  OrderAmountDueReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -152,6 +158,7 @@ import {
 import { WithdrawalFunctionReadService } from './services/withdrawal-function-read-port.js';
 import { RETURNS_REFUND_ACCOUNT_SCOPE_REASON, ReturnRefundAccountService } from './services/return-refund-account-service.js';
 import { createShopContactReader } from './services/notifications/shop-contact.js';
+import { RefundMethodConsent } from './services/refund-method-consent.js';
 import { refundDetailsAsked } from './services/refund-details-asked.js';
 import { RETURNS_ACKNOWLEDGEMENT_SCOPE_REASON, WithdrawalAcknowledgementService } from './services/withdrawal-acknowledgement-service.js';
 
@@ -346,6 +353,12 @@ export function registerModule(ctx: ModuleContext): void {
           // The `lazyPort` proxy resolves per call, so the gate still answers at
           // the settlement it is about rather than at composition.
           orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          goods: {
+            isPresent: () => effectiveState.isPresent('shipments'),
+            shipments: lazyPort<ShipmentReadPort>(ctx, 'shipmentReadPort'),
+          },
+          orderPaymentLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
+          orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
           // `specs/170-organization-roles/` OR-11 (research R-41). `orders`'
           // customer-scoped reader judges the order a return is started from,
           // and `organizations`' permission port the two `returns` codes. Both
@@ -357,8 +370,17 @@ export function registerModule(ctx: ModuleContext): void {
           // the delivery and the surcharge (issue #876); `organizations` is a
           // binding dependency and `nonDeactivatable`.
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          withdrawalReadiness: {
+            returnable: lazyPort<CatalogReturnableReadPort>(ctx, 'catalogReturnableReadPort'),
+            personalOrganizations: lazyPort<PersonalOrganizationReadPort>(ctx, 'personalOrganizationReadPort'),
+          },
           commandBus,
           paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
+          refundMethods: new RefundMethodConsent({
+            isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            routes: lazyPort<PaymentRefundRouteReadPort>(ctx, 'paymentRefundRouteReadPort'),
+          }),
           correctiveInvoice: lazyPort<CorrectiveInvoicePort>(ctx, 'correctiveInvoicePort'),
           creditTopup: lazyPort<CreditTopupPort>(ctx, 'creditTopupPort'),
           // Issue #2903 — what an unfinished settlement left behind, each
@@ -660,13 +682,13 @@ export function registerModule(ctx: ModuleContext): void {
           emFactory,
           graph: new ReturnStatusGraphService(emFactory, commandBus),
           resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           log: ctx.log,
         };
         const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph });
         const deadlines = new ReimbursementDeadlines({
           ...shared,
           commandBus,
-          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
           organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
           resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
         });
@@ -685,7 +707,7 @@ export function registerModule(ctx: ModuleContext): void {
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
             },
-            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasUncounted(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasWork(), run: (now) => deadlines.run(now) },
             { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
             {
               scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,

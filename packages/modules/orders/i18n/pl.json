@@ -77,7 +77,7 @@
   "errors.ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED.payment_refund_recorded": "Płatność za to zamówienie została w całości zwrócona, więc zwrotu nie można wycofać.",
   "errors.ORDER_INTAKE_LINES_REFUSED": "Co najmniej jedna pozycja zamówienia została odrzucona, więc zamówienie nie zostało złożone. Powód dla każdej pozycji podano w szczegółach błędu.",
   "errors.ORDER_INTAKE_BUSY": "Trwa już inne przyjmowanie zamówienia dla tego klucza API. Ponów żądanie z tym samym nagłówkiem Idempotency-Key.",
-  "errors.CURRENCY_MISMATCH": "Limit kupiecki, z którego ma być opłacone to zamówienie, jest prowadzony w innej walucie niż samo zamówienie, a limit może pokryć zamówienie tylko we własnej walucie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.",
+  "errors.CURRENCY_MISMATCH": "Limit kredytowy, z którego ma być opłacone to zamówienie, jest prowadzony w innej walucie niż samo zamówienie, a limit może pokryć zamówienie tylko we własnej walucie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.",
   "orderEntry.tab.standard": "Zamówienie standardowe",
   "nav.orders.label": "Zamówienia",
   "nav.newOrder.label": "Nowe zamówienie",
@@ -231,6 +231,10 @@
   "detail.tabs.label": "Sekcje zamówienia",
   "detail.sidebar.label": "Powiązane działania",
   "detail.sections.parties": "Klient i adresy",
+  "amountDue.lowered": "Obniżone przez zwroty",
+  "amountDue.due": "Kwota do zapłaty",
+  "amountDue.beforePaid": "Zwroty rozliczone bez wypłaty obniżyły kwotę do zapłaty przez klienta o {lowered}. Do zapłaty: {due} z {total}. Oznacz zamówienie jako opłacone, gdy wpłynie {due}. Jeśli klient zapłacił {total}, zwróć mu {lowered} poza platformą.",
+  "amountDue.overpaid": "Klient zapłacił {paid}; należy mu się {owed}. Zwróć tę kwotę poza platformą.",
   "refundMark.loading": "Wczytuję kwoty…",
   "refundMark.loadFailed": "Nie udało się wczytać kwot. Zanim potwierdzisz, sprawdź, co zostało zwrócone.",
   "refundMark.figure.received": "Otrzymano od klienta",
@@ -289,5 +293,6 @@
   "proformaOnOrder.missing": "Do tego zamówienia nie można wystawić proformy, dopóki w ustawieniach faktur nie uzupełnisz: {missing}.",
   "proformaOnOrder.missing.tax_id": "NIP sprzedawcy",
   "proformaOnOrder.missing.company_data": "dane firmy sprzedawcy",
-  "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy"
+  "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy",
+  "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje."
 }

@@ -924,6 +924,24 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'B',
   },
   {
+    id: 'check:module-layers',
+    script: 'backend/scripts/check-module-layers.ts',
+    scope: 'package',
+    /**
+     * Built with the rule (issue #2745). A package's admin and backend layers,
+     * and the neutral layer both read, are the package's own, and so is the
+     * `exports` map that says which of them exist — so it is Tier A and has no
+     * signal a lone package cannot evaluate.
+     */
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing an admin, a backend or a neutral layer',
+    },
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
     id: 'check:naming',
     script: 'scripts/check-naming.sh',
     scope: 'package',
@@ -1213,6 +1231,20 @@ export const ESTATE: readonly EstateEntry[] = [
     tier: 'C',
   },
   {
+    id: 'check:route-requests',
+    script: 'backend/scripts/check-route-requests.ts',
+    scope: 'package',
+    // Issue #3432. One package's routes are exactly what it judges: each registration beside its own
+    // handler. The host waits for the reason `check:text-budget`'s does: the rule landed as a ratchet
+    // whose ledger records this repository's routes, and its analysis has not been relocated.
+    host: pending(
+      'the relocation of the analysis into `@endora-commerce/cli/rules`; a lone package is judged against an empty ledger',
+    ),
+    subjectDeclaration: ALWAYS,
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
     id: 'check:rsc-discipline',
     script: 'backend/scripts/check-rsc-discipline.ts',
     // `repository-only`, and the reason is the *subject* rather than the root:
@@ -1375,6 +1407,30 @@ export const ESTATE: readonly EstateEntry[] = [
     },
     // `bundlesDir` is read off the imported manifest, as `check:bundle-pairing` does.
     readsArtefact: true,
+    tier: 'A',
+  },
+  {
+    id: 'check:entity-null-comparisons',
+    script: 'backend/scripts/check-entity-null-comparisons.ts',
+    scope: 'package',
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing backend sources',
+    },
+    readsArtefact: false,
+    tier: 'A',
+  },
+  {
+    id: 'check:query-builder-scope',
+    script: 'backend/scripts/check-query-builder-scope.ts',
+    scope: 'package',
+    host: 'built',
+    subjectDeclaration: {
+      kind: 'exports-subpath',
+      declaration: '`exports` subpath publishing backend sources',
+    },
+    readsArtefact: false,
     tier: 'A',
   },
   {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { buyerChannelIds, createMinimumProduct, minimumFixtureRun, type MinimumProductFixture } from '../../helpers/order-minimum-fixture.js';
 import type {
@@ -23,7 +24,7 @@ import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/s
  *     subscription stays queued, not sent and not marked notified;
  *   - otherwise → sent, as before.
  *
- * Both send paths are held to it: `AvailabilityWorker.dispatchForStockIncrease`, which is the
+ * Both send paths are held to it: `AvailabilityWorker.tellWhoCanOrder`, which is the
  * one `inventory.adjusted.v1` reaches, and `AvailabilityNotificationService.processRestockedFanOut`.
  */
 
@@ -91,14 +92,17 @@ describe('#468 — the back-in-stock e-mail is sent only for a product that is s
         cradle.customerAccountReadPort,
         cradle.catalogProductAvailabilityPort,
         cradle.templateEmailPort,
+        async () => [],
       );
-      return (await worker.dispatchForStockIncrease({ productId: product.id })).notified;
+      await putOnShelf(h.em(), product.id);
+      return (await worker.tellWhoCanOrder(product.id)).notified;
     }
     const service = new AvailabilityNotificationService(
       h.em,
       cradle.catalogProductReadPort,
       cradle.customerAccountReadPort,
       cradle.catalogProductAvailabilityPort,
+      async () => [],
       mailer,
       cradle.templateEmailPort,
     );

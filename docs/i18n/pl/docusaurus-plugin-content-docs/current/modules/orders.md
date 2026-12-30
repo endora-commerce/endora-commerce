@@ -429,13 +429,22 @@ zostaje zapisana, a zamówienie zachowuje swój status płatności. Okno „Zmie
 w panelu administracyjnym proponuje dokładnie te statusy, które może ustawić operator; dla
 zwróconego zamówienia nie proponuje żadnego.
 
+### Kwota do zapłaty po zwrocie {#the-amount-to-pay-after-a-return}
+
+Zwrot nieopłaconego zamówienia można rozliczyć bez wypłaty; obniża wtedy kwotę, którą klient ma
+zapłacić (zob. *Zamówienie bez zapisanej wpłaty* na stronie `returns`). Suma zamówienia się nie zmienia.
+Pod nią strona zamówienia pokazuje *Obniżone przez zwroty* i *Kwota do zapłaty*, okno oznaczania jako
+opłacone mówi, ile ma wpłynąć, a gdy płatność klienta objęła więcej, strona podaje kwotę, która mu
+się należy. Inne moduły odczytują ją przez port `orderAmountDueReadPort`. Gdy moduł `returns` jest wyłączony,
+zamówienie pokazuje tylko pełną sumę.
 ### Oznaczenie zwrotu {#the-refunded-mark}
 
 Operator, który oznacza zamówienie jako **zwrócone**, stwierdza, że oddano całą otrzymaną kwotę.
 Żadne pieniądze nie są przesyłane. Na tej podstawie wystawienie faktury VAT, której jeszcze nie ma,
 może się skończyć odmową (zob. stronę `invoices`), dlatego przed potwierdzeniem okno pokazuje:
 
-- ile otrzymano: pobrane płatności albo wartość zamówienia, gdy opłacenie zapisała osoba;
+- ile otrzymano: pobrane płatności albo, gdy opłacenie zapisała osoba, wartość zamówienia
+  pomniejszona o to, co zwroty odjęły od kwoty do zapłaty albo od długu w limicie kredytowym;
 - ile dotychczas zwrócono: przez bramkę płatniczą oraz w rozliczonych zwrotach towaru, których
   przelew potwierdzono; każdy zwrot liczy się raz;
 - ile zatrzymano przy zwrocie towaru: jako odszkodowanie i jako opłatę;
@@ -1544,6 +1553,10 @@ zamówienia), konfiguracja statusów i przejść oraz własne anulowanie przez k
 w transakcji modułu `payments`, razem z wierszem płatności, przez `orderPaymentStatusApplyPort`
 (`@endora-commerce/mod-orders/ports`). Ten port zostaje: `applyPaymentStatus` to zmiana operatora,
 oceniana według ruchów dozwolonych operatorowi i audytowana, i otwiera własną transakcję.
+
+`orderPaymentStatusLockPort`, obok niego, odpowiada, czy zamówienie ma zapisaną wpłatę, i blokuje
+wiersz zamówienia do końca transakcji wywołującego. Pyta go `returns`, gdy kończy zwrot, który niczego
+nie wypłaca.
 
 Modułu `orders` nie można wyłączyć, więc port jest zawsze dostępny.
 

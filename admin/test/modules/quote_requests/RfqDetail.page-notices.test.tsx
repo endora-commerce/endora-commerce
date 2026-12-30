@@ -191,7 +191,7 @@ describe('RfqDetail — at most one banner above the tabs', () => {
     const user = userEvent.setup();
     renderDetail('Pending', { expiresAt: LAPSED_AT });
     await user.click(await screen.findByRole('tab', { name: new RegExp(core('rfq.detail.tabs.modify')) }));
-    const input = (await screen.findByRole('spinbutton', {
+    const input = (await screen.findByRole('textbox', {
       name: core('rfq.detail.modify.agreedUnitPrice'),
     })) as HTMLInputElement;
     await user.clear(input);
@@ -209,7 +209,7 @@ describe('RfqDetail — at most one banner above the tabs', () => {
     const user = userEvent.setup();
     renderDetail('Pending');
     await user.click(await screen.findByRole('tab', { name: new RegExp(core('rfq.detail.tabs.modify')) }));
-    const input = (await screen.findByRole('spinbutton', {
+    const input = (await screen.findByRole('textbox', {
       name: core('rfq.detail.modify.agreedUnitPrice'),
     })) as HTMLInputElement;
     await user.clear(input);

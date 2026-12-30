@@ -1,6 +1,7 @@
 import { downloadLabelKey } from '../../lib/api/invoices';
 import type { ReactNode } from 'react';
 import type { OrderPayer, PaidOrderDetail, PaidOrderSummary } from '@endora-commerce/contracts';
+import { OrderAddress } from '../orders/OrderAddress';
 import { OrderItemsTable } from '../orders/OrderItemsTable';
 import { LocalizedLink } from '../../lib/i18n/localized-link';
 import { tForLocale } from '../../lib/i18n/messages';
@@ -8,7 +9,8 @@ import { format } from '../../lib/i18n/format';
 import { amountLabel } from '../../lib/i18n/amount-label';
 import { formatMoney } from '../../lib/i18n/money';
 import { codeLabel } from '../../lib/account/labels';
-import { can, isAdministrator, type OrganizationPermissionSession } from '../../lib/organization-permissions';
+import { can, isAdministrator } from '../../lib/organization-permissions';
+import { isCompanyOrganization, type OrganizationAreaSession } from '../../lib/account/organization-area';
 import { publicApiBaseUrl } from '../../lib/env.mjs';
 import { TableScroll } from '../TableScroll';
 import { formatDay, formatDayAndTime } from '../../lib/i18n/moment';
@@ -24,14 +26,15 @@ const VIEW_PAID_ORDERS = 'related_payers.view_paid_orders';
 
 /**
  * Whether the account offers *Orders we pay for*: the module present (FR-101) and the member
- * holding *View orders we pay for*, which the Organization's Administrator always does. The
+ * holding *View orders we pay for* — a company's member only, a private person pays for nobody
+ * (issue #3822) — which the Organization's Administrator always does. The
  * API is the gate; this only keeps a link from leading to a not-found page.
  */
 export function showsPaidOrders(
-  me: { customerAccount: OrganizationPermissionSession; organization: unknown } | null,
+  me: OrganizationAreaSession | null,
   modules: { isPresent(id: string): boolean },
 ): boolean {
-  if (!me?.organization || !modules.isPresent('related_payers')) return false;
+  if (!me || !isCompanyOrganization(me.organization) || !modules.isPresent('related_payers')) return false;
   return isAdministrator(me.customerAccount) || can(me.customerAccount, VIEW_PAID_ORDERS);
 }
 
@@ -86,7 +89,6 @@ export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
   side?: 'net' | 'gross';
 }): ReactNode {
   const t = tForLocale(locale);
-  const billing = order.billingAddress;
   return (
     <>
       <div className="mb-6 flex flex-wrap gap-2">
@@ -134,17 +136,7 @@ export function PaidOrderDetailView({ order, locale, timeZone, side = 'net' }: {
       </TableScroll>
 
       <h2 className="mt-10">{t('account.paidOrders.billedTo')}</h2>
-      <address className="not-italic">
-        {[billing.companyName, billing.recipientName, billing.street, `${billing.postalCode} ${billing.city}`, billing.country]
-          .filter((line): line is string => typeof line === 'string' && line.trim() !== '')
-          .filter((line, i, all) => all.indexOf(line) === i)
-          .map((line) => (
-            <span key={line} className="block">
-              {line}
-            </span>
-          ))}
-        {billing.taxId ? <span className="block">{format(t('account.paidOrders.taxId'), { taxId: billing.taxId })}</span> : null}
-      </address>
+      <OrderAddress address={order.billingAddress} locale={locale} />
 
       <h2 className="mt-10">{t('account.common.items')}</h2>
       <OrderItemsTable order={{ ...order, itemGroups: [] }} locale={locale} side={side} />

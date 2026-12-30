@@ -32,8 +32,8 @@ describe('VariantPicker — SSR contract', () => {
       <VariantPicker
         productSlug="widget"
         variants={[
-          { id: 'a', sku: 'WID-RED-M', variantAttributeValues: { color: 'red', size: 'M' } },
-          { id: 'b', sku: 'WID-BLUE-L', variantAttributeValues: { color: 'blue', size: 'L' } },
+          { id: 'a', sku: 'WID-RED-M', values: { color: 'red', size: 'M' } },
+          { id: 'b', sku: 'WID-BLUE-L', values: { color: 'blue', size: 'L' } },
         ]}
         labels={labels}
       />,
@@ -47,8 +47,8 @@ describe('VariantPicker — SSR contract', () => {
       <VariantPicker
         productSlug="widget"
         variants={[
-          { id: 'a', sku: 'WID-A', variantAttributeValues: { color: 'red' } },
-          { id: 'b', sku: 'WID-B', variantAttributeValues: { color: 'blue' } },
+          { id: 'a', sku: 'WID-A', values: { color: 'red' } },
+          { id: 'b', sku: 'WID-B', values: { color: 'blue' } },
         ]}
         selectedSku="WID-A"
         labels={labels}
@@ -64,8 +64,8 @@ describe('VariantPicker — SSR contract', () => {
 
   it('leaves out a variant the shop does not offer, unless it is the one selected (#3579)', () => {
     const variants = [
-      { id: 'a', sku: 'WID-WHOLE', variantAttributeValues: { color: 'red' }, offered: true },
-      { id: 'b', sku: 'WID-EMPTY', variantAttributeValues: {}, offered: false },
+      { id: 'a', sku: 'WID-WHOLE', values: { color: 'red' }, offered: true },
+      { id: 'b', sku: 'WID-EMPTY', values: {}, offered: false },
     ];
     const render = (selectedSku: string | null) =>
       renderToString(<VariantPicker productSlug="widget" variants={variants} selectedSku={selectedSku} labels={labels} />);
@@ -74,12 +74,24 @@ describe('VariantPicker — SSR contract', () => {
     expect(render('WID-EMPTY')).toContain('WID-EMPTY');
   });
 
+  it('names a variant by its attributes, else by its SKU, never by a key or a stored value (#377)', () => {
+    const axes = [{ key: 'clr', label: 'Colour', valueType: 'enum', options: [{ value: 'r1', label: 'Red' }] }];
+    const variants = [
+      { id: 'a', sku: 'WID-A', values: { clr: 'r1', gone_key: 'x9' } },
+      { id: 'b', sku: 'WID-B', values: { clr: 'z7' } },
+    ];
+    const html = renderToString(<VariantPicker productSlug="widget" variants={variants} axes={axes} labels={labels} />);
+    expect(html).toContain('Colour: Red');
+    expect(html).toContain('WID-B');
+    for (const raw of ['clr', 'r1', 'gone_key', 'Gone key', 'x9', 'z7']) expect(html).not.toContain(raw);
+  });
+
   it('says nothing about stock, not even for a record that carries a level (#3558)', () => {
     // The level on the product record is not the inventory: every variant without one read as
     // sold out. The stock is said by the page, from the inventory.
     const variants = [
-      { id: 'a', sku: 'WID-A', variantAttributeValues: {}, stockLevel: 0 },
-      { id: 'b', sku: 'WID-B', variantAttributeValues: {}, stockLevel: 5 },
+      { id: 'a', sku: 'WID-A', values: {}, stockLevel: 0 },
+      { id: 'b', sku: 'WID-B', values: {}, stockLevel: 5 },
     ] as unknown as Parameters<typeof VariantPicker>[0]['variants'];
     const html = renderToString(<VariantPicker productSlug="widget" variants={variants} labels={labels} />);
     expect(html).not.toContain('aria-disabled');
@@ -91,7 +103,7 @@ describe('VariantPicker — SSR contract', () => {
     // line is charged the product's resolved price, which the product page's
     // price block shows. A figure here was a price the cart would not charge.
     const variants = [
-      { id: 'a', sku: 'WID-PRICED', variantAttributeValues: {}, priceOverride: 49.99 },
+      { id: 'a', sku: 'WID-PRICED', values: {}, priceOverride: 49.99 },
     ] as unknown as Parameters<typeof VariantPicker>[0]['variants'];
     const html = renderToString(
       <VariantPicker productSlug="widget" variants={variants} labels={labels} />,
@@ -105,7 +117,7 @@ describe('VariantPicker — SSR contract', () => {
       <VariantPicker
         productSlug="widget"
         variants={[
-          { id: 'a', sku: 'WID-SEMANTIC', variantAttributeValues: {} },
+          { id: 'a', sku: 'WID-SEMANTIC', values: {} },
         ]}
         labels={labels}
       />,

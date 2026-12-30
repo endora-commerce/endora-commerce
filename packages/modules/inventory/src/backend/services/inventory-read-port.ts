@@ -3,6 +3,7 @@ import type {
   CandidateWarehouse,
   ChannelWarehouse,
   InventoryStockReadPort,
+  OrganizationRestrictionPort,
   StockLevelRecord,
   WarehouseChannelAssignmentRecord,
   WarehouseRecord,
@@ -33,7 +34,11 @@ import { WarehouseChannelAssignment } from '../entities/warehouse-channel-assign
  * in another module's transaction.
  */
 export class InventoryStockReadService implements InventoryStockReadPort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /** Whose warehouses an organization may order from; `organizations` is a declared dependency. */
+    private readonly organizationRestriction: OrganizationRestrictionPort,
+  ) {}
 
   async listStockForProducts(
     productIds: readonly string[],
@@ -156,6 +161,15 @@ export class InventoryStockReadService implements InventoryStockReadPort {
         isDefault: true,
       },
     ];
+  }
+
+  async listOrderWarehouses(salesChannelId: string, organizationId: string | null): Promise<ChannelWarehouse[]> {
+    const ofChannel = await this.listChannelWarehouses(salesChannelId);
+    if (organizationId === null) return ofChannel;
+    // No `catch`: a failed read refuses the order rather than reading as "no limit".
+    const assigned = await this.organizationRestriction.allowedIdsFor(organizationId, 'warehouseIds');
+    if (assigned === null || assigned.length === 0) return ofChannel;
+    return ofChannel.filter(({ warehouseId }) => assigned.includes(warehouseId));
   }
 
   async candidatesFor(input: {

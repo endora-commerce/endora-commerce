@@ -169,7 +169,7 @@ describe('ProductBuyActions — wiring', () => {
   const source = readFileSync(resolve(import.meta.dirname, '../../components/ProductBuyActions.tsx'), 'utf8');
 
   it('normalises the input on blur through normaliseOnBlur', () => {
-    expect(source).toContain('onBlur={(): void => setQtyText(normaliseOnBlur(qtyText, floor))}');
+    expect(source).toMatch(/onBlur=\{\(\): void => \{[^}]*setQtyText\(normaliseOnBlur\(qtyText, floor\)\);\s*\}\}/);
   });
 
   it('posts the clamped quantity of the same text', () => {

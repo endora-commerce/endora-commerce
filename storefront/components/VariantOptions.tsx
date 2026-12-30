@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { StorefrontProductStock } from '@endora-commerce/contracts';
+import type { ProductVariantAxis, StorefrontProductStock } from '@endora-commerce/contracts';
 import {
   optionParam,
   previousParam,
@@ -23,6 +23,22 @@ export function optionText(axis: Pick<SelectionAxis, 'valueType'>, option: Pick<
     return Number.isFinite(number) ? new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(number) : option.value;
   }
   return option.value;
+}
+
+/**
+ * A variant by the names of what it is chosen by, `Colour: Red · Size: M`; `null` when no value of it
+ * has a name in `axes`. A key or a stored value is never shown in its place: the SKU names it then.
+ */
+export function variantName(
+  variant: { values?: Readonly<Record<string, string>> | undefined },
+  axes: readonly ProductVariantAxis[] | undefined,
+  locale: string,
+): string | null {
+  const parts = (axes ?? []).flatMap((axis) => {
+    const option = axis.options.find(({ value }) => value === variant.values?.[axis.key]);
+    return option ? [`${axis.label}: ${optionText(axis, option, locale)}`] : [];
+  });
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /**

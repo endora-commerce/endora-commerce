@@ -78,7 +78,7 @@ answered an error makes one quote request, not two.
 
 | Verb + Path | Audience | Purpose |
 | --- | --- | --- |
-| `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. |
+| `GET /api/v1/quote-requests` | customer | List visible Quote Requests (the *Administrator* role expands to whole-org visibility — see *Visibility model*), newest received first: by the moment an operator shared the quote, else by its creation. Unshared quotes are never listed. Optional `section=current\|closed` — see [Current and closed quotes](#customer-sections). |
 | `GET /api/v1/quote-requests/:id` | customer | Detail with optional `comparisonAgainstLastSeen` block while awaiting acceptance. |
 | `POST /api/v1/quote-requests` | customer | Create + submit in one call. Needs `quote_requests.create`. |
 | `PATCH /api/v1/quote-requests/:id` | customer | Edit a Pending RFQ that the internal side has not yet revised — see *Customer draft edits*. |
@@ -462,7 +462,9 @@ branch. A head office pays for a branch only through a payer link, as on any ord
 is not a candidate (issue #3309). With `related_payers` off, there are no links. `GET /api/v1/admin/quote-requests/party-candidates` lists the candidates, the
 contacts and the preset for the create and change screens, and
 `GET /api/v1/admin/quote-requests/branch-search` finds a branch by name or tax ID across the trees
-the representative reaches. Both need `rfqs:handle`.
+the representative reaches. Each branch comes with its head office; one the representative does not
+reach is given by its name alone (`{ name, outOfReach: true }`). Searching for a head office out of
+reach still finds the branches in reach below it. Both routes need `rfqs:handle`.
 
 **When the payer is fixed.** On a draft the payer may change. It is fixed (`payerFixedAt`) by the
 seller's first response on a shared quote — the share of an operator's quote, the first modify or
@@ -1373,6 +1375,22 @@ of quote requests ships, this visibility moves to a permission of its own.)
 list and for one customer's list in the Admin UI — always answers the requests
 that account itself raised, whatever role it holds, and never an unshared
 quote.
+
+### Current and closed quotes {#customer-sections}
+
+The storefront's quote list has two sections, each with its own address and its number of quotes:
+*Current* at `/quote-requests`, where the list opens, and *Closed* at `/quote-requests/closed`.
+*Closed* holds every *Canceled*, *Expired* and *Superseded* quote the customer may see, closed
+before or after the upgrade; every other status, *Completed* included, is current. Who may open a
+closed quote and submit it again does not change, and every link to one keeps working.
+
+`GET /api/v1/quote-requests?section=current` or `?section=closed` answers that section's quotes in
+the list's order, plus `counts: { current, closed }`, counted under the same rule as the rows. Without
+`section` the answer is the same as before: every visible quote, closed ones included, no `counts`.
+Any other value is `400 VALIDATION_FAILED`.
+
+**Upgrade.** The storefront's quote list gains the *Closed* section on upgrade, and quotes closed
+earlier move there at once. Nothing to run.
 
 ## Organization permissions
 

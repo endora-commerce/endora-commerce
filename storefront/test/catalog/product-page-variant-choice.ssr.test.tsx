@@ -4,8 +4,9 @@ import type { ReactNode } from 'react';
 import type { StorefrontProductStock } from '@endora-commerce/contracts';
 
 /** Issue #377 — the product page of a product sold in variants, as the server answers it for an address. */
+let session: string | null = null;
 
-vi.mock('../../lib/session', () => ({ getSessionCookie: async () => null, getAnonCartCookie: async () => null, setAnonCartCookie: async () => undefined }));
+vi.mock('../../lib/session', () => ({ getSessionCookie: async () => session, getAnonCartCookie: async () => null, setAnonCartCookie: async () => undefined }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }), headers: async () => new Headers() }));
 class Redirected extends Error {}
 vi.mock('next/navigation', () => ({
@@ -47,7 +48,7 @@ vi.mock('../../lib/api/pricing', () => ({
   },
 }));
 vi.mock('../../lib/api/cart', () => ({ addCartItem: async () => ({}) }));
-vi.mock('../../lib/api/quick-order', () => ({ getOneClickEligibility: async () => null, placeOneClickOrder: async () => ({}) }));
+vi.mock('../../lib/api/quick-order', () => ({ getOneClickEligibility: async () => (session ? { enabled: true } : null), placeOneClickOrder: async () => ({}) }));
 vi.mock('../../components/Hook', () => ({ Hook: () => null }));
 
 const { default: ProductPage } = await import('../../app/(catalog)/p/[slug]/page');
@@ -89,6 +90,7 @@ const chip = (html: string, label: string): string => html.split('<label').find(
 beforeEach(() => {
   detail = tee();
   stock = productStock(null);
+  session = null;
   asked.length = 0;
 });
 
@@ -168,6 +170,21 @@ describe('a product sold in variants', () => {
     expect(await serve({ variant: 'TEE-RED-L' })).toContain('Add to cart');
   });
 
+  it('offers one-click buying for a chosen variant only, with its unit, and not when it is sold out (#3810)', async () => {
+    session = 'buyer';
+    const unit = { id: '33333333-3333-4333-8333-333333333333', name: 'Box', baseQuantity: 6, position: 0, isDefault: true, minOrderUnits: null };
+    detail = tee({ packagingUnits: [unit] });
+    stock = productStock(['blue-l']);
+    const button = 'Order with obligation to pay';
+    for (const open of [{}, { 'opt.colour': 'red' }] as Array<Record<string, string>>) expect(await serve(open)).not.toContain(button);
+    expect(await serve({ variant: 'TEE-BLUE-L' })).not.toContain(button);
+    const chosen = await serve({ variant: 'TEE-RED-L' });
+    const oneClick = chosen.split('<form').find((part) => part.includes(button))!;
+    expect(oneClick).toContain('name="variantId" value="red-l"');
+    expect(oneClick).toContain(`name="packagingUnitId" value="${unit.id}"`);
+    expect(oneClick).toContain('name="quantity" value="1"');
+  });
+
   it('shows no figure where prices are not shown', async () => {
     detail = tee({
       price: null,
@@ -184,6 +201,8 @@ describe('a product sold in variants', () => {
     const html = await serve();
     expect(html).toContain('href="/p/tee?variant=TEE-RED-M"');
     expect(html).not.toContain('Show selection');
+    expect(html).not.toContain('colour');
+    expect(html).not.toContain('Colour');
   });
 
   describe('its images', () => {

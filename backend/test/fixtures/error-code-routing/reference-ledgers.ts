@@ -1484,6 +1484,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'replaces; the sentence has to name the field that is wrong, in the reader\'s language. ' +
       'The raise sites are the module\'s admin routes and `product-feed.service.ts`.',
   },
+  PRODUCT_FEED_RULE_VALUES_INVALID: {
+    to: 'product_feeds',
+    reason:
+      'Minted by issue #3808 for a selection condition whose values do not fit its operator: more ' +
+      'than the one a feed reads, other than two for *between*, or a price that is no number ' +
+      '(`details.code`). Raised by `product-feed.service.ts`.',
+  },
   RETURN_SAVED_VIEW_NAME_TAKEN: {
     to: 'returns',
     reason:
@@ -1503,6 +1510,23 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`returns`\' own row, and the one raise site is `return-settlement-service.ts`. ' +
       '`VALIDATION_FAILED` is not reused: the request is well formed, and the sentence has to tell ' +
       'the operator to record the consumer\'s consent first.',
+  },
+  RETURN_REFUND_METHOD_CONSENT_REQUIRED: {
+    to: 'returns',
+    reason:
+      'Minted for the refusal a consumer withdrawal earns when it is refunded by another payment ' +
+      'method than the order was paid with and the customer\'s consent to that is not on record ' +
+      '(#905; Directive 2011/83 art. 13(1)). The noun is a return case\'s settlement, `returns`\' ' +
+      'own row, and the one raise site is `refund-method-consent.ts`. ' +
+      '`RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` is another consent, recorded elsewhere on ' +
+      'the case, and the sentence has to say which one is missing.',
+  },
+  RETURN_REFUND_METHOD_UNKNOWN: {
+    to: 'returns',
+    reason:
+      'Minted for a settlement that names a payment method that does not exist (#905). The request ' +
+      'is well formed, so it is not `VALIDATION_FAILED`, and `NOT_FOUND` would name the case. The ' +
+      'one raise site is `refund-method-consent.ts` of `returns`.',
   },
   RETURN_ORDER_NOT_ELIGIBLE: {
     to: 'returns',
@@ -1583,6 +1607,20 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by issue #3395 for a refund that expects to pay out another amount than the customer has ' +
       'paid of a return, while the rest lowers a debt on a credit limit. New with the code: the field is new.',
+  },
+  RETURN_PAYMENT_NOT_RECORDED: {
+    to: 'returns',
+    reason:
+      'Minted by issue #3757 for a refund or a credit of an order with no recorded payment (tokens name ' +
+      'which). New with the code: such a return was paid out as if the order had been paid.',
+  },
+  RETURN_PAYMENT_RECORDED: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for a settlement that pays nothing out, of an order paid since. New with the code.',
+  },
+  RETURN_DAMAGES_WITHOUT_PAYOUT: {
+    to: 'returns',
+    reason: 'Minted by issue #3757 for damages withheld from a refund that pays nothing out. New with the code.',
   },
   RETURN_CORRECTION_WAIVER_REFUSED: {
     to: 'returns',
@@ -2089,6 +2127,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     reason:
       'Minted by !1159 so a buyer retrying a payment that is no longer due reads a sentence ' +
       'instead of a generic refusal. The noun is a payment, which `payments` owns (D-121 T1).',
+  },
+  PAYMENT_AMOUNT_LOWERED: {
+    to: 'payments',
+    reason: 'Minted by issue #3757 for a new payment of an order whose amount to pay a return lowered. New with the code.',
   },
   PAYMENT_ORDER_CLOSED: {
     to: 'payments',
@@ -2618,6 +2660,24 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'refusal of a request body that breaks off inside the file part. It answered `500 INTERNAL`, ' +
       'or never answered once the break came after the MIME sniff head. The noun is the uploaded ' +
       'file, the asset\'s, and both raise sites are in `assets_library`\'s admin routes.',
+  },
+  ASSET_QR_CODE_NOT_FOUND: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for an asset that has no QR code yet. The noun is the ' +
+      'code of an asset, which `assets_library` stores and is the only module to raise it about.',
+  },
+  ASSET_QR_CODE_NOT_PUBLIC: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a QR code asked for on a private asset: nobody could ' +
+      'open the file behind the print. The noun is the asset and its visibility, `assets_library`\' own.',
+  },
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: {
+    to: 'assets_library',
+    reason:
+      'Minted by issue #1237 (`specs/225-asset-qr-codes/`) for a code image asked for with a channel that has no ' +
+      'shop address to print. The noun is the printed code; the channel only supplies the address.',
   },
   MEGAMENU_ASSET_URL_UNSUPPORTED: {
     to: 'megamenu',
@@ -3539,6 +3599,13 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #628 (#86) for a criterion naming a catalogue attribute that exists but ' +
       'is not flagged usable in promotion rules — configuration the operator can change, so a ' +
       'refusal; an attribute that names nothing stays `VALIDATION_FAILED`.',
+  },
+  PROMOTION_RULE_VALUES_INVALID: {
+    to: 'promotions',
+    reason:
+      'Minted by issue #3808 for a condition whose values do not fit its operator: more than the ' +
+      'one the engine reads, other than two for *between*, or a cart total that is no number ' +
+      '(`details.code`). Raised by the module\'s promotion and named-rule Commands.',
   },
   NEWSLETTER_AUTOMATION_ACTIVE: {
     to: 'newsletter',

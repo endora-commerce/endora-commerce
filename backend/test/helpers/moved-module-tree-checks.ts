@@ -56,6 +56,10 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   // directories is there, and a check asking "did I read a bundle?" would judge
   // whatever the fixture keeps and print a clean line. The floor refuses first.
   { script: 'check-text-budget.ts', args: [], prefix: '[text-budget]' },
+  // Issue #3432. `check:action-route-permissions`' walk of route registrations: over a moved
+  // tree the platform's own routes are still there, so a check asking "did I read a route?"
+  // would judge a handful and print a clean line. The floor is per module and refuses first.
+  { script: 'check-route-requests.ts', args: [], prefix: '[route-requests]' },
   // `specs/110-instance-repository/` T129b (owner ruling D-219). Its render walk
   // is `layout.moduleWalkRoots` plus the non-module packages that declare
   // `./tailwind.css` plus the admin's own roots — so over a moved tree it comes
@@ -94,6 +98,12 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   { script: 'check-channel-resolution.ts', args: ['--enforce'], prefix: '[channel-resolution]' },
   { script: 'check-command-coverage.ts', args: ['--strict'], prefix: '[command-coverage]' },
   { script: 'check-container-imports.ts', args: [], prefix: '[container-imports]' },
+  // Issue #2745. Its walk is each registered module's own directory, and the
+  // residue shape is #215's: over a moved tree the platform-resident lifecycle
+  // module is still there with files to read, so a check asking "did I judge an
+  // import?" would print a clean line over modules it never opened. The floor
+  // is per module and refuses first.
+  { script: 'check-module-layers.ts', args: [], prefix: '[module-layers]' },
   // Issue #1866. Its walk is the whole source tree — `src`, the platform's and
   // every module package's — so over a moved tree the platform's own entities
   // still give it hundreds of files with legal imports in them, and a check
@@ -122,7 +132,9 @@ export const CHECKS: readonly MovedTreeCheck[] = [
   // The fixture keeps `blog`'s bundle precisely so the pre-existing guard ("the
   // walk read no errors.* key") is green and the floor is what refuses.
   { script: 'check-error-translations.ts', args: [], prefix: '[error-translations]' },
+  { script: 'check-entity-null-comparisons.ts', args: [], prefix: '[entity-null-comparisons]' },
   { script: 'check-entry-scope.ts', args: [], prefix: '[entry-scope]' },
+  { script: 'check-query-builder-scope.ts', args: [], prefix: '[query-builder-scope]' },
   { script: 'check-kernel-boundary.ts', args: [], prefix: '[kernel-boundary]' },
   // `specs/192-organization-merge/` FR-045. Its population is every
   // `@Entity()` class under the module roots: over a moved tree only the
@@ -228,6 +240,9 @@ export const NEEDS_THE_WHOLE_TREE: Readonly<Record<string, string>> = {
   'check-port-shape.ts':
     'it holds the ports the contracts package publishes to the modules that register them, ' +
     'so over the made-up tree every published port is unregistered (exit 1 or 2)',
+  'check-route-requests.ts':
+    'its ledger is keyed on route files of modules this repository ships, so over the made-up ' +
+    'tree its entries read stale (exit 1)',
   'check-singleton-identity.ts':
     'its corroborating entities registry and tenant chains come from the modules this ' +
     'repository ships; over the made-up tree it refuses (exit 2)',

@@ -8,12 +8,13 @@ import { LocalizedLink, LocalizedForm } from '../lib/i18n/localized-link';
 import { tForLocale } from '../lib/i18n/messages';
 import { format } from '../lib/i18n/format';
 import { productCountLabel } from '../lib/i18n/chrome-counts';
+import { shopTitleName } from '../lib/seo/page-title';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { locale } = await getServerContext();
   const t = tForLocale(locale);
   return {
-    title: format(t('chrome.notFound.documentTitle'), { site: t('chrome.layout.title') }),
+    title: format(t('chrome.notFound.documentTitle'), { site: await shopTitleName() }),
     robots: { index: false, follow: false },
   };
 }

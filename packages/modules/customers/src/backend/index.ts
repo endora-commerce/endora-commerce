@@ -3,7 +3,8 @@ import type { FastifyRequest } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import type { AuditPort, AuditRedactionPort } from '@endora-commerce/platform/kernel';
-import { ERROR_CODES } from '@endora-commerce/contracts';
+import {
+  type PersonalOrganizationReadPort, ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type {
   Actor,
@@ -452,6 +453,7 @@ export function registerModule(ctx: ModuleContext): void {
               cradle().customerModerationActorResolver(req),
             // The three reads that used to be a root's, one of them exercised
             // by no test at all — see the note above.
+            personalOrganizationReadPort: lazyPort<PersonalOrganizationReadPort>(ctx, 'personalOrganizationReadPort'),
             resolveAllowRegistrationWithoutOrganization: () =>
               readChannelSetting(
                 CUSTOMERS_SETTING_CODES.ALLOW_REGISTRATION_WITHOUT_ORGANIZATION,

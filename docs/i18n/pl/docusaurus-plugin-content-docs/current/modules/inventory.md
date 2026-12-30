@@ -75,7 +75,7 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 | `POST/PATCH/DELETE /api/v1/admin/sales-channels/:id/warehouses[/:assignmentId]` | `inventory:write` | Przypisanie kanał ↔ magazyn, z najwyżej jednym magazynem domyślnym na kanał |
 | `GET /api/v1/admin/inventory/availability-notifications` | `inventory:read` | Podgląd kolejki powiadomień o ponownej dostępności |
 | `PATCH /api/v1/admin/inventory/availability-notifications/:id` | `inventory:write` | Anulowanie zapisu na powiadomienie |
-| `POST /api/v1/admin/inventory/import` | `inventory:write` | Import stanów z CSV (`?dryRun=true` sprawdza dane bez zapisu) |
+| `POST /api/v1/admin/inventory/import` | `inventory:write` | Import stanów z CSV (`?dryRun=true` sprawdza dane bez zapisu); wiersz produktu, który liczy stan osobno dla każdego wariantu, jest odrzucany jako `stock_kept_per_variant` |
 | `GET /api/v1/admin/inventory/stock-syncs/latest` | `inventory:read` | Ostatnia zatwierdzona synchronizacja stanów albo `null` |
 | `PUT /api/v1/admin/inventory` | `inventory:write` | **Wycofywany** zapis w pierwotnym modelu z jednym stanem; deleguje do `StockLevelService.setOnHand` dla magazynu Default |
 | `GET /api/v1/admin/inventory/legacy` | `inventory:read` | **Wycofywana** lista w pierwotnym modelu z jednym stanem |
@@ -85,7 +85,7 @@ rodzaj luki, który każda z czterech wcześniejszych poprawek uprawnień znajdo
 | Metoda i ścieżka | Odbiorca | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/storefront/inventory/display-mode` | anonimowy | Jak kanał sprzedaży żądania pokazuje stan |
-| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu z łącznym stanem liczonym tylko z magazynów przypisanych do kanału wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona), a w `variants` stan każdego wariantu, gdy każdy ma własny; `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
+| `GET /api/v1/storefront/inventory/stock/:id` | anonimowy | Stan produktu, jaki może objąć zamówienie: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia w kanale wywołującego (dodatkowo zawężonych do listy dozwolonych magazynów jego organizacji, jeśli jest ustawiona), a w `variants` stan każdego wariantu, gdy każdy ma własny; `404` dla produktu, którego wywołujący nie może zobaczyć, oceniane w kanale i języku żądania (tagi `Accept-Language` od największej wagi `q`, każdy dopasowany do języków kanału, w przeciwnym razie język domyślny kanału) |
 | `POST /api/v1/storefront/inventory/notify-when-available` | anonimowy lub zalogowany | Zapisuje adres e-mail podany w treści żądania na powiadomienie o ponownej dostępności |
 | `POST /api/v1/catalog/products/:id/notify-when-available` | zalogowany klient | Zapisuje adres e-mail konta klienta na powiadomienie o ponownej dostępności |
 
@@ -143,9 +143,9 @@ Warianty produktu albo **dzielą** stan produktu, albo **każdy ma własny**. To
 - **Stan wspólny**, domyślnie. Ilość ustawiona dla produktu służy wszystkim wariantom. Dwa warianty w jednym zamówieniu korzystają z tych samych sztuk: 3 czerwone i 3 niebieskie zostaną odrzucone, gdy zostało 5.
 - **Stan osobny dla każdego wariantu.** Każdy wariant korzysta tylko z własnej ilości. Wariant bez ilości jest niedostępny, a ilość ustawiona dla samego produktu nigdzie się nie liczy. Pozycja zamówienia bez wariantu albo z usuniętym wariantem nie znajduje żadnego stanu.
 
-**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to *Nadaj każdemu wariantowi własny stan* w edytorze produktu (`POST …/products/:productId/split-stock`, które przyjmuje od razu ilości wszystkich wariantów), `PUT /api/v1/admin/inventory/levels` z `variantId`, [synchronizacja stanów](#stock-synchronisation-from-an-erp), która wymienia wszystkie warianty produktu niemającego stanu w innym magazynie, albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Plik zapisuje takie produkty po kilka naraz, każdy ze wszystkimi jego wierszami, więc duży plik nie wstrzymuje zamówień. Gdy baza zawiedzie w trakcie, zapisane wiersze zostają, raport wymienia każdy, który mógł się nie zapisać, a ten sam plik można wysłać jeszcze raz: ilość już zapisana niczego nie zmienia. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane.
+**Co to zmienia.** Pierwsza ilość zapisana dla jednego wariantu produktu, także 0, sprawia, że produkt liczy stan osobno dla każdego wariantu, we wszystkich magazynach. Robi to *Nadaj każdemu wariantowi własny stan* w edytorze produktu (`POST …/products/:productId/split-stock`, które przyjmuje od razu ilości wszystkich wariantów), `PUT /api/v1/admin/inventory/levels` z `variantId`, [synchronizacja stanów](#stock-synchronisation-from-an-erp), która wymienia wszystkie warianty produktu niemającego stanu w innym magazynie, albo plik stanów (*Import / eksport*) z `variant_id`; raport z pliku wymienia każdy taki produkt. Plik zapisuje takie produkty po kilka naraz, każdy ze wszystkimi jego wierszami, więc duży plik nie wstrzymuje zamówień. Gdy baza zawiedzie w trakcie, zapisane wiersze zostają, raport wymienia każdy, który mógł się nie zapisać, a ten sam plik można wysłać jeszcze raz: ilość już zapisana niczego nie zmienia. Podaj od razu ilości wszystkich wariantów. Rezerwacja ani sprzedaż na zamówienie nigdy tego nie zmienia, usunięcie wariantu też nie: ilość usuniętego wariantu przestaje się liczyć, a produkt nadal liczy stan osobno dla każdego wariantu. `variantId`, które nie jest wariantem tego produktu, jest odrzucane. Gdy produkt liczy stan osobno dla każdego wariantu, ilość podana dla samego produktu jest odrzucana przez plik stanów z *Import / eksport* i przez plik jednego magazynu (`stock_kept_per_variant`), tak jak synchronizacja stanów zgłasza ją jako nieużytą: nie liczyłaby się do żadnej sumy.
 
-**Otwarte zamówienia.** Gdy produkt zaczyna liczyć stan osobno, otwarte rezerwacje przechodzą na warianty, dla których powstały. Wariant może mieć wtedy więcej rezerwacji niż sztuk. To stan prawdziwy: jest pokazywany bez zmian, a wariantu nie można kupić, dopóki stan nie pokryje rezerwacji. Pozycja zamówienia bez wariantu zostaje zarezerwowana na produkcie. Anulowanie oddaje sztuki tam, gdzie są w tej chwili zarezerwowane.
+**Otwarte zamówienia.** Gdy produkt zaczyna liczyć stan osobno, otwarte rezerwacje przechodzą na warianty, dla których powstały. Wariant może mieć wtedy więcej rezerwacji niż sztuk. To stan prawdziwy: jest pokazywany bez zmian, a wariantu nie można kupić, dopóki stan nie pokryje rezerwacji. Pozycja zamówienia bez wariantu zostaje zarezerwowana na produkcie. Anulowanie oddaje sztuki tam, gdzie są w tej chwili zarezerwowane. Rezerwacja wariantu, który w międzyczasie usunięto, przechodzi na wiersz tego wariantu, który przestaje się liczyć zaraz po zapisaniu zmiany, przez którą produkt zaczął liczyć stan osobno, tak jak wiersze usuniętych wariantów: nie wchodzi do żadnej sumy ani do eksportu stanów, a anulowanie nadal oddaje sztuki właśnie tam. Wiersz, który usunięty wariant zachował z wcześniejszego okresu, również wtedy przestaje się liczyć. Gdyby ten krok się nie powiódł, zmiana i tak zostaje zapisana, a moduł dokończy go przy następnym starcie. Ilość zapisywana dla wariantu, którego wiersz już nigdzie się nie liczy, bo wariant usunięto, gdy zapis czekał, jest odrzucana, zamiast trafić tam, gdzie nigdy nie zostałaby sprzedana: `PUT /api/v1/admin/inventory/levels` odpowiada `422`, a plik stanów zgłasza ten wiersz jako `unknown variant_id` i zapisuje pozostałe.
 
 **Dwóch operatorów.** `PUT /api/v1/admin/inventory/levels` przyjmuje opcjonalne `expectedStockMode` (`shared` albo `per_variant`), czyli sposób liczenia stanu, który widział wywołujący. Gdy ktoś go w tym czasie zmienił, nic nie jest zapisywane, a odpowiedź to `409 STOCK_MODE_CHANGED`. Edytor produktu zawsze wysyła to pole. `split-stock` odpowiada tak samo, gdy każdy wariant ma już własny stan. Gdy w tym czasie dodano albo usunięto wariant, odpowiada `409 STOCK_VARIANTS_CHANGED` i niczego nie zmienia.
 
@@ -159,7 +159,7 @@ Ilość zapisana na produkcie nie liczyła się w tym czasie i może być dawno 
 
 **Alerty.** Obie zmiany porównują sumę produktu przed zmianą i po niej z jego progiem niskiego stanu.
 
-**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
+**W edytorze produktu.** Zakładka *Magazyn* produktu z wariantami ma sekcję **Stan według wariantów**: jeden wiersz na wariant, z jego stanem, rezerwacjami podzielonymi na [jeszcze niewysłane i wysłane](#counting-the-shelf), liczbą sztuk, które można zamówić, i polem na nową ilość, dla magazynu wybranego nad tabelą. Dopóki stan jest wspólny, sekcja ma zamiast tego przycisk **Nadaj każdemu wariantowi własny stan**. Jego okno przyjmuje ilości wszystkich wariantów w każdym magazynie, obok obecnego stanu produktu, i zapisuje je razem, więc żaden wariant nie staje się po drodze niedostępny. Mówi też, że ilość podana dla produktu przestanie się liczyć, ile zarezerwowanych sztuk przejdzie na swoje warianty i co od tej pory musi wysyłać ERP. Puste pole oznacza 0, a każdy wariant potrzebuje co najmniej jednej ilości. O ilość wpisaną i niezastosowaną edytor pyta przed wyjściem z produktu. Gdy każdy wariant ma już własny stan, sekcja *Stan według magazynu* pokazuje sumy wariantów i nie przyjmuje ilości, a **Wróć do wspólnego stanu** pyta, ile sztuk produkt ma w każdym magazynie, i podpowiada łączny stan jego wariantów.
 
 ## Flagi produktu
 
@@ -183,9 +183,20 @@ wartości globalnych. Mechanizm znajduje się w
 `packages/modules/inventory/src/backend/services/threshold-resolver.ts` i jest czystą funkcją w pełni
 pokrytą testami jednostkowymi.
 
-Mechanizm w `packages/modules/inventory/src/backend/services/display-band-resolver.ts` przypisuje
-łącznemu stanowi jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
+Osobny mechanizm przypisuje
+liczbie sztuk jeden z przedziałów `high | medium | low | out_of_stock | available` (`available` to
 osobna kategoria dla `manageStock = false`).
+
+Odpowiedź o stanie dla sklepu, `GET /api/v1/storefront/inventory/stock/:id`, liczy sztuki, które zamówienie
+może jeszcze objąć: w każdym magazynie ilość na stanie pomniejszoną o rezerwacje, według reguły składania
+zamówienia. Produkt z 7 sztukami na stanie, z których wszystkie są zarezerwowane, jest tam niedostępny, a sklep
+proponuje *Powiadom mnie*. Panel administracyjny pokazuje osobno ilość na stanie i ilość zarezerwowaną.
+Liczba jest sumą z tych magazynów, więc przy strategii realizacji, która bierze pozycję tylko z jednego magazynu
+(każda poza `default_first`), zamówienie może zostać odrzucone, chociaż suma na nie wystarcza.
+
+Zewnętrzne API katalogu i feedy produktowe odpowiadają według tych samych sztuk dla swojego kanału, tak samo jak
+powiadomienie o dostępności opisane niżej. Klucz API powiązany z organizacją dostaje odpowiedź dla tej organizacji, a feed nie należy do
+żadnej, więc liczy wszystkie magazyny swojego kanału.
 
 ## Strategie realizacji
 
@@ -207,6 +218,23 @@ zamówienia oddaje ten stan: zwolnienie dla każdej alokacji zmniejsza `stock_le
 i zapisuje `released_at`. Co je uruchamia i co się dzieje, gdy nie może się zakończyć, opisuje
 następna sekcja.
 
+## Z których magazynów zamówienie bierze towar
+
+Jedno pytanie, na które odpowiada jedno miejsce: `InventoryStockReadPort.listOrderWarehouses(salesChannelId, organizationId)`.
+
+1. Aktywne magazyny przypisane do kanału sprzedaży zamówienia albo magazyn domyślny, gdy kanał nie ma żadnego.
+2. Z nich te, które są przypisane do organizacji zamówienia, jeśli ma ona jakieś przypisane.
+
+Gdy po kroku 2 nic nie zostaje, nie da się zamówić niczego, co ma stan magazynowy: składanie zamówienia
+odpowiada `409 STOCK_UNAVAILABLE` i podaje produkt. Administrator, który składa zamówienie, dostaje w
+`error.details.code` wartość `no_warehouse_for_organization` i komunikat, że powodem są przypisane magazyny;
+kupujący czyta komunikat taki, jak przy każdym braku towaru.
+
+O tę metodę pytają składanie zamówienia, koszyk, odpowiedź o stanie dla sklepu, powiadomienie o dostępności,
+zewnętrzne API katalogu i feedy produktowe. Moduł, który mówi kupującemu, ile może
+objąć zamówienie, też o nią pyta, a pustą odpowiedź czyta jako *nic*, nigdy jako *bez ograniczeń*.
+`listChannelWarehouses` odpowiada tylko na krok 1.
+
 ## Rezerwacja i zwolnienie
 
 `OrderService.placeOrder` w transakcji składania zamówienia blokuje wiersze stanów całego koszyka
@@ -221,6 +249,13 @@ pozycje tego samego produktu nie mogą obiecać tych samych sztuk. Magazyn domy�
 wykonywane po kolei; to, które przegra, kończy się `409 STOCK_UNAVAILABLE`, chyba że produkt ma
 `backorderEnabled = true`, a `inventory.allow_negative_stock` jest włączone dla kanału — wtedy pozycja przechodzi z `is_backorder = true`.
 
+**Przed zamówieniem.** `inventoryOrderabilityPort.shortagesFor` odpowiada, które pozycje koszyka zostałyby
+odrzucone przy składaniu zamówienia, i nie zakłada przy tym blokady: te same magazyny kanału, te same
+liczone wiersze pomniejszone o rezerwacje, te same strategie, a każda pozycja oceniana jest względem tego, co
+zostawiły poprzednie. O odrzuconej pozycji mówi, czy produkt jest wyprzedany, czy zostało za mało sztuk; ile
+można zamówić, podaje tylko wtedy, gdy `inventory.display_mode` ma wartość `exact`. Koszyk pyta o każdą
+pokazywaną pozycję (zobacz stronę Koszyki).
+
 Zwolnienie jest **działaniem następczym** anulowania. Moduł `orders` zapisuje je w tej samej
 transakcji co status anulowania, podejmuje próbę w tym samym żądaniu i ponawia je w tle, aż się
 zakończy — nieudane zwolnienie nie zostawia więc już anulowanego zamówienia, które trzyma stan
@@ -234,11 +269,28 @@ Sam zapis należy do tego modułu: `InventoryReservationApplyPort.releaseForOrde
 w transakcji otwartej przez wywołującego, więc zmniejszenie licznika i zapis `released_at` to
 jedna operacja. Jest idempotentny — już zwolnione wiersze są pomijane dzięki
 `released_at IS NULL`, więc ponowienie niczego nie zwalnia drugi raz — i nigdy nie sprowadza
-`reserved` poniżej zera.
+`reserved` poniżej zera. Po zatwierdzeniu tej transakcji moduł `orders` wywołuje `announceRelease`,
+które powiadamia klientów czekających na jeden z tych produktów.
 
 Dopóki moduł `inventory` jest wyłączony, nic nie jest zwalniane: wiersze alokacji i liczniki
 zostają dokładnie takie, jakie były, oczekiwanie nie liczy się jako nieudana próba, a zwolnienie
 wykonuje się w ciągu minuty od ponownego włączenia modułu.
+
+### Liczenie półki, gdy zamówienia wychodzą {#counting-the-shelf}
+
+Sztuki zamówienia są rezerwowane przy jego złożeniu i **dziś pozostają zarezerwowane, i liczone w polu *Na stanie*, także po wysłaniu lub zakończeniu zamówienia**. Nic nie zdejmuje ich ze stanu, gdy paczka wyjeżdża. Zwalniają je tylko dwie rzeczy: anulowanie oraz [synchronizacja stanów](#stock-synchronisation-from-an-erp), która podaje swój `sourceSystem` i ma to zamówienie w tym systemie. W sklepie bez takiej synchronizacji sztuki każdego wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*.
+
+*Na stanie* nie jest więc tym, co leży na półce. Ekrany stanów pokazują obok trzy liczby dla każdego magazynu:
+
+- **Zarezerwowane, jeszcze niewysłane** — sztuki zamówień, które nie opuściły magazynu. Leżą na półce.
+- **Zarezerwowane, wysłane lub zakończone** — sztuki zamówień w statusie *Przesyłka wysłana* lub *Zakończone*. Nie ma ich już na półce, ale *Na stanie* nadal je liczy.
+- **Można zamówić** — *Na stanie* minus wszystko, co zarezerwowane. Liczba ujemna oznacza sprzedaż na zamówienie (backorder).
+
+Obie liczby zarezerwowanych zawsze sumują się do wszystkich zarezerwowanych. Liczą zamówienia każdej organizacji, niezależnie od tego, które organizacje widzi administrator, bo stan magazynowy jest wspólny dla wszystkich.
+
+**Co wpisać po policzeniu półki.** Wpisz to, co jest na półce, **plus** sztuki już wysłane. Gdy w magazynie są takie sztuki, edytor produktu mówi o tym pod polem ilości: *Wpisz to, co jest na półce, plus N (już wysłane, nadal liczone na stanie).* Na przykład przy 8 sztukach na półce i 2 już wysłanych wpisz 10: *Można zamówić* pokaże wtedy to, co naprawdę jest wolne. Wpisanie samych 8 sztuk z półki odjęłoby 2 wysłane sztuki dwa razy, raz w polu *Na stanie* i raz w *Zarezerwowane*.
+
+Liczby zwracają `GET /api/v1/admin/inventory/levels` (`reservedNotSent`, `reservedSent` i `available` dla każdego magazynu oraz ich sumy `cumulative…`) i `GET /api/v1/admin/inventory/products/:productId/variant-levels` (to samo dla każdego poziomu oraz `sentByWarehouse` dla każdego wariantu). `inventory` pyta moduł `orders` o wysłane pozycje pokazanych produktów przez `orderReadPort.listSentLines` i sam sumuje otwarte rezerwacje tych pozycji; odpowiedzi zawierają wyłącznie sumy. Rezerwacja utworzona przed 0.118.0 nie zapisała wiersza stanu; jest liczona na wierszu produktu, wariantu i magazynu swojej pozycji, tak jak liczy ją zwolnienie rezerwacji. Gdy `orders` nie może odpowiedzieć, obie trasy odpowiadają `503`, zamiast pokazać 0 wysłanych sztuk.
 
 ## Synchronizacja stanów z ERP {#stock-synchronisation-from-an-erp}
 
@@ -289,22 +341,26 @@ albo SKU produktu, gdy warianty mają wspólny stan.
   Dzieje się tak tylko wtedy, gdy produkt nie ma stanu w innym magazynie, bo tamta ilość przestałaby
   się liczyć.
 - **Stan jest wspólny, a w synchronizacji brakuje wariantu albo produkt ma stan w innym magazynie**:
-  nic się nie przełącza, a ilości wariantów nie są używane. Produkt zachowuje swój stan albo dostaje
-  ilość wysłaną pod jego własnym SKU. Produktowi ze stanem w kilku magazynach najpierw nadaj własne
-  stany wariantów w edytorze produktu.
-- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość.
-  Gdy synchronizacja wymienia tylko część wariantów, pozostałe **zachowują dotychczasową**, więc
-  wariant, który się wyprzedał, wyślij z ilością 0.
+  nic się nie przełącza. Stan produktu w tym magazynie to odtąd **suma wymienionych wariantów** albo
+  ilość wysłana pod jego własnym SKU, jeśli synchronizacja ją zawiera. Można z niego sprzedać każdy
+  wariant. Produktowi ze stanem w kilku magazynach najpierw nadaj własne stany wariantów w edytorze
+  produktu.
+- **Produkt liczy już stan osobno dla każdego wariantu**: wymienione warianty dostają swoją ilość,
+  a wariant **pominięty dostaje 0** w tym magazynie, tak jak pominięty produkt. Wariant, który się
+  wyprzedał, lepiej wyślij z ilością 0, niż pomiń: stan będzie taki sam, a synchronizacja zgłosi
+  wtedy tylko to, czego zabrakło przez pomyłkę.
 - **Produkt liczy stan osobno dla każdego wariantu, a synchronizacja nie wymienia żadnego z nich**:
   gdy pomija cały produkt albo wysyła jego SKU z ilością 0, wszystkie warianty dostają 0 w tym
   magazynie. Ilość większa od 0 nie jest używana, bo nie wiadomo, których wariantów dotyczy;
   warianty zachowują swoje ilości.
 
 Podsumowanie wymienia te produkty i warianty w `variantStock`, a ekran magazynu pokazuje je przy
-ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt albo czegoś nie użyła, operator
-dostaje też e-mail transakcyjny **Stany wariantów po synchronizacji stanów** (`stock_sync_variants`),
-wysyłany do odbiorcy alertów o niskim stanie. Synchronizacja, która zgłasza tylko to, co zgłosiła
-poprzednia synchronizacja tego magazynu, nie wysyła nic.
+ostatniej synchronizacji. Gdy synchronizacja przełączyła produkt, ustawiła pominiętemu wariantowi 0
+albo nie mogła użyć tego, co dostała, operator dostaje też e-mail transakcyjny **Stany wariantów po
+synchronizacji stanów** (`stock_sync_variants`), wysyłany do odbiorcy alertów o niskim stanie.
+Kolejny e-mail jest wysyłany tylko wtedy, gdy pojawi się SKU, którego nie zgłosiła poprzednia
+synchronizacja tego magazynu. `variantStock` wymienia pierwsze 100 SKU każdego rodzaju i podaje ich
+liczbę, więc SKU, które zastąpi inne poza pierwszą setką, pozostanie niezauważone.
 
 **Zamówienia.** Synchronizacja zapisuje tylko `on_hand`; `reserved` nadal odejmuje zamówienia złożone
 na platformie, więc zamówienie czekające na płatność pozostaje odjęte. Zamówienie, które ERP już ma,
@@ -315,18 +371,20 @@ zamówienie pozostaje odjęte do następnej synchronizacji: gdy czas jest niepew
 stan, nigdy go nie zawyża. Anulowanie zamówienia zwolnionego w ten sposób niczego nie oddaje na
 platformie; ERP przywróci tę ilość w kolejnych stanach. Bez `sourceSystem` nic nie jest zwalniane.
 Referencje zapisuje integracja przekazująca zamówienia do ERP przez
-`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania.
+`orderCommandPort.setExternalReference`; dopóki żadna tego nie robi, alokacje zostają do anulowania, a sztuki wysłanego zamówienia zostają w polach *Na stanie* i *Zarezerwowane*: zob. [Liczenie półki, gdy zamówienia wychodzą](#counting-the-shelf).
 
-Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość: rezerwacja pominiętego
-wariantu nadal się liczy.
+Rezerwacja jest zwalniana tylko tam, gdzie synchronizacja ustawiła ilość, także 0 dla tego, co
+pominęła. Rezerwacje produktu, który liczy stan osobno dla każdego wariantu, a został wysłany tylko
+pod własnym SKU z ilością większą od 0, liczą się dalej.
 
 **Poza zakresem.** Synchronizacja częściowa (różnicowa) nie istnieje: każda synchronizacja to pełne
 stany.
 
 **Co jest zapisywane.** Zatwierdzenie, które zmieniło stan albo zwolniło alokację, zapisuje jeden wpis
 audytu, `stock_sync.complete`, z licznikami, bez pozycji, i po zatwierdzeniu transakcji emituje
-`inventory.adjusted.v1` raz dla każdego zmienionego stanu, więc powiadomienia o dostępności reagują
-jak na każdą zmianę stanu. Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
+`inventory.adjusted.v1` raz dla każdego zmienionego stanu, i powiadamia klientów czekających na
+produkt, którego ilość wzrosła albo którego rezerwacja została zwolniona (patrz *Powiadomienia o
+dostępności*). Każde z tych zdarzeń wskazuje synchronizację w polu `syncId`, którego nie
 ustawia żadna inna zmiana. Sama synchronizacja zostaje zachowana — jej
 liczniki i najwyżej 100 nieznanych SKU — a ekran Magazyn pokazuje ostatnią zatwierdzoną; zakończone
 synchronizacje starsze niż 30 dni są usuwane, gdy zaczyna się nowa, z wyjątkiem ostatniej
@@ -346,12 +404,17 @@ w treści żądania). Zapis jest
 odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
 idempotentny i zwraca istniejący wiersz.
 
-`AvailabilityWorker.attach(eventBus)` nasłuchuje zdarzeń `inventory.adjusted.v1`. Powiadomienia są
-rozsyłane tylko wtedy, gdy stan *łączny we wszystkich magazynach* zmienia się z 0 na > 0 — uzupełnienie
-jednego magazynu, które nie podnosi stanu łącznego powyżej zera, nigdy nie wywołuje e-maili. Gdy
-warianty produktu [dzielą stan](#variant-stock), powiadomienie dostaje każdy, kto czeka na produkt albo
-na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają je osoby czekające na wariant, który
-wrócił, a te, które nie wskazały wariantu, gdy wraca pierwszy z nich.
+Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
+tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,
+którego strona proponuje *Powiadom mnie*, przyjmuje więc zapis.
+
+Wiadomość wychodzi, gdy zamówienie znów może objąć produkt, bez względu na przyczynę: nowy towar, anulowane
+zamówienie albo synchronizację stanów, która zwalnia rezerwacje. Nikt nie jest powiadamiany, dopóki wszystkie
+sztuki są zarezerwowane, ani wtedy, gdy zamówienie zostaje wysłane, bo ilość na stanie i rezerwacja spadają wtedy
+razem. Każdy zapis jest oceniany w magazynach swojego kanału, a zapis sprzed zapamiętywania kanału — we wszystkich
+magazynach. Gdy warianty produktu [dzielą stan](#variant-stock), wiadomość dostaje każdy, kto czeka na produkt albo
+na dowolny jego wariant. Gdy każdy wariant ma własny stan, dostają ją osoby czekające na wariant, który można
+zamówić, a te, które nie wskazały wariantu, gdy można zamówić którykolwiek.
 
 Zanim cokolwiek zostanie wysłane, rozsyłka raz odczytuje produkt i sprawdza jego stan globalny:
 
@@ -365,6 +428,8 @@ Zanim cokolwiek zostanie wysłane, rozsyłka raz odczytuje produkt i sprawdza je
 
 Sprawdzany jest wyłącznie stan globalny produktu. Nadpisania statusu, okna publikacji czy grupy
 odbiorców dla kanału sprzedaży albo języka nie są brane pod uwagę.
+
+**Usunięty wariant.** Zapis na wariant, którego produkt już nie ma, zostaje anulowany i nikt nie dostaje e-maila; lista w panelu pokazuje go jako anulowany. Dzieje się to przy usunięciu wariantu, co ma największe znaczenie, gdy każdy wariant ma własny stan, bo żadna rozsyłka nigdy nie objęłaby takiego zapisu; przy starcie modułu, gdy wariant usunięto, kiedy moduł był wyłączony; a najpóźniej wtedy, gdy wraca wspólny stan produktu, o czym dowiadują się tylko osoby czekające na wariant, który produkt nadal ma, albo na żaden. Usunięcia wariantu nie da się cofnąć: wariant utworzony ponownie z tym samym SKU jest nowym wariantem, a zapisy na poprzedni nie są na niego przenoszone. Wariant usunięty razem z produktem albo wariant produktu, który zarchiwizowano i później przywrócono, nadal tu istnieje, więc jego zapisy zostają w kolejce; zapisy na usunięty produkt są anulowane przy jego następnej rozsyłce, jak opisano wyżej. Wiadomość wysyłana w chwili usunięcia wariantu zostaje dokończona, a jej zapis zostaje oznaczony jako powiadomiony; zapis anulowany przed wysłaniem wiadomości nigdy nie zostaje wysłany.
 
 Zapis przechowuje kanał sprzedaży i język, w którym powstał: kanał, na który zostało rozwiązane
 żądanie, oraz język wyznaczony z nagłówka `Accept-Language` spośród języków tego kanału (domyślny
@@ -384,7 +449,8 @@ subskrybentów: zapisy zostają zużyte i nic nie jest wysyłane — także żad
 **Po pliku ze stanami.** Plik ze stanami, ten z *Import / Eksport* i ten jednego magazynu, powiadamia
 czekających klientów według tych samych reguł, każdego raz. Import nie czeka na wiadomości: wstawia
 najwyżej dwa zadania do kolejki `inventory.stock-import-notices`, jedno z e-mailem o niskich stanach z
-tego pliku i jedno z e-mailami do klientów. Produkt, który w chwili wykonania tego drugiego znów jest
+tego pliku i jedno z e-mailami do klientów. Z tej samej kolejki korzystają synchronizacja
+stanów i anulowane zamówienie. Produkt, który w chwili wykonania tego drugiego znów jest
 wyprzedany, zostaje pominięty, a jego klienci czekają dalej. Zadanie, które się nie powiodło, jest
 ponawiane, najwyżej pięć razy w sumie. Klient jest oznaczany jako powiadomiony zaraz po swojej
 wiadomości, więc kolejna próba pisze tylko do pozostałych i nie wysyła ponownie e-maila o niskich
@@ -395,9 +461,9 @@ powiadamia o tym, co zapisał.
 Zdarzenie `inventory.adjusted.v1` z pliku jednego magazynu wskazuje plik w polu `importId`. Plik z
 *Import / Eksport* nie emituje tego zdarzenia.
 
-**Znane ograniczenie.** Rozsyłka uruchamia się tylko wtedy, gdy stan rośnie od zera. Jeśli produkt
-zostanie przywrócony albo ponownie włączony, gdy ma już stan, oczekujący subskrybenci dostaną
-powiadomienie dopiero przy następnym wzroście stanu od zera.
+**Znane ograniczenie.** Rozsyłka uruchamia się, gdy ilość wzrośnie albo zostanie zwolniona rezerwacja. Jeśli produkt
+zostanie przywrócony albo ponownie włączony, gdy ma już stan, albo magazyn z towarem zostanie włączony lub
+przypisany do kanału, oczekujący subskrybenci dostaną powiadomienie dopiero wtedy, gdy znów się to zdarzy.
 
 ## Alerty o niskim stanie
 

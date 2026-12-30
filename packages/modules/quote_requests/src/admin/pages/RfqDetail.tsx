@@ -34,10 +34,11 @@ import {
   useDetailResource,
   useModulePresence,
 } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EditorSection, Input, Label, PageHeader, RecordTabs, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, EditorSection, Input, Label, PageHeader, RecordTabs, Section, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import {
   CustomFieldValuesPanel,
   DetailHeaderActions,
+  DetailSidebarLayout,
   LineGroupsEditor,
   ModalDialog,
   NoFixedPriceMarker,
@@ -95,7 +96,6 @@ import {
 } from '../reference-view.js';
 import { RfqHistory } from './RfqHistory.js';
 import { PartiesCard } from '../components/PartiesCard.js';
-import { DetailSidebarLayout } from '../components/DetailSidebarLayout.js';
 import { rfqPageNotice, shareRefusalFromArrival, type ShownShareRefusal } from './rfq-page-notice.js';
 import {
   SectionSummary,
@@ -1987,7 +1987,7 @@ function ModifyCard({
   const save = async (): Promise<boolean> => {
     // The button is disabled while a marked line remains; an outer flow (the leave dialog's
     // *Save and continue*, through `saveRef`) is held back the same way, marks kept.
-    if (refusedOnForm) return false;
+    if (refusedOnForm || focusInvalidDecimal(document)) return false;
     setBusy(true);
     setError(null);
     setSaveError(null);
@@ -2539,13 +2539,12 @@ const ModifyLineCells = memo(function ModifyLineCells({
       </div>
       <div className="min-w-0">
         <ModifyCellLabel>{t('rfq.detail.modify.agreedUnitPrice')}</ModifyCellLabel>
-        <Input
-          type="number"
-          step="0.0001"
+        <DecimalInput
+          places={4}
           min={0}
           aria-label={t('rfq.detail.modify.agreedUnitPrice')}
           value={l.agreedUnitPrice}
-          onChange={(e): void => updateLine(l.key, { agreedUnitPrice: e.target.value })}
+          onValueChange={(text): void => updateLine(l.key, { agreedUnitPrice: text })}
           className="tabular-nums"
         />
       </div>

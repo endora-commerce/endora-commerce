@@ -50,6 +50,16 @@ export const REGISTRY_BUDGETS: Readonly<Record<RegistryProvider, RegistryBudget>
  */
 export const RETRY_BUDGET_SHARE = 1 / 3;
 
+/**
+ * The share of a registry's budget the operators' *Fetch company data* on the
+ * admin *New organization* form may take: a third. With the retries' third that
+ * leaves at least a third to the storefront registrations — twenty of the White
+ * List's sixty a day — however busy the back office is, and on every server at
+ * once: the count is in Redis, unlike the per-process route limit. A refused
+ * operator lookup answers `unavailable`, which the form already words.
+ */
+export const ADMIN_BUDGET_SHARE = 1 / 3;
+
 /** Timeouts (R-7 layer 5). The whole lookup answers within {@link LOOKUP_DEADLINE_MS} (FR-007). */
 export const GUS_REQUEST_TIMEOUT_MS = 4000;
 export const GUS_TOTAL_TIMEOUT_MS = 6000;

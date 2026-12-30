@@ -557,6 +557,11 @@ export const ERROR_CODES = {
   PROMOTION_RULE_IN_USE: 'PROMOTION_RULE_IN_USE',
   /** 400 — a criterion names an attribute not flagged usable in promotion rules (`details.attributeKey`). */
   PROMOTION_ATTRIBUTE_NOT_ELIGIBLE: 'PROMOTION_ATTRIBUTE_NOT_ELIGIBLE',
+  /**
+   * 400 — a condition's values do not fit its operator (issue #3808): `details.code` is the
+   * `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PROMOTION_RULE_VALUES_INVALID: 'PROMOTION_RULE_VALUES_INVALID',
   ORGANIZATION_SUSPENDED: 'ORGANIZATION_SUSPENDED',
   ORDER_NOT_FOUND: 'ORDER_NOT_FOUND',
   ORDER_NOT_CANCELLABLE: 'ORDER_NOT_CANCELLABLE',
@@ -771,6 +776,11 @@ export const ERROR_CODES = {
   // Issue #905 — a consumer withdrawal settled as a credit, a replacement or a
   // repair without the consumer's consent to that resolution on record.
   RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED',
+  // Issue #905 — the refund of a consumer withdrawal by another payment method than
+  // the order's own, without the customer's consent on record; and a refund by an
+  // id that names no payment method.
+  RETURN_REFUND_METHOD_CONSENT_REQUIRED: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED',
+  RETURN_REFUND_METHOD_UNKNOWN: 'RETURN_REFUND_METHOD_UNKNOWN',
   // Returns — business-state refusals raised as `VALIDATION_FAILED` until issue
   // #625 (#86): the buyer's request, the closed case, settlement and the
   // admin's return-status configuration. The status code travels as
@@ -843,6 +853,16 @@ export const ERROR_CODES = {
    * `lowered`, `currency`.
    */
   RETURN_PAYOUT_MISMATCH: 'RETURN_PAYOUT_MISMATCH',
+  /**
+   * 422 — issue #3757: the order has no recorded payment, and the request does not say whether its
+   * refund lowers what is left to pay or the money did arrive (`paymentNotRecorded`). `details.code`
+   * is the resolution, `refund` or `credit`; a credit needs the money to have arrived.
+   */
+  RETURN_PAYMENT_NOT_RECORDED: 'RETURN_PAYMENT_NOT_RECORDED',
+  /** 409 — issue #3757: nothing was to be paid out, and the order has been paid since. The case is settled again. */
+  RETURN_PAYMENT_RECORDED: 'RETURN_PAYMENT_RECORDED',
+  /** 422 — issue #3757: damages are deducted from a refund that is paid out, and this one pays nothing out. */
+  RETURN_DAMAGES_WITHOUT_PAYOUT: 'RETURN_DAMAGES_WITHOUT_PAYOUT',
   /**
    * 409 — issue #2787: the case's correction cannot be issued by the platform,
    * because the order's VAT invoice was issued before 0.117.0 without the line
@@ -1188,6 +1208,9 @@ export const ERROR_CODES = {
   ASSET_PERMALINK_TAKEN: 'ASSET_PERMALINK_TAKEN',
   ASSET_PERMALINK_PREVIOUSLY_USED: 'ASSET_PERMALINK_PREVIOUSLY_USED',
   ASSET_PERMALINK_INVALID: 'ASSET_PERMALINK_INVALID',
+  ASSET_QR_CODE_NOT_PUBLIC: 'ASSET_QR_CODE_NOT_PUBLIC',
+  ASSET_QR_CODE_NOT_FOUND: 'ASSET_QR_CODE_NOT_FOUND',
+  ASSET_QR_CODE_NO_SHOP_ADDRESS: 'ASSET_QR_CODE_NO_SHOP_ADDRESS',
 
   // CMS (feature 014)
   CMS_PAGE_NOT_FOUND: 'CMS_PAGE_NOT_FOUND',
@@ -1646,6 +1669,11 @@ export const ERROR_CODES = {
    * the cron field it is in.
    */
   PRODUCT_FEED_SCHEDULE_INVALID: 'PRODUCT_FEED_SCHEDULE_INVALID',
+  /**
+   * 400 — a selection condition's values do not fit its operator (issue #3808): `details.code` is
+   * the `RuleValueProblemCode`, `details.ruleField` and `details.op` name the condition.
+   */
+  PRODUCT_FEED_RULE_VALUES_INVALID: 'PRODUCT_FEED_RULE_VALUES_INVALID',
 
   /**
    * A price binding named a price list that does not exist. Named after the
@@ -1740,6 +1768,8 @@ export const ERROR_CODES = {
   PAYMENT_NOT_DUE: 'PAYMENT_NOT_DUE',
   /** The order's lifecycle is over, so no payment can be started against it. */
   PAYMENT_ORDER_CLOSED: 'PAYMENT_ORDER_CLOSED',
+  /** Issue #3757 — settled returns lowered what is left to pay, and a new attempt would take the full total. */
+  PAYMENT_AMOUNT_LOWERED: 'PAYMENT_AMOUNT_LOWERED',
   /**
    * The money is still owed and the order is open; the shop cannot start a
    * session because the method it was placed with is gone. Named for the
@@ -1833,7 +1863,8 @@ export const ERROR_CODES = {
   CRM_QUOTE_LED_OFF: 'CRM_QUOTE_LED_OFF',
   /**
    * 409 — `specs/209-quote-led-crm/` research R-10: quote-led mode manages this; `details.code`
-   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `delete`).
+   * names the act (`create`, `link`, `owner`, `value`, `managed_field`, `closing_stage`, `shared_stage`,
+   * `delete`).
    */
   CRM_QUOTE_LED_MANAGED: 'CRM_QUOTE_LED_MANAGED',
   /** 409 — the stage is the target of a quote trigger mapping; unmap it first (`details.triggerCodes`). */

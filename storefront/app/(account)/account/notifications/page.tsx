@@ -19,9 +19,12 @@ import { CartSubmitButton } from '../../../../components/CartSubmitButton';
 import { Pagination } from '../../../../components/Pagination';
 import { FocusOnMount } from '../../../../components/account/FocusOnMount';
 import { markAllReadAction, markReadAction } from './actions';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /** Not indexed: one buyer's own record (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.notifications.heading'), robots: { index: false, follow: false } };
+}
 
 const HEADING_ID = 'notifications-heading';
 const IMPERSONATING_ID = 'notifications-impersonating';

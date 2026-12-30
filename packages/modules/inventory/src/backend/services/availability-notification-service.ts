@@ -22,7 +22,7 @@ import type { InventoryTemplateEmailPort } from './low-stock-alert-service.js';
 import { restockDisposition } from './restock-product-state.js';
 import { backInStockNames } from './back-in-stock-names.js';
 import { sendBackInStockEmail } from './back-in-stock-email.js';
-import { countedRows, productStockMode } from './stock-scope.js';
+import { orderableStock, productStockMode, type OrderWarehouses } from './stock-scope.js';
 
 /** The (channel, scope language) a subscription is asked and stamped in (issue #696). */
 interface SubscriptionScope {
@@ -132,10 +132,7 @@ function ownerColumns(owner: ResolvedNotificationOwner): {
  *   - storefront anonymous → caller supplies the email
  *   - admin browses + cancels any queued row
  *
- * The restock fan-out lives on `AvailabilityWorker.dispatchForStockIncrease`
- * (already exists from foundation 001); the worker is rewired in US6 to
- * subscribe to `inventory.adjusted.v1` events with `before === 0 &&
- * after > 0` so a stock-bump fans out one email per queued row.
+ * The restock fan-out lives on `AvailabilityWorker.tellWhoCanOrder`.
  */
 export class AvailabilityNotificationService {
   constructor(
@@ -171,6 +168,8 @@ export class AvailabilityNotificationService {
      * `catalog` is a declared dependency of this module already.
      */
     private readonly catalogAvailability: CatalogProductAvailabilityPort,
+    /** The warehouses the product page counts, for a channel and an organization. */
+    private readonly orderWarehouses: OrderWarehouses,
     private readonly mailer?: EmailMailerPort,
     private readonly templateEmail?: InventoryTemplateEmailPort,
   ) {}
@@ -263,7 +262,7 @@ export class AvailabilityNotificationService {
    *
    * Refuses with 404 PRODUCT_NOT_FOUND for every product this caller may not
    * acquire — see {@link #mayAcquire}; with 422 PRODUCT_IN_STOCK when
-   * cumulative on-hand > 0; with 409 PRODUCT_UNMANAGED_STOCK when the product
+   * an order could take it now; with 409 PRODUCT_UNMANAGED_STOCK when the product
    * opted out of stock tracking; and idempotently returns the existing row on a
    * re-subscribe.
    */
@@ -290,23 +289,15 @@ export class AvailabilityNotificationService {
       );
     }
 
-    // Cumulative on-hand across every warehouse — the subscribe is gated
-    // platform-wide, not per channel. A variant with its own stock is asked
-    // about alone: another variant in stock does not make this one available
-    // (issue #3558).
-    // `em.execute`, not `em.getKnex()`: a knex handle carries no transaction
-    // context, so this in-stock gate would answer from outside a transaction the
-    // caller holds open while the `em.findOne` below answers from inside it
-    // (issue #207).
+    // What an order can still take in the warehouses the product page counts for this caller, so
+    // every product whose page offers the message accepts a request (issue #377). Outside a
+    // request there is no channel, and every warehouse counts. A variant with its own stock is
+    // asked about alone: another variant in stock does not make this one available (issue #3558).
     const ownVariantId =
       input.variantId && (await productStockMode(em, input.productId)) === 'per_variant' ? input.variantId : null;
-    const sumRows = (await em.execute(
-      `select sum(on_hand) as on_hand from stock_levels sl
-        where product_id = ? and ${countedRows('sl')}${ownVariantId ? ' and variant_id = ?' : ''}`,
-      [input.productId, ...(ownVariantId ? [ownVariantId] : [])],
-    )) as Array<{ on_hand: string | null }>;
-    const cumulative = Number(sumRows[0]?.on_hand ?? 0);
-    if (cumulative > 0) {
+    const warehouses = scope ? await this.orderWarehouses(scope.channelId, input.audience?.organizationId ?? null) : undefined;
+    const orderable = await orderableStock(em, input.productId, warehouses?.map(({ warehouseId }) => warehouseId));
+    if ((ownVariantId ? (orderable.ofVariant.get(ownVariantId) ?? 0) : orderable.total) > 0) {
       throw new HttpError(
         422,
         ERROR_CODES.PRODUCT_IN_STOCK,

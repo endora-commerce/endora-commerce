@@ -1,6 +1,8 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import type { SecretReencryptionStore } from '@endora-commerce/contracts';
 import {
   EncryptionKeyRing,
+  parseEncryptionKeyList,
   reencryptInBatches,
   type ReencryptionCounts,
 } from '@endora-commerce/platform/kernel';
@@ -10,8 +12,8 @@ import { reencryptFeedToken } from './token-secret-codec.js';
 /**
  * Re-encrypt every stored feed token under the current
  * `SETTINGS_SECRET_ENCRYPTION_KEY`, reading tokens written under a key in
- * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. The body of
- * `product_feeds reencrypt-secrets`.
+ * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`. What `settings reencrypt-secrets`
+ * runs for this module.
  *
  * Unlike the codec's reader, a malformed key here is an error rather than a
  * masked display: an operator running this command needs to know. A feed with
@@ -74,4 +76,19 @@ export async function reencryptFeedTokens(
     },
   });
   return { keyId: ring.currentKeyId, counts, unreadable };
+}
+
+/** The stored tokens of product feeds, for `settings reencrypt-secrets` (issue #3721). */
+export function createFeedTokenReencryptionStore(emFactory: () => EntityManager): SecretReencryptionStore {
+  return {
+    contributorModuleId: 'product_feeds',
+    subject: 'feed tokens',
+    reencrypt: ({ dryRun, batchSize }) =>
+      reencryptFeedTokens(emFactory(), {
+        tokenEncryptionKey: process.env['SETTINGS_SECRET_ENCRYPTION_KEY'] ?? '',
+        previousTokenEncryptionKeys: parseEncryptionKeyList(process.env['SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS']),
+        dryRun,
+        batchSize,
+      }),
+  };
 }

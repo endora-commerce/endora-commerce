@@ -3,16 +3,18 @@ import {
   moneyDifference,
   moneySum,
   refundsOutsidePayments,
+  totalLessLowered,
   type OrderRefundMark,
   type OrderReturnRefund,
   type OrderReturnedQuantity,
   type PaymentRecord,
 } from '@endora-commerce/contracts';
+import { sentStatusCodes } from './sent-statuses.js';
 
 /** The statuses in which the goods of an order have left the seller, as the lifecycle is seeded. */
-const SENT: ReadonlySet<string> = new Set(['shipment_sent', 'completed']);
+const SENT = sentStatusCodes();
 
-const CAPTURED: ReadonlySet<PaymentRecord['status']> = new Set(['paid', 'partially_refunded', 'refunded']);
+export const CAPTURED: ReadonlySet<PaymentRecord['status']> = new Set(['paid', 'partially_refunded', 'refunded']);
 
 /**
  * Whether a payment record says that the whole payment went back. The order's
@@ -52,7 +54,7 @@ export function refundMarkOf(input: RefundMarkInput): OrderRefundMark {
     captured.length > 0
       ? moneySum(captured.map((payment) => payment.amount))
       : input.order.paymentStatus === 'paid' || input.order.paymentStatus === 'refunded'
-        ? moneySum([input.order.total])
+        ? totalLessLowered(input.order.total, input.refunds)
         : '0.00';
   const refunded = moneySum([
     ...captured.map((payment) => payment.refundedAmount),

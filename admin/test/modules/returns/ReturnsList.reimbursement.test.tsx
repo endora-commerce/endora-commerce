@@ -5,6 +5,7 @@ import { Link, MemoryRouter } from 'react-router-dom';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, withSession } from '../../helpers/render-with-session';
 import { installOffsetParentShim } from '../../helpers/layout-shim';
+import { withViewportWidth } from '../../helpers/with-viewport-width';
 import en from '../../../../packages/modules/_i18n/i18n/en.json';
 import returnsEn from '../../../../packages/modules/returns/i18n/en.json';
 
@@ -60,22 +61,29 @@ const OVERDUE = {
   id: 'bbbbbbbb-0000-4000-8000-000000000002',
   reference: '#BBBBBBBB',
   reimbursement: { state: 'overdue', dueAt: '2026-11-15T22:59:59.999Z', pastDue: true },
+  timeZone: 'Europe/Warsaw',
 };
+
+let noneReturnable = false;
+let rows: unknown[] = [];
 
 const BUNDLE = { core: en as Record<string, string>, returns: returnsEn as Record<string, string> };
 
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
+  noneReturnable = false;
+  rows = [ROW, OVERDUE];
   api.get.mockImplementation(async (path: string) => {
     if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
     if (path.startsWith('/api/v1/admin/returns/list-views')) return { data: [] };
-    if (path.startsWith(LIST)) return { data: { rows: [ROW, OVERDUE], total: 2, counts: {} } };
+    if (path.startsWith(LIST)) return { data: { rows, total: rows.length, counts: {} } };
+    if (path === '/api/v1/admin/returns/withdrawal-readiness') return { data: { returnableProductsMissing: noneReturnable } };
     return { data: [] };
   });
 });
 afterEach(() => vi.restoreAllMocks());
 
-async function renderList(path = '/returns') {
+async function renderList(path = '/returns', permissions = ['*']) {
   const user = userEvent.setup();
   renderWithI18n(
     withSession(
@@ -84,11 +92,12 @@ async function renderList(path = '/returns') {
         <Link to="/returns?reimbursement=overdue,due_soon">palette</Link>
       </MemoryRouter>,
       // The kit pager reads the admin's remembered page size, inside the session (issue #1500).
-      { session: adminSession({ permissions: ['*'] }) },
+      { session: adminSession({ permissions }) },
     ),
     BUNDLE,
   );
-  await screen.findAllByRole('link', { name: '#AAAAAAAA' });
+  if (rows.length > 0) await screen.findAllByRole('link', { name: '#AAAAAAAA' });
+  else await screen.findByText(returnsEn['list.emptyTitle']);
   return user;
 }
 
@@ -107,7 +116,26 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     await renderList();
     const row = (reference: string) => within(screen.getAllByRole('link', { name: reference })[0]!.closest('tr')!);
     expect(row('#BBBBBBBB').getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+    expect(row('#BBBBBBBB').getByText(/^Nov 15, 2026, 11:59.PM \(Europe\/Warsaw\)$/)).toBeInTheDocument();
     expect(row('#AAAAAAAA').queryByText(returnsEn['reimbursement.state.overdue'])).toBeNull();
+  });
+
+  it('shows it on the cards of a phone too', async () => {
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+  });
+
+  it('leaves it off the cards of a page without a withdrawal', async () => {
+    api.get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/v1/admin/returns/statuses')) return { data: { statuses: [], transitions: [] } };
+      if (path.startsWith(LIST)) return { data: { rows: [ROW], total: 1, counts: {} } };
+      return { data: [] };
+    });
+    withViewportWidth(390);
+    await renderList();
+    expect(screen.queryByText(`${returnsEn['list.reimbursement']}:`)).toBeNull();
   });
 
   it('filters by the state, the earliest date first, and goes back to the newest case without it', async () => {
@@ -134,5 +162,33 @@ describe('ReturnsList — the refund deadline of a consumer withdrawal (#905)', 
     await user.click(screen.getByRole('link', { name: 'palette' }));
     await waitFor(() => expect(states()).toBe('overdue,due_soon'));
     expect(listRequests().at(-1)!.has('correction')).toBe(false);
+  });
+});
+
+describe('ReturnsList — no product is marked as returnable (#905)', () => {
+  const warning = () => screen.queryByText(new RegExp('^No product is marked as returnable'));
+  const link = () => screen.queryByRole('link', { name: returnsEn['readiness.openProducts'] });
+
+  it('warns on the empty list, and leads to the products', async () => {
+    [noneReturnable, rows] = [true, []];
+    await renderList();
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+    expect(link()).toHaveAttribute('href', '/products');
+  });
+
+  it('gives no link to somebody who may not open the products', async () => {
+    [noneReturnable, rows] = [true, []];
+    await renderList('/returns', ['returns:read']);
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+    expect(link()).toBeNull();
+  });
+
+  it.each([
+    ['a product is marked', false, []],
+    ['the list has a case', true, [ROW]],
+  ])('says nothing when %s', async (_what, none, shown) => {
+    [noneReturnable, rows] = [none, shown];
+    await renderList();
+    expect(warning()).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   Input,
   Switch,
   type FormFieldControlProps,
+  DecimalInput,
 } from '@endora-commerce/admin-kit/ui';
 import { cn } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
@@ -125,6 +126,8 @@ export function SettingRowEditor({
     if (hasEnum && typeof value === 'string' && value !== '') {
       return labels.settingOption(setting, value);
     }
+    // Issue #3838 — nothing stored under a structured setting is "empty", not `{}`.
+    if (value === null || value === undefined || value === '' || isEmptyStructure(value)) return t('editor.emptyValue');
     return formatRaw(value);
   };
   const description = labels.settingDescription(setting);
@@ -455,9 +458,12 @@ function settingFacts(input: {
   );
 }
 
+function isEmptyStructure(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && Object.keys(value).length === 0;
+}
+
 function formatPreview(value: unknown): string {
-  if (value === null || value === undefined) return '∅';
-  if (typeof value === 'string') return value === '' ? '""' : value;
+  if (typeof value === 'string') return value;
   try {
     return JSON.stringify(value);
   } catch {
@@ -473,7 +479,7 @@ const MULTILINE_PREVIEW_LENGTH = 60;
  * ellipsis whenever the value holds more than what is shown.
  */
 function formatMultilinePreview(value: unknown): string {
-  if (typeof value !== 'string' || value === '') return formatPreview(value);
+  if (typeof value !== 'string') return formatPreview(value);
   const firstLine = value.split(/\r?\n/).find((line) => line.trim() !== '')?.trim() ?? '';
   const shown = firstLine.slice(0, MULTILINE_PREVIEW_LENGTH);
   return shown === value ? shown : `${shown}…`;
@@ -542,10 +548,13 @@ function renderInput(
       />
     );
   }
+  if (valueType === 'number') {
+    return <DecimalInput {...control} value={value} onValueChange={(text): void => setValue(text)} readOnly={readOnly} />;
+  }
   return (
     <Input
       {...control}
-      type={valueType === 'number' ? 'number' : 'text'}
+      type="text"
       value={value}
       onChange={(e) => setValue(e.target.value)}
       readOnly={readOnly}
@@ -642,7 +651,8 @@ export function parseValue(valueType: SettingDto['valueType'], text: string): un
     case 'credential_ref':
       return text;
     case 'number':
-      return Number(text);
+      // Text that is no number is sent as it is, for the server to refuse, not as an empty value.
+      return Number.isNaN(Number(text)) ? text : Number(text);
     case 'boolean':
       return text === 'true';
     case 'string_list':

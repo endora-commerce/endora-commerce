@@ -3,6 +3,7 @@ import {
   OrganizationCannotTransactError,
   type CustomerAccountReadPort,
   type CustomerAccountRecord,
+  type OrderAmountDue,
   type OrderReadPort,
   type OrderRecord,
   type PaymentAdapter,
@@ -105,31 +106,39 @@ function build(over: {
   order?: OrderRecord | null;
   openRetry?: PaymentService['openRetry'];
   failAttempt?: PaymentService['failAttempt'];
+  keepGatewayUrl?: PaymentService['keepGatewayUrl'];
   adapter?: PaymentAdapter | undefined;
+  /** Issue #3757 — what settled returns left to pay. */
+  amountDue?: OrderAmountDue;
   assertCanTransact?: (organizationId: string) => Promise<void>;
   /** What the configured graph says about the order's status (feature 085 D). */
   terminal?: boolean | null;
 }) {
   const failAttempt = over.failAttempt ?? vi.fn(async () => undefined);
+  const keepGatewayUrl = over.keepGatewayUrl ?? vi.fn(async () => undefined);
+  const warn = vi.fn();
   const paymentService = {
     openRetry: over.openRetry ?? (async () => ({ payment: attempt(), opened: true })),
     failAttempt,
+    keepGatewayUrl,
     listForOrder: async () => [],
   } as unknown as PaymentService;
   const service = new PaymentRetryService({
+    log: { warn },
     // The read port only (terminality moved there in 0.113.0,
     // `specs/186-aggregate-ports/`): a retry moves money, never the lifecycle.
     orderRead: {
       findById: async () => ('order' in over ? over.order : orderRecord()) ?? null,
       isTerminal: async () => ('terminal' in over ? (over.terminal ?? null) : false),
     } as unknown as OrderReadPort,
+    orderAmountDue: { findByOrderId: async () => over.amountDue ?? null },
     customerAccountRead: buyerRead,
     paymentService,
     paymentAdapterRegistry: () =>
       registryWith('adapter' in over ? over.adapter : adapterReturning({ kind: 'none' })),
     assertOrganizationCanTransact: over.assertCanTransact ?? (async () => undefined),
   });
-  return { service, failAttempt };
+  return { service, failAttempt, keepGatewayUrl, warn };
 }
 
 describe('customer payment retry (#264)', () => {
@@ -138,6 +147,16 @@ describe('customer payment retry (#264)', () => {
     await expect(
       service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER }),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('opens no attempt of the full total once a return lowered what is left to pay (#3757)', async () => {
+    const openRetry = vi.fn();
+    const { service } = build({ amountDue: { lowered: 100, due: 200 }, openRetry });
+    await expect(service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER })).rejects.toMatchObject({
+      statusCode: 409,
+      code: paymentsErrorCodes.PAYMENT_AMOUNT_LOWERED,
+    });
+    expect(openRetry).not.toHaveBeenCalled();
   });
 
   it('answers 404 for an order that does not exist, without disclosing more', async () => {
@@ -315,6 +334,55 @@ describe('customer payment retry (#264)', () => {
 
     expect(result).toMatchObject({ opened: false, attemptNo: 1, nextAction: { kind: 'none' } });
     expect(adapter.calls).toBe(0);
+  });
+
+  const PAGE = 'https://psp.example/pay/1';
+  const openAttempt = (over: Partial<Payment> = {}) =>
+    (async () => ({ payment: attempt({ attemptNo: 1, gatewayUrl: PAGE, ...over }), opened: false })) as PaymentService['openRetry'];
+  const again = (service: PaymentRetryService) =>
+    service.retryForCustomer({ orderId: ORDER_ID, customerAccountId: BUYER });
+
+  it('sends the buyer back to the page an open attempt was started on, without contacting the provider', async () => {
+    const adapter = adapterReturning({ kind: 'redirect', url: 'https://psp.example/pay/other' });
+    const { service } = build({ adapter, openRetry: openAttempt() });
+    expect(await again(service)).toMatchObject({ opened: false, nextAction: { kind: 'redirect', url: PAGE } });
+    expect(adapter.calls).toBe(0);
+  });
+
+  it('does not send the buyer to a gateway that is no longer registered, and leaves the attempt open', async () => {
+    const { service, failAttempt } = build({ adapter: undefined, openRetry: openAttempt() });
+    await expect(again(service)).rejects.toMatchObject({ code: paymentsErrorCodes.PAYMENT_ADAPTER_UNAVAILABLE });
+    expect(failAttempt).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another buyer', { order: orderRecord({ placedByCustomerAccountId: OTHER_BUYER }) }],
+    ['a paid order', { order: orderRecord({ paymentStatus: 'paid' }) }],
+    ['an order that is over', { terminal: true }],
+    ['an order whose amount a return lowered', { amountDue: { lowered: 100, due: 23 } }],
+    ['an organization that may not transact', { assertCanTransact: async () => { throw new Error('blocked'); } }],
+  ] as const)('gives the address of an open attempt to nobody who could not open one: %s', async (_who, over) => {
+    const { service } = build({ ...over, openRetry: openAttempt() });
+    const error = await again(service).then(() => null, (e: unknown) => e as Error);
+    expect(error).not.toBeNull();
+    expect(JSON.stringify(error) + String(error)).not.toContain(PAGE);
+  });
+
+  it('keeps the address of the attempt it opened', async () => {
+    const { service, keepGatewayUrl } = build({ adapter: adapterReturning({ kind: 'redirect', url: PAGE }) });
+    await again(service);
+    expect(keepGatewayUrl).toHaveBeenCalledWith('77777777-7777-4777-8777-777777777777', PAGE);
+  });
+
+  it('still sends the buyer to the gateway when the address could not be kept, and logs it without the address', async () => {
+    const { service, warn, failAttempt } = build({
+      adapter: adapterReturning({ kind: 'redirect', url: PAGE }),
+      keepGatewayUrl: async () => { throw new Error(`write of ${PAGE} failed`); },
+    });
+    expect(await again(service)).toMatchObject({ opened: true, nextAction: { kind: 'redirect', url: PAGE } });
+    expect(failAttempt).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(PAGE);
   });
 
   /**

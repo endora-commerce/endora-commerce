@@ -8,11 +8,15 @@ import {
   setCartMergeFlash,
   setMfaChallengeCookie,
   setMfaSetupTicketCookie,
+  readSignInEmailFlash,
   setSessionCookie,
+  setSignInEmailFlash,
 } from '../../../lib/session';
 import { Hook } from '../../../components/Hook';
 import { SocialLoginButtons } from '../../../components/SocialLoginButtons';
 import { getServerContext } from '../../../lib/server-context';
+import { getCustomerRegistrationOptions } from '../../../lib/api/customer-registration';
+import { getGuestAvailability } from '../../../lib/api/returns-guest';
 import { getFederatedSignInProviders } from '../../../lib/api/federated-sign-in';
 import type { Metadata } from 'next';
 import { tForLocale } from '../../../lib/i18n/messages';
@@ -20,13 +24,16 @@ import { signInErrorMessage, signInErrorParam } from '../../../lib/auth/sign-in-
 import { SIGN_IN_REQUIRED_REASON } from '../../../lib/channel/closed-store';
 import { localeRedirect, localizedPath } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('auth.login.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Storefront login page (T151 / FR-040). Submits via a server action,
@@ -60,13 +67,18 @@ export default async function LoginPage({
   // code (the federated callback's own sentences excepted, which are looked up,
   // never printed) and is shown translated; anything else as the failure.
   const error = signInErrorMessage(params.error, locale);
+  // Issue #3822 — a refused sign-in keeps the address, never the password.
+  const typedEmail = error ? await readSignInEmailFlash() : '';
   // The middleware sends an anonymous visitor of a store closed to them here.
   // Shown only while the store is closed, so a stale link cannot claim it is.
   const signInRequired = params.reason === SIGN_IN_REQUIRED_REASON && !anonymousAccess;
   const mfaPresent = modules.isPresent('mfa');
-  const federatedProviders = mfaPresent
-    ? await getFederatedSignInProviders(ctx)
-    : [];
+  const [federatedProviders, registration, guestComplaints] = await Promise.all([
+    mfaPresent ? getFederatedSignInProviders(ctx) : [],
+    // A store closed to visitors does not offer it at all.
+    anonymousAccess ? getCustomerRegistrationOptions(ctx) : null,
+    anonymousAccess && modules.isPresent('returns') ? getGuestAvailability({ ctx }) : false,
+  ]);
 
   return (
     <>
@@ -88,7 +100,7 @@ export default async function LoginPage({
           <input type="hidden" name="next" value={nextPath} />
           <div className="b2b-auth__field">
             <label htmlFor="login-email">{t('auth.field.email')}</label>
-            <input id="login-email" name="email" type="email" required autoComplete="email" placeholder=" " />
+            <input id="login-email" name="email" type="email" required autoComplete="email" placeholder=" " defaultValue={typedEmail} />
           </div>
           <div className="b2b-auth__field">
             <label htmlFor="login-password">{t('auth.field.password')}</label>
@@ -121,6 +133,18 @@ export default async function LoginPage({
           {t('auth.login.newPrompt')}{' '}
           <LocalizedLink href="/register">{t('auth.login.registerLink')}</LocalizedLink>.
         </p>
+        {registration?.allowRegistrationWithoutOrganization ? (
+          <p className="b2b-auth__hint">
+            {t('auth.registerCustomer.linkPrompt')}{' '}
+            <LocalizedLink href="/register-customer">{t('auth.registerCustomer.link')}</LocalizedLink>.
+          </p>
+        ) : null}
+        {guestComplaints ? (
+          <p className="b2b-auth__hint">
+            {t('auth.login.guestComplaintPrompt')}{' '}
+            <LocalizedLink href="/returns/guest">{t('auth.login.guestComplaintLink')}</LocalizedLink>.
+          </p>
+        ) : null}
       </div>
       <Hook code="login.bottom" />
     </>
@@ -143,6 +167,7 @@ async function loginAction(formData: FormData): Promise<void> {
   try {
     result = await loginCustomer({ email, password }, ctx);
   } catch (err) {
+    await setSignInEmailFlash(email);
     // Issue #745 — a code travels, never the backend's sentence.
     return await localeRedirect(`/login?error=${signInErrorParam(err, 'LOGIN_FAILED')}&next=${encodeURIComponent(next)}`);
   }
@@ -179,6 +204,7 @@ async function loginAction(formData: FormData): Promise<void> {
     );
   }
   await setSessionCookie(result.sessionCookieValue);
+  await setSignInEmailFlash(null);
   // Feature 037 — when the login carried an anonymous cart and the
   // backend's merge had an observable effect, write a short-lived flash
   // cookie so the next page render can show the confirmation toast.

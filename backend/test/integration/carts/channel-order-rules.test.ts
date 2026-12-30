@@ -99,15 +99,16 @@ describe('163 — order rules per channel: the minimum (T082) [integration]', ()
     b2b = { id: retail.id, code: retail.code };
     b2c = { id: fallback.id, code: fallback.code };
     const ids = [b2b.id, b2c.id];
-    P = await createMinimumProduct(em, { sku: `R163-P-${RUN}`, nameEn: `P ${RUN}`, namePl: `P ${RUN}`, channelIds: ids });
+    P = await createMinimumProduct(em, { manageStock: false, sku: `R163-P-${RUN}`, nameEn: `P ${RUN}`, namePl: `P ${RUN}`, channelIds: ids });
     Q = await createMinimumProduct(em, {
+      manageStock: false,
       sku: `R163-Q-${RUN}`,
       nameEn: `Q ${RUN}`,
       namePl: `Q ${RUN}`,
       minOrderQuantity: 10,
       channelIds: ids,
     });
-    R = await createMinimumProduct(em, { sku: `R163-R-${RUN}`, nameEn: `R ${RUN}`, namePl: `R ${RUN}`, channelIds: ids });
+    R = await createMinimumProduct(em, { manageStock: false, sku: `R163-R-${RUN}`, nameEn: `R ${RUN}`, namePl: `R ${RUN}`, channelIds: ids });
     await setChannelMinimum(P.id, b2b.id, 10);
     await setChannelMinimum(Q.id, b2c.id, 1);
   }, 60_000);

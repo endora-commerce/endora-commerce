@@ -45,6 +45,8 @@ export async function createMinimumProduct(
     returnable?: boolean;
     /** Channels publishing the product; empty = sold nowhere (hidden from every buyer request). */
     channelIds: readonly string[];
+    /** `false` sells it without stock; `true` when omitted, the column default: with no stock row it is sold out. */
+    manageStock?: boolean;
   },
 ): Promise<MinimumProductFixture> {
   const product = em.create(Product, {
@@ -59,6 +61,7 @@ export async function createMinimumProduct(
     attributeValues: {},
     minOrderQuantity: input.minOrderQuantity ?? null,
     returnable: input.returnable ?? false,
+    manageStock: input.manageStock ?? true,
   });
   await em.persist(product).flush();
   // Feature 160 — its price is a base-book row (the legacy `defaultPrice` it

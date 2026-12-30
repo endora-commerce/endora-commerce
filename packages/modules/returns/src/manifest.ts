@@ -253,6 +253,18 @@ export const manifest = defineModuleManifest({
    */
   nonBindingDependencies: [
     {
+      moduleId: 'shipments',
+      name: 'shipmentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'whether the goods of a consumer’s withdrawal had left the shop is judged by the order’s status alone; ' +
+        'an operator can correct it on the case',
+      reason:
+        'Issue #905 — a consumer who withdrew has goods to send back unless they never left the shop, and an order ' +
+        "with a shipment has. Asked when a withdrawal is filed or marked, after `effectiveState.isPresent('shipments')`. " +
+        'A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
       // `specs/180-off-platform-complaints/` FR-A03, FR-A04, research R-3.
       moduleId: 'admin_notifications',
       name: 'adminNotificationRecordPort',
@@ -294,7 +306,22 @@ export const manifest = defineModuleManifest({
         'Issue #905 — the form asks for them only where the payment cannot be given back the way it ' +
         "came. Asked only while `effectiveState.isPresent('payments')`; a failed read is logged and " +
         'answers as an absent owner does, because nothing about the refund may hold a withdrawal ' +
-        'back. A `lazyPort` forward; no table of that owner is referenced.',
+        'back. The settlement asks it too, whether the order was paid by bank transfer, and refuses ' +
+        'without this owner as every refund does. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
+      moduleId: 'payment_methods',
+      name: 'paymentMethodReadPort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'a return cannot be settled as a refund by another payment method than the order’s own; ' +
+        'every other resolution, and the rest of the returns flow, is unaffected',
+      reason:
+        'Issue #905 — the method a refund goes by has to exist, and a consumer’s refund by another ' +
+        'means than the order was paid with needs their consent; what a method is, is this owner’s ' +
+        'to say. A `lazyPort` forward, asked while the settlement is decided, before anything is ' +
+        "written; the settlement form asks `effectiveState.isPresent('payment_methods')` first. No " +
+        'table of that owner is referenced.',
     },
     {
       moduleId: 'payments',
@@ -445,6 +472,8 @@ export const manifest = defineModuleManifest({
         { key: 'returnCaseId', label: 'Return case ID', sampleValue: '…' },
         variable('isReturn', 'The case is a return ("yes" or empty)', 'yes'),
         variable('isComplaint', 'The case is a complaint ("yes" or empty)', ''),
+        variable('goodsExpected', 'The goods are to be sent back ("yes" or empty)', 'yes'),
+        variable('goodsNotExpected', 'The customer has nothing to send back ("yes" or empty)', ''),
       ],
     },
     {
@@ -500,6 +529,7 @@ export const manifest = defineModuleManifest({
         variable('wholeOrder', 'The whole order ("yes" or empty)', 'yes'),
         variable('partOfOrder', 'A part of the order ("yes" or empty)', ''),
         variable('withdrawnItems', 'Products', '1 × Cordless drill'),
+        variable('notIncludedItems', 'Products of the order that cannot be returned; empty when there are none', '1 × Gift card'),
         variable('refundAccountRejected', 'The bank account number sent was not valid and was not kept ("yes" or empty)', ''),
         variable('confirmationEmail', 'E-mail address on the statement', 'ewa@example.com'),
         variable('caseReference', 'Case reference', '#3F9A21C0'),
@@ -552,6 +582,7 @@ export const manifest = defineModuleManifest({
         variable('refundAmount', 'Refund, when nothing of it lowered a debt', 'PLN 12.13'),
         variable('creditAmount', 'Credit, when nothing of it lowered a debt', ''),
         variable('debtLowered', 'What lowered the debt of the order on a credit limit', ''),
+        variable('amountDueLowered', 'What lowered the amount to pay for an order that is not paid', ''),
         variable('payoutAmount', 'What is left of the refund to pay out', ''),
         variable('remainingCredit', 'What is left of the credit for future orders', ''),
         variable('outstandingCredit', 'Credit no limit was raised by, which the shop settles by hand', ''),
@@ -729,7 +760,15 @@ export const manifest = defineModuleManifest({
       weight: 236,
     },
   ],
-  activation: { settingCode: 'returns.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily `returns-maintenance` pass are gated by presence, so an erasure
+  // that falls due while this module is off waits for its next pass after it is switched on
+  // again, and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'returns.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `specs/189-command-middleware/` D-296.13 (T102) — the erasure of an anonymised account's
    * return-case data (`specs/180-off-platform-complaints/` FR-B43), run from
@@ -769,6 +808,9 @@ export const manifest = defineModuleManifest({
     { code: 'RETURN_WITHDRAWAL_RATE_LIMITED' },
     { code: 'RETURN_SAVED_VIEW_NAME_TAKEN' },
     { code: 'RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED' },
+    // Issue #905 — the payment method of a refund; `refund-method-consent.ts` raises both.
+    { code: 'RETURN_REFUND_METHOD_CONSENT_REQUIRED' },
+    { code: 'RETURN_REFUND_METHOD_UNKNOWN' },
     // Issue #625 (#86) — business-state refusals that were `VALIDATION_FAILED`.
     // A token picks the sentence where one code has several raise sites: a
     // charge's refund (`delivery`, `surcharge`; a line's has none) and the two
@@ -806,6 +848,9 @@ export const manifest = defineModuleManifest({
       tokens: ['not_started', 'correction_possible', 'money_not_moved', 'future_date', 'not_to_issue'],
     },
     { code: 'RETURN_PAYOUT_MISMATCH' },
+    { code: 'RETURN_PAYMENT_NOT_RECORDED', tokens: ['refund', 'credit'] },
+    { code: 'RETURN_PAYMENT_RECORDED' },
+    { code: 'RETURN_DAMAGES_WITHOUT_PAYOUT' },
     { code: 'RETURN_CORRECTION_MANUAL_REQUIRED' },
     { code: 'RETURN_CORRECTION_NO_LINES' },
     { code: 'RETURN_REFUND_EXCEEDS_PAID', tokens: ['delivery', 'surcharge'] },

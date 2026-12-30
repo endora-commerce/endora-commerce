@@ -2,6 +2,7 @@
   "module.name": "Payments",
   "errors.PAYMENT_NOT_DUE": "This order is not awaiting payment.",
   "errors.PAYMENT_ORDER_CLOSED": "This order is closed and can no longer be paid.",
+  "errors.PAYMENT_AMOUNT_LOWERED": "A return lowered what is left to pay for this order, so the full amount cannot be paid online.",
   "errors.PAYMENT_ADAPTER_UNAVAILABLE": "The payment method this order was placed with is no longer available.",
   "errors.PAYMENT_ALREADY_PAID": "This payment has already been paid.",
   "errors.PAYMENT_ALREADY_PAID.retry": "This order is already paid, so there is nothing to retry.",
@@ -16,7 +17,13 @@
   "settingLabels.payments.status_email_recipients.description": "Up to 10 addresses that get a copy of each payment e-mail to a customer. These people see the customer's data in it.",
   "email.paymentStatus.paid": "Paid",
   "email.paymentStatus.failed": "Failed",
+  "email.paymentFailureReason": "The payment was not accepted.",
   "transactionalEmails.payment_status_changed.name": "Payment status changed",
   "module.description": "The platform payment capability: the built-in payment adapters (bank transfer, in-person pickup, credit limit, gateway), the payment record every order carries, and the settlement lifecycle that PSP integrations plug into. Switched off, checkout offers no payment method and the shop takes no orders.",
-  "orderPayments.settlementMismatch": "Not applied: the settlement of {notified} differs from the {expected} owed. The payment stays pending for follow-up."
+  "orderPayments.settlementMismatch": "Not applied: the settlement of {notified} differs from the {expected} owed. The payment stays pending for follow-up.",
+  "orderPayments.outside.attempts": "The payment did not come through the attempts below, so their own statuses did not change.",
+  "orderPayments.outside.paid": "The order is marked as paid.",
+  "orderPayments.outside.paidOn": "The order was marked as paid on {date}.",
+  "orderPayments.outside.refunded": "The order is marked as refunded.",
+  "orderPayments.outside.refundedOn": "The order was marked as refunded on {date}."
 }

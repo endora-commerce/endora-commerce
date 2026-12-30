@@ -17,6 +17,8 @@ import { Refund } from '../entities/refund.entity.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { adminNameOf } from './authorizer-names.js';
 import { dayIn } from './case-lines.js';
+import { nothingIsOwed } from './money-owed.js';
+import { goodsNeverSent, type GoodsExpectationDeps } from './goods-expectation.js';
 import { clearConsent } from './return-refund-account-service.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 
@@ -25,6 +27,8 @@ export interface ConsumerWithdrawalMarkServiceDeps {
   /** The configured status graph: a terminal status closes the case. */
   graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
   orderContext: Pick<OrderReturnContextPort, 'getReturnContext'>;
+  /** Whether the goods never left the shop (issue #905). */
+  goods: GoodsExpectationDeps;
   /** `returns.time_zone` of the case's channel. */
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** Injected for deterministic tests; defaults to `new Date()`. */
@@ -35,6 +39,7 @@ export interface ConsumerWithdrawalMarkServiceDeps {
 const RECORDED = [
   'withdrawalMarkReason',
   'withdrawalReceivedAt',
+  'goodsStatedAt',
   'reimbursementExcludedAt',
   'alternativeConsentResolution',
   'refundAccountNumber',
@@ -61,7 +66,7 @@ export class ConsumerWithdrawalMarkService {
 
   /** Mark the return, or correct the reason and the day of its mark. Saying the same again writes nothing. */
   async mark(id: string, input: MarkConsumerWithdrawalRequest): Promise<void> {
-    await this.#onOpenCase(id, 'return_case.consumer_withdrawal.mark', async (rc, _em, adminUserId) => {
+    await this.#onOpenCase(id, 'return_case.consumer_withdrawal.mark', async (rc, em, adminUserId) => {
       if (rc.kind !== 'return' || !rc.orderId) {
         throw refused(422, 'Only a return of an order can be marked as a consumer withdrawal.', 'mark_not_a_return');
       }
@@ -89,7 +94,10 @@ export class ConsumerWithdrawalMarkService {
       const receivedOnChanged = rc.withdrawalReceivedAt?.getTime() !== receivedAt.getTime();
       if (!receivedOnChanged && rc.withdrawalMarkReason === input.reason) return null;
       const before = snapshot(rc);
+      // Judged as the withdrawal function does, once, at the moment of marking (issue #905).
+      if (!rc.withdrawalMarkedAt) rc.goodsNotExpected = await goodsNeverSent(this.deps.goods, rc.orderId, order);
       rc.consumerWithdrawal = true;
+      rc.nothingOwed = await nothingIsOwed(em, rc.orderId, order);
       rc.withdrawalMarkedAt = now;
       rc.withdrawalMarkedByAdminUserId = adminUserId;
       rc.withdrawalMarkReason = input.reason;
@@ -98,9 +106,6 @@ export class ConsumerWithdrawalMarkService {
         rc.reimbursementDueAt = reimbursementDueAt(receivedAt, timeZone);
         // Another deadline: the bell may announce it anew.
         rc.reimbursementNotifiedState = null;
-        // As the withdrawal function judges it: the goods may never have left the shop.
-        const completedAt = order.completingStatusEnteredAt;
-        rc.withdrawnBeforeCompletion = completedAt === null || input.receivedOn < dayIn(completedAt, timeZone);
       }
       return { before, after: { ...snapshot(rc), receivedOnChanged } };
     });
@@ -124,7 +129,11 @@ export class ConsumerWithdrawalMarkService {
       rc.withdrawalMarkedByAdminUserId = null;
       rc.withdrawalMarkReason = null;
       rc.withdrawalReceivedAt = null;
-      rc.withdrawnBeforeCompletion = false;
+      rc.goodsNotExpected = false;
+      rc.nothingOwed = false;
+      rc.goodsStatedAt = null;
+      rc.goodsNotExpectedReason = null;
+      rc.goodsStatedByAdminUserId = null;
       rc.reimbursementDueAt = null;
       rc.reimbursementNotifiedState = null;
       rc.reimbursementExcludedAt = null;

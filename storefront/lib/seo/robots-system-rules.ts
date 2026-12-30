@@ -42,6 +42,7 @@ export const ROBOTS_SYSTEM_RULES = {
     '/quote-request',
     '/quote-requests',
     '/returns',
+    '/withdraw',
     '/shopping-lists',
     '/newsletter',
     '/compare',

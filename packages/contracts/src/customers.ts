@@ -118,6 +118,8 @@ export const customerRegistrationOptionsResponseSchema = z.object({
   data: z.object({
     /** `customers.allow_registration_without_organization`. */
     allowRegistrationWithoutOrganization: z.boolean(),
+    /** Issue #905 — a private customer has an account, whether or not one may still register. May be some minutes old. */
+    personalAccountExists: z.boolean().optional(),
   }),
 });
 export type CustomerRegistrationOptionsResponse = z.infer<

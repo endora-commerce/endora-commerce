@@ -13,6 +13,10 @@ import { TableScroll } from '../TableScroll';
  * — with its controls disabled and the reason as text linked to its checkbox, so the state is
  * never carried by colour or a greyed-out row alone (WCAG 1.4.1). The whole product cell is the
  * checkbox's label, so the hit area is the row's name, not the 13 px box (Fitts's Law).
+ *
+ * On a phone each line is a block with the quantity and the reason under the product (issue
+ * #3800, `b2b-return-lines` in `globals.css`). A table laid out as blocks loses its semantics in
+ * some browsers, so the roles are written out.
  */
 export interface ReturnFormReason {
   id: string;
@@ -37,26 +41,26 @@ export function ReturnFormLines({
   const t = tForLocale(locale);
   return (
     <TableScroll label={t('account.common.items')}>
-      <table className="b2b-account__table">
-        <thead>
-          <tr>
-            <th>
+      <table role="table" className="b2b-account__table b2b-return-lines">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">
               <span className="sr-only">{t('returns.new.col.include')}</span>
             </th>
-            <th>{t('returns.new.col.product')}</th>
-            <th>{t('returns.new.col.qty')}</th>
-            <th>{t('returns.new.col.reason')}</th>
+            <th role="columnheader">{t('returns.new.col.product')}</th>
+            <th role="columnheader">{t('returns.new.col.qty')}</th>
+            <th role="columnheader">{t('returns.new.col.reason')}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {lines.map((l) => {
             const checkboxId = `include_${l.orderItemId}`;
             const reasonId = `not-returnable-${l.orderItemId}`;
             const boundId = `qty-bound-${l.orderItemId}`;
             const disabled = !l.selectable;
             return (
-              <tr key={l.orderItemId}>
-                <td>
+              <tr key={l.orderItemId} role="row">
+                <td role="cell">
                   <input
                     type="checkbox"
                     id={checkboxId}
@@ -65,7 +69,7 @@ export function ReturnFormLines({
                     {...(l.notReturnableText ? { 'aria-describedby': reasonId } : {})}
                   />
                 </td>
-                <td>
+                <td role="cell">
                   <label htmlFor={checkboxId} className={disabled ? 'text-muted' : 'cursor-pointer'}>
                     {l.name}
                   </label>
@@ -75,7 +79,7 @@ export function ReturnFormLines({
                     </span>
                   ) : null}
                 </td>
-                <td>
+                <td role="cell" data-label={t('returns.new.col.qty')}>
                   <input
                     type="number"
                     name={`qty_${l.orderItemId}`}
@@ -95,7 +99,7 @@ export function ReturnFormLines({
                     {t('returns.line.remaining').replace('{count}', formatCount(l.remainingQty, locale))}
                   </span>
                 </td>
-                <td>
+                <td role="cell" data-label={t('returns.new.col.reason')}>
                   <select
                     name={`reason_${l.orderItemId}`}
                     defaultValue=""

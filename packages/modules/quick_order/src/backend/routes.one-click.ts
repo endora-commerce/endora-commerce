@@ -98,6 +98,7 @@ export async function registerQuickOrderOneClickRoutes(
           productId: body.productId,
           variantId: body.variantId ?? null,
           ...(body.quantity ? { quantity: body.quantity } : {}),
+          ...(body.packagingUnitId ? { packagingUnitId: body.packagingUnitId } : {}),
           ...(body.idempotencyKey ? { idempotencyKey: body.idempotencyKey } : {}),
         },
         getResolvedChannel(request).id,

@@ -66,13 +66,17 @@ export class ReturnCase {
     | 'debitNoteNumber'
     | 'withdrawalReceivedAt'
     | 'withdrawalReceivedNote'
-    | 'withdrawnBeforeCompletion'
+    | 'goodsNotExpected'
+    | 'goodsStatedAt'
+    | 'goodsNotExpectedReason'
+    | 'goodsStatedByAdminUserId'
     | 'withdrawalMarkedAt'
     | 'withdrawalMarkReason'
     | 'withdrawalMarkedByAdminUserId'
     | 'reimbursementDueAt'
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
+    | 'nothingOwed'
     | 'returnProofAt'
     | 'reimbursementExcludedAt'
     | 'reimbursementExcludedReason'
@@ -297,11 +301,21 @@ export class ReturnCase {
   @Property({ type: 'datetime', nullable: true })
   reimbursementDueAt?: Date | null;
 
+  /**
+   * The shop has received no money for the order, so no deadline runs while it is so
+   * (`services/money-owed.ts`). Judged when the withdrawal is received, and again every hour.
+   */
+  @Property({ type: 'boolean', default: false })
+  nothingOwed: boolean = false;
+
   /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
   @Property({ type: 'string', length: 16, nullable: true })
   reimbursementNotifiedState?: string | null;
 
-  /** When the goods came back: the case first entered `received`, or an inbound shipment was received. Never cleared. */
+  /**
+   * When the goods came back: the case first entered `received` while goods were expected, or an
+   * inbound shipment was received. Never cleared.
+   */
   @Property({ type: 'datetime', nullable: true })
   goodsReceivedAt?: Date | null;
 
@@ -310,17 +324,27 @@ export class ReturnCase {
   returnProofAt?: Date | null;
 
   /**
-   * A consumer withdrawal filed before the order entered its completing status
-   * (issue #905). The goods may never have left the shop, so the deadline to
-   * reimburse does not wait for them. Fixed at filing.
+   * No goods come back for this consumer's withdrawal (issue #905), so the
+   * deadline to reimburse does not wait for them. Decided when it is received
+   * (`services/goods-expectation.ts`), and changed only by an operator, whose last
+   * word is the three columns below: when, who, and why no goods come back.
    */
   @Property({ type: 'boolean', default: false })
-  withdrawnBeforeCompletion: boolean = false;
+  goodsNotExpected: boolean = false;
+
+  @Property({ type: 'datetime', nullable: true })
+  goodsStatedAt?: Date | null;
+
+  @Property({ type: 'text', nullable: true })
+  goodsNotExpectedReason?: string | null;
+
+  @Property({ type: 'uuid', nullable: true })
+  goodsStatedByAdminUserId?: string | null;
 
   /**
    * Issue #3722 — an operator marked the return as a consumer's withdrawal,
    * whose statement reached the shop outside the storefront. Set exactly on
-   * such a case; the reason goes with the customer's personal data.
+   * such a case; the reason goes with the customer's personal data, the day it was received stays.
    */
   @Property({ type: 'datetime', nullable: true })
   withdrawalMarkedAt?: Date | null;

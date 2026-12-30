@@ -93,18 +93,21 @@ function expectAssetNotFound(err: HttpError, assetId: string): void {
 
 const storedEnvelope = (assetId: string) => ({ schema_version: 1, languages: { 'en-US': image(assetId) } });
 
+/** A channel offering Polish beside English, so a save may add `pl-PL` (issue #3776). */
+const channels = async () => [{ defaultLanguage: 'en-US', languages: ['en-US', 'pl-PL'] }];
+
 describe.each([
   {
     name: 'EmailBlockService.setContent',
     entity: EmailBlock,
     build: (em: EntityManager, withAssets = true) =>
-      new EmailBlockService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined),
+      new EmailBlockService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined, channels),
   },
   {
     name: 'EmailTemplateService.setContent',
     entity: EmailTemplate,
     build: (em: EntityManager, withAssets = true) =>
-      new EmailTemplateService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined),
+      new EmailTemplateService(() => em, directCommandBus(em), undefined, withAssets ? assets : undefined, channels),
   },
 ])('$name (issue #1354)', ({ entity, build }) => {
   const record = (assetId: string | null) => ({

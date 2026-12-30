@@ -35,9 +35,12 @@ import {
   withdrawPayeeInvitationAction,
   withdrawPayerRequestAction,
 } from './actions';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /** Not indexed: an authenticated surface (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010). */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.payers.heading'), robots: { index: false, follow: false } };
+}
 
 const DONE = new Set(['requested', 'invited', 'withdrawn', 'accepted', 'rejected', 'revoked']);
 

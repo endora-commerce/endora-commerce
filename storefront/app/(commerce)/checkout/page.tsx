@@ -17,8 +17,16 @@ import {
 } from '../../../components/checkout/CheckoutPayer';
 import { CheckoutForm } from '../../../components/checkout/CheckoutForm';
 import { CheckoutReview, type CheckoutPreview, type PreviewSelection, type RefusedTotal } from '../../../components/checkout/CheckoutReview';
-import { ReviewRequestConsentField } from '../../../components/reviews/ReviewRequestConsentField';
-import { readCheckoutConsent, recordCheckoutConsent } from '../../../lib/reviews/checkout-consent';
+import { checkoutSections, sectionModule } from '../../../lib/checkout/sections/compose';
+import {
+  CheckoutSectionsMount,
+  placementErrors,
+  placeWithSectionInputs,
+  presentSections,
+  readCheckoutSections,
+  runAfterPlaced,
+  sectionExtensions,
+} from '../../../lib/checkout/sections/host';
 import { listCountries } from '../../../lib/api/dictionary';
 import { placeOrder, previewOrderTotal } from '../../../lib/api/orders';
 import { getProductDisplayMode, PRICING_UNAVAILABLE } from '../../../lib/api/pricing';
@@ -38,7 +46,7 @@ import { KeptDeliveryChoice } from '../../../components/checkout/KeptDeliveryCho
 import { settledWithin } from '../../../lib/reviews/product-reviews-read';
 import { ShippingMethods } from '../../../components/checkout/ShippingMethods';
 import { AddressSection } from '../../../components/checkout/AddressSection';
-import { isPersonalOrganization } from '../../../lib/account/organization-area';
+import { isPersonalOrganization, placeOrderLabelKey } from '../../../lib/account/organization-area';
 import {
   payerSelectablePaymentMethods,
   selectablePaymentMethods,
@@ -71,13 +79,16 @@ import { organizationCompanyTaxId } from '@endora-commerce/contracts';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { amountSide } from '../../../lib/orders/total-rows';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.checkout.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Issue #3642 — how long checkout waits on the kept draft, to read it, write it after a refusal
@@ -126,12 +137,12 @@ export default async function CheckoutPage({ searchParams }: {
     Awaited<ReturnType<typeof getMe>> | null,
     Awaited<ReturnType<typeof getResolvedQuickOrderDefaults>> | null,
     Awaited<ReturnType<typeof listCountries>>,
-    Awaited<ReturnType<typeof readCheckoutConsent>>,
+    Awaited<ReturnType<typeof readCheckoutSections>>,
     Awaited<ReturnType<typeof readCheckoutDraft>>,
   ];
   try {
     loaded = await Promise.all([
-      getCart(jar),
+      getCart(jar, ctx),
       listAddresses(session),
       // For the channel the buyer is shopping: a method is offered per channel.
       listDeliveryMethods(ctx),
@@ -145,8 +156,9 @@ export default async function CheckoutPage({ searchParams }: {
       getResolvedQuickOrderDefaults(session).catch(() => null),
       // Feature 049 — active countries for the address country picker.
       listCountries({ locale }).catch(() => []),
-      // `specs/215-product-reviews/` — never rejects, and holds the page for half a second at most.
-      readCheckoutConsent({ session, ctx, modules }),
+      // Issue #2681 — the checkout's sections (`lib/checkout/sections/`), the review-request consent
+      // among them: never rejects, and holds the page for half a second at most.
+      readCheckoutSections(checkoutSections(), { session, ctx, modules, locale }),
       // Issue #3642 — what the buyer chose before a refused placement; none when it cannot be read.
       settledWithin(DRAFT_WAIT_MS, readCheckoutDraft(session), null),
     ]);
@@ -169,7 +181,7 @@ export default async function CheckoutPage({ searchParams }: {
     me,
     defaults,
     countries,
-    offeredConsent,
+    sections,
     draft,
   ] = loaded;
   // `carts` is not present (issue #132). There is nothing to check out, and the
@@ -254,9 +266,9 @@ export default async function CheckoutPage({ searchParams }: {
     return await localeRedirect('/cart');
   }
 
-  // `specs/215-product-reviews/` FR-064 — a consent is the customer's own to give, so an administrator
-  // acting for them is not asked.
-  const reviewConsent = me && me.impersonation === null ? offeredConsent : null;
+  // `specs/215-product-reviews/` FR-064 — a buyer-only section (the review-request consent) is the
+  // customer's own: not shown to an administrator acting for them, nor when the account is unread.
+  const actingForThemselves = me !== null && me.impersonation === null;
 
   // Feature 036 (US2) — the buyer may pick a saved address or enter a new one,
   // so an empty saved-address book no longer blocks checkout.
@@ -465,7 +477,8 @@ export default async function CheckoutPage({ searchParams }: {
             />
           </div>
 
-          {reviewConsent ? <ReviewRequestConsentField wording={reviewConsent} t={tr} /> : null}
+          {/* Issue #2681 — the one mount point of the checkout's sections, in `order`, then `id`. */}
+          <CheckoutSectionsMount sections={sections} buyer={actingForThemselves} t={tr} locale={locale} />
 
           <CheckoutReview
             action={checkoutPreviewAction}
@@ -473,7 +486,7 @@ export default async function CheckoutPage({ searchParams }: {
             initialPaymentNotice={paymentCurrencyChanged ? tr(selection.paymentMethodId
               ? 'commerce.checkout.currencyPaymentChanged' : 'commerce.checkout.currencyPaymentRefresh') : null}
             cart={{
-              items: cart.items.map(({ id, productId, displayName, productName, productSku, variantSku, variantLabel, quantity, unitPrice, lineGross, unavailable, belowMinimum }) => ({
+              items: cart.items.map(({ id, productId, displayName, productName, productSku, variantSku, variantLabel, quantity, unitPrice, lineGross, unavailable, unavailableReason, orderableQuantity, belowMinimum }) => ({
                 id, productId, quantity, unitPrice,
                 ...(displayName !== undefined ? { displayName } : {}),
                 ...(productName !== undefined ? { productName } : {}),
@@ -482,6 +495,8 @@ export default async function CheckoutPage({ searchParams }: {
                 ...(variantLabel ? { variantLabel } : {}),
                 ...(lineGross ? { lineGross } : {}),
                 ...(unavailable !== undefined ? { unavailable } : {}),
+                ...(unavailableReason !== undefined ? { unavailableReason } : {}),
+                ...(orderableQuantity !== undefined ? { orderableQuantity } : {}),
                 ...(belowMinimum !== undefined ? { belowMinimum } : {}),
               })),
               subtotal: cart.subtotal,
@@ -493,6 +508,7 @@ export default async function CheckoutPage({ searchParams }: {
             refusedTotal={refusedTotal}
             deliveryMethodCount={deliveryMethods.length}
             canTransact={canTransact}
+            placeOrderKey={placeOrderLabelKey(me?.organization, 'commerce.checkout.placeOrder')}
             moderationMessage={me?.organization?.moderationMessage ?? null}
             quoteRequestsPresent={modules.isPresent('quote_requests')}
             creditLimit={creditLimit ? { availableAmount: creditLimit.availableAmount, currency: creditLimit.currency } : null}
@@ -684,12 +700,21 @@ async function submitAction(formData: FormData): Promise<void> {
   if (!session) return await localeRedirect('/login?next=/checkout');
 
   const { ctx, modules, locale } = await getServerContext();
+  // Issue #2681 — the sections whose module is present: only they hand input, word a refusal or
+  // run after the order. What their fields held is not kept in the draft below.
+  const sections = presentSections(checkoutSections(), modules);
   let order;
+  let dropped: ReadonlySet<string> = new Set();
   const resolved: ResolvedCheckoutAddresses = {};
   try {
     // The action's own request carries the channel the buyer is shopping, and
     // the placement has to be told: see `placeOrder`.
-    order = await placeOrder(session, await buildPlaceOrderPayload(session, formData, resolved), ctx);
+    const payload = await buildPlaceOrderPayload(session, formData, resolved);
+    ({ order, dropped } = await placeWithSectionInputs(
+      (body) => placeOrder(session, body, ctx),
+      payload,
+      sectionExtensions(sections, formData),
+    ));
   } catch (err) {
     // Issue #3642 — first, before any refusal is told apart, so every refusal passes here: keep
     // what the buyer chose, so that "Try again" reopens checkout as they left it. Never in the URL.
@@ -720,14 +745,23 @@ async function submitAction(formData: FormData): Promise<void> {
     if (err instanceof StorefrontApiError && err.code === 'ORDER_TOTAL_INCREASED') {
       return await localeRedirect(`/checkout?error=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`);
     }
+    // Issue #2681 — a present section words its own module's refusal codes.
+    const placement = placementErrors(sections);
     return await localeRedirect(
-      `/checkout/failure?reason=${CHECKOUT_ERRORS.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
+      `/checkout/failure?reason=${placement.failureCode(err, 'PLACE_FAILED')}${errorFiguresQuery(err)}`,
     );
   }
   // Issue #3642 — the order exists, so what a refusal kept is done with. Best effort: a draft left
   // behind belongs to a cart that is gone, which checkout ignores, and expires within the hour.
   await settledWithin(DRAFT_WAIT_MS, clearCheckoutDraft(session), undefined);
-  await recordCheckoutConsent(formData, order.id, { session, ctx, modules });
+  // Issue #2681 — every section's work after the order, three seconds at most together, before the
+  // buyer leaves for a gateway. It cannot refuse: the order stands.
+  await runAfterPlaced(
+    sections.filter((section) => !dropped.has(sectionModule(section))),
+    formData,
+    order.id,
+    { session, ctx, modules, locale },
+  );
   // Feature 036 — a gateway method returns a redirect next-action; send the
   // buyer to the gateway. Otherwise land on the Success Page, which shows the
   // customer-facing business Order ID.
@@ -759,7 +793,7 @@ async function keepCheckoutDraft(
   await settledWithin(DRAFT_WAIT_MS, writeDraft(), undefined);
 
   async function writeDraft(): Promise<void> {
-    const cartResult = await getCart(await readJar());
+    const cartResult = await getCart(await readJar(), ctx);
     // No cart to name, nothing checkout could restore the draft against.
     if (cartResult === CART_UNAVAILABLE || !cartResult.cart.id) return;
     const cartId = cartResult.cart.id;

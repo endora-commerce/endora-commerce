@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { TEST_CUSTOMER_ID } from '../../helpers/test-actors.js';
 import { createMinimumProduct, minimumFixtureRun, type MinimumProductFixture } from '../../helpers/order-minimum-fixture.js';
 import { clearValueOverrides } from '../../helpers/product-scope-fixture.js';
@@ -112,8 +113,9 @@ describe('174 — inventory alerts name products by their Global name [integrati
     await subscribe();
     mailer.sent.length = 0;
     const { catalogProducts, customerAccounts, catalogAvailability, templateEmail } = ports();
-    const worker = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, templateEmail);
-    expect((await worker.dispatchForStockIncrease({ productId: drill.id })).notified).toBe(1);
+    const worker = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, templateEmail, async () => []);
+    await putOnShelf(h.em(), drill.id);
+    expect((await worker.tellWhoCanOrder(drill.id)).notified).toBe(1);
     expect(mailer.sent[0]?.subject).toBe(`Back in stock: ${GLOBAL}`);
     expect(mailer.sent[0]?.text).toContain(`"${GLOBAL}"`);
   });
@@ -122,7 +124,7 @@ describe('174 — inventory alerts name products by their Global name [integrati
     await subscribe();
     mailer.sent.length = 0;
     const { catalogProducts, customerAccounts, catalogAvailability, templateEmail } = ports();
-    const service = new AvailabilityNotificationService(h.em, catalogProducts, customerAccounts, catalogAvailability, mailer, templateEmail);
+    const service = new AvailabilityNotificationService(h.em, catalogProducts, customerAccounts, catalogAvailability, async () => [], mailer, templateEmail);
     expect((await service.processRestockedFanOut({ productId: drill.id })).notified).toBe(1);
     expect(mailer.sent[0]?.subject).toBe(`Back in stock: ${GLOBAL}`);
     expect(mailer.sent[0]?.text).toContain(`"${GLOBAL}"`);

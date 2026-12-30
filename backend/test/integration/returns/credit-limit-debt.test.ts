@@ -9,6 +9,7 @@ import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setSellerSettings } from '../invoices/helpers.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #3377 — a return of an order bought on a credit limit first lowers what
@@ -46,8 +47,14 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   const admin = (method: 'GET' | 'POST', url: string, payload?: object) =>
     h.app.inject({ method, url, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
 
+  const issueInvoice = async (orderId: string) => {
+    const res = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as { data: { grossTotal: number; paidTotal: number } }).data;
+  };
+
   /** An invoiced order of 300.00 — three units — bought on the limit; the reservation holds all of it. */
-  async function orderOnCredit(): Promise<{ orderId: string; orderItemId: string; methodId: string }> {
+  async function orderOnCredit(invoiced = true): Promise<{ orderId: string; orderItemId: string; methodId: string }> {
     const { orderId, itemIds } = await seedReturnableOrder(h.em());
     const methodId = await inScope(async () => {
       const em = h.em().fork();
@@ -63,8 +70,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
       expect(reserved.ok).toBe(true);
       return order.paymentMethodId;
     });
-    const invoice = await admin('POST', `/api/v1/admin/orders/${orderId}/invoices`, { kind: 'invoice' });
-    expect(invoice.statusCode, invoice.body).toBe(201);
+    if (invoiced) await issueInvoice(orderId);
     return { orderId, orderItemId: itemIds[0]!, methodId };
   }
 
@@ -138,6 +144,20 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
     expect((await settle(await received(orderId, orderItemId), credit)).statusCode).toBe(200);
     await markPaid(orderId);
     expect(await standing(orderId)).toEqual({ granted: '1000.00', owed: '200.00', status: 'released', reason: 'invoice_paid', available: 1000 });
+  });
+
+  it.each([
+    ['lowered the debt', '300.00', 200],
+    // 230.00 was paid: the return of 100.00 lowers the 70.00 still owed and pays 30.00 out, which its correction documents.
+    ['took the rest of the debt of an order paid in part', '70.00', 230],
+  ])('states paid on the VAT invoice what the customer paid, after a return that %s (#3764)', async (_label, owed, paidTotal) => {
+    const { orderId, orderItemId, methodId } = await orderOnCredit(false);
+    await inScope(() => h.em().fork().nativeUpdate(CreditLimitReservation, { orderId }, { amount: owed }));
+    expect((await settle(await received(orderId, orderItemId), refundTo(methodId))).statusCode).toBe(200);
+    await markPaid(orderId);
+    const figures = await admin('GET', `/api/v1/admin/orders/${orderId}/refund-mark`);
+    expect((figures.json() as { data: { received: string } }).data.received).toBe(`${paidTotal}.00`);
+    expect((await issueInvoice(orderId)).paidTotal).toBe(paidTotal);
   });
 
   it('raises the limit, or pays out, for an order that was paid first', async () => {
@@ -215,7 +235,7 @@ describe('returns — an order still owed on a credit limit (#3377)', () => {
   });
 
   // Issue #3395 — the same for every way of refunding.
-  const transfer = refundTo(crypto.randomUUID());
+  const transfer = refundTo(SEED_PAYMENT_METHOD_ID);
   const owe = (orderId: string, amount: string) =>
     inScope(() => h.em().fork().nativeUpdate(CreditLimitReservation, { orderId }, { amount }));
   const payouts = () => vi.spyOn(h.container.resolve<{ refund: (...args: unknown[]) => Promise<unknown> }>('paymentRefundPort'), 'refund');

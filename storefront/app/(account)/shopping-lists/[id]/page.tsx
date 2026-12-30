@@ -15,7 +15,7 @@ import { isRecordId } from '../../../../lib/record-id';
 import { getServerContext } from '../../../../lib/server-context';
 import { getProductBySlug } from '../../../../lib/api/catalog';
 import { ClearListButton } from '../../../../components/shopping-lists/ClearListButton';
-import { ShoppingListProductCell } from '../../../../components/shopping-lists/ShoppingListProductCell';
+import { ShoppingListProductCell, shoppingListVariantText } from '../../../../components/shopping-lists/ShoppingListProductCell';
 import { resolveShoppingListProducts } from '../../../../lib/account/shopping-list-products';
 import {
   type CarriedConversionSkip,
@@ -36,13 +36,16 @@ import { localeRedirect } from '../../../../lib/i18n/navigation';
 import { SHOPPING_LIST_ERRORS } from '../../../../lib/account/shopping-list-errors';
 import { rfqConversionRedirect } from '../../../../lib/account/shopping-list-conversion';
 import { LocalizedLink } from '../../../../lib/i18n/localized-link';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('account.shoppingLists.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Shopping list detail (T205). The list's name and every line quantity are
@@ -118,7 +121,17 @@ export default async function ShoppingListDetailPage({
   const productsById = await resolveShoppingListProducts(
     list.items.map((it) => it.productId),
     (id) => getProductBySlug(id, ctx),
+    locale,
   );
+
+  /** A skipped line as the table below names it: the product, and the variant that was saved. */
+  const skippedLineName = (skip: CarriedConversionSkip): string => {
+    const product = productsById.get(skip.productId);
+    if (!product) return t('cart.line.unknownProduct');
+    const variantId = list.items.find((it) => it.id === skip.itemId)?.variantId;
+    const variant = product.variants.find((candidate) => candidate.id === variantId);
+    return variant ? `${product.name} (${shoppingListVariantText(variant, t)})` : product.name;
+  };
 
   const approvalNotice = Number(sp.cartAdded) > 0 ? await cartApprovalWithdrawnNotice(session, locale, ctx) : null;
 
@@ -143,7 +156,7 @@ export default async function ShoppingListDetailPage({
         id="list-cart-skips"
         heading={t('shoppingList.skip.heading')}
         report={cartSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
       {sp.rfqAdded !== undefined && Number(sp.rfqAdded) > 0 ? (
@@ -173,7 +186,7 @@ export default async function ShoppingListDetailPage({
         id="list-rfq-skips"
         heading={t('shoppingList.skip.rfqHeading')}
         report={rfqSkipReport}
-        productName={(productId) => productsById.get(productId)?.name ?? t('cart.line.unknownProduct')}
+        lineName={skippedLineName}
         locale={locale}
       />
 
@@ -239,14 +252,14 @@ function ConversionSkipReport({
   id,
   heading,
   report,
-  productName,
+  lineName,
   locale,
 }: {
   id: string;
   /** The section's heading, in the page's language. */
   heading: string;
   report: CarriedReport<CarriedConversionSkip>;
-  productName: (productId: string) => string;
+  lineName: (skip: CarriedConversionSkip) => string;
   locale: string;
 }): ReactNode {
   if (report.lines.length === 0) return null;
@@ -261,7 +274,7 @@ function ConversionSkipReport({
       <ul className="m-0 pl-5 text-[13px]">
         {report.lines.map((skip) => (
           <li key={skip.itemId}>
-            <strong>{productName(skip.productId)}</strong>
+            <strong>{lineName(skip)}</strong>
             {' — '}
             {shoppingListSkipLabel(skip, locale)}
           </li>

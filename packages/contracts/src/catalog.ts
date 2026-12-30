@@ -33,6 +33,7 @@ import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-port
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
 import { EntityExtensionsInputSchema } from './schema-extensions.js';
+import { utf8ByteLength } from './utf8-length.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -417,7 +418,14 @@ export type SeoMeta = z.infer<typeof seoMetaSchema>;
  * this `*Inline` alias exists only to avoid a circular import.
  */
 /** One language's Page Builder document. Opaque beyond being a JSON object. */
-const pageBuilderTreeSchema = z.record(z.string(), z.unknown());
+const pageBuilderTreeSchema = z
+  .record(z.string(), z.unknown())
+  .describe('The Page Builder document of one language, as the Page Builder writes it.');
+
+/** The attribute values a write sends: by attribute key, judged against the attributes on write. */
+const attributeValuesInputSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Attribute values by attribute key, each of the type its attribute states.');
 
 /**
  * Feature 172 — one content attribute as the product page renders it: the
@@ -476,9 +484,13 @@ const setMemberVariantFields = {
         id: uuidSchema,
         sku: z.string(),
         variantAttributeValues: z.record(z.string(), z.unknown()),
+        /** Issue #377 — as `values` of a product's variant. */
+        values: z.record(z.string(), z.string()).optional(),
       }),
     )
     .optional(),
+  /** Issue #377 — what names the values of `variants`, as `variantAxes` of a product. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   /** `price` is the lowest: the variants resolve to different prices. */
   priceVariesByVariant: z.boolean().optional(),
 } as const;
@@ -854,7 +866,7 @@ const baseProductRequestObject = z.object({
   /** Feature 174 (FR-014) — the Global description; `null` = none. */
   description: z.string().max(PRODUCT_DESCRIPTION_MAX).nullable(),
   categoryIds: z.array(uuidSchema),
-  attributeValues: z.record(z.string(), z.unknown()),
+  attributeValues: attributeValuesInputSchema,
   stockMode: stockModeSchema.optional(),
   visibility: productVisibilitySchema,
   // Feature 022 — accepted by the single-product PATCH and the bulk
@@ -1148,7 +1160,7 @@ const bulkUpdateFieldsObject = z.object({
   // Feature 022 — assign (or clear, with null) the Attribute Set on every
   // selected product.
   attributeSetId: uuidSchema.nullable().optional(),
-  attributeValues: z.record(z.string(), z.unknown()).optional(),
+  attributeValues: attributeValuesInputSchema.optional(),
   /** Feature 155 — set (or unset) the returnable flag on every selected product. */
   returnable: z.boolean().optional(),
   /**
@@ -1421,7 +1433,7 @@ export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsRe
 
 export const createVariantRequestSchema = z.object({
   sku: z.string().min(1).max(255),
-  variantAttributeValues: z.record(z.string(), z.unknown()),
+  variantAttributeValues: attributeValuesInputSchema,
   stockLevel: z.number().int().nonnegative().optional(),
 });
 export type CreateVariantRequest = z.infer<typeof createVariantRequestSchema>;
@@ -1731,7 +1743,7 @@ export const updateCategoryRequestSchema = z
     /** Feature 013 / US5 — Library Asset rendered as the category's main image. */
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
-    customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    customFieldValues: customFieldValuesSchema.optional(),
     /**
      * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
      * no key row changes; listed entries are applied, the others are left as they are.
@@ -1763,29 +1775,6 @@ export const PAGE_BUILDER_CONTENT_MAX_BYTES = 1_048_576;
  * is held to the same number.
  */
 export const CATEGORY_CONTENT_MAX_BYTES = PAGE_BUILDER_CONTENT_MAX_BYTES;
-
-/**
- * The UTF-8 length of a string, counted rather than encoded: this package
- * compiles for the admin, the storefront and the backend alike and declares
- * neither `TextEncoder` nor `Buffer`. A lone surrogate counts three bytes,
- * which is what an encoder writes for it.
- */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 3;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 /**
  * The content an operator authors for a category's storefront page: one Page
@@ -1929,6 +1918,10 @@ export type AdminAttributeUsage = z.infer<typeof adminAttributeUsageSchema>;
  * **viewer's own** resolved unit price at quantity 1 — the figure the card
  * renders — never a stored base price, a channel price or anything a search
  * index carries.
+ *
+ * `-rating` (issue #2678) is best rated first, products without a rating last and newest first. It is
+ * offered where a listing's `capabilities.ratingOrdering` is `true`; anywhere else the listing is
+ * answered in its default order. There is no ascending member.
  */
 export const productListSortSchema = z.enum([
   'relevance',
@@ -1937,8 +1930,39 @@ export const productListSortSchema = z.enum([
   '-name',
   'price',
   '-price',
+  '-rating',
 ]);
 export type ProductListSort = z.infer<typeof productListSortSchema>;
+
+/**
+ * Issue #2678 — the rated products of one channel, as a statement for a `from (…)`: one row per
+ * product with at least one counted rating, columns `product_id` (uuid) and `score` (bigint, not
+ * negative, higher is better). `?` in `sql` binds `params` in order.
+ */
+export interface ListingRatedProducts {
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * Issue #2678 — where a listing's `-rating` order comes from. The contributor decides which ratings
+ * count and how a product with few of them is scored. It says nothing of who may see a product: the
+ * listing's own statement narrows the rows.
+ */
+export interface ListingRatingSource {
+  /** Asked at every read: a contributor that is off offers no rating order. */
+  readonly contributorModuleId: string;
+  /** Whether listings of this channel may be ordered by rating. */
+  offered(channelId: string): Promise<boolean>;
+  /** The rated products as this channel shows them in this language; `null` where the order is not offered. */
+  ratedProducts(input: { readonly channelId: string; readonly languageCode: string }): Promise<ListingRatedProducts | null>;
+}
+
+/** Container name: `catalogListingRatingSourceRegistry`. Owner: `catalog`. Contribution-only: push at boot. */
+export interface CatalogListingRatingSourceRegistryPort {
+  /** One source: a second one is refused with a logged error and without throwing. */
+  register(source: ListingRatingSource): void;
+}
 
 /** The two orderings feature 086 added, as a narrowing a consumer can reuse. */
 export function isPriceSort(sort: ProductListSort | undefined): sort is 'price' | '-price' {
@@ -2141,6 +2165,11 @@ export const productListCapabilitiesSchema = z.object({
    * can label its fields. Absent from an older backend, which compares net ones.
    */
   priceRangeBasis: z.enum(['net', 'gross']).optional(),
+  /**
+   * Issue #2678 — may this page be ordered by rating (`sort=-rating`)? Absent from an older backend,
+   * which cannot.
+   */
+  ratingOrdering: z.boolean().optional(),
 });
 export type ProductListCapabilities = z.infer<typeof productListCapabilitiesSchema>;
 
@@ -3871,7 +3900,7 @@ export interface CatalogAttributeOptionLabels {
   labelDefault: string;
 }
 
-/** Which of the three quick-search predicates a hit satisfied. */
+/** Which of the three quick-search predicates a hit satisfied; `sku` is the product's SKU or one of its variants'. */
 export type CatalogQuickSearchField = 'sku' | 'name' | 'attribute';
 
 export interface CatalogQuickSearchParams {
@@ -3917,7 +3946,17 @@ export interface CatalogQuickSearchHit {
   /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
   type: ProductType;
   matchedOn: CatalogQuickSearchField[];
+  /**
+   * Issue #3855 — the variants of a `configurable` product whose SKU matched, in SKU order, at most
+   * {@link CATALOG_QUICK_SEARCH_VARIANTS_MAX}. A variant is named only when its SKU says more than
+   * the product's: a needle the product's own SKU contains names none, unless it is the variant's
+   * whole SKU. Absent when none is named.
+   */
+  matchedVariants?: Array<{ variantId: string; sku: string }>;
 }
+
+/** The most variants of one product a quick-search hit names. */
+export const CATALOG_QUICK_SEARCH_VARIANTS_MAX = 10;
 
 /**
  * Container name: `catalogQuickSearchPort`. Owner: `catalog`.
@@ -5100,3 +5139,15 @@ export const CATALOG_WEBHOOK_EVENT_SCHEMAS = {
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_UPDATED]: ProductUpdatedEventV1Schema,
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_ARCHIVED]: ProductArchivedEventV1Schema,
 } as const;
+
+/**
+ * Container name: `catalogReturnableReadPort`. Owner: `catalog`.
+ *
+ * Whether any product of the shop may be returned (issue #905): one marked returnable itself or on
+ * a sales channel, neither deleted nor archived. No product is until somebody marks it.
+ *
+ * **Owner off:** the seam fails closed.
+ */
+export interface CatalogReturnableReadPort {
+  anyReturnable(): Promise<boolean>;
+}

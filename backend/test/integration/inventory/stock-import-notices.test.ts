@@ -141,7 +141,7 @@ describe('the messages of a stock file (issue #3589) [integration]', () => {
       calls += 1;
       return calls === 1 ? run(command) : Promise.reject(new Error('connection lost'));
     }) as never);
-    const service = new InventoryStockImportService(bus, cradle().catalogProductReadPort, undefined, cradle().stockImportNotifier);
+    const service = new InventoryStockImportService(bus, cradle().catalogProductReadPort, h.em, undefined, cradle().stockImportNotifier);
     await settled(async () => {
       const report = await service.importStockLevels([
         { productSku: low.sku, onHand: 1 },
@@ -214,7 +214,7 @@ describe('the queue of the messages (real Redis and BullMQ)', () => {
   let producer: ReturnType<typeof createStockImportNoticesQueue>;
   const workers: Worker[] = [];
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never;
-  const notices = (): StockImportNotices => ({ importId: randomUUID(), lowered: [], restocked: [{ productId: randomUUID(), variantId: null }] });
+  const notices = (): StockImportNotices => ({ importId: randomUUID(), lowered: [], restocked: [{ productId: randomUUID() }] });
   const start = (deliver: (told: StockImportNotices) => Promise<unknown[]>, processRunsWorkers = true) =>
     startStockImportNotices({ processRunsWorkers, moduleQueueRedis: redis, deliver, log, attach: (worker) => void workers.push(worker) });
 

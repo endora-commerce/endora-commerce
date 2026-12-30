@@ -179,7 +179,10 @@ export function createCartWritePort(
       const unorderable: CartSeedUnorderableLine[] = [];
       let seededLines: readonly CartItem[] = created;
       if (!agreed) {
-        const refused = await getService().repriceLinesForCustomer(em, ctx, created, { judgeVariants: true });
+        const refused = await getService().repriceLinesForCustomer(em, ctx, created, {
+          judgeVariants: true,
+          judgeStock: options?.dropUnorderable === true,
+        });
         // Issue #166 — a reorder asks for the lines nobody may order now to be
         // left out and named, rather than seeded at a past price placement
         // would refuse.

@@ -115,6 +115,16 @@ describe('the tracking page (S-7)', () => {
     expect(out).not.toMatch(/<img[^>]*\/returns\/track\//);
   });
 
+  it('says there are no files only when no product holds one either', async () => {
+    const none = 'No files attached';
+    getTrackedCase.mockResolvedValue({ ...VIEW, attachments: [] });
+    expect(await render()).toContain(none);
+    getTrackedCase.mockResolvedValue({ ...VIEW, attachments: [{ ...VIEW.attachments[0], lineIndex: 0 }] });
+    const html = await render();
+    expect(html).toContain('receipt.pdf');
+    expect(html).not.toContain(none);
+  });
+
   it('names the kind of each file from its name (#3364)', async () => {
     const file = (n: number, filename: string) => ({ ...VIEW.attachments[0]!, id: `00000000-0000-4000-8000-0000000000f${n}`, filename });
     getTrackedCase.mockResolvedValue({ ...VIEW, attachments: [file(1, 'photo.png'), file(2, 'receipt.pdf'), file(3, 'scan')] });

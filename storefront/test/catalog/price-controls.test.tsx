@@ -73,6 +73,31 @@ describe('the catalogue toolbar offers the two price orderings only where the se
     expect(html).toContain('value="-createdAt"');
   });
 
+  it('offers the rating order only where the server does, and shows the default order as chosen where it does not (#2678)', () => {
+    const render = (ratingOrdering: boolean | undefined, locale: string) =>
+      renderToString(
+        <CatalogToolbar
+          shown={1}
+          sort="-rating"
+          limit={24}
+          view="grid"
+          baseQuery={{ sort: '-rating' }}
+          locale={locale}
+          priceOrdering={false}
+          priceControlsActive={false}
+          {...(ratingOrdering === undefined ? {} : { ratingOrdering })}
+        />,
+      );
+    const selected = (html: string) => [...html.matchAll(/<option([^>]*)>/g)].map((m) => m[1]!).filter((a) => a.includes('selected')).map((a) => /value="([^"]*)"/.exec(a)?.[1]);
+    expect(render(true, 'en-US')).toContain('Highest rated');
+    expect(render(true, 'pl-PL')).toContain('Najwyżej oceniane');
+    expect(selected(render(true, 'pl-PL'))).toContain('-rating');
+    for (const off of [false, undefined]) {
+      expect(render(off, 'en-US')).not.toContain('value="-rating"');
+      expect(selected(render(off, 'en-US'))).toContain('relevance');
+    }
+  });
+
   it('states the divergence from the cart only while a price control is in use', () => {
     // FR-024 — one line under the toolbar, where the buyer is looking at the
     // ordering rather than in a help page.

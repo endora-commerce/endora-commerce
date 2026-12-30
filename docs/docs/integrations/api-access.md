@@ -13,6 +13,12 @@ partner-documentable scope of the live OpenAPI document
 (`/api/v1/catalog/…`) and customer-session endpoints (`/api/v1/orders…`) are
 not partner surfaces — they ignore API-key credentials entirely.
 
+That document lists the parameters and the request body of every
+`/api/v1/external/*` route, so a client can be generated from it. What is
+answered, and the headers, are on this page;
+[API contracts](../contracts/README.md#what-the-document-says-about-a-route)
+says what else the document contains and what it does not.
+
 ## Authentication
 
 Every `/api/v1/external/*` request must carry an API-key bearer token:
@@ -102,7 +108,8 @@ items additionally carry:
   the same price-book resolution as the cart (`null` when no price book prices
   the product for it);
 - `priceUnavailable: true` — marker when the org price could not be resolved;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, by the pieces an order on the bound channel
+  can still take: on hand less reserved, in the warehouses the Organization's orders take stock from.
 
 ### Incremental sync with `changedSince`
 
@@ -317,7 +324,7 @@ arrive in any order and in parallel. Sending the same number again
 the items staged, `recognised` the ones a product or a variant holds and `unknown` the rest;
 `unknownSkus` lists at most 100 of them, ascending. `changed` counts the stock
 levels of the products and variants named whose quantity changed, `zeroed` the levels of
-products left out, or their variants, that went from a non-zero quantity to 0, and
+products and variants left out that went from a non-zero quantity to 0, and
 `releasedAllocations` the order allocations released (below); the three are 0
 until the synchronisation completed.
 
@@ -331,9 +338,9 @@ list has a `count` and at most 100 SKUs.
 | Field | What it lists |
 | --- | --- |
 | `switchedToPerVariant` | Products whose stock was shared. The run named all their variants and no other warehouse had stock of them, so each variant has its own stock from now on, **in every warehouse** |
-| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched** and the variants' quantities were not used. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
-| `partialProducts` | Products with shared stock of which some variant was missing. The variants' quantities were **not used** |
-| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They **kept their quantity**, so send a variant that is sold out with the quantity 0 |
+| `stockLeftElsewhere` | Products with shared stock of which the run named all variants, and that have stock in another warehouse. **Nothing was switched**: the product has the sum of its variants in this warehouse, or the quantity sent under its own SKU. Give each variant its own stock in the product editor, or set the other warehouse to 0 |
+| `partialProducts` | Products with shared stock of which some variant was missing. **Nothing was switched**: the product has the sum of the variants named, or the quantity sent under its own SKU |
+| `variantsNotInRun` | Variants left out, of products of which the run named other variants. They were **set to 0** in this warehouse. Send a variant that is sold out with the quantity 0 rather than leave it out |
 | `ignoredProductQuantities` | Products that count per variant and were sent only under their own SKU, with a quantity above 0. It was not used, and the variants kept theirs |
 
 A product that counts per variant and that the run leaves out, or sends under its

@@ -57,6 +57,7 @@ export * from './taxes.js';
 // Issue #852 — the buyer's VAT rate per product tax class, shared by the cart and the catalogue.
 export * from './product-tax-rates.js';
 export * from './promotions.js';
+export * from './rule-targets.js';
 export * from './inventory.js';
 export * from './invoices.js';
 // Issue #2787 (PR 3) — the debit note a return's damages are documented by.
@@ -359,6 +360,7 @@ export * from './custom-fields.js';
 export * from './credentials.js';
 export * from './invoice-ledger.js';
 export * from './product-feeds.js';
+export * from './rule-values.js';
 export * from './pim-connector.js';
 export * from './erp-connector.js';
 export { canonicalisePimFieldPath, isValidPimFieldPath } from './pim-field-path.js';

@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { LockMode } from '@mikro-orm/core';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -49,6 +50,7 @@ import { isLineReturnable } from './return-eligibility.js';
 import { chargeApproved, isWithinWithdrawalWindow, type ChargeRefund } from '../domain/charge-refunds.js';
 import { withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { caseCharges, caseDefaults, complaintsByLine, loadOrderCases, type OrderCases } from './default-refund-service.js';
+import { paymentMissing } from './money-owed.js';
 import {
   consentRequiredFor,
   defaultResolution,
@@ -61,6 +63,7 @@ import type { PreparedReturnTransition, ReturnTransitionService } from './return
 import { lockReturnWorkflow, type ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { VatInvoiceIssuer } from './order-invoiced.js';
 import { withOrderSettlementLock } from './order-settlement-lock.js';
+import type { RefundMethodConsent } from './refund-method-consent.js';
 import type { SettlementAttempts } from './settlement-attempts.js';
 import {
   correctedCharge,
@@ -78,6 +81,9 @@ import {
   settlementAlreadyDecided,
   settlementUnfinished,
   correctionWaiverRefused,
+  damagesWithoutPayout,
+  paymentNotRecorded,
+  paymentRecordedSince,
   payoutMismatch,
   withinACent,
   type SettlementDecision,
@@ -86,6 +92,9 @@ import {
 
 /** `payments`' refusal of a refund above what is left of the payment, before the gateway is asked. */
 const REFUND_EXCEEDS_REMAINING = 'PAYMENT_REFUND_EXCEEDS_REMAINING';
+
+/** Issue #3757 — a payment was recorded while a case that pays nothing out was being finished; rolls that back. */
+class PaidMeanwhile extends Error {}
 
 /**
  * Whether an attempt an older version made at `rc` can still be waiting to be
@@ -101,6 +110,8 @@ export interface ReturnSettlementServiceDeps {
   transitions: ReturnTransitionService;
   graphService: ReturnStatusGraphService;
   paymentRefund: PaymentRefundPort;
+  /** Issue #905 — by which payment method a consumer withdrawal may be refunded. */
+  refundMethods: Pick<RefundMethodConsent, 'methodsWithoutConsent' | 'assertAllowed'>;
   correctiveInvoice: CorrectiveInvoicePort;
   creditTopup: CreditTopupPort;
   /**
@@ -124,6 +135,8 @@ export interface ReturnSettlementServiceDeps {
    * proposes and is compared with (issue #905, design D1).
    */
   orderContext: OrderReturnContextPort;
+  /** Issue #3757 — the order's payment status, read and locked on the transaction that finishes the case. */
+  orderPaymentLock: OrderPaymentStatusLockPort;
   /**
    * Whether a consumer placed the order (`placedByConsumer`, issue #876): a
    * consumer's withdrawal that completes the order refunds the delivery and the
@@ -173,6 +186,8 @@ interface LineDefault {
   discount: string;
   /** What may be refunded: the default, bounded by the line ceiling. */
   effective: string;
+  /** What the form proposes: `effective`, less the price reductions of the units withdrawn from (issue #905). */
+  proposed: string;
   /** Whether the line was returnable when bought — a non-returnable complaint line's 0 is an amount. */
   returnable: boolean;
 }
@@ -278,23 +293,28 @@ export class ReturnSettlementService {
     const defaults = context && history ? await this.#recompute(em, rc, items, context, history) : null;
     const charges = context && history ? await this.#charges(rc, items, context, history) : null;
     const deductible = rc.kind === 'return' && rc.resolutionType == null;
+    const chargesLeft = context && history ? await this.#chargesLeft(rc, items, context, history) : null;
     const decision = readSettlementDecision(rc);
     // Issue #921 — not on a decided settlement, whose amounts are fixed.
     const complaints = history && deductible && !decision ? complaintsByLine(history, rc.id) : null;
     const refundUnconfirmed = rc.resolutionType == null ? await this.#refundUnconfirmed(rc) : null;
+    const refundMethods = context && !decision ? await this.deps.refundMethods.methodsWithoutConsent(rc, context) : null;
     return {
       ...(decision ? { decision: await this.#decisionView(rc, items, decision, context) } : {}),
       ...(context?.owedOnCreditLimit ? { creditDebt: { owed: await this.#owedNumber(rc) } } : {}),
+      ...(context && paymentMissing(context) ? { paymentNotRecorded: true as const } : {}),
       ...(decision || rc.resolutionType != null ? {} : await this.#earlierAttemptPrefill(em, rc)),
       ...(refundUnconfirmed ? { refundUnconfirmed } : {}),
       currency: rc.currency,
       ...this.#prefillCharges(rc, charges),
+      ...(chargesLeft ? { chargesNotReturned: chargesLeft } : {}),
       resolutionOptions: ['refund', 'credit', 'replacement', 'repair'],
       // Issue #905 (design D1) — a consumer withdrawal settles as a refund to
       // the order's own method; the other resolutions wait for consent.
       defaultResolution: defaultResolution(),
       consentRequiredFor: consentRequiredFor(consentStateOf(rc)),
       defaultRefundPaymentMethodId: order?.paymentMethodId ?? null,
+      ...(refundMethods ? { refundMethodsWithoutConsent: refundMethods } : {}),
       // Issue #2754 — on an open case: whether the form may switch the
       // correction off, and why (issue #2819). Not after a VAT invoice the
       // platform issued, nor before the order's first VAT invoice, which its
@@ -323,9 +343,10 @@ export class ReturnSettlementService {
           returnCaseItemId: it.id,
           productName: it.productName,
           quantity: it.quantity,
-          // The most the operator may approve.
-          defaultRefundAmount: Number(d.effective),
-          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.effective),
+          // What is proposed, and the most the operator may approve where that is more.
+          defaultRefundAmount: Number(d.proposed),
+          ...(compareDecimals(d.effective, d.proposed) > 0 ? { maxRefundAmount: Number(d.effective) } : {}),
+          approvedRefundAmount: Number('approved' in mapped ? mapped.approved : d.proposed),
           ...kinds,
           ...(earlierComplaints ? { earlierComplaints } : {}),
         };
@@ -378,6 +399,7 @@ export class ReturnSettlementService {
         : null;
     return {
       ...(split ? { creditDebt: { lowered: Number(split.lowered), rest: Number(split.rest) } } : {}),
+      ...(decision.lowersAmountDue ? { lowersAmountDue: true as const } : {}),
       decidedAt: decision.decidedAt,
       resolutionType: decision.resolutionType,
       refundPaymentMethodId: decision.refundPaymentMethodId,
@@ -529,6 +551,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
       isPersonal: rc.consumerWithdrawal === true || ((await this.deps.isConsumersOrder?.(context)) ?? false),
       withinWindow: isWithinWithdrawalWindow({
@@ -539,6 +562,34 @@ export class ReturnSettlementService {
         timeZone: await this.deps.resolveTimeZone(context.salesChannelId),
       }),
     });
+  }
+
+  /**
+   * Issue #905 — what the consumer paid for delivery and the surcharge, on an open complaint with
+   * which a full refund would give back the last of an order they withdrew from: a complaint gives
+   * back neither, so the form says so while the operator can still choose another way.
+   */
+  async #chargesLeft(
+    rc: ReturnCase,
+    items: readonly ReturnCaseItem[],
+    context: OrderReturnContext,
+    history: OrderCases,
+  ): Promise<{ delivery: number; surcharge: number } | null> {
+    if (rc.kind !== 'complaint' || rc.resolutionType != null) return null;
+    if (!history.cases.some((c) => c.consumerWithdrawal === true && c.resolutionType != null)) return null;
+    const { delivery, surcharge } = caseCharges({
+      context,
+      history,
+      basis: 'settled',
+      excludeCaseId: rc.id,
+      kind: 'return',
+      consumerWithdrawal: true,
+      current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
+      isPersonal: true,
+      withinWindow: true,
+    });
+    const left = { delivery: Number(delivery.cap), surcharge: Number(surcharge.cap) };
+    return left.delivery > 0 || left.surcharge > 0 ? left : null;
   }
 
   /**
@@ -565,6 +616,7 @@ export class ReturnSettlementService {
       basis: 'settled',
       excludeCaseId: rc.id,
       kind: rc.kind,
+      consumerWithdrawal: rc.consumerWithdrawal === true,
       current: items.map((it) => ({ orderItemId: orderItemIdOf(it), quantity: it.quantity })),
     });
     const returnable = new Map(context.lines.map((l) => [l.orderItemId, isLineReturnable(l.returnableAtPurchase)]));
@@ -573,7 +625,13 @@ export class ReturnSettlementService {
         const c = computed[i]!;
         return [
           it.id,
-          { refund: c.refund, discount: c.discount, effective: c.effective, returnable: returnable.get(orderItemIdOf(it)) ?? true },
+          {
+            refund: c.refund,
+            discount: c.discount,
+            effective: c.effective,
+            proposed: c.proposed,
+            returnable: returnable.get(orderItemIdOf(it)) ?? true,
+          },
         ] as const;
       }),
     );
@@ -581,8 +639,10 @@ export class ReturnSettlementService {
 
   /** What `requested` settles at on line `it`, against its recomputed default ({@link settlementApproved}). */
   #approved(rc: ReturnCase, it: ReturnCaseItem, d: LineDefault, requested: string | number) {
+    // The amount proposed when the withdrawal was filed is the proposal, whatever it comes to now.
+    const proposalKept = rc.consumerWithdrawal === true && compareDecimals(approvedAmount(requested), it.approvedRefundAmount) === 0;
     return settlementApproved({
-      requested,
+      requested: proposalKept ? d.proposed : requested,
       previousDefault: it.defaultRefundAmount,
       recomputedDefault: d.refund,
       effectiveDefault: d.effective,
@@ -635,7 +695,17 @@ export class ReturnSettlementService {
     }
     // Of an order still owed on a credit limit, once it is known that something is paid out (issue #3395).
     // A stored decision that pays nothing out has no method, also when the order was paid since.
-    if (input.resolutionType === 'refund' && !input.refundPaymentMethodId && !context.owedOnCreditLimit && !hasUnfinishedSettlement(rc)) throw paymentMethodRequired();
+    // Nor has one of an order with no recorded payment, until the operator says that the money came (issue #3757).
+    if (
+      input.resolutionType === 'refund' &&
+      !input.refundPaymentMethodId &&
+      !context.owedOnCreditLimit &&
+      !paymentMissing(context) &&
+      input.paymentNotRecorded !== 'amount_due_lowered' &&
+      !hasUnfinishedSettlement(rc)
+    ) {
+      throw paymentMethodRequired();
+    }
     // Issue #905 (design D1) — a consumer withdrawal settles otherwise than by
     // a refund only with the consumer's consent to that resolution on record.
     if (resolutionNeedsConsent(consentStateOf(rc), input.resolutionType)) {
@@ -672,6 +742,12 @@ export class ReturnSettlementService {
     // decided: nothing is recomputed, so the amounts, the dates and the way the
     // money goes are the first attempt's.
     const stored = readSettlementDecision(rc);
+    // Issue #3757 — one that pays nothing out has moved nothing, so other choices replace it. A
+    // corrective invoice it issued keeps its amounts, which the new settlement has to repeat.
+    if (stored?.lowersAmountDue && !input.withoutCorrectiveInvoice && !(await this.#asksAgain(rc, items, stored, input)).same) {
+      await this.#takeBackDecision(rc, null, 'settled_anew');
+      return this.#settle(id, adminUserId, input, refundStatedNotMade);
+    }
     // Issue #3412 — a case nothing was started for is settled with its correction.
     if (input.withoutCorrectiveInvoice && !stored) throw correctionWaiverRefused(rc, 'not_started');
     const made = input.refundMade && (await this.#checkRefundMade(rc, input, input.refundMade)) ? input.refundMade : null;
@@ -737,17 +813,22 @@ export class ReturnSettlementService {
     decision: SettlementDecision,
     input: SettlementRequest,
   ): Promise<SettlementPlan> {
-    const rule = await this.#correctionRule(rc);
+    const { plan, same, rule } = await this.#asksAgain(rc, items, decision, input);
     if (rule.correctiveInvoiceBasis === 'platform_invoice' && input.createCorrectiveInvoice === false) {
       throw correctiveInvoiceRequired();
     }
+    if (!same) throw settlementAlreadyDecided(rc.currency, decision);
+    return plan;
+  }
+
+  async #asksAgain(rc: ReturnCase, items: readonly ReturnCaseItem[], decision: SettlementDecision, input: SettlementRequest) {
+    const rule = await this.#correctionRule(rc);
     const plan = { ...decision, createCorrection: decision.createCorrection || rule.correctiveInvoiceRequired };
     const same = isSameSettlement(plan, input, {
       createCorrection: (input.createCorrectiveInvoice ?? true) || rule.correctiveInvoiceRequired,
       storedAmountOf: (itemId) => items.find((it) => it.id === itemId)?.approvedRefundAmount,
     });
-    if (!same) throw settlementAlreadyDecided(rc.currency, decision);
-    return plan;
+    return { plan, same, rule };
   }
 
   /**
@@ -819,6 +900,7 @@ export class ReturnSettlementService {
         refund: roundHalfUp(it.defaultRefundAmount),
         discount: roundHalfUp(it.defaultDiscountAmount),
         effective: roundHalfUp(it.defaultRefundAmount),
+        proposed: roundHalfUp(it.defaultRefundAmount),
         returnable: true,
       };
     // What this settlement refunds, over **every** line of the case: a line the
@@ -834,7 +916,7 @@ export class ReturnSettlementService {
       ? this.#correctedAmounts(rc, items, attempt, input, {
           declared: declaredByItemId,
           discountOf: (it) => returnedLineDiscount(defaultOf(it).discount),
-          effectiveOf: (it) => defaultOf(it).effective,
+          effectiveOf: (it) => defaultOf(it).proposed,
         })
       : null;
     for (const it of items) {
@@ -867,7 +949,7 @@ export class ReturnSettlementService {
     // operator declared it as, judged against the effective default
     // recomputed under the lock. Refused before any money moves.
     const deductions = this.#deductions(rc, items, input.resolutionType, declaredByItemId, (it) =>
-      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).effective, approvedOf(it)),
+      corrected ? corrected.lines.get(it.id)!.withheld : withheldAmount(defaultOf(it).proposed, approvedOf(it)),
     );
     // Issue #876 — the order's delivery cost and payment surcharge, recomputed
     // under the lock from the cases settled by now: only a consumer's
@@ -934,8 +1016,13 @@ export class ReturnSettlementService {
     // Issue #3395 — a refund of an order still owed on a credit limit lowers that
     // debt first. The customer is paid only what they have paid of it.
     const lowersDebt = input.resolutionType === 'refund' && context.owedOnCreditLimit;
+    const lowersAmountDue = this.#lowersAmountDue(rc, context, input, total);
+    if (lowersAmountDue && attempt?.moved) {
+      throw disagreesWithEarlierAttempt(attempt, { currency: rc.currency, lines: corrected?.shown ?? [] });
+    }
+    if (lowersAmountDue && [...deductions.values()].some((deduction) => deduction.kind === 'damages')) throw damagesWithoutPayout();
     let payout: string | null = null;
-    if (input.resolutionType === 'refund') {
+    if (input.resolutionType === 'refund' && !lowersAmountDue) {
       const split = lowersDebt
         ? await this.deps.attempts.debtSplit(rc.id, { id: orderIdOf(rc), owed: true }, approvedAmount(total), rc.currency)
         : { lowered: '0.00', rest: approvedAmount(total) };
@@ -943,7 +1030,12 @@ export class ReturnSettlementService {
       if (input.payoutAmount !== undefined && compareDecimals(input.payoutAmount, split.rest) !== 0) {
         throw payoutMismatch(rc.currency, input.payoutAmount, split);
       }
-      if (compareDecimals(split.rest, 0) > 0 && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      const paysOut = compareDecimals(split.rest, 0) > 0;
+      if (paysOut && !input.refundPaymentMethodId) throw paymentMethodRequired();
+      // Money an earlier attempt already moved is not judged again: the settlement has to be finished.
+      if (input.refundPaymentMethodId && !attempt?.moved) {
+        await this.deps.refundMethods.assertAllowed(rc, context, input.refundPaymentMethodId, paysOut);
+      }
       if (lowersDebt) payout = split.rest;
     }
     const rule = movesMoney ? await this.#correctionRule(rc) : null;
@@ -960,9 +1052,10 @@ export class ReturnSettlementService {
     return {
       version: 1,
       resolutionType: input.resolutionType,
-      refundPaymentMethodId: input.refundPaymentMethodId ?? null,
+      refundPaymentMethodId: lowersAmountDue ? null : (input.refundPaymentMethodId ?? null),
       createCorrection,
       lowersDebt,
+      lowersAmountDue,
       ...(payout === null ? {} : { payout }),
       decidedAt: resolvedAt.toISOString(),
       timeZone,
@@ -993,8 +1086,43 @@ export class ReturnSettlementService {
         resolutionStatedByOperator: attempt != null && attempt.moved == null,
         nothingEarlierStatedFor: unanswered,
         ...(refundStatedNotMade ? { refundStatedNotMade: true as const } : {}),
+        ...(movesMoney && !lowersAmountDue && total > 0 && paymentMissing(context) ? { paymentStatedReceived: true as const } : {}),
       },
     };
+  }
+
+  /**
+   * Issue #3757 — whether this refund lowers what the customer has to pay instead of paying anything
+   * out. On an order with no recorded payment the operator says which, and nothing is paid out
+   * without that; a credit would turn money nobody paid into a limit, so it needs the payment.
+   */
+  #lowersAmountDue(rc: ReturnCase, context: OrderReturnContext, input: SettlementRequest, total: number): boolean {
+    if (input.resolutionType !== 'refund' && input.resolutionType !== 'credit') return false;
+    if (context.owedOnCreditLimit) return false;
+    const lowers = input.paymentNotRecorded === 'amount_due_lowered';
+    if (!paymentMissing(context)) {
+      if (lowers) throw paymentRecordedSince(rc);
+      return false;
+    }
+    if (lowers && input.resolutionType === 'refund') return true;
+    if (input.paymentNotRecorded !== 'payment_received' && total > 0) throw paymentNotRecorded(input.resolutionType);
+    return false;
+  }
+
+  /**
+   * Issue #3757 — a payment may be recorded while the case is settled as one that pays nothing out.
+   * Nothing has moved then, so the decision is taken back and the operator decides again. A
+   * correction issued by now keeps its figures for that.
+   */
+  async #stillUnpaid(rc: ReturnCase, plan: SettlementPlan): Promise<void> {
+    if (!plan.lowersAmountDue) return;
+    const context = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
+    if (!context || !paymentMissing(context)) await this.#paidSince(rc);
+  }
+
+  async #paidSince(rc: ReturnCase): Promise<never> {
+    await this.#dropDecision(rc, null, 'refused_before_payment');
+    throw paymentRecordedSince(rc);
   }
 
   /**
@@ -1265,7 +1393,7 @@ export class ReturnSettlementService {
     rc: ReturnCase,
     /** What may have lowered a debt, which is given back first; `null`: nothing was. */
     decision: SettlementDecision | null,
-    cause: 'gateway_failed' | 'refused_before_payment' | 'refund_stated_not_made',
+    cause: 'gateway_failed' | 'refused_before_payment' | 'refund_stated_not_made' | 'settled_anew',
   ): Promise<void> {
     if (decision?.lowersDebt) await this.#restoreDebt(rc);
     await this.deps.commandBus.run<void>({
@@ -1376,8 +1504,13 @@ export class ReturnSettlementService {
     let paidPart = total;
     let correction: Awaited<ReturnType<CorrectiveInvoicePort['createCorrection']>> | null = null;
 
+    await this.#stillUnpaid(rc, plan);
     if (movesMoney) {
-      if (plan.resolutionType === 'refund') {
+      if (plan.lowersAmountDue) {
+        // Issue #3757 — no module is asked for anything: the refund's own row says what it lowered.
+        paidPart = 0;
+        gatewayOutcome = { state: 'issued', moneySent: true };
+      } else if (plan.resolutionType === 'refund') {
         gatewayOutcome = await this.#asked(rc, plan, attempt.decidedNow, async () => {
           if (plan.lowersDebt) paidPart = await this.#lowerDebt(rc, context, plan);
           // Nothing to pay out: all of it lowered the debt, or nothing is refunded at all.
@@ -1467,7 +1600,8 @@ export class ReturnSettlementService {
           amount: approvedAmount(total),
           currency: rc.currency,
           paymentMethodId: paidOutBy,
-          creditDebtLowered: paidPart === total ? null : moneyDifference(total, paidPart),
+          creditDebtLowered: plan.lowersAmountDue || paidPart === total ? null : moneyDifference(total, paidPart),
+          amountDueLowered: plan.lowersAmountDue && total > 0 ? approvedAmount(total) : null,
           settlementState: 'pending_manual' as Refund['settlementState'],
           externalReference: null as string | null,
           providerDetails: null as Record<string, unknown> | null,
@@ -1551,6 +1685,7 @@ export class ReturnSettlementService {
     // Step 4 — one unit of work: `return.settled`, whose child Command is the
     // transition. The transition flushes once, so the item amounts, the `Refund`
     // row and the resolution commit together, with both entries, or not at all.
+    await this.#stillUnpaid(rc, plan);
     let refund: Refund | null = null;
     const transition = await this.deps.transitions.prepare(
       id,
@@ -1559,6 +1694,10 @@ export class ReturnSettlementService {
       {
         finishesSettlement: true,
         mutate: async (target, tx) => {
+          // Issue #3757 — the last look, under the order's lock: a payment recorded from now on waits for this commit.
+          if (plan.lowersAmountDue && (await this.deps.orderPaymentLock.lockPaymentRecorded(tx, orderIdOf(rc))) !== false) {
+            throw new PaidMeanwhile();
+          }
           // Issue #2903 — finished: the case itself holds the outcome now.
           target.settlementDecision = null;
           target.settlementDecidedAt = null;
@@ -1621,6 +1760,9 @@ export class ReturnSettlementService {
       ...(plan.audit.nothingEarlierStatedFor.length > 0 ? { nothingEarlierStatedFor: plan.audit.nothingEarlierStatedFor } : {}),
       ...(plan.audit.refundStatedNotMade ? { refundStatedNotMade: true } : {}),
       ...(attempt.refundStatedMade ? { refundStatedMade: true } : {}),
+      // Issue #3757 — what the operator said of an order with no recorded payment.
+      ...(plan.lowersAmountDue ? { paymentNotRecorded: 'amount_due_lowered' } : {}),
+      ...(plan.audit.paymentStatedReceived ? { paymentNotRecorded: 'payment_received' } : {}),
       ...(waiver
         ? {
             correctionRefusedWith: waiver.refusedWith,
@@ -1636,6 +1778,9 @@ export class ReturnSettlementService {
       ...(debitNoteOutcome
         ? { debitNote: debitNoteOutcome.outcome, ...(debitNoteOutcome.id ? { debitNoteId: debitNoteOutcome.id } : {}) }
         : {}),
+    }).catch((error: unknown) => {
+      if (error instanceof PaidMeanwhile) return this.#paidSince(rc);
+      throw error;
     });
 
     // Step 5 — after commit.
@@ -1862,15 +2007,15 @@ export class ReturnSettlementService {
   /**
    * What the audit row says about a consumer withdrawal (issue #905, design
    * D1): that it was one, and — for a refund — whether the money went to
-   * another payment method than the order's own. Not refused: a
-   * cash-on-delivery order cannot be refunded by the same means.
+   * another payment method than the order's own, which the customer's consent
+   * allows (`RefundMethodConsent`), or a second bank transfer method.
    */
   async #withdrawalAudit(
     rc: ReturnCase,
-    input: Pick<SettlementPlan, 'resolutionType' | 'refundPaymentMethodId'>,
+    input: Pick<SettlementPlan, 'resolutionType' | 'refundPaymentMethodId' | 'lowersAmountDue'>,
   ): Promise<Record<string, unknown>> {
     if (rc.consumerWithdrawal !== true) return {};
-    if (input.resolutionType !== 'refund') return { consumerWithdrawal: true };
+    if (input.resolutionType !== 'refund' || input.lowersAmountDue) return { consumerWithdrawal: true };
     const order = await this.deps.orderContext.getReturnContext(orderIdOf(rc));
     return {
       consumerWithdrawal: true,

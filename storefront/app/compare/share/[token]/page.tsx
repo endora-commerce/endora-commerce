@@ -5,6 +5,7 @@ import { SharedComparisonTable } from '../../../../components/SharedComparisonTa
 import { tForLocale } from '../../../../lib/i18n/messages';
 import { getServerContext } from '../../../../lib/server-context';
 import { pageOrigin } from '../../../../lib/seo/page-origin';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * `/compare/share/[token]` — feature 007 / US2 / T043.
@@ -16,9 +17,9 @@ import { pageOrigin } from '../../../../lib/seo/page-origin';
  * add/remove/delete, no add-to-cart, no PDF export. Per Constitution
  * VII the page is `noindex,nofollow`.
  */
-export const metadata: Metadata = {
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.compare.shared.heading'), robots: { index: false, follow: false } };
+}
 
 export default async function SharedComparePage(props: {
   params: Promise<{ token: string }>;

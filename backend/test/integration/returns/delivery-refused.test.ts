@@ -8,6 +8,7 @@ import { ensureSalesChannelId } from '../../helpers/sales-channel-fixtures.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 /**
  * Issue #2787 (PR 2) — `PUT /api/v1/admin/returns/:id/delivery-refused`: the
@@ -122,7 +123,7 @@ describe('returns — the refused-parcel mark (#2787)', () => {
       admin('POST', `/api/v1/admin/returns/${id}/settlement`, {
         resolutionType: 'refund',
         lines: items.map((it) => ({ returnCaseItemId: it.id, approvedRefundAmount })),
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       });
     // Coordinator's ruling on PR 2 — a refused parcel is refunded in full:
     // nothing may be withheld on it, and nothing is settled when it is.

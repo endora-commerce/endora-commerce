@@ -67,7 +67,11 @@ export const commerce = defineMessages({
     'commerce.cart.line.update': 'Update',
     'commerce.cart.line.saving': 'Saving…',
     'commerce.cart.line.saved': 'Saved',
-    'commerce.cart.line.unavailable.outOfStock': 'Out of stock.',
+    'commerce.cart.line.unavailable.outOfStock': 'Out of stock. Remove this line to place the order.',
+    'commerce.cart.line.unavailable.insufficientStock':
+      'Not available in this quantity. Reduce the quantity to place the order.',
+    'commerce.cart.line.unavailable.insufficientStockCount':
+      'You can order at most {count} pcs now. Reduce the quantity to place the order.',
     'commerce.cart.line.unavailable.notPurchasable': 'No longer available.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Pricing unavailable for your account.',
     'commerce.cart.line.unavailable.variantRequired':
@@ -161,7 +165,7 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Checkout',
     'commerce.checkout.empty': 'Your cart is empty — add a product before checking out.',
     'commerce.checkout.note': 'Note for the seller (optional)',
-    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit. Choose another payment method, reduce the cart, or contact support to raise your limit.',
+    'commerce.checkout.creditExceeded': 'Your cart total ({total}) exceeds the available credit, so you cannot pay for it with your credit limit. To do so, reduce the cart or contact support to raise your limit.',
     'commerce.checkout.review': 'Review',
     // Issue #904 — an order's summary; `{rate}` arrives with its own space, or empty.
     'order.totals.products': 'Products',
@@ -197,6 +201,8 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'The pickup point {name} could not be kept, because its delivery method is no longer available. Choose a pickup point again after checking the delivery method.',
     'commerce.checkout.draft.deliveryPoint': 'Pickup point: {name}',
     'commerce.checkout.placeOrder': 'Place order',
+    // Issue #3803 — every button that places an order, for a private customer.
+    'commerce.order.withDutyToPay': 'Order with obligation to pay',
     'commerce.checkout.placingOrder': 'Placing order…',
     'commerce.checkout.placeFailed': 'Could not place the order.',
     'commerce.checkout.coupon.expired': 'This coupon has expired.',
@@ -329,6 +335,8 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Product not found',
     'commerce.pdp.sku': 'SKU:',
     'commerce.pdp.oneClick': 'Buy in one click',
+    // Issue #3803 — under the button, for a private customer: no other page comes before the order.
+    'commerce.pdp.oneClickNote': 'Places the order at once, with your saved address, delivery and payment method. The delivery cost is added.',
     // Issue #359 — one-click is on for the channel, the buyer's defaults are not all set.
     'commerce.pdp.oneClickSetup': 'To buy in one click, choose your default addresses, delivery and payment method.',
     'commerce.pdp.oneClickSetupLink': 'Set ordering preferences',
@@ -425,6 +433,8 @@ export const commerce = defineMessages({
       'The order now costs {total}, more than the checkout showed, so it was not placed. Check the summary and place it again if the new price is right for you.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Product {sku} is sold in variants. Open its product page, choose a variant and add it from there.',
+    'commerce.errorFigures.STOCK_UNAVAILABLE':
+      'Product {sku} is not available in the quantity ordered. Reduce the quantity or remove the product from the order.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'The chosen variant of product {sku} is no longer available. Open the product page and choose another one.',
     'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
@@ -541,7 +551,11 @@ export const commerce = defineMessages({
     'commerce.cart.line.update': 'Zaktualizuj',
     'commerce.cart.line.saving': 'Zapisywanie…',
     'commerce.cart.line.saved': 'Zapisano',
-    'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie.',
+    'commerce.cart.line.unavailable.outOfStock': 'Brak na stanie. Usuń tę pozycję, aby złożyć zamówienie.',
+    'commerce.cart.line.unavailable.insufficientStock':
+      'Produkt nie jest dostępny w tej ilości. Zmniejsz ilość, aby złożyć zamówienie.',
+    'commerce.cart.line.unavailable.insufficientStockCount':
+      'Teraz możesz zamówić najwyżej {count} szt. Zmniejsz ilość, aby złożyć zamówienie.',
     'commerce.cart.line.unavailable.notPurchasable': 'Produkt nie jest już dostępny.',
     'commerce.cart.line.unavailable.noPriceInCustomerList': 'Brak ceny dla Twojego konta.',
     'commerce.cart.line.unavailable.variantRequired':
@@ -630,7 +644,7 @@ export const commerce = defineMessages({
     'commerce.checkout.heading': 'Kasa',
     'commerce.checkout.empty': 'Twój koszyk jest pusty — dodaj produkt, zanim przejdziesz do kasy.',
     'commerce.checkout.note': 'Uwagi dla sprzedawcy (opcjonalnie)',
-    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy. Wybierz inną metodę płatności, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
+    'commerce.checkout.creditExceeded': 'Wartość koszyka ({total}) przekracza dostępny limit kredytowy, więc nie zapłacisz za niego z limitu. Aby to zrobić, zmniejsz wartość koszyka lub skontaktuj się z obsługą w sprawie podwyższenia limitu.',
     'commerce.checkout.review': 'Przegląd zamówienia',
     'order.totals.products': 'Produkty',
     'order.totals.discountNetWithCode': 'Rabat netto ({code}, {amount} brutto)',
@@ -664,6 +678,7 @@ export const commerce = defineMessages({
     'commerce.checkout.draft.deliveryPointGone': 'Nie udało się zachować punktu odbioru {name}, ponieważ jego metoda dostawy nie jest już dostępna. Sprawdź metodę dostawy i wybierz punkt odbioru ponownie.',
     'commerce.checkout.draft.deliveryPoint': 'Punkt odbioru: {name}',
     'commerce.checkout.placeOrder': 'Złóż zamówienie',
+    'commerce.order.withDutyToPay': 'Zamawiam z obowiązkiem zapłaty',
     'commerce.checkout.placingOrder': 'Składanie zamówienia…',
     'commerce.checkout.placeFailed': 'Nie udało się złożyć zamówienia.',
     'commerce.checkout.coupon.expired': 'Ten kupon wygasł.',
@@ -796,6 +811,7 @@ export const commerce = defineMessages({
     'commerce.pdp.notFound': 'Nie znaleziono produktu',
     'commerce.pdp.sku': 'Kod:',
     'commerce.pdp.oneClick': 'Kup jednym kliknięciem',
+    'commerce.pdp.oneClickNote': 'Składa zamówienie od razu, z zapisanym adresem, dostawą i metodą płatności. Zostanie doliczony koszt dostawy.',
     'commerce.pdp.oneClickSetup': 'Aby kupować jednym kliknięciem, wybierz domyślne adresy, metodę dostawy i płatności.',
     'commerce.pdp.oneClickSetupLink': 'Ustaw preferencje zamówień',
     'commerce.pdp.datasheet': 'Karta katalogowa',
@@ -887,6 +903,8 @@ export const commerce = defineMessages({
       'Zamówienie kosztuje teraz {total}, czyli więcej, niż pokazywała kasa, więc nie zostało złożone. Sprawdź podsumowanie i złóż je ponownie, jeśli nowa cena ci odpowiada.',
     'commerce.errorFigures.PRODUCT_VARIANT_REQUIRED':
       'Produkt {sku} ma warianty. Otwórz jego stronę, wybierz wariant i dodaj go stamtąd.',
+    'commerce.errorFigures.STOCK_UNAVAILABLE':
+      'Produkt {sku} nie jest dostępny w zamówionej ilości. Zmniejsz ilość albo usuń produkt z zamówienia.',
     'commerce.errorFigures.PRODUCT_VARIANT_NOT_FOUND':
       'Wybrany wariant produktu {sku} nie jest już dostępny. Otwórz stronę produktu i wybierz inny.',
     'commerce.errorFigures.PROMOTION_USAGE_LIMIT_REACHED':
@@ -898,7 +916,7 @@ export const commerce = defineMessages({
     'commerce.error.CREDIT_LIMIT_NOT_GRANTED':
       'Twoja organizacja nie ma limitu kredytowego. Wybierz inną metodę płatności.',
     'commerce.error.CURRENCY_MISMATCH':
-      'Limit kupiecki jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kupiecki w tej walucie.',
+      'Limit kredytowy jest prowadzony w innej walucie niż to zamówienie. Wybierz inną metodę płatności albo poproś swojego opiekuna handlowego o limit kredytowy w tej walucie.',
     'commerce.error.ADDRESS_NOT_OWNED':
       'Ten adres nie należy do Twojej organizacji. Wybierz jeden z zapisanych adresów organizacji albo dodaj nowy.',
     'commerce.error.ORDER_BILLING_TAX_ID_INVALID':

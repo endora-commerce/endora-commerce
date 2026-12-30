@@ -92,7 +92,6 @@ import {
   predecessorsToRead,
   partyIdsOf,
   projectHistory,
-  variantLabelDirectory,
   type HistoryEventInput,
   type HistoryRevisionInput,
 } from './history/history-projection.js';
@@ -732,15 +731,15 @@ export class RfqAdminService {
       ...events.filter((event) => !event.actorAdminUserId).map((event) => event.actorCustomerAccountId),
       ...deliveries.filter((d) => d.recipientKind === 'customer').map((d) => d.recipientId),
     ]);
-    const productIds = unique(
-      revisions.flatMap((revision) =>
-        revision.itemsSnapshot.filter((line) => line.variantId).map((line) => line.productId),
-      ),
-    );
-    const [admins, customers, variants] = await Promise.all([
+    const [admins, customers, variantLabels] = await Promise.all([
       adminIds.length > 0 ? this.deps.adminUsers.findByIds(adminIds) : [],
       customerIds.length > 0 ? this.deps.customerAccounts.findByIds(customerIds, { activeOnly: true }) : [],
-      productIds.length > 0 ? this.deps.catalogProducts.listVariantsByProductIds(productIds) : [],
+      // Issue #3558 — a variant is named as on a line the operator adds.
+      this.deps.rfqService.lineVariantLabels(
+        revisions.flatMap((revision) => revision.itemsSnapshot.map((line) => line.variantId)),
+        rfq.salesChannelId ?? null,
+        null,
+      ),
     ]);
 
     const adminDirectory = adminActorDirectory(admins);
@@ -776,7 +775,7 @@ export class RfqAdminService {
         {
           admins: adminDirectory,
           customers: customerDirectory,
-          variantLabels: variantLabelDirectory(variants),
+          variantLabels,
           parties: partyNames,
         },
         deliveriesByEvent(deliveries, { admins: adminDirectory, customers: customerDirectory }),

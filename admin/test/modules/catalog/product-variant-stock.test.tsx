@@ -34,15 +34,23 @@ const WAREHOUSES = [
   { id: BERLIN, code: 'WB', name: 'Berlin' },
 ] as Warehouse[];
 
-type Levels = Array<{ warehouseId: string; onHand: number; reserved: number }>;
+type Levels = Array<{ warehouseId: string; onHand: number; reserved: number; reservedNotSent?: number; reservedSent?: number }>;
+/** The figures the server adds to a level (issue #3841): all its reserved pieces not sent, unless told otherwise. */
+const withSplit = (levels: Levels) =>
+  levels.map((level) => {
+    const reservedSent = level.reservedSent ?? 0;
+    return { ...level, reservedSent, reservedNotSent: level.reserved - reservedSent, available: level.onHand - level.reserved };
+  });
 let mode: 'shared' | 'per_variant';
 let red: Levels;
 let blue: Levels;
 let movableReserved: number;
+let redSent: Array<{ warehouseId: string; quantity: number }>;
+let blueSent: Array<{ warehouseId: string; quantity: number }>;
 const onChanged = vi.fn();
 
 /** Holds what is typed, as the editor does. */
-function Section(props: { warehouses?: Warehouse[]; editable?: boolean }): ReactNode {
+function Section(props: { warehouses?: Warehouse[]; editable?: boolean; productSent?: ReadonlyMap<string, number> }): ReactNode {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   return (
     <>
@@ -51,6 +59,7 @@ function Section(props: { warehouses?: Warehouse[]; editable?: boolean }): React
         productId={PRODUCT}
         warehouses={props.warehouses ?? WAREHOUSES}
         productOnHand={new Map([[WARSAW, 9]])}
+        productSent={props.productSent ?? new Map()}
         editable={props.editable ?? true}
         drafts={drafts}
         setDrafts={setDrafts}
@@ -61,7 +70,7 @@ function Section(props: { warehouses?: Warehouse[]; editable?: boolean }): React
 }
 const refusal = (status: number, code: string, message: string) => new ApiError(status, { error: { code, message } } as never);
 
-const section = async (props: { warehouses?: Warehouse[]; editable?: boolean } = {}) => {
+const section = async (props: { warehouses?: Warehouse[]; editable?: boolean; productSent?: ReadonlyMap<string, number> } = {}) => {
   const { container } = renderWithI18n(<Section {...props} />, { core, catalog });
   await screen.findByRole('heading', { name: /^Stock by variant/ });
   return container;
@@ -72,7 +81,7 @@ const OPEN_CONFIRM = { name: 'Give own stock' };
 const cells = (variant: string) =>
   within(screen.getByText(`Colour: ${variant}`).closest('tr')!)
     .getAllByRole('cell')
-    .slice(1, 3)
+    .slice(1, 5)
     .map((cell) => cell.textContent);
 
 beforeEach(() => {
@@ -81,13 +90,15 @@ beforeEach(() => {
   red = [];
   blue = [];
   movableReserved = 0;
+  redSent = [];
+  blueSent = [];
   get.mockImplementation(async () => ({
     data: {
       productId: PRODUCT,
       stockMode: mode,
       variants: [
-        { variantId: RED, sku: 'SHIRT-RED', label: 'Colour: Red', levels: red },
-        { variantId: BLUE, sku: 'SHIRT-BLUE', label: 'Colour: Blue', levels: blue },
+        { variantId: RED, sku: 'SHIRT-RED', label: 'Colour: Red', levels: withSplit(red), sentByWarehouse: redSent },
+        { variantId: BLUE, sku: 'SHIRT-BLUE', label: 'Colour: Blue', levels: withSplit(blue), sentByWarehouse: blueSent },
       ],
       movableReserved,
     },
@@ -132,8 +143,8 @@ describe('the stock of the variants', () => {
     expect(dialog).toHaveTextContent('3 / 9');
     await expectNoAxeViolations(dialog);
     fireEvent.click(confirm);
-    await waitFor(() => expect(cells('Red')).toEqual(['3', '0']));
-    expect(cells('Blue')).toEqual(['0', '0']);
+    await waitFor(() => expect(cells('Red')).toEqual(['3', '0', '0', '3']));
+    expect(cells('Blue')).toEqual(['0', '0', '0', '0']);
     expect(post).toHaveBeenCalledExactlyOnceWith(`/api/v1/admin/inventory/products/${PRODUCT}/split-stock`, {
       levels: [
         { variantId: RED, warehouseId: WARSAW, onHand: 3 },
@@ -169,7 +180,7 @@ describe('the stock of the variants', () => {
     fireEvent.click(within(dialog).getByRole('button', OPEN_CONFIRM));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('alert')).toHaveTextContent('Somebody else was first.');
-    expect(cells('Blue')).toEqual(['6', '0']);
+    expect(cells('Blue')).toEqual(['6', '0', '0', '6']);
   });
 
   it('writes a quantity at once when the product counts per variant, in the chosen warehouse', async () => {
@@ -177,7 +188,7 @@ describe('the stock of the variants', () => {
     blue = [{ warehouseId: BERLIN, onHand: 5, reserved: 2 }];
     await section();
     fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: BERLIN } });
-    expect(cells('Blue')).toEqual(['5', '2']);
+    expect(cells('Blue')).toEqual(['5', '2', '0', '3']);
     expect(apply('Blue', 'Berlin')).toBeDisabled();
     fireEvent.change(quantity('Blue', 'Berlin'), { target: { value: '7' } });
     fireEvent.click(apply('Blue', 'Berlin'));
@@ -271,5 +282,45 @@ describe('the stock of the variants', () => {
     await section({ warehouses: WAREHOUSES.slice(0, 1), editable: false });
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Return to shared stock' })).toBeNull();
+  });
+});
+
+/** Issue #3841 — what to type after counting the shelf, where pieces are already sent. */
+describe('the reserved pieces of sent orders', () => {
+  const hint = (count: number) => `Type what is on the shelf plus ${count} (already sent, still counted as on hand).`;
+
+  it('splits reserved into not sent and sent, and says under the quantity what to type', async () => {
+    mode = 'per_variant';
+    red = [{ warehouseId: WARSAW, onHand: 4, reserved: 3, reservedSent: 2 }];
+    blue = [{ warehouseId: WARSAW, onHand: 2, reserved: 1 }];
+    await section();
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers.slice(1, 5)).toEqual(['On hand', 'Reserved, not sent yet', 'Reserved, sent or completed', 'Can be ordered']);
+    expect(cells('Red')).toEqual(['4', '1', '2', '1']);
+    expect(quantity('Red')).toHaveAccessibleDescription(hint(2));
+    expect(screen.getAllByText(/^Type what is on the shelf/)).toHaveLength(1);
+    expect(quantity('Blue')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it("gives the hint per variant and warehouse in the split dialog, from the variant's sent pieces", async () => {
+    redSent = [{ warehouseId: BERLIN, quantity: 3 }];
+    await section();
+    fireEvent.click(screen.getByRole('button', { name: 'Give each variant its own stock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Give each variant its own stock?' });
+    expect(quantity('Red', 'Berlin')).toHaveAccessibleDescription(hint(3));
+    expect(quantity('Red')).not.toHaveAttribute('aria-describedby');
+    expect(within(dialog).getAllByText(/^Type what is on the shelf/)).toHaveLength(1);
+    await expectNoAxeViolations(dialog);
+  });
+
+  it("gives the hint per warehouse when returning to shared stock, from the product's sent pieces", async () => {
+    mode = 'per_variant';
+    red = [{ warehouseId: WARSAW, onHand: 3, reserved: 2, reservedSent: 2 }];
+    await section({ productSent: new Map([[WARSAW, 2]]) });
+    fireEvent.click(screen.getByRole('button', { name: 'Return to shared stock' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Return to shared stock?' });
+    expect(within(dialog).getByLabelText('Warsaw')).toHaveAccessibleDescription(hint(2));
+    expect(within(dialog).getByLabelText('Berlin')).not.toHaveAttribute('aria-describedby');
+    await expectNoAxeViolations(dialog);
   });
 });

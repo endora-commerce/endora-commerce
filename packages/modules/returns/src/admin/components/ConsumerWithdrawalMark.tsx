@@ -65,7 +65,10 @@ export function ConsumerWithdrawalMark(props: {
           <>
             <p>
               {tr(mark.by ? 'mark.markedBy' : 'mark.marked', { at: formatDate(mark.markedAt, language), by: mark.by ?? '' })}
-              {mark.receivedOn && ` ${tr('mark.receivedOn', { day: formatDate(mark.receivedOn, language) })}`}
+              {' '}
+              {mark.receivedOn
+                ? tr('mark.receivedOn', { day: formatDate(mark.receivedOn, language) })
+                : tr('mark.receivedOnLost', { day: formatDate(rc.submittedAt, language) })}
             </p>
             {mark.reason && <p className="whitespace-pre-line break-words text-muted-foreground">{mark.reason}</p>}
           </>
