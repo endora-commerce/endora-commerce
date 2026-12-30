@@ -347,4 +347,41 @@ describe('feed form refusals carry their own code and sentence (issue #631)', ()
       expect(DECLARED_ERROR_TRANSLATION_TARGETS[code]?.moduleId, code).toBe('product_feeds');
     }
   });
+
+  // Issue #3808 — a feed reads the first value of these operators, so a second is refused.
+  it('PRODUCT_FEED_RULE_VALUES_INVALID when a condition holds values its operator does not read', async () => {
+    await setAdminLanguage('en');
+    const price = (op: string, values: unknown[]) => ({ kind: 'condition', field: { kind: 'builtin', key: 'price' }, op, values });
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/product-feeds',
+      ...ADMIN,
+      payload: body({ selectionRule: price('gte', [10, 5]) }),
+    });
+    expect(refused.statusCode, refused.body).toBe(400);
+    expect(refused.json()).toMatchObject({
+      error: {
+        code: 'PRODUCT_FEED_RULE_VALUES_INVALID',
+        message: 'A condition holds several values, but its operator uses one. Keep one value and save again.',
+        details: { field: 'selectionRule', code: 'too_many_values', ruleField: 'price', op: 'gte' },
+      },
+    });
+
+    // A feed stored before the check keeps its rule, and the rest of it can be saved.
+    const created = await h.app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/product-feeds',
+      ...ADMIN,
+      payload: body({ selectionRule: price('gte', [10]) }),
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const { id } = (created.json() as { data: { feed: { id: string } } }).data.feed;
+    const stored = price('gte', [10, 5]);
+    await h.em().getConnection().execute(`update "product_feeds" set "selection_rule" = ?::jsonb where "id" = ?`, [JSON.stringify(stored), id]);
+    const patch = (selectionRule: unknown) =>
+      h.app.inject({ method: 'PATCH', url: `/api/v1/admin/product-feeds/${id}`, ...ADMIN, payload: { name: 'Renamed', selectionRule } });
+    const unchanged = await patch(stored);
+    expect(unchanged.statusCode, unchanged.body).toBe(200);
+    expect((await patch(price('lte', [10, 5]))).statusCode).toBe(400);
+  });
 });

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { getServerContext } from '../../lib/server-context';
 import { tForLocale } from '../../lib/i18n/messages';
+import { pageTitle } from '../../lib/seo/page-title';
 
 /**
  * Offline fallback (T236 / FR-104). Pre-cached by the service worker on
@@ -25,9 +26,8 @@ export const dynamic = 'force-dynamic';
  * indexed it would rank the shop for its own failure state.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
   return {
-    title: tForLocale(locale)('chrome.offline.title'),
+    title: await pageTitle('chrome.offline.title'),
     robots: { index: false, follow: false },
   };
 }

@@ -116,7 +116,8 @@ tylko po polsku, jak dotąd.
 
 `name` i `unit` pozycji są w języku głównym, a `secondaryName` i `secondaryUnit` w drugim. Produkt,
 jednostka opakowania i metoda płatności mają nazwy, które zamówienie zachowało przy złożeniu dla języków
-swojego kanału, nigdy dzisiejsze. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
+swojego kanału, nigdy dzisiejsze. Pozycja produktu sprzedawanego w wariantach kończy się etykietą
+wariantu, `Koszulka — Kolor: Czerwony · Rozmiar: M`, w tym samym języku. Zamówienie bez nazwy w języku głównym (złożone, zanim nazwy były
 zachowywane, albo w kanale, który tego języka nie oferuje) ma na fakturze swoją jedyną nazwę, w `name`,
 i nie ma drugiej. Dostawa, dopłata za płatność, rabat, domyślne jednostki i sformułowania korekty
 pochodzą z tłumaczeń tego modułu.
@@ -153,12 +154,23 @@ płatności (potwierdzony przelew) albo przy braku modułu `payments` otrzymano 
 całkowitej. Zamówienie z odroczonym terminem płatności (kredyt kupiecki) w chwili fakturowania jest
 z założenia niezapłacone i nic z niego nie liczy się jako zapłacone.
 
+Tego, o co rozliczony zwrot obniżył kwotę do zapłaty albo dług zamówienia w limicie kredytowym,
+nigdy nie otrzymano, więc jest odejmowane od tej kwoty i nie jest zwrotem pieniędzy. Na przykład
+zamówienie na 1000,00 kupiono na limit kredytowy, zwrot na 300,00 obniżył dług, a klient zapłacił
+pozostałe 700,00: faktura podaje 700,00 jako zapłacone. Zwrot rozliczony przed 0.118.0 też jest tak
+liczony, jeśli zapisał, ile odjął od długu; to, czego starszy zwrot nie zapisał, nadal liczy się
+jako otrzymane.
+
 Każdy zwrot liczy się raz, niezależnie od tego, jak go wykonano:
 
 - zwrot przez bramkę płatności — tak, jak zapisał go moduł `payments`;
-- zwrot rozliczony **przelewem** (każde zamówienie nieopłacone przez bramkę — przelew wykonuje
-  operator) albo **uznaniem limitu kredytowego** — tak, jak zapisał go zwrot. Zwrot, który wciąż
-  czeka na wykonanie przez człowieka, się nie liczy;
+- zwrot rozliczony **uznaniem limitu kredytowego** — tak, jak zapisał go zwrot;
+- zwrot, który **wysyła człowiek** (przelew albo zwrot, który bramka zostawiła sklepowi), od chwili,
+  gdy operator oznaczy go na stronie sprawy jako wypłacony. Do tego czasu jest należny i się nie liczy.
+  Gdy operator płatności też zgłosi te pieniądze, liczą się raz. Przelew rozliczony, zanim platforma
+  zaczęła to zapisywać, liczy się od rozliczenia;
+- różnica, którą operator zapisał na zamówieniu jako oddaną klientowi, który zapłacił więcej niż kwota obniżona
+  przez zwroty, bez tego, co z niej zgłosiła już bramka;
 - zamówienie, które operator oznaczył jako **zwrócone**, zwrócono w całości tego, co za nie
   otrzymano: w całej kwocie, gdy nie pobrano płatności, a w przeciwnym razie w pobranej kwocie —
   to zwrot rozliczony ręcznie, na przykład po tym, jak bramka zgłosiła kwotę, której płatność nie

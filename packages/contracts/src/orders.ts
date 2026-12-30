@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   addressSnapshotSchema,
+  calendarDateSchema,
   isoDateTimeSchema,
   multilingualStringSchema,
   OriginReferenceSchema,
@@ -21,6 +22,7 @@ import {
   customFieldValuesSchema,
 } from './custom-fields.js';
 import { vatStatusSchema } from './organizations.js';
+import type { CartWithItems } from './carts.js';
 import type { ProductAudience } from './catalog.js';
 import {
   savedListViewColumnsSchema,
@@ -32,6 +34,8 @@ import {
 import { twoDecimalAmountString, twoDecimalAmount } from './money-input.js';
 import { lineQuantitySchema, REQUEST_LINE_ITEMS_MAX } from './line-bounds.js';
 import { invoiceKindSchema, vatSummaryRowSchema } from './invoices.js';
+import { unmatchedPaymentSchema } from './payments.js';
+import { utf8ByteLength } from './utf8-length.js';
 import { payerCommercialTermsSchema } from './related-payers.js';
 import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-ports.js';
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
@@ -63,12 +67,23 @@ export const orderItemSchema = z.object({
     primaryAssetUrl: z.string().url().nullable(),
   }),
   variantId: uuidSchema.nullable(),
+  /**
+   * Issue #3558 — the variant's own SKU and its label ("Colour: Red · Size: M") in the language the
+   * order was placed in, as they were at placement. `productSnapshot.sku` stays the product's. `null`
+   * on a line without a variant, and on a line placed before the two were recorded.
+   */
   variantSnapshot: z
     .object({
       sku: z.string(),
       label: z.string(),
     })
     .nullable(),
+  /**
+   * The variant's SKU and label as they are now, for a line that names a variant and recorded none:
+   * a reader says that they are the present ones. `null` when that variant was deleted. Answered by
+   * an order's detail and the paid order's detail only; absent on every other line and reply.
+   */
+  variantCurrent: z.object({ sku: z.string(), label: z.string() }).nullable().optional(),
   quantity: z.number().int().positive(),
   unitPrice: z.number().finite().nonnegative(),
   taxRate: z.number().finite().nonnegative(),
@@ -297,6 +312,32 @@ export const orderPayerSchema = z.object({
 });
 export type OrderPayer = z.infer<typeof orderPayerSchema>;
 
+/**
+ * Issue #3757 — what the customer has to pay for an order whose settled returns paid nothing out,
+ * because no payment was recorded for it: `due` is `total` less `lowered`.
+ */
+export const orderAmountDueSchema = z.object({
+  lowered: z.number().finite().positive(),
+  due: z.number().finite().nonnegative(),
+  /**
+   * What the customer paid above `due`, from the payments' own amounts and less what was given back
+   * since. Admin replies only; absent when there is none, or when no payment of the order was
+   * captured (an operator marked it as paid).
+   */
+  overpaid: z.object({ paid: z.number().finite(), owed: z.number().finite().positive() }).optional(),
+  /**
+   * Issue #3765 — how much of that difference was given back outside the payments, as the records in
+   * `overpaymentReturns` say. Never more than the difference: once a payment's own refund covers it,
+   * this goes down, so the money is counted once. Admin replies only; absent when it is nothing.
+   */
+  overpaymentReturned: z.number().finite().positive().optional(),
+  /** What an operator recorded as given back, oldest first; a withdrawn record is left out. Admin replies only. */
+  overpaymentReturns: z
+    .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))
+    .optional(),
+});
+export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
+
 export const orderSchema = z.object({
   id: uuidSchema,
   /**
@@ -400,6 +441,13 @@ export const orderSchema = z.object({
   chargeLines: z.array(orderChargeLineSchema).nullable().optional(),
   ...orderAmountRowFields,
   total: z.number().finite().nonnegative(),
+  /**
+   * Issue #3757 — present when settled returns lowered what is left to pay; on the reads of one
+   * order, for its buyer and for the admin. `total` stays what the order came to.
+   */
+  amountDue: orderAmountDueSchema.optional(),
+  /** Issue #3765 — on an order with no recorded payment: money a provider reported that matched no amount due, oldest first. Admin replies only. */
+  unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
   placedAt: isoDateTimeSchema,
   customerNote: z.string().nullable(),
@@ -576,7 +624,10 @@ export const placeOrderRequestSchema = z.object({
    * (feature 068). Shape is interpreted by the selected delivery method's
    * ShippingAdapter. InPost locker: `{ targetPoint: string }`.
    */
-  shippingAdapterData: z.record(z.string(), z.unknown()).optional(),
+  shippingAdapterData: z
+    .record(z.string(), z.unknown())
+    .describe('What the chosen delivery method asks for; for an InPost locker, `{ targetPoint }`.')
+    .optional(),
   /**
    * `specs/182-related-payers/` — the Organization that pays for and is invoiced
    * for this order (FR-060). Validated at placement against the buyer's usable
@@ -614,6 +665,49 @@ export const placeOrderRequestSchema = z.object({
   }
 });
 export type PlaceOrderRequest = z.infer<typeof placeOrderRequestSchema>;
+
+/**
+ * Issue #2681 — the most a checkout's `extensions` may weigh: 16 KiB, measured in bytes on its
+ * JSON text.
+ */
+export const CHECKOUT_EXTENSIONS_MAX_BYTES = 16 * 1024;
+
+/** A module id as an `extensions` key names it: the manifest id grammar without a leading underscore. */
+const checkoutExtensionModuleIdSchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+/** A section's local name for one value it hands its module. */
+const checkoutExtensionLocalNameSchema = z.string().max(64).regex(/^[a-z][a-zA-Z0-9_]*$/);
+
+/**
+ * Issue #2681 — what the storefront checkout's sections hand the `order.place` command hooks: per
+ * module id, an object of the section's local names to values, at most
+ * {@link CHECKOUT_EXTENSIONS_MAX_BYTES} as JSON.
+ *
+ * **The buyer writes it.** Each hook receives its own module's slice, unvalidated: it parses the
+ * slice with its own schema and trusts nothing in it — no price, no permission, no id of another
+ * Organization. A missing slice is never a refusal: one-click, reorder, the admin create and the
+ * API key send none. A key no present hook module on `order.place` claims is refused
+ * `422 COMMAND_EXTENSION_UNCLAIMED` before anything is written.
+ */
+export const checkoutExtensionsSchema = z
+  .record(checkoutExtensionModuleIdSchema, z.record(checkoutExtensionLocalNameSchema, z.unknown()))
+  .refine((extensions) => utf8ByteLength(JSON.stringify(extensions)) <= CHECKOUT_EXTENSIONS_MAX_BYTES, {
+    message: `At most ${CHECKOUT_EXTENSIONS_MAX_BYTES} bytes as JSON.`,
+  })
+  .describe(
+    'Values of the checkout sections other modules add: module id to an object of the section’s local names to values, at most 16 KiB as JSON. Each module parses its own.',
+  );
+export type CheckoutExtensions = z.infer<typeof checkoutExtensionsSchema>;
+
+/**
+ * Issue #2681 — the body of `POST /api/v1/orders`: {@link placeOrderRequestSchema} and an optional
+ * `extensions`, forwarded to the `order.place` Command's extension input. Additive: a body without
+ * it is placed exactly as before. {@link PlaceOrderRequest} does not change — `extensions` is never
+ * a field of the placement itself.
+ */
+export const placeOrderRouteRequestSchema = placeOrderRequestSchema.safeExtend({
+  extensions: checkoutExtensionsSchema.optional(),
+});
+export type PlaceOrderRouteRequest = z.infer<typeof placeOrderRouteRequestSchema>;
 
 /**
  * Issue #3642 — what the buyer chose at checkout, kept after a refused placement so that
@@ -839,6 +933,24 @@ export const orderPaymentStatusRefusalDetailsSchema = z.object({
   to: paymentStatusSchema,
 });
 export type OrderPaymentStatusRefusalDetails = z.infer<typeof orderPaymentStatusRefusalDetailsSchema>;
+
+/**
+ * `POST /api/v1/admin/orders/:id/overpayment-returns` (issue #3765) — an operator records that the
+ * difference a customer paid above the lowered amount was given back to them, outside the platform.
+ */
+export const recordOverpaymentReturnRequestSchema = z
+  .object({ amount: twoDecimalAmount(z.number().finite().positive()), returnedOn: calendarDateSchema })
+  .strict();
+export type RecordOverpaymentReturnRequest = z.infer<typeof recordOverpaymentReturnRequestSchema>;
+
+/** `error.details` of a 409 `ORDER_OVERPAYMENT_RETURN_REFUSED`. */
+export const overpaymentReturnRefusalDetailsSchema = z.object({
+  code: z.enum(['nothing_owed', 'more_than_owed', 'future_date']),
+  /** With `more_than_owed`: what is owed, a two-place decimal string in `currency`. */
+  owed: z.string().optional(),
+  currency: z.string().optional(),
+});
+export type OverpaymentReturnRefusalDetails = z.infer<typeof overpaymentReturnRefusalDetailsSchema>;
 
 /**
  * `GET /api/v1/admin/orders/:id/refund-mark` (issue #2904) — the figures an
@@ -1681,7 +1793,12 @@ export interface OrderItemRecord {
    */
   productNames?: Record<string, string> | null;
   variantId: string | null;
-  variantSnapshot: { sku: string; label: string } | null;
+  /**
+   * Issue #3558 — the variant's SKU and label as they stood at placement. `label` is in the language
+   * the order was placed in, `labels` holds it in every language of the order's channel, by language
+   * tag. `null` without a variant, and on a line placed before the two were recorded.
+   */
+  variantSnapshot: { sku: string; label: string; labels?: Record<string, string> } | null;
   /** `names`: as `productNames`, for the packaging unit; absent on a line placed before it. */
   packagingUnitSnapshot: { name: string; names?: Record<string, string>; baseQuantity: number } | null;
   quantity: number;
@@ -1857,6 +1974,28 @@ export interface OrderReadPort {
     productId: string,
     options: { placedAtOrBefore: Date; limit: number; includeRefunded?: boolean; orderId?: string },
   ): Promise<OrderProductPurchase[]>;
+  /**
+   * Issue #3841 — the lines of these products (a variant line carries its parent product's id, so
+   * "the product or any of its variants") whose order is in a status in which the goods have left
+   * the seller: `shipment_sent` and `completed` as the lifecycle is seeded. `inventory` reads the
+   * open stock allocations of these lines, to tell the reserved pieces still on the shelf from
+   * those already sent.
+   *
+   * **The line ids are for the caller's own read inside the server**, never for an answer it
+   * gives over HTTP: `inventory` turns them into sums before anything leaves it.
+   *
+   * One statement, set-based and unordered; a malformed product id is left out. Confined to the
+   * caller's tenant context, and a customer's context reaches no line: a caller whose figure is
+   * about stock, which every organization's orders share, asks it in the system scope.
+   */
+  listSentLines(productIds: readonly string[]): Promise<OrderSentLine[]>;
+}
+
+/** A line {@link OrderReadPort.listSentLines} answers. */
+export interface OrderSentLine {
+  orderItemId: string;
+  productId: string;
+  variantId: string | null;
 }
 
 /** One candidate order of {@link OrderReadPort.listPurchasesOfProductForCustomer}. */
@@ -2482,6 +2621,38 @@ export interface OrderCommandPort {
    * account belongs to the Organization and may order for it.
    */
   place(ctx: OrderCustomerContext, request: PlaceOrderRequest, options?: OrderPlaceOptions): Promise<PlacedOrderRecord>;
+  /**
+   * Issue #3892 — what {@link place} would charge for an order from `basket`, gross, computed by the
+   * code that places it. `basket` need not be stored (`CartWritePort.previewItem`), and its lines are
+   * priced again. Nothing is written or reserved. Refused as the checkout's own preview is; stock,
+   * the credit limit and the minimum order value are judged by the placement alone. Who may call it
+   * is as for {@link place}.
+   */
+  previewTotal(
+    ctx: OrderCustomerContext,
+    basket: CartWithItems,
+    request: OrderTotalPreviewRequest,
+    options?: Pick<OrderPlaceOptions, 'language' | 'languageTag'>,
+  ): Promise<OrderTotalPreview>;
+}
+
+/** The methods and the billing address {@link OrderCommandPort.previewTotal} is computed for. */
+export interface OrderTotalPreviewRequest {
+  readonly deliveryMethodId: string;
+  readonly paymentMethodId: string;
+  /** Decides the tax country. */
+  readonly billingAddressId: string;
+  readonly salesChannelId: string;
+}
+
+/** `subtotalGross − discountTotal + deliveryTotal + paymentSurcharge = total`, all gross. */
+export interface OrderTotalPreview {
+  readonly subtotalGross: number;
+  readonly discountTotal: number;
+  readonly deliveryTotal: number;
+  readonly paymentSurcharge: number;
+  readonly total: number;
+  readonly currency: string;
 }
 
 /**
@@ -2558,6 +2729,8 @@ export const paidOrderDetailSchema = paidOrderSummarySchema.extend({
    */
   paymentSurcharge: z.number().finite().nonnegative().default(0),
   ...orderAmountRowFields,
+  /** Issue #3765 — as on the buyer's own order: what returns lowered the amount to pay to. */
+  amountDue: orderAmountDueSchema.pick({ lowered: true, due: true }).optional(),
   /** The order's billing snapshot — the payer's address, company name and tax ID. */
   billingAddress: addressSnapshotSchema,
   payer: orderPayerSchema,
@@ -2576,6 +2749,18 @@ export interface OrderLineReader {
   channelId: string;
   languageCode: string;
   audience: ProductAudience;
+}
+
+/**
+ * Container name: `orderAmountDueReadPort`. Owner: `orders`. Consumers: `payments`, `returns`, `invoices`.
+ *
+ * Issue #3757 — what is left to pay for an order whose settled returns paid nothing out. `null` when
+ * none did, when `returns` is off, or when there is no such order.
+ *
+ * **Owner off:** resolving this port throws `ModuleDisabledError`.
+ */
+export interface OrderAmountDueReadPort {
+  findByOrderId(orderId: string): Promise<OrderAmountDue | null>;
 }
 
 /**

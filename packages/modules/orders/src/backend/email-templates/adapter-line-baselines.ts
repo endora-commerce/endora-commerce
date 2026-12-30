@@ -1,4 +1,4 @@
-import type { PaymentEmailRendererPort, ShippingEmailRendererPort } from '@endora-commerce/contracts';
+import { formatEmailMoney, type PaymentEmailRendererPort, type ShippingEmailRendererPort } from '@endora-commerce/contracts';
 
 /**
  * The order-confirmation e-mail's two adapter lines, for a deployment where the
@@ -28,12 +28,12 @@ import type { PaymentEmailRendererPort, ShippingEmailRendererPort } from '@endor
 export const noGatewayPaymentLineRenderer: PaymentEmailRendererPort = {
   render: (_rendererKey, ctx) => {
     const surcharge =
-      ctx.additionalPrice > 0 ? ` (+${ctx.additionalPrice.toFixed(2)} ${ctx.currency})` : '';
+      ctx.additionalPrice > 0 ? ` (+${formatEmailMoney(ctx.additionalPrice, ctx.currency, ctx.language)})` : '';
     return `${ctx.name}${surcharge}`;
   },
 };
 
 /** `${name} — ${cost} ${currency}`. */
 export const noCarrierShippingLineRenderer: ShippingEmailRendererPort = {
-  render: (_rendererKey, ctx) => `${ctx.name} — ${ctx.cost.toFixed(2)} ${ctx.currency}`,
+  render: (_rendererKey, ctx) => `${ctx.name} — ${formatEmailMoney(ctx.cost, ctx.currency, ctx.language)}`,
 };

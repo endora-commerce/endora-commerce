@@ -32,7 +32,8 @@ export async function releaseOrderAllocations(
   reservationApply: InventoryReservationApplyPort,
   orderId: string,
 ): Promise<{ released: number }> {
-  return emFactory().transactional(async (tx) => {
+  let productIds: string[] = [];
+  const result = await emFactory().transactional(async (tx) => {
     // One stock release per order at a time. `inventory`'s release took no
     // row lock of its own, so two overlapping runs could both read an
     // allocation as held and both decrement the counter (since
@@ -56,6 +57,7 @@ export async function releaseOrderAllocations(
       [orderId],
     );
     if (itemRows.length === 0) return { released: 0 };
+    productIds = itemRows.map((r) => r.product_id);
 
     return reservationApply.releaseForOrderItems(tx, {
       items: itemRows.map((r) => ({
@@ -65,4 +67,7 @@ export async function releaseOrderAllocations(
       })),
     });
   });
+  // Committed: whoever waits for one of the products can be told that it is there again.
+  if (result.released > 0) await reservationApply.announceRelease({ productIds });
+  return result;
 }

@@ -1,5 +1,4 @@
 import { Invoice } from '../../helpers/package-entities.js';
-import { randomUUID } from 'crypto';
 
 import { dirname, resolve } from 'node:path';
 
@@ -35,6 +34,7 @@ import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import {
   PAYMENT_GATEWAY_FIXTURE_ADAPTER_KEYS,
 } from '../../../src/apps/example/modules/payment_gateway_fixture/backend.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 
 const I18N_MODULE_PATH = resolve(
@@ -155,7 +155,7 @@ describe('returns — settlement (US5)', () => {
         payload: {
           resolutionType: 'refund',
           lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-          refundPaymentMethodId: randomUUID(),
+          refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
           createCorrectiveInvoice: true,
         },
       });
@@ -275,7 +275,7 @@ describe('returns — settlement (US5)', () => {
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       },
     });
@@ -334,7 +334,7 @@ describe('returns — settlement (US5)', () => {
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
         createCorrectiveInvoice: true,
       },
     });
@@ -367,7 +367,7 @@ describe('returns — settlement (US5)', () => {
       payload: {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 999 }],
-        refundPaymentMethodId: randomUUID(),
+        refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
       },
     });
     expect(res.statusCode).toBe(422);

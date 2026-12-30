@@ -67,19 +67,19 @@ export async function registerCrmAnalyticsRoutes(
 
   app.get(
     '/api/v1/admin/crm/analytics/stalled-now',
-    { preHandler: requireAdmin('crm:analytics') },
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStalledNowQuerySchema } } },
     async (request) => await analytics.stalledNow(OpportunityStalledNowQuerySchema.parse(request.query ?? {})),
   );
 
   app.get(
     '/api/v1/admin/crm/analytics/stall-trend',
-    { preHandler: requireAdmin('crm:analytics') },
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStallTrendQuerySchema } } },
     async (request) => await analytics.stallTrend(OpportunityStallTrendQuerySchema.parse(request.query ?? {})),
   );
 
   app.get(
     '/api/v1/admin/crm/analytics/stall-outcomes',
-    { preHandler: requireAdmin('crm:analytics') },
+    { preHandler: requireAdmin('crm:analytics'), config: { request: { query: OpportunityStallOutcomesQuerySchema } } },
     async (request) => await analytics.stallOutcomes(OpportunityStallOutcomesQuerySchema.parse(request.query ?? {})),
   );
 }

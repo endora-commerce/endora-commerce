@@ -192,6 +192,20 @@ Wyłączony moduł, z powodu którego odrzucono żądanie, jest podawany w `deta
 
 Zbiór włączonych modułów jest przechowywany w pamięci każdego procesu i odświeżany przez Redis pub/sub na kanale `b2b:module:state-changed`; odczyt to operacja O(1) w pamięci (~50 µs).
 
+## Dane osobowe w wyłączonym module {#personal-data-while-off}
+
+**Wyłączony moduł odkłada obowiązek usunięcia danych do ponownego włączenia.** Jego usuwanie danych zatrzymuje się razem ze wszystkim, co moduł wykonuje: nie dowiaduje się, że konto klienta zostało zanonimizowane, a jego przebiegi usuwania danych czekają. Dane osobowe klienta, który w tym czasie usunął konto, zostają więc w tym module. Póki moduł jest wyłączony, nic ich nie pokazuje. Usuwa je **najbliższy przebieg usuwania danych po ponownym włączeniu modułu**, bo ten przebieg szuka wszystkich zanonimizowanych kont, a nie tylko tych, o których moduł został powiadomiony.
+
+Aby szybko zrealizować żądanie usunięcia danych w takim module, włącz go i poczekaj na jego najbliższy przebieg usuwania danych. Gdy wyłączasz moduł, który przechowuje dane osobowe, mówi o tym potwierdzenie na ekranie **Platforma → Moduły**.
+
+Moduł deklaruje to w swoim manifeście, obok kontrolki aktywacji:
+
+```typescript
+activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
+```
+
+Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji lub po upływie okresu przechowywania. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
+
 ## Dodawanie nowego modułu krok po kroku
 
 Przykład dla fikcyjnego modułu `coupons`, który zależy od `pricing` i `sales_channels`.

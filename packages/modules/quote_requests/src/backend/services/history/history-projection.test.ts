@@ -3,7 +3,6 @@ import {
   quoteRequestHistoryEntrySchema,
   type AdminUserRecord,
   type QuoteRequestDelivery,
-  type CatalogProductVariantRecord,
   type CustomerAccountRecord,
 } from '@endora-commerce/contracts';
 import type { QuoteRequestRevisionLine } from '../../entities/quote-request-revision.entity.js';
@@ -14,7 +13,6 @@ import {
   partyIdsOf,
   predecessorsToRead,
   projectHistory,
-  variantLabelDirectory,
   type HistoryDirectory,
   type HistoryEventInput,
   type HistoryRevisionInput,
@@ -391,17 +389,7 @@ describe('actor mapper (threat model T9)', () => {
   });
 });
 
-describe('variant labels and bounded revision reads', () => {
-  it('labels a variant from its attribute values, falling back to the SKU', () => {
-    const base = { parentProductId: P, priceOverride: null, stockLevel: null, createdAt: new Date(), updatedAt: new Date() };
-    const labels = variantLabelDirectory([
-      { ...base, id: 'v1', sku: 'SKU-1', variantAttributeValues: { colour: 'red', size: 'L' } },
-      { ...base, id: 'v2', sku: 'SKU-2', variantAttributeValues: {} },
-    ] as CatalogProductVariantRecord[]);
-    expect(labels.get('v1')).toBe('colour=red, size=L');
-    expect(labels.get('v2')).toBe('SKU-2');
-  });
-
+describe('bounded revision reads', () => {
   it('asks for the predecessor of a modification\'s revision only — by link, else by number, unless loaded', () => {
     const REV3 = 'f0000000-0000-4000-8000-000000000003';
     const REV4 = 'f0000000-0000-4000-8000-000000000004';

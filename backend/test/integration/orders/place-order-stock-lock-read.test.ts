@@ -220,6 +220,7 @@ describe('placement reads its stock rows once (issue #2898) [integration]', () =
     expect(error.details).toEqual({
       productId: product.id,
       sku: product.sku,
+      variantId: null,
       productName: product.nameEn,
       requestedQuantity: 6,
     });

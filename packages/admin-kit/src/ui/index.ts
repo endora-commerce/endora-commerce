@@ -28,6 +28,8 @@ export type { CardProps, CardTitleElement, CardTitleProps } from './card.js';
 export { Checkbox } from './checkbox.js';
 export { ColorPicker, DEFAULT_COLOR_PRESETS } from './color-picker.js';
 // Issue #1881 — a calendar-date field in the admin UI language, `YYYY-MM-DD` in and out.
+export { DecimalInput, focusInvalidDecimal } from './decimal-input.js';
+export type { DecimalInputProps } from './decimal-input.js';
 export { DateInput } from './date-input.js';
 export type { DateInputProps } from './date-input.js';
 export { Combobox } from './combobox.js';
@@ -60,7 +62,7 @@ export { Label } from './label.js';
 export { MultiCombobox } from './multi-combobox.js';
 export type { MultiComboboxProps } from './multi-combobox.js';
 export { MultiSelect } from './multi-select.js';
-export type { MultiSelectOption, MultiSelectProps } from './multi-select.js';
+export type { MultiSelectOption, MultiSelectProps, MultiSelectSearchState } from './multi-select.js';
 export { PageHeader } from './page-header.js';
 export type { PageHeaderProps } from './page-header.js';
 export { RouteTabs, RouteTabLink, activeTabPath } from './route-tabs.js';
@@ -68,10 +70,22 @@ export type { RouteTab, RouteTabsProps, RouteTabLinkProps } from './route-tabs.j
 export { SaveButtonGroup } from './save-button-group.js';
 export type { SaveButtonGroupProps } from './save-button-group.js';
 // Issue #1437 (UX audit DS-03) — an editor's section: heading, one line, a divider; a card only on request.
-export { EditorSection, EditorSectionChromeProvider, useEditorSectionChrome } from './editor-section.js';
+export {
+  EditorSection,
+  EditorSectionChromeProvider,
+  EditorSectionCollapseProvider,
+  EditorSectionWork,
+  SECTION_ATTENTION_ATTRIBUTE,
+  revealEditorSections,
+  useEditorSectionChrome,
+  useEditorSectionWork,
+} from './editor-section.js';
 export type {
   EditorSectionChrome,
   EditorSectionChromeProviderProps,
+  EditorSectionCollapseProviderProps,
+  EditorSectionWorkProps,
+  EditorSectionWorkState,
   EditorSectionHeading,
   EditorSectionProps,
 } from './editor-section.js';

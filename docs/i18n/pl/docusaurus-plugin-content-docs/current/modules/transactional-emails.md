@@ -50,6 +50,31 @@ logika biznesowa podstawia w chwili wysyłki.
   `DELETE /api/v1/admin/transactional-emails/templates/:id` odpowiada
   `409 TRANSACTIONAL_EMAIL_SYSTEM_TEMPLATE` (`details`: `templateId`, `templateCode`), z komunikatem
   w języku operatora. Do zgłoszenia #638 obie były odpowiedzią `409 VALIDATION_FAILED`.
+
+  **Języki bloku lub szablonu.** Blok lub szablon pisze się w językach treści kanałów sprzedaży,
+  w których można go użyć, według tej samej zasady co e-mail: kanałów, z którymi jest powiązany,
+  albo wszystkich kanałów, gdy nie jest powiązany z żadnym; każdy język zostaje na liście, dopóki
+  jest włączony na ekranie Języki. Sam ekran Języki nie dodaje do listy żadnego języka. Nowy blok
+  lub szablon zaczyna w tych językach, najpierw w językach domyślnego kanału sklepu, a gdy kanały
+  nie oferują żadnego — w domyślnym języku platformy (domyślnym języku domyślnego kanału, a w jego
+  braku `en-US`). Integrator nadal może podać języki w `POST …/blocks` lub `POST …/templates`.
+  Odpowiedź ze szczegółami podaje języki, w których można go pisać, jako `editableLanguages`. Zapis
+  treści w nowym języku dodaje ten język, a języki, które blok lub szablon już ma, zostają; zapis
+  w języku, którego nie ma i w którym nie można go pisać, jest odrzucany z `422 VALIDATION_FAILED`,
+  tak jak w przypadku e-maila.
+
+  **Osadzony blok lub szablon w języku e-maila.** Osadzenie jest wyszukiwane w tej samej kolejności
+  co treść e-maila powyżej: język odbiorcy, potem angielski, potem pierwszy język e-maila. Gdy
+  w żadnym z nich nie ma treści, osadzenie jest pokazywane w swoim pierwszym języku, który ma treść,
+  więc blok napisany tylko po polsku nadal pojawia się w e-mailu niemieckim, po polsku. Moduł
+  zapisuje wtedy w logu jedno ostrzeżenie na wiadomość z kodami bloków i szablonów pokazanych we
+  własnym języku oraz osadzeń, których nie da się pokazać wcale, i z żądanym językiem; nie ma w nim
+  danych odbiorcy. Podgląd pokazuje osadzenia tak, jak renderuje je wysyłka: podgląd na serwerze
+  szuka ich w tym samym języku co wysyłka, a podgląd w edytorze e-maila rysuje to, co wybiera
+  `GET /api/v1/admin/transactional-emails/embeds` (parametr `language`, opcjonalnie
+  `salesChannelId` i `fallbackLanguage`). Nad obszarem roboczym edytor e-maila wymienia każdy blok
+  lub szablon pokazany w innym języku niż wybrany. Dostarczone domyślne nagłówek i stopka
+  przyjmują nowy język jak każdy inny blok; nie zawierają tekstu niemieckiego.
 - **Oznakowanie marki (Branding)** — logo w nagłówku, kolor wyróżniający oraz kody domyślnych bloków
   nagłówka i stopki, ustalane dla każdego zakresu przez moduł ustawień (`transactional_emails.*`).
   Ustalone logo jest dostępne w każdym e-mailu jako `{{var branding.logoUrl}}`.
@@ -72,15 +97,31 @@ Edytor e-maili transakcyjnych (i newslettera) korzysta ze wspólnego `EmailEdito
   **Język** oferuje własne języki e-maila i każdy język treści kanału sprzedaży, którego język jest
   włączony na ekranie Języki, nazwane w języku administratora; zapis w innym języku jest odrzucany
   z `422 VALIDATION_FAILED`, a odpowiedź ze szczegółami podaje oferowane języki jako
-  `editableLanguages`. Wariant regionalny bez własnej treści (`de-AT`) otwiera się z treścią swojego
-  języka głównego (`de-DE`), którą do czasu zapisu dostają też jego odbiorcy. Edytor otwiera się
+  `editableLanguages`. Język bez własnego tekstu otwiera się pusty, z pustym tematem i obszarem
+  roboczym oraz z informacją, że zapis go doda. Nigdy nie otwiera się z tekstem, który do tego czasu
+  dostają jego odbiorcy: angielskim albo, dla wariantu regionalnego takiego jak `de-AT`, tekstem jego
+  języka głównego `de-DE`. **Kopiuj z języka: …** (na przykład **Kopiuj z języka: angielski (Stany
+  Zjednoczone)**) wstawia do obszaru roboczego temat i tekst
+  innego języka: przycisk kopiuje z języka, na który przechodzi wysyłka, a menu obok niego z każdego
+  innego języka, który ma tekst. Nic nie jest zapisywane przed **Zapisz**, a kopiowanie na
+  niezapisane zmiany najpierw pyta. Odpowiedź ze szczegółami podaje język swojego tekstu jako
+  `effective.language`; jeśli nie jest to język, o który pytano, ten język nie ma własnego tekstu.
+  Języki, które mają tekst w danym zakresie, podaje jako `contentLanguages`. Wysyłka i podgląd nadal
+  przechodzą na inne języki tak, jak opisano wyżej. Edytor otwiera się
   w języku administratora, jeśli e-mail ma w nim treść, a w przeciwnym razie w domyślnym języku treści
   kanału sprzedaży (dla wszystkich kanałów: domyślnego kanału sklepu) albo w pierwszym języku e-maila.
   To tylko wybór tego, co widać na początku; język zapisu i wysyłki się nie zmienia. Edytory bloku
   e-maila i szablonu e-maila tak samo otwierają się w języku administratora. Inaczej niż
   w edytorach CMS i bloga nie ma tu zwijanego panelu ustawień — te trzy pola mówią, która wiadomość
   jest w obszarze roboczym, albo są jej częścią, więc nigdy nie są ukrywane. Edytory bloku e-maila
-  i szablonu e-maila korzystają z tego samego układu z samym polem **Język**.
+  i szablonu e-maila korzystają z tego samego układu z samym polem **Język**. Ich lista **Język**
+  oferuje języki, w których można pisać blok lub szablon (zob. *Języki bloku lub szablonu* wyżej),
+  i każdy inny język, który już ma, nazwane w języku administratora. Język bez tekstu otwiera się
+  z pustym obszarem roboczym i informacją, że zapis go doda; tekst innego języka nigdy nie jest do
+  niego kopiowany. Zmiana języka przy niezapisanych zmianach najpierw pyta, tak jak opuszczenie
+  strony. W edytorze e-maila tekst wybranego kanału i języka jest wczytywany po każdym wyborze.
+  Dopóki go nie ma, obszar roboczy pokazuje wczytywanie i niczego nie można edytować, zapisać,
+  przywrócić ani podejrzeć. Zapis trafia do kanału i języka, dla których tekst wczytano.
 - Paleta Puck bezpieczna dla e-maili z `@endora-commerce/email-components` (bez punktów przełamania
   CMS i bez responsywnego układania elementów jeden pod drugim). **Row** otwiera wybór układu kolumn
   (1–6 kolumn), tak jak w CMS; kolumny w chwili wysyłki tworzą stałą tabelę, a w obszarze roboczym —

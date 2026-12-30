@@ -11,6 +11,10 @@ zakupowych) i jedyna część dokumentu OpenAPI na żywo (`GET /api/v1/_openapi.
 dokumentowana dla partnerów. Publiczne endpointy storefrontu (`/api/v1/catalog/…`) i endpointy sesji
 klienta (`/api/v1/orders…`) nie są API partnerskim — całkowicie ignorują klucze API.
 
+Ten dokument wymienia parametry i treść żądania każdej trasy `/api/v1/external/*`, więc można z niego
+wygenerować klienta. Odpowiedzi i nagłówki opisuje ta strona; co jeszcze dokument zawiera, a czego nie,
+mówią [Kontrakty API](../contracts/README.md#co-dokument-mówi-o-trasie).
+
 ## Uwierzytelnianie
 
 Każde żądanie do `/api/v1/external/*` musi zawierać token bearer klucza API:
@@ -94,7 +98,9 @@ samo jak dla nieistniejących. Pozycje zwracane dla klucza powiązanego zawieraj
 - `price` — cenę jednostkową obowiązującą organizację przy ilości 1, obliczoną tą samą wyceną z
   cenników co w koszyku (`null`, gdy żaden cennik nie wycenia produktu dla tej organizacji);
 - `priceUnavailable: true` — znacznik, gdy nie udało się wyznaczyć ceny organizacji;
-- `availability` — `{ band, inStock }`.
+- `availability` — `{ band, inStock }`, według sztuk, które zamówienie w powiązanym kanale może
+  jeszcze objąć: ilość na stanie pomniejszona o rezerwacje, w magazynach, z których realizowane są zamówienia tej
+  organizacji.
 
 ### Synchronizacja przyrostowa z `changedSince`
 
@@ -243,8 +249,8 @@ niezatwierdzona w ciągu 60 minut od rozpoczęcia **wygasa** i już nigdy niczeg
 kolejności i równolegle. Ponowne wysłanie tego samego numeru **zastępuje** tę paczkę, więc ponowienie
 po przekroczeniu czasu jest bezpieczne.
 
-- `sku` musi być dokładnie równe SKU produktu (bez przycinania spacji i bez ujednolicania wielkości
-  liter). Nieznane SKU — w tym SKU wariantu — nie odrzuca paczki: trafia do `unknownSkus` i jest
+- `sku` musi być dokładnie równe SKU produktu albo wariantu (bez przycinania spacji i bez
+  ujednolicania wielkości liter). Nieznane SKU nie odrzuca paczki: trafia do `unknownSkus` i jest
   pomijane.
 - `quantity` to liczba całkowita. Ilość ujemna jest zapisywana jako 0; ułamek daje
   `400 VALIDATION_FAILED`.
@@ -279,15 +285,41 @@ po przekroczeniu czasu jest bezpieczne.
   "sourceSystem": "erp", "startedAt": "…", "expiresAt": "…", "completedAt": "…",
   "receivedBatches": [1, 2, 3, 4, 5],
   "counts": { "received": 4980, "recognised": 4975, "unknown": 5, "changed": 312, "zeroed": 7, "releasedAllocations": 3 },
-  "unknownSkus": ["…"]
+  "unknownSkus": ["…"],
+  "variantStock": {
+    "switchedToPerVariant": { "count": 1, "skus": ["SHIRT"] },
+    "stockLeftElsewhere": { "count": 0, "skus": [] },
+    "partialProducts": { "count": 0, "skus": [] },
+    "variantsNotInRun": { "count": 0, "skus": [] },
+    "ignoredProductQuantities": { "count": 0, "skus": [] }
+  }
 }
 ```
 
 `status` to `open`, `completed`, `superseded` albo `expired`. `received` liczy przyjęte pozycje,
-`recognised` te, którym odpowiada produkt, a `unknown` pozostałe; `unknownSkus` wymienia najwyżej 100
-z nich, rosnąco. `changed` liczy stany wymienionych produktów, których ilość się zmieniła, `zeroed`
-stany pominiętych produktów, które zmieniły się z niezerowych na 0, a `releasedAllocations` zwolnione
+`recognised` te, którym odpowiada produkt albo wariant, a `unknown` pozostałe; `unknownSkus` wymienia najwyżej 100
+z nich, rosnąco. `changed` liczy stany wymienionych produktów i wariantów, których ilość się zmieniła, `zeroed`
+stany pominiętych produktów i wariantów, które zmieniły się z niezerowych na 0, a `releasedAllocations` zwolnione
 rezerwacje zamówień (niżej); wszystkie trzy wynoszą 0 do chwili zatwierdzenia.
+
+### Produkty z wariantami {#products-with-variants}
+
+Warianty produktu mają wspólny stan albo każdy ma własny. Wyślij SKU produktu, gdy stan jest wspólny,
+a SKU **wszystkich** jego wariantów, aby każdy miał własny. Odpowiedź na zatwierdzenie mówi
+w `variantStock`, co zrobiono; każda lista ma `count` i najwyżej 100 SKU.
+
+| Pole | Co wymienia |
+| --- | --- |
+| `switchedToPerVariant` | Produkty, których stan był wspólny. Synchronizacja wymieniła wszystkie ich warianty, a produkt nie miał stanu w innym magazynie, więc od teraz każdy wariant ma własny stan, **w każdym magazynie** |
+| `stockLeftElsewhere` | Produkty ze wspólnym stanem, których wszystkie warianty wymieniono, a które mają stan w innym magazynie. **Nic nie zostało przełączone**: produkt ma w tym magazynie sumę swoich wariantów albo ilość wysłaną pod własnym SKU. Nadaj każdemu wariantowi własny stan w edytorze produktu albo ustaw 0 w drugim magazynie |
+| `partialProducts` | Produkty ze wspólnym stanem, w których zabrakło wariantu. **Nic nie zostało przełączone**: produkt ma sumę wymienionych wariantów albo ilość wysłaną pod własnym SKU |
+| `variantsNotInRun` | Pominięte warianty produktów, których inne warianty wymieniono. **Dostały 0** w tym magazynie. Wariant, który się wyprzedał, lepiej wyślij z ilością 0, niż pomiń |
+| `ignoredProductQuantities` | Produkty, które liczą stan osobno dla każdego wariantu, a zostały wysłane tylko pod własnym SKU, z ilością większą od 0. Ta ilość nie została użyta, a warianty zachowały swoje |
+
+Produkt, który liczy stan osobno dla każdego wariantu, a którego synchronizacja nie wymienia albo
+wysyła pod własnym SKU z ilością 0, nie ma stanu w tym magazynie: wszystkie jego warianty dostają 0.
+
+`variantStock` to `null` do chwili zatwierdzenia synchronizacji.
 
 ### Zamówienia {#orders}
 

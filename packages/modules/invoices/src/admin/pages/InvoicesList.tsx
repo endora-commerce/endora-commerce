@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Link } from 'react-router-dom';
 import { FileDown, FileText, Mail } from 'lucide-react';
 import { apiBaseUrl, apiClient, ApiError, formatDate, formatMoney, sendInvoiceEmailMessage } from '@endora-commerce/admin-kit/lib';
-import { Alert, AlertDescription, Badge, DateInput, EmptyState, Input, Label, Select } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, DateInput, EmptyState, Label, Select, DecimalInput } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
   ListToolbar,
@@ -350,24 +350,22 @@ export function InvoicesList(): ReactNode {
               </div>
               <div className="space-y-1">
                 <Label htmlFor={`${filterId}-tmin`}>{t('invoices.fields.totalMin')}</Label>
-                <Input
+                <DecimalInput
                   id={`${filterId}-tmin`}
-                  type="number"
-                  step="0.01"
-                  min="0"
+                  places={2}
+                  min={0}
                   value={totalMin}
-                  onChange={(e): void => change(setTotalMin)(e.target.value)}
+                  onValueChange={(text, readable): void => change(setTotalMin)(readable ? text : '')}
                 />
               </div>
               <div className="space-y-1">
                 <Label htmlFor={`${filterId}-tmax`}>{t('invoices.fields.totalMax')}</Label>
-                <Input
+                <DecimalInput
                   id={`${filterId}-tmax`}
-                  type="number"
-                  step="0.01"
-                  min="0"
+                  places={2}
+                  min={0}
                   value={totalMax}
-                  onChange={(e): void => change(setTotalMax)(e.target.value)}
+                  onValueChange={(text, readable): void => change(setTotalMax)(readable ? text : '')}
                 />
               </div>
             </>

@@ -99,7 +99,7 @@ function renderDetail(): void {
           <Route path="/orders/:id" element={<OrderDetail />} />
         </Routes>
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'payments'] }) },
+      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'payments', 'invoices'] }) },
     ),
     BUNDLE,
   );

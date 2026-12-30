@@ -11,14 +11,15 @@ import {
   RotateCcw,
   Truck,
 } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { CustomFieldValuesPanel, DetailHeaderActions, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
 import { ProformaOnOrderNotice } from '../components/ProformaOnOrderNotice.js';
 import { OrderExternalReferences } from '../components/OrderExternalReferences.js';
+import { AmountDueBeforePaid, AmountDueRows, Overpayment, UnmatchedPayments } from '../components/AmountDue.js';
 import { RefundMarkFigures, RefundMarkWithdrawal } from '../components/RefundMark.js';
 import { OrderPendingEffectsNotice } from '../components/OrderPendingEffectsNotice.js';
 import { OrderShipmentsTab } from '../components/OrderShipmentsTab.js';
@@ -35,6 +36,8 @@ import {
   type LineGroup,
   type OrderCommentSystemNote,
   type OrderPendingEffect,
+  type OrderAmountDue,
+  type UnmatchedPayment,
 } from '@endora-commerce/contracts';
 import { OrderSectionSummary, orderSectionTotals, useOrderSectionSummaryText } from '../line-groups.js';
 import { orderTotalRows, type OrderAmounts } from '../order-total-rows.js';
@@ -47,6 +50,8 @@ interface OrderItem {
   productId: string;
   productSnapshot: { sku: string; name: string; primaryAssetUrl: string | null };
   variantSnapshot: { sku: string; label: string } | null;
+  /** Issue #3558 — the variant as it is now, on a line that recorded none; `null` when it was deleted. */
+  variantCurrent?: { sku: string; label: string } | null;
   quantity: number;
   unitPrice: number;
   taxRate: number;
@@ -114,6 +119,10 @@ interface OrderDetail extends OrderAmounts {
   items: OrderItem[];
   appliedPromotions?: Array<{ promotionId: string; couponId: string | null; amount: number; currency: string }>;
   currency: string;
+  /** Issue #3757 — what settled returns left to pay; absent when none lowered it. */
+  amountDue?: OrderAmountDue;
+  /** Issue #3765 — money a provider reported for an unpaid order that matched no amount due. */
+  unmatchedPayments?: UnmatchedPayment[];
   customerNote: string | null;
   placedAt: string;
   /**
@@ -177,6 +186,8 @@ interface OrderCommentRow {
 
 /** A field name shown to an operator is cut here. */
 const SHOWN_KEY_LIMIT = 64;
+/** The payment statuses in which the customer still has something to pay. */
+const OWES: ReadonlySet<string> = new Set(['awaiting_payment', 'failed']);
 const SKIP_REASONS: ReadonlySet<string> = new Set(customFieldCarrySkipReasonSchema.options);
 // The note's own schema names the sources, so this host page names no contributor module.
 const NOTE_SOURCES: ReadonlySet<string> = new Set(orderCommentSystemNoteSchema.shape.source.shape.entityType.options);
@@ -276,6 +287,10 @@ export function OrderDetail(): ReactNode {
   const { hasPermission } = useAuth();
   // Both status writes are gated on `orders:write` server-side (`routes.ts`).
   const canWrite = hasPermission('orders:write');
+  // What of this page another module serves goes with that module (#3845).
+  const { isPresent } = useModulePresence();
+  const invoicesPresent = isPresent('invoices');
+  const deliveryShown = isPresent('shipments');
   const { id = '' } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
@@ -348,8 +363,8 @@ export function OrderDetail(): ReactNode {
   const contributedIds = useMemo(() => contributed.tabs.map((item) => item.id), [contributed.tabs]);
   // The tab is the address (RT12, FR-013): one of the screen's own or a contributed one the reader
   // can see now; anything else — no `?tab=`, a hidden or unknown id, Payment while nothing fills
-  // it — opens Overview and the address is left as it is.
-  const tab = orderTabOf(searchParams.get('tab'), paymentContributions.length > 0, contributedIds);
+  // it, Delivery without `shipments` — opens Overview and the address is left as it is.
+  const tab = orderTabOf(searchParams.get('tab'), { payment: paymentContributions.length > 0, delivery: deliveryShown }, contributedIds);
   const navigationState: unknown = location.state;
   // Selecting a tab replaces the history entry, keeps every other parameter (`returnTo`) and the
   // navigation state; Overview is the bare address.
@@ -422,6 +437,7 @@ export function OrderDetail(): ReactNode {
   // Invoices issued for this order, newest first; drives the "Invoice PDF"
   // download link (the PDF endpoint is keyed by invoice id, not order id).
   const loadInvoices = useCallback(async (): Promise<void> => {
+    if (!invoicesPresent) return;
     try {
       const res = await apiClient.get<{ data: OrderInvoiceRow[] }>(
         `/api/v1/admin/invoices?filter[orderId]=${id}`,
@@ -434,7 +450,7 @@ export function OrderDetail(): ReactNode {
     } finally {
       setInvoicesLoaded(true);
     }
-  }, [id]);
+  }, [id, invoicesPresent]);
 
   useEffect(() => {
     void loadInvoices();
@@ -657,7 +673,7 @@ export function OrderDetail(): ReactNode {
           return (
             <DetailHeaderActions
               primary={
-                !invoicesLoaded || hasInvoice ? null : (
+                !invoicesLoaded || hasInvoice || !hasPermission('invoices:write') ? null : (
                   <Button
                     onClick={(): void => void handleIssueInvoice()}
                     disabled={busy}
@@ -669,25 +685,22 @@ export function OrderDetail(): ReactNode {
               }
               moreDisabled={busy}
               status={actionStatus.props}
-              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || pendingAction === 'issueProforma' || (hasInvoice && pendingAction === 'issueInvoice')}
+              moreBusy={pendingAction === 'reorder' || pendingAction === 'cloneToQuote' || pendingAction === 'issueProforma'}
             >
               <RowActionMenuItem onSelect={(): void => void handleReorder()}>
                 <RotateCcw aria-hidden="true" />
                 {t('orderDetail.reorder.action')}
               </RowActionMenuItem>
-              <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
-                <FileText aria-hidden="true" />
-                {t('orderDetail.cloneToQuote.action')}
-              </RowActionMenuItem>
+              {isPresent('quote_requests') ? (
+                <RowActionMenuItem onSelect={(): void => void handleCloneToQuote()}>
+                  <FileText aria-hidden="true" />
+                  {t('orderDetail.cloneToQuote.action')}
+                </RowActionMenuItem>
+              ) : null}
               {offersProforma ? (
                 <RowActionMenuItem onSelect={(): void => void handleIssueProforma()}>
                   <FileText aria-hidden="true" />
                   {tOrders('detail.issueProforma.action')}
-                </RowActionMenuItem>
-              ) : null}
-              {hasInvoice ? (
-                <RowActionMenuItem onSelect={(): void => void handleIssueInvoice()}>
-                  {issueInvoiceLabel}
                 </RowActionMenuItem>
               ) : null}
               {pdfs.map(({ document, label }) =>
@@ -748,7 +761,7 @@ export function OrderDetail(): ReactNode {
             ...(paymentContributions.length > 0
               ? [{ value: 'payment' as const, label: t('orderDetail.tabs.payment'), icon: <CreditCard /> }]
               : []),
-            { value: 'delivery', label: t('orderDetail.tabs.delivery'), icon: <Truck /> },
+            ...(deliveryShown ? [{ value: 'delivery' as const, label: t('orderDetail.tabs.delivery'), icon: <Truck /> }] : []),
             // Issue #1545 (SALES-21) — the tab says how much it holds, so an order
             // with a conversation is told apart from one without before opening it.
             { value: 'comments', label: t('orderDetail.tabs.comments'), icon: <MessageSquare />, count: comments.length },
@@ -807,9 +820,14 @@ export function OrderDetail(): ReactNode {
                                 {it.productSnapshot.name}
                               </Link>
                               <div className="font-mono text-xs text-muted-foreground">
-                                {it.variantSnapshot ? `${it.variantSnapshot.label} · ` : ''}
-                                {it.productSnapshot.sku}
+                                {it.variantSnapshot?.sku ?? it.productSnapshot.sku}
                               </div>
+                              {it.variantSnapshot ? <div className="text-xs">{it.variantSnapshot.label}</div> : null}
+                              {it.variantSnapshot || it.variantCurrent === undefined ? null : (
+                                <div className="text-xs text-muted-foreground">
+                                  {it.variantCurrent ? tOrders('orderDetail.items.variantNow', it.variantCurrent) : tOrders('orderDetail.items.variantDeleted')}
+                                </div>
+                              )}
                             </TableCell>
                             <TableCell>{it.quantity}</TableCell>
                             <TableCell className="tabular-nums">
@@ -863,6 +881,7 @@ export function OrderDetail(): ReactNode {
                           </td>
                         </tr>
                       ))}
+                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
                     </tfoot>
                   </Table>
                 </Section>
@@ -1001,6 +1020,19 @@ export function OrderDetail(): ReactNode {
                 </Section>
 
                 <Section title={t('orderDetail.sections.status')}>
+                  {order.amountDue ? (
+                    <Overpayment
+                      orderId={order.id}
+                      amountDue={order.amountDue}
+                      currency={order.currency}
+                      canWrite={canWrite}
+                      confirm={confirm}
+                      onChanged={async (done): Promise<void> => {
+                        actionStatus.show(done, 'success');
+                        await refresh();
+                      }}
+                    />
+                  ) : null}
                   <div className="grid gap-4 md:grid-cols-2">
                     <StatusChangeControl
                       label={t('orderDetail.fields.orderStatus')}
@@ -1030,7 +1062,16 @@ export function OrderDetail(): ReactNode {
                       }))}
                       onConfirm={handlePaymentStatus}
                       consequence={(to): string => t(paymentStatusConsequenceKey(to))}
-                      confirmDetails={(to) => (to === 'refunded' ? <RefundMarkFigures orderId={order.id} /> : null)}
+                      confirmDetails={(to) => 
+                        to === 'refunded' ? (
+                          <RefundMarkFigures orderId={order.id} />
+                        ) : to === 'paid' ? (
+                          <>
+                            {order.amountDue ? <AmountDueBeforePaid amountDue={order.amountDue} total={order.total} currency={order.currency} /> : null}
+                            {order.unmatchedPayments ? <UnmatchedPayments payments={order.unmatchedPayments} /> : null}
+                          </>
+                        ) : null
+                      }
                       errorMessage={(err): string =>
                         err instanceof ApiError ? err.envelope.error.message : t('orderDetail.errors.paymentChange')
                       }
@@ -1162,22 +1203,6 @@ export function OrderDetail(): ReactNode {
           exactly the one above. */}
       <AdminZone name="order.detail.after" props={{ orderId: id }} chrome="card" />
     </>
-  );
-}
-
-/**
- * The tabs alone, or the tabs and a sidebar beside them (issue #1452, UX audit
- * DS-20) — the grid of the Task detail screen. With no sidebar it adds no element,
- * so the screen is the single column it was. In DOM order the sidebar follows
- * the tabs, so the main content comes first on a narrow screen.
- */
-function DetailSidebarLayout({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }): ReactNode {
-  if (sidebar === null) return children;
-  return (
-    <div className="grid items-start gap-x-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      {children}
-      {sidebar}
-    </div>
   );
 }
 

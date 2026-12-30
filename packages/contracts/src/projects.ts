@@ -137,7 +137,11 @@ function repeatable<T extends z.ZodTypeAny>(item: T) {
   );
 }
 
-/** A name per admin language (`{ en, pl }`), resolved with `pickLocalized`. */
+/**
+ * A name per translation language (`{ en: 'Installer', de: 'Monteur' }`): any
+ * language enabled on the Languages screen, and any kept from one switched off
+ * since (issue #2583). Read with `pickOperatorText`.
+ */
 const localizedNameSchema = z.record(
   z.string().min(2).max(16),
   z.string().trim().min(1).max(PROJECT_DICTIONARY_NAME_MAX),
@@ -743,7 +747,10 @@ const dictionaryEntrySchema = z.object({
   code: z.string(),
   name: z.record(z.string(), z.string()),
   defaultName: z.string(),
-  /** The name in the language the response is written in (`pickLocalized`, then `defaultName`). */
+  /**
+   * The name in the language the response is written in: that language, then
+   * the same primary language, then `defaultName`, then English (`pickOperatorText`).
+   */
   label: z.string(),
   /** Seeded rows: renamable and archivable, never deletable. */
   isSystem: z.boolean(),

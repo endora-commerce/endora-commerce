@@ -8,6 +8,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { ADMIN_COOKIE, setSellerSettings } from './helpers.js';
 import { CUSTOMER_COOKIE, anyReasonId, resetReturnGraph } from '../returns/helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 let CH: string;
 
@@ -179,7 +180,7 @@ describe('invoices — a refused parcel (#2787)', () => {
             approvedRefundAmount: Number(moneyDifference(it.defaultRefundAmount, options.damages ?? 0)),
             ...(options.damages ? { deductionKind: 'damages', deductionReason: 'Damaged on the way back' } : {}),
           })),
-          refundPaymentMethodId: randomUUID(),
+          refundPaymentMethodId: SEED_PAYMENT_METHOD_ID,
           ...(createCorrectiveInvoice === undefined ? {} : { createCorrectiveInvoice }),
         },
       });
@@ -211,12 +212,10 @@ describe('invoices — a refused parcel (#2787)', () => {
   }
 
   /** The operator confirms the manual transfer of a case's refund (a bank-transfer order). */
-  const paidOut = (caseId: string) =>
-    withSystemScope('test: the manual refund paid out', async () => {
-      const em = h.em().fork();
-      (await em.findOneOrFail(Refund, { returnCaseId: caseId })).settlementState = 'issued';
-      await em.flush();
-    });
+  const paidOut = async (caseId: string) => {
+    const res = await h.app.inject({ method: 'PUT', url: `/api/v1/admin/returns/${caseId}/refund-payout`, cookies: ADMIN_COOKIE, payload: { paidOut: true } });
+    expect(res.statusCode, res.body).toBe(200);
+  };
 
   const refundOf = (caseId: string) =>
     withSystemScope('test: read the refund row', () => h.em().fork().findOneOrFail(Refund, { returnCaseId: caseId }));

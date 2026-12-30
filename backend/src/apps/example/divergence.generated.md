@@ -15,6 +15,7 @@ sentence this deployment wrote when it made the change.
 | Overlay module |
 | --- |
 | `carrier_fixture` |
+| `checkout_section_fixture` |
 | `command_hook_fixture` |
 | `command_middleware_fixture` |
 | `erp_challenger_fixture` |
@@ -48,6 +49,7 @@ rung 2 — run before or after what the owner already serves, or inside a write 
 
 | What | Changed by | Owned by | Why |
 | --- | --- | --- | --- |
+| `order.place` (beforeCommit, `take-delivery-note`) | `checkout_section_fixture` | `orders` | Core places an order in one audited Command. This fixture takes part in that placement only when the request hands it a slice of its own, as a shop’s checkout section does: it parses the slice, records an audit entry of its own naming who placed the order and what it was handed, never the value, and refuses the order with its own code when the slice is malformed or carries its veto word, so the whole placement rolls back. A placement without its slice passes through untouched. |
 | `crm.opportunity.create` (beforeCommit, `observe-opportunity-create`) | `command_hook_fixture` | `crm` | Core creates an Opportunity in one audited Command. This fixture takes part in that write only for an Opportunity whose title carries its marker: inside the same transaction it records an audit entry of its own and names what it wrote in the core entry, so the admin form’s slot values have a hook module to reach. Any other title passes through untouched. |
 | `crm.opportunity.update` (beforeCommit, `observe-opportunity-update`) | `command_hook_fixture` | `crm` | The same hook on an Opportunity edit — every inline save, the admin PATCH and the port. On a marked title it writes its own audit entry inside the edit’s transaction; any other title passes through untouched. |
 | `customer_account.create` (beforeCommit, `observe-account-create`) | `command_hook_fixture` | `customer_accounts` | Core creates a customer account in one audited Command, the admin member create among its callers. This fixture takes part in it only for an account whose first name carries its marker and whose write handed the fixture its own `extensions` slice: it names a field in the account's one audit entry, so the contract test can see the slice arrive. It writes nothing and changes nothing for any other account. |

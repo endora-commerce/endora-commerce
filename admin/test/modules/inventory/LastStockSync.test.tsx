@@ -77,4 +77,28 @@ describe('the last stock synchronisation', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(100);
   });
+
+  it('names the products and variants a run by variant SKUs left something to do for (issue #3558)', async () => {
+    const none = { count: 0, skus: [] };
+    get.mockResolvedValue({
+      data: {
+        ...summary,
+        unknownSkus: [],
+        variantStock: {
+          switchedToPerVariant: { count: 250, skus: ['SHIRT-1', 'SHIRT-2'] },
+          stockLeftElsewhere: { count: 1, skus: ['SHIRT-2'] },
+          partialProducts: none,
+          variantsNotInRun: none,
+          ignoredProductQuantities: none,
+        },
+      },
+    });
+    const { container } = await mount();
+    await screen.findByText('Products that still share their stock because another warehouse has stock of them. They have the quantity sent for the product, or else the sum of its variants: 1');
+    expect([...container.querySelectorAll('summary')].map((line) => line.textContent)).toEqual([
+      'Products that still share their stock because another warehouse has stock of them. They have the quantity sent for the product, or else the sum of its variants: 1',
+      'Products counted per variant from this synchronisation on: 250 (the first 2 are listed)',
+    ]);
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['SHIRT-2', 'SHIRT-1', 'SHIRT-2']);
+  });
 });

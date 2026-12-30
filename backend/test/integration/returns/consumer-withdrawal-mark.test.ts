@@ -24,6 +24,7 @@ import {
   submitCase,
   type ReturnsFixtureMember,
 } from './organization-fixtures.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ZONE = 'Europe/Warsaw';
@@ -87,7 +88,7 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     const rc = await detail(id);
     return admin('POST', at(id, '/settlement'), {
       resolutionType,
-      ...(resolutionType === 'refund' ? { refundPaymentMethodId: randomUUID() } : {}),
+      ...(resolutionType === 'refund' ? { refundPaymentMethodId: SEED_PAYMENT_METHOD_ID } : {}),
       createCorrectiveInvoice: false,
       lines: rc.items.map((i) => ({ returnCaseItemId: i.id, approvedRefundAmount: i.defaultRefundAmount })),
     });
@@ -154,11 +155,19 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     await marked(id, 0);
   });
 
-  it('does not wait for goods when the statement came before the order was completed', async () => {
+  it('judges once, at the moment of marking, whether goods come back', async () => {
     const id = await file(10);
-    await sql('update "orders" set "completed_at" = now() where "id" = (select "order_id" from "return_cases" where "id" = ?)', [id]);
+    const order = (set: string) => sql(`update "orders" set ${set} where "id" = (select "order_id" from "return_cases" where "id" = ?)`, [id]);
+    // Completed after the statement came: the goods may be on their way, so the case waits for them.
+    await order(`"completed_at" = now()`);
+    expect((await marked(id, 5)).reimbursement).toMatchObject({ state: 'awaiting_goods', goodsNotExpected: false });
+    expect((await admin('DELETE', at(id, '/consumer-withdrawal-mark'))).statusCode).toBe(200);
+
+    await order(`"status" = 'new', "completed_at" = null`);
     expect((await marked(id, 5)).reimbursement).toMatchObject({ state: 'on_track', goodsNotExpected: true });
-    expect((await marked(id, 0)).reimbursement).toMatchObject({ state: 'awaiting_goods', goodsNotExpected: false });
+    // Another day is another deadline, not another answer.
+    await order(`"status" = 'processing'`);
+    expect((await marked(id, 4)).reimbursement).toMatchObject({ goodsNotExpected: true });
   });
 
   it('needs the consent to another resolution, which may be as old as the statement', async () => {
@@ -273,15 +282,18 @@ describe('returns — a return marked as a consumer withdrawal (#3722)', () => {
     expect(refusal(res)).toEqual([422, 'withdrawal_marked']);
   });
 
-  it('loses the reason and the day with the customer data, and keeps the deadline', async () => {
+  it('loses the reason with the customer data, and keeps the day and the deadline (#3778)', async () => {
     const member = await makeMember(h.em(), business.organizationId, 'administrator', { label: 'Erased3722' });
     const id = await file(10, member);
-    const { reimbursement } = await marked(id, 5);
+    const { reimbursement, withdrawalMark } = await marked(id, 5);
     await h.container.resolve<ReturnErasureService>('returnsErasureService').eraseForAccount(member.id);
     const rc = await detail(id);
-    expect(rc.withdrawalMark).toMatchObject({ receivedOn: null, reason: null, markedAt: expect.any(String) as string });
-    expect(rc.reimbursement).toMatchObject({ receivedAt: null, dueAt: reimbursement!.dueAt, state: 'awaiting_goods' });
+    expect(rc.withdrawalMark).toMatchObject({ receivedOn: withdrawalMark!.receivedOn, reason: null, markedAt: expect.any(String) as string });
+    expect(rc.reimbursement).toMatchObject({ receivedAt: reimbursement!.receivedAt, dueAt: reimbursement!.dueAt, state: 'awaiting_goods' });
     expect(refusal(await mark(id, 5))).toEqual([409, 'personal_data_erased']);
+    // The rules still count from it, not from the day of filing: this consent came between the two.
+    const consent = { resolution: 'replacement', consentGivenAt: new Date(Date.now() - 4 * DAY).toISOString(), note: 'Agreed by phone' };
+    expect((await admin('POST', at(id, '/alternative-consent'), consent)).statusCode).toBe(200);
     expect((await undo(id)).statusCode).toBe(200);
   });
 

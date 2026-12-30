@@ -13,6 +13,7 @@ import type {
   CustomerAccountPreferencePort,
   CustomerSignInCompletionPort,
   MfaLoginPort,
+  OrganizationDetailsPort,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import { createStorefrontAddressResolver } from '@endora-commerce/platform/kernel';
@@ -82,6 +83,8 @@ export interface MfaModuleOptions {
    */
   customerPasswordState: CustomerPasswordStatePort;
   sessionService: AuthSessionPort;
+  /** Whether an organization an administrator names exists. */
+  organizations: Pick<OrganizationDetailsPort, 'countByIds'>;
   /**
    * Issue #349 — an administrator's role, from `admin_roles`' published
    * `permissionService`. Its `requiresTwoFactor` is a second source of the
@@ -281,6 +284,7 @@ export function mfaModule(options: MfaModuleOptions): {
     if (options.requireAdmin) {
       await registerMfaAdminOrgPolicyRoutes(app, {
         orgPolicyService,
+        organizations: options.organizations,
         requireAdmin: options.requireAdmin,
         resolveAdminActor: options.resolveAdminActor,
       });

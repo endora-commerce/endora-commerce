@@ -1,3 +1,4 @@
+import { putOnShelf } from '../../helpers/seed-commerce.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -49,7 +50,7 @@ function ports(handle: BackendServerHandle): {
  * consumed, and skips already-notified rows on a second run.
  */
 
-describe('AvailabilityWorker.dispatchForStockIncrease', () => {
+describe('AvailabilityWorker.tellWhoCanOrder', () => {
   let h: BackendServerHandle;
   /** The composed transport: the template the worker renders leaves through it (issue #1256). */
   const mailer = new InMemoryMailer();
@@ -78,7 +79,8 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
   beforeEach(async () => {
     mailer.sent.length = 0;
     const { catalogProducts, customerAccounts, catalogAvailability, templateEmail } = ports(h);
-    worker = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, templateEmail);
+    worker = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, templateEmail, async () => []);
+    await putOnShelf(h.em(), product.id);
     await h
       .em()
       .getConnection()
@@ -86,7 +88,7 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
   });
 
   it('returns notified=0 when there are no subscriptions', async () => {
-    const result = await worker.dispatchForStockIncrease({ productId: product.id });
+    const result = await worker.tellWhoCanOrder(product.id);
     expect(result).toEqual({ notified: 0 });
     expect(mailer.sent).toHaveLength(0);
   });
@@ -107,7 +109,7 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     });
     await em.flush();
 
-    const result = await worker.dispatchForStockIncrease({ productId: product.id });
+    const result = await worker.tellWhoCanOrder(product.id);
     expect(result.notified).toBe(2);
     expect(mailer.sent).toHaveLength(2);
     expect(mailer.sent[0]?.to).toBe(customer.email);
@@ -145,7 +147,7 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     });
     await em.flush();
 
-    await worker.dispatchForStockIncrease({ productId: product.id });
+    await worker.tellWhoCanOrder(product.id);
     expect(mailer.sent).toHaveLength(0);
     const rows = (await h
       .em()
@@ -158,6 +160,27 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     expect(rows[0]?.notified_at).not.toBeNull();
   });
 
+  it('tells the others when one message fails, and only that one on another try (#3589)', async () => {
+    const em = h.em();
+    const addresses = ['first@example.test', 'fails@example.test', 'last@example.test'];
+    for (const email of addresses) em.create(AvailabilityNotification, { email, productId: product.id, variantId: null });
+    await em.flush();
+    const { catalogProducts, customerAccounts, catalogAvailability, templateEmail } = ports(h);
+    let broken = true;
+    const failing = {
+      trySend: (input) =>
+        broken && input.to === 'fails@example.test' ? Promise.reject(new Error('mail server')) : templateEmail.trySend(input),
+    } as TemplateEmailPort;
+    const once = new AvailabilityWorker(h.em, mailer, catalogProducts, customerAccounts, catalogAvailability, failing, async () => []);
+
+    await expect(once.tellWhoCanOrder(product.id)).rejects.toThrow('mail server');
+    expect(mailer.sent.map((mail) => mail.to).sort()).toEqual(['first@example.test', 'last@example.test']);
+    broken = false;
+    expect(await once.tellWhoCanOrder(product.id)).toEqual({ notified: 1 });
+    expect(mailer.sent.map((mail) => mail.to)).toHaveLength(3);
+    expect(mailer.sent[2]?.to).toBe('fails@example.test');
+  });
+
   it('skips already-consumed notifications on a second run', async () => {
     const em = h.em();
     em.create(AvailabilityNotification, {
@@ -167,43 +190,23 @@ describe('AvailabilityWorker.dispatchForStockIncrease', () => {
     });
     await em.flush();
 
-    await worker.dispatchForStockIncrease({ productId: product.id });
+    await worker.tellWhoCanOrder(product.id);
     expect(mailer.sent).toHaveLength(1);
 
-    const second = await worker.dispatchForStockIncrease({ productId: product.id });
+    const second = await worker.tellWhoCanOrder(product.id);
     expect(second.notified).toBe(0);
     // No new mail dispatched on the second run.
     expect(mailer.sent).toHaveLength(1);
   });
 
-  it('scopes to a specific variant when variantId is supplied', async () => {
+  it('tells nobody while every piece is reserved', async () => {
     const em = h.em();
-    const variantId = '99999999-9999-4999-8999-999999999999';
-    em.create(AvailabilityNotification, {
-      customerAccountId: customer.id,
-      organizationId: customer.organizationId,
-      productId: product.id,
-    });
-    em.create(AvailabilityNotification, {
-      customerAccountId: customer.id,
-      organizationId: customer.organizationId,
-      productId: product.id,
-      variantId,
-    });
+    em.create(AvailabilityNotification, { customerAccountId: customer.id, organizationId: customer.organizationId, productId: product.id });
     await em.flush();
-
-    const result = await worker.dispatchForStockIncrease({
-      productId: product.id,
-      variantId,
-    });
-    expect(result.notified).toBe(1);
-    expect(mailer.sent).toHaveLength(1);
-    const remaining = await h
-      .em()
-      .find(AvailabilityNotification, { productId: product.id, notifiedAt: null });
-    // The non-variant subscription is untouched.
-    expect(remaining).toHaveLength(1);
-    // MikroORM's forceUndefined coerces NULL → undefined on read.
-    expect(remaining[0]?.variantId ?? null).toBeNull();
+    await em.getConnection().execute('update stock_levels set reserved = on_hand where product_id = ?', [product.id]);
+    expect(await worker.tellWhoCanOrder(product.id)).toEqual({ notified: 0 });
+    expect(mailer.sent).toHaveLength(0);
+    await putOnShelf(h.em(), product.id, 1);
+    expect(await worker.tellWhoCanOrder(product.id)).toEqual({ notified: 1 });
   });
 });

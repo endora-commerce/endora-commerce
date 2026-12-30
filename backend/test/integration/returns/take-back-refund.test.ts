@@ -18,11 +18,12 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import type { CreditLimitService } from '../../../../packages/modules/credit_limits/src/backend/services/credit-limit-service.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed, shopToday } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'take_back_gateway';
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = shopToday();
 const REASON = 'Checked in the provider panel, no such refund';
 const NOT_MADE = { outcome: 'not_made', reason: REASON };
 
@@ -113,7 +114,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
       throw new Error('test: the process died');
     };
     const asRefund = (more: object = {}) =>
-      admin('POST', `${id}/settlement`, {
+      settleAsPreviewed(h, id, {
         resolutionType: 'refund',
         lines: [{ returnCaseItemId: itemId, approvedRefundAmount: 100 }],
         refundPaymentMethodId: PAY_BY,
@@ -125,7 +126,7 @@ describe('returns — a started settlement taken back (#3342)', () => {
     calls.length = 0;
     return { id, itemId, paymentId, asRefund };
   }
-  const PAY_BY = randomUUID();
+  const PAY_BY = SEED_PAYMENT_METHOD_ID;
   const report = (paymentId: string, refundedAmount: number) =>
     system(() =>
       h.container.resolve<ReceivePaymentPort>('receivePaymentPort').reflectRefund({

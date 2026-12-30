@@ -12,6 +12,8 @@ import { HttpError } from '@endora-commerce/platform/http';
 import { EmailTemplate } from '../entities/email-template.entity.js';
 import { EmailTemplateSalesChannel } from '../entities/email-template-sales-channel.entity.js';
 import { assertEmailAssetsLinkable, type EmailAssetVisibility } from '../services/linkable-assets.js';
+import type { FragmentEditableLanguages } from '../services/content-language.js';
+import { languageNotEditable } from './email-content.commands.js';
 
 /**
  * The reusable e-mail template Commands (issue #2474, Constitution XIII). The
@@ -52,7 +54,10 @@ function stale(template: EmailTemplate, expectedVersion: number | undefined): vo
  * @param id the new template's id, chosen before the Command runs so the entry
  *   is recorded against it.
  */
-export function makeCreateEmailTemplateCommand(req: CreateEmailTemplateRequest, id: string): Command<string> {
+export function makeCreateEmailTemplateCommand(
+  req: CreateEmailTemplateRequest & { languages: string[] },
+  id: string,
+): Command<string> {
   return {
     action: EMAIL_TEMPLATE_CREATE_ACTION,
     objectType: EMAIL_TEMPLATE_OBJECT_TYPE,
@@ -119,12 +124,17 @@ export function makePatchEmailTemplateCommand(id: string, req: PatchEmailTemplat
  * e-mail renders it, and the version bumped. Issue #1354: an asset id the
  * template did not already hold is asked about first; a hidden or missing one
  * is refused and the refusal rolls back.
+ *
+ * Issue #3776: a language the template does not hold yet is added only when it is
+ * one of its editable languages (`editableLanguagesOf`); any other is refused
+ * `422`, as an e-mail body's save is, and nothing is written.
  */
 export function makeSetEmailTemplateContentCommand(
   id: string,
   language: string,
   req: PutEmailBlockContentRequest,
   assets: EmailAssetVisibility | undefined,
+  editableLanguagesOf: FragmentEditableLanguages,
 ): Command<string> {
   return {
     action: EMAIL_TEMPLATE_SET_CONTENT_ACTION,
@@ -132,6 +142,13 @@ export function makeSetEmailTemplateContentCommand(
     objectId: id,
     run: async ({ em }) => {
       const template = await loadOrThrow(em, id);
+      // Issue #3776 — a language it holds stays writable; any other must be offered.
+      if (!template.languages.includes(language)) {
+        const linked = (await em.find(EmailTemplateSalesChannel, { templateId: template.id })).map((row) => row.salesChannelId);
+        if (!(await editableLanguagesOf(template.languages, linked)).includes(language)) {
+          throw languageNotEditable(language);
+        }
+      }
       stale(template, req.expectedVersion);
       await assertEmailAssetsLinkable(assets, req.content, [template.content]);
       const env = (template.content as { schema_version?: number; languages?: Record<string, unknown> }) ?? {};

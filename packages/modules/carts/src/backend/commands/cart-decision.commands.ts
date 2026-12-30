@@ -237,7 +237,7 @@ export function makeCartAdminRejectCommand(input: {
  * pending cart, whatever their role holds. Checked after {@link notPending}.
  */
 function refuseOwnCart(cart: Cart, approver: CartDeciderInput): void {
-  if (cart.customerAccountId !== null && cart.customerAccountId === approver.customerAccountId) {
+  if (cart.customerAccountId != null && cart.customerAccountId === approver.customerAccountId) {
     throw new HttpError(
       422,
       ERROR_CODES.CART_APPROVAL_SELF_APPROVE,

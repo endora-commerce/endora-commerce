@@ -35,6 +35,8 @@ export class Refund {
     | 'correctiveInvoiceOutcome'
     | 'creditLimitTopupApplied'
     | 'creditDebtLowered'
+    | 'amountDueLowered'
+    | 'paymentStatedReceived'
     | 'attemptNo'
     | 'createdAt'
     | 'updatedAt';
@@ -115,6 +117,21 @@ export class Refund {
    */
   @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
   creditDebtLowered?: string | null = null;
+
+  /**
+   * Issue #3757 — the order had no recorded payment, so none of `amount` was paid out: what the
+   * customer has to pay for the order is lower by this. `null`: the refund paid out, or lowered a
+   * debt on a credit limit.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  amountDueLowered?: string | null = null;
+
+  /**
+   * Issue #3765 — the order had no recorded payment, and the operator stated that the money did
+   * arrive. A later return of the order cannot say that it did not.
+   */
+  @Property({ type: 'boolean' })
+  paymentStatedReceived: boolean = false;
 
   /**
    * Issue #905 — a person sends this money (all of `amount` but

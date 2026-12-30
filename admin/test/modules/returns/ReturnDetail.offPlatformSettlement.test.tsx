@@ -112,7 +112,7 @@ describe('ReturnDetail — settling a case without a platform order (180 T078)',
     expect(screen.queryByRole('radio', { name: /refund/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('returns.detail.settlement.paymentMethodId')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox', { name: 'returns.detail.settlement.createCorrectiveInvoice' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /approvedFor/ })).not.toBeInTheDocument();
   });
 
   it('offers repair and replacement once the prefill does', async () => {

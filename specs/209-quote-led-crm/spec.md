@@ -820,6 +820,8 @@ analytics, and reports `closed` in the status events.
   open stages (board drag, "move to", the sidebar). Moving into or out of a won, lost or *closed
   (not lost)* stage MUST be refused for operators, with a message that the quote's progress sets
   that stage. Only the system sets closing stages for these opportunities.
+  *(Amended 2026-12-29, owner)*: the open stage the `shared` trigger is mapped to is the system's as
+  well: an operator's move into it MUST be refused, with a message saying what sets it.
 - **FR-046**: Where the quote trigger mapping and the order-status mapping both apply to one
   opportunity (an order placed from the quote has joined it), either MAY move it while it is open.
   The first closing stage reached by either is final: neither mapping moves a closed opportunity

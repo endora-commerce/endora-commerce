@@ -6,6 +6,7 @@ import {
   teardownBackendServer,
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
+import { makeColorAnAxis } from '../../helpers/variant-axis.js';
 
 /**
  * T054 (backend prereq) — Admin variants CRUD endpoints for
@@ -37,6 +38,7 @@ describe('Admin Variants CRUD (T054 backend)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    await makeColorAnAxis(h.orm.em.fork());
   });
 
   afterAll(async () => {
@@ -74,7 +76,7 @@ describe('Admin Variants CRUD (T054 backend)', () => {
       url: `/api/v1/admin/catalog/products/${parent.id}/variants`,
       payload: {
         sku: 'CONF-VAR-A-RED',
-        variantAttributeValues: { color: 'red', size: 'M' },
+        variantAttributeValues: { color: 'red' },
         stockLevel: 10,
       },
       cookies: adminCookie,

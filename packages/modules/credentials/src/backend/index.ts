@@ -1,7 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import type { CredentialsPort } from '@endora-commerce/contracts';
+import type { CredentialsPort, SecretReencryptionRegistryPort } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort, parseEncryptionKeyList } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
@@ -14,6 +14,7 @@ import {
   CredentialsService,
   type CredentialsSettingsPort,
 } from './services/credentials.service.js';
+import { createCredentialReencryptionStore } from './services/secret-reencryption.js';
 import { CredentialConfiguration } from './entities/credential-configuration.entity.js';
 
 /**
@@ -120,6 +121,13 @@ export function registerModule(ctx: ModuleContext): void {
     const registry = lazyPort<ConfigurationTypeRegistry>(ctx, 'configurationTypeRegistry');
     registry.register(llmConfigurationType);
     registry.register(emailAdapterConfigurationType);
+  });
+
+  // Issue #3721 — an inert contribution: `settings` skips and names it while this module is off.
+  ctx.onBoot(() => {
+    lazyPort<SecretReencryptionRegistryPort>(ctx, 'secretReencryptionRegistry').register(
+      createCredentialReencryptionStore(() => ctx.cradle<CredentialsCradle>().emFactory()),
+    );
   });
 
   ctx.routes(async (app) => {

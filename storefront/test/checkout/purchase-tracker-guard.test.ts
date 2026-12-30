@@ -18,10 +18,10 @@ function order(overrides: Partial<OrderSummary> = {}): OrderSummary {
     organizationId: 'org-1',
     status: 'new',
     paymentStatus: 'awaiting_payment',
-    deliveryAddress: {},
-    billingAddress: {},
-    deliveryMethod: { id: 'd1', code: 'courier', name: {}, cost: 0 },
-    paymentMethod: { id: 'p1', code: 'payu_pbl', name: {}, kind: 'gateway' },
+    deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+    billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' },
+    deliveryMethod: { id: 'd1', code: 'courier', name: 'Method', cost: 0 },
+    paymentMethod: { id: 'p1', code: 'payu_pbl', name: 'Method', kind: 'gateway' },
     items: [
       {
         id: 'i1',
@@ -64,7 +64,7 @@ describe('checkout Success Page — purchase tracker guard', () => {
 
   it('renders the tracker for a bank-transfer order that is not settled yet', () => {
     const payload = purchaseTrackingPayload(
-      order({ paymentMethod: { id: 'p2', code: 'bank_transfer', name: {}, kind: 'bank_transfer' } }),
+      order({ paymentMethod: { id: 'p2', code: 'bank_transfer', name: 'Method', kind: 'bank_transfer' } }),
     );
     expect(payload?.transactionId).toBe('ORD-1042-2026');
   });

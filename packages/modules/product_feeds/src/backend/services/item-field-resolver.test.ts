@@ -265,6 +265,15 @@ describe('resolveFeedItem — link (FR-042)', () => {
     expect(valueOf(out.fields, 'link')).toBe('https://shop.example.com/pl/p/blue-widget');
   });
 
+  it('links a variant to its own address on the product page (#377)', () => {
+    const out = resolveFeedItem({
+      fields: [field({ outputName: 'link', sourceKind: 'link' })],
+      item: { ...ITEM, variantId: 'v-1', sku: 'SKU 1/RED' },
+      context: CONTEXT,
+    });
+    expect(valueOf(out.fields, 'link')).toBe('https://shop.example.com/pl/p/blue-widget?variant=SKU%201%2FRED');
+  });
+
   it('never emits a double slash when the origin carries a trailing slash', () => {
     const out = resolveFeedItem({
       fields: [field({ outputName: 'link', sourceKind: 'link' })],

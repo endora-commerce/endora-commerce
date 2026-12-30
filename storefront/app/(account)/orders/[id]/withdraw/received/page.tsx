@@ -11,11 +11,11 @@ import { isRecordId } from '../../../../../../lib/record-id';
 import { withdrawalDate, withdrawalHref } from '../../../../../../lib/returns/withdrawal';
 import { withdrawalPage } from '../../../../../../lib/returns/withdrawal-page';
 import { getServerContext } from '../../../../../../lib/server-context';
+import { pageTitle } from '../../../../../../lib/seo/page-title';
 
 /** Not indexed: a signed-in, transactional surface. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('account.withdraw.received.heading'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('account.withdraw.received.heading'), robots: { index: false, follow: false } };
 }
 
 /** The receipt: the statement as the shop has it, with the server's date and time (issue #905). */

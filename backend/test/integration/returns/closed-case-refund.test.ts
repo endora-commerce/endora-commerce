@@ -10,11 +10,11 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import type { ReturnsMaintenanceJobDeps } from '../../../../packages/modules/returns/src/backend/workers/returns-maintenance-worker.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, shopToday } from './helpers.js';
 
 const ALL_IDS = REGISTERED_MANIFESTS.map((entry) => entry.manifest.id);
 const ADAPTER = 'closed_case_refund_gateway';
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = shopToday();
 const REASON = 'Checked in the provider panel, no such refund';
 
 /**

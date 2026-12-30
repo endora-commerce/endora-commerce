@@ -493,6 +493,32 @@ każdy kanał, w którym miała już zamówienia.
   drzewo na numer*. Utworzenie to jedno polecenie zapisywane w dzienniku audytu; po zapisie
   otwiera się strona nowej organizacji. Członków zaprasza się z tej strony, gdy organizacja już
   istnieje.
+- **Pobierz dane firmy** — przycisk obok NIP w formularzu *Nowa organizacja*. Pyta publiczne
+  rejestry firm o numer podatkowy — GUS REGON i białą listę VAT dla polskiego NIP, VIES dla
+  innego unijnego numeru VAT, tak jak wyszukiwanie przy rejestracji — i uzupełnia nazwę oraz adres
+  siedziby. Uzupełnia **tylko pola, które są jeszcze puste albo nadal zawierają to, co wpisało
+  wcześniejsze pobranie** — ponowne pobranie po poprawieniu NIP zastępuje więc dane pierwszej
+  firmy, a pole, które pierwsza firma miała, a druga nie, zostaje opróżnione. Pobranie dla innego NIP,
+  które niczego nie znajduje — brak firmy, nieprawidłowy numer albo brak odpowiedzi — także
+  opróżnia to, co uzupełniło poprzednie pobranie, i wymienia opróżnione pola; pobranie dla tego
+  samego NIP bez odpowiedzi rejestru zostawia je. Wartość wpisana
+  ręcznie zostaje, a komunikat pod polem wymienia pola uzupełnione, pozostawione bez zmian, bo
+  różnią się od danych z rejestru, oraz te, których nie dało się uzupełnić, żeby można je było
+  poprawić. Pola, które nadpisanie formularza ukrywa albo blokuje przed edycją, nigdy nie są
+  uzupełniane. Zmiana NIP albo kraju czyści komunikat. Przycisk nigdy nie zapisuje formularza. Kraj pochodzi z
+  pola *Kraj* albo z unijnego prefiksu na początku numeru (`DE123456789`); bez żadnego z nich
+  przycisk prosi najpierw o kraj, a gdy prefiks wskazuje inny kraj niż wpisany, prosi o ich
+  ujednolicenie. Gdy rejestr nie zna numeru, numer jest nieprawidłowy dla kraju,
+  żaden rejestr nie obsługuje kraju albo rejestr nie odpowiada — także dla polskiego NIP, gdy
+  *Rejestracja — rejestry dla polskich NIP-ów* to *Tylko GUS REGON*, a nie skonfigurowano danych dostępowych GUS —
+  komunikat to mówi, a formularz zostaje taki, jak wpisano. Działa niezależnie od przełącznika
+  sklepu *Rejestracja — wyszukiwanie w rejestrze firm* i korzysta z tej samej pamięci podręcznej.
+  Pobrania wszystkich administratorów razem mogą zużyć **jedną trzecią** limitu każdego rejestru
+  dla całej platformy — 20 z 60 dziennych zapytań do białej listy VAT — więc rejestracje w sklepie
+  zachowują resztę; po wyczerpaniu tej części komunikat mówi, że rejestr nie odpowiedział, a odpowiedź, na którą
+  mogło wpłynąć wyczerpanie tej części — brak odpowiedzi albo brak jednego z rejestrów — nie trafia
+  do pamięci podręcznej, więc następna rejestracja z tym NIP sama pyta rejestry. Każdy
+  administrator może ponadto pobrać dane 30 razy na 10 minut.
 
 ## Organizacja jako strona transakcji i jej moderacja
 
@@ -729,6 +755,23 @@ organizacji, które wskazuje metodę spoza niepustej listy, jest odrzucane odpow
 storefrontu, przy tworzeniu zamówienia przez administratora w imieniu klienta i przy przyjęciu
 zamówienia kluczem API — a zakup jednym kliknięciem nie jest oferowany, dopóki metoda domyślna jest
 wykluczona. Kody odmowy opisuje moduł `orders`, *Listy dozwolonych metod przy składaniu zamówienia*.
+
+Lista magazynów także obowiązuje przy składaniu zamówienia. Zamówienie organizacji bierze towar tylko
+z tych magazynów kanału sprzedaży zamówienia, które są na niepustej liście, niezależnie od tego, kto je
+składa: kasa storefrontu, zakup jednym kliknięciem, przyjęta oferta, administrator w imieniu klienta,
+przyjęcie zamówienia kluczem API. Administratorów też to obowiązuje, tak jak obie listy metod. Strona
+produktu liczy stan z tych samych magazynów.
+
+- Lista, na której nie ma żadnego magazynu kanału, sprawia, że nie da się tam zamówić niczego, co ma
+  stan magazynowy, także na zamówienie przy braku towaru. Lista *Przypisane Magazyny* na stronie
+  organizacji ostrzega o każdym takim kanale, zanim ją zapiszesz.
+- Produkt, którego stan nie jest zarządzany, sprzedaje się jak dotąd.
+- Sprzedaż mimo braku towaru zapisuje się na pierwszy z przypisanych magazynów, a strategia realizacji
+  *Zdefiniowana kolejność* pomija pozostałe.
+- Złożone już zamówienia zachowują rezerwacje. Oferta przyjęta przed ustawieniem listy podlega jej
+  w chwili składania zamówienia.
+
+Zob. moduł `inventory`, *Z których magazynów zamówienie bierze towar*.
 
 Endpointy administracyjne:
 
@@ -1018,6 +1061,7 @@ zamiast rejestrować; z JavaScriptem Enter pobiera dane tylko w polu NIP.
 | `GET /api/v1/organizations/registration-options` | Czy wyszukiwanie jest włączone i dla których krajów (sklep zapamiętuje odpowiedź do 5 minut i odświeża ją po zmianie ustawienia) |
 | `POST /api/v1/organizations/registry-lookup` | Jedno wyszukiwanie (`{ taxId, country }`); odpowiada `found`, `not_found`, `unavailable`, `invalid_tax_id` albo `unsupported_country` wraz z `lookupId` |
 | `POST /api/v1/organizations/register` | Przyjmuje opcjonalne `registryLookupId` na najwyższym poziomie; dane z rejestru są odczytywane z magazynu platformy, nigdy z żądania |
+| `POST /api/v1/admin/organizations/registry-lookup` | *Pobierz dane firmy* w formularzu *Nowa organizacja* w panelu, z uprawnieniem `customers:manage` (`{ taxId, country }`); te same statusy, dane firmy w nazwach pól formularza (`name`, `street`, `postalCode`, `city`, `country`, `vatStatus`, `activityStatus`) i bez `lookupId`. Korzysta z jednej trzeciej limitu każdego rejestru (po jej wyczerpaniu `unavailable`); `429` po 30 zapytaniach jednego administratora w ciągu 10 minut |
 
 ### Pola niestandardowe przy rejestracji
 
@@ -2029,13 +2073,32 @@ otwartą zakładkę (`?tab=members`, `commerce`, `tax`, `sales`, `history`), wi�
 | **Sprzedaż** | Opiekunów handlowych (z `organizations:assign-sales-rep`), a po nich panele dodawane przez inne moduły o sprzedaży tej organizacji (szanse sprzedaży CRM, projekty). Widoczna tylko wtedy, gdy jest w niej któraś z tych części |
 | **Historia** | Co zmieniono, kto i kiedy, z wartościami przed zmianą i po niej (zob. *Historia zmian* niżej) |
 
+Zakładka Handel jest długa, więc jej sekcje są zwijane: każda pokazuje nagłówek i jednozdaniowy
+opis, a rozwija się po kliknięciu nagłówka; **Kanały sprzedaży** są od początku rozwinięte.
+Zwinięta sekcja zachowuje to, co w niej wpisano, pokazuje **Niezapisane zmiany**, dopóki ma
+zmianę niewysłaną przez **Zapisz**, i sama się rozwija, gdy zapis odrzuci któreś z jej pól albo
+list, lub gdy zaczyna pokazywać błąd albo ostrzeżenie (na przykład przekroczony limit kredytowy),
+a potem zostaje rozwinięta, dopóki to poprawiasz. Jeśli zwiniesz ją ponownie, gdy ostrzeżenie
+nadal jest widoczne, zostaje zwinięta. Panele dodawane przez inne moduły zwijają się tak samo jak własne sekcje zakładki.
+
+Dla autorów modułów: panel w zwijanej sekcji zgłasza niezapisane zmiany od wewnątrz własnej
+`EditorSection`. `useSaveParticipant` robi to, gdy jest wywołany w komponencie wewnątrz sekcji;
+panel, który wywołuje go nad swoją sekcją, renderuje w niej `<EditorSectionWork dirty invalid>`
+na podstawie stanu uczestnika. Treść, która ma rozwinąć zwiniętą sekcję bez przerywania czytnika
+ekranu, jak zrobiłby to `role="alert"`, nosi atrybut `data-section-attention`. Pełny kontrakt
+opisuje README pakietu `admin-kit`, sekcja *Folding sections*.
+
 Dla autorów modułów: panele zakładki Handel to strefa panelu administracyjnego
 `organization.detail.after`, a zakładki Sprzedaż — `organization.detail.sales`, która przekazuje
 wkładowi `{ organizationId }` i żadnej sesji zapisu — zakładka Sprzedaż nie należy do jednego
 przycisku Zapisz tego ekranu. Wkłady do `organization.detail.after` działają bez zmian.
 
 Zakładka Przegląd ma własną strefę, `organization.detail.overview`, bezpośrednio pod panelem
-moderacji. Przekazuje ona wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
+moderacji, gdy organizacja czeka na weryfikację, jest zablokowana albo została odrzucona, więc
+najpierw widać decyzję do podjęcia albo jej powód. Dla aktywnej organizacji strefa otwiera
+zakładkę, a sekcja moderacji ją zamyka, więc zakładka zaczyna się od tego, czego potrzebują osoby
+sprzedające tej organizacji. O miejscu decyduje status, z jakim
+otwarto stronę: **Zatwierdź** zostawia sekcję tam, gdzie jest. Strefa przekazuje wkładowi `{ organizationId, saveSession, status }`: `status` to bieżący
 status organizacji, więc panel może pokazywać się tylko wtedy, gdy organizacja ma status
 `pending_verification`, a po decyzji moderacyjnej otrzymuje nowy status. Panel, który coś edytuje,
 dołącza przez `saveSession` do jednego przycisku Zapisz ekranu, a jego niezapisane zmiany oznaczają
@@ -2126,9 +2189,9 @@ blokada, odblokowanie), walidacja VAT, kanały sprzedaży, role i opiekunowie ha
 
 **Status i status VAT.** Każdy z nich zmienia się w jednym miejscu i żaden nie jest częścią zapisu:
 
-- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest pokazywany
-  i zmieniany wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub
-  odblokowanie. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
+- **Status** organizacji (oczekuje na weryfikację, aktywna, zablokowana, odrzucona) jest zmieniany
+  wyłącznie w sekcji **Moderacja**, przez zatwierdzenie, odrzucenie, blokadę lub odblokowanie;
+  nagłówek strony pokazuje go tylko do odczytu. Te działania sprawdzają, jaka zmiana jest dozwolona z bieżącego statusu, zapisują
   daty i powód oraz powiadamiają klienta. Są dostępne tylko z `customers:manage`; bez niego sekcja
   pokazuje jedynie status i powód.
 - **Status VAT** (czynny podatnik VAT, zwolniony z VAT, odwrotne obciążenie) jest pokazywany w nagłówku

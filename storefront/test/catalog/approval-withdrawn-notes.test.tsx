@@ -23,7 +23,8 @@ vi.mock('../../lib/actions/cart', () => ({
 vi.mock('../../lib/actions/shoppingList', () => ({}));
 vi.mock('../../lib/shoppingListMembership', () => ({
   invalidateShoppingListMembership: () => undefined,
-  loadShoppingListMembership: async () => ({ listId: null, byProduct: new Map() }),
+  loadShoppingListMembership: async () => ({ listId: null, byLine: new Map() }),
+  membershipKey: (productId: string) => productId,
 }));
 vi.mock('../../lib/i18n/localized-link', () => ({
   LocalizedLink: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,

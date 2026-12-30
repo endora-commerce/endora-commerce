@@ -120,7 +120,7 @@ describe('catalog — the old price fields are refused (FR-043)', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${parent}/variants`,
-      payload: { sku: `PFR-VAR-${stamp}`, variantAttributeValues: { color: 'red' }, priceOverride: 49.99 },
+      payload: { sku: `PFR-VAR-${stamp}`, variantAttributeValues: {}, priceOverride: 49.99 },
       cookies,
     });
     expectRefused(res);
@@ -137,7 +137,7 @@ describe('catalog — the old price fields are refused (FR-043)', () => {
     const created = await h.app.inject({
       method: 'POST',
       url: `/api/v1/admin/catalog/products/${parent}/variants`,
-      payload: { sku: `PFR-VAR2-${stamp}`, variantAttributeValues: { color: 'blue' }, stockLevel: 3 },
+      payload: { sku: `PFR-VAR2-${stamp}`, variantAttributeValues: {}, stockLevel: 3 },
       cookies,
     });
     expect(created.statusCode, created.body).toBe(201);

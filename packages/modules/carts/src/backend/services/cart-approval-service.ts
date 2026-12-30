@@ -12,10 +12,10 @@ import {
 import {
   CartChangedMeanwhile,
   StaleCartLinePlan,
+  StaleCartValuation,
   cartIsInApproval,
   lockedOpenCart,
   makeCartContentsReArmCommand,
-  type CartApprovalLimitCheck,
   type CartContentsWrite,
   type CartSystemChange,
 } from '../commands/cart-line.commands.js';
@@ -39,8 +39,12 @@ import { availableRecords, basketNamesAt, basketScopeLanguage, quoteLineRecords,
 import { cartAudience } from './cart-service.js';
 import { readOrganizationCarts } from './organization-cart-reach.js';
 import { basketAwaitsApproval } from './cart-approval-policy.js';
-import type { AutomaticCartApproval, CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { CartApprovalLimitService } from './cart-approval-limit-service.js';
+import type { CartApprovalValuation } from './cart-approval-valuation.js';
 import type { CartCouponCheck, DroppedCoupon } from './cart-coupon-check.js';
+
+/** How often a cart that keeps changing is valued for one change by the system. */
+const VALUATION_ATTEMPTS = 3;
 
 /**
  * Approval-workflow state machine (feature 027 US4).
@@ -167,7 +171,7 @@ export class CartApprovalService {
     /** Whether a cart's coupon still counts when it is decided on ({@link approve}). */
     private readonly couponCheck?: Pick<CartCouponCheck, 'dropped'>,
     /** The Organization's approval limit (`specs/225-cart-approval-limit/`); absent, there is none. */
-    private readonly approvalLimit?: Pick<CartApprovalLimitService, 'approvalWithin' | 'view'>,
+    private readonly approvalLimit?: Pick<CartApprovalLimitService, 'approvalWithin' | 'valuationOf' | 'view'>,
   ) {}
 
   /**
@@ -192,10 +196,25 @@ export class CartApprovalService {
    * basket — the condition {@link submitForApproval} refuses on, read for the
    * cart's primary call to action. `limit` is the limit of a buyer whose role needs
    * approval, for the cart page to name; `null` for anybody else.
+   *
+   * A cart that cannot be valued (its VAT or promotions do not answer) is shown as
+   * one to send, so that it can be read; nothing is stored. Sending it is refused
+   * with the failure ({@link submitForApproval}), and so is placing it.
    */
-  async submissionRequired(
+  submissionRequired(
     cartId: string,
     buyer: ApproveActor,
+  ): Promise<{ required: boolean; limit: CartApprovalLimit | null }> {
+    return this.#submissionRequired(cartId, buyer, (err) =>
+      this.log('cart not valued for the approval limit; it is shown as one to send for approval', { err, cartId }),
+    );
+  }
+
+  /** `notValued` is told of a cart whose value could not be worked out; unless it throws, the limit does not cover the cart. */
+  async #submissionRequired(
+    cartId: string,
+    buyer: ApproveActor,
+    notValued: (err: unknown) => void,
   ): Promise<{ required: boolean; limit: CartApprovalLimit | null }> {
     let limit: CartApprovalLimit | null = null;
     const required = await basketAwaitsApproval(
@@ -212,35 +231,41 @@ export class CartApprovalService {
           if (!limit) return false;
           const em = this.emFactory();
           const cart = await em.findOne(Cart, { id: cartId });
-          return cart !== null && (await this.#withinLimit(limits, em, cart)) !== null;
+          try {
+            return cart !== null && (await limits.approvalWithin(em, cart)) !== null;
+          } catch (err) {
+            rethrowIfModuleDisabled(err);
+            notValued(err);
+            return false;
+          }
         },
       },
     );
     return { required, limit };
   }
 
-  /** The limit check a system change hands its Command, where there is a limit service. */
-  get #approvalWithin(): { approvalWithin?: CartApprovalLimitCheck } {
-    const limits = this.approvalLimit;
-    return limits ? { approvalWithin: (em, cart) => this.#withinLimit(limits, em, cart) } : {};
-  }
-
   /**
-   * A cart that cannot be valued (its VAT or promotions do not answer) is not within
-   * the limit: it is read, and asks for approval. Placement does not come here; it fails.
+   * Runs `change`, a Command by the system, with the cart valued against the
+   * Organization's approval limit before the Command opens its transaction. A cart that
+   * changed in between is valued again; one that keeps changing is left as it is
+   * ({@link CartChangedMeanwhile}), and so is one that cannot be valued: the failure is
+   * thrown, the cart keeps its approval and no approver is asked.
    */
-  async #withinLimit(
-    limits: Pick<CartApprovalLimitService, 'approvalWithin'>,
-    em: EntityManager,
-    cart: Cart,
-  ): Promise<AutomaticCartApproval | null> {
-    try {
-      return await limits.approvalWithin(em, cart);
-    } catch (err) {
-      rethrowIfModuleDisabled(err);
-      this.log('cart not valued for the approval limit; it needs approval', { err, cartId: cart.id });
-      return null;
+  async #valuedFirst<T>(
+    cartId: string,
+    effect: { readonly dropsCoupon: boolean },
+    change: (valuation: CartApprovalValuation | undefined) => Promise<T>,
+  ): Promise<T> {
+    if (!this.approvalLimit) return change(undefined);
+    for (let attempt = 0; attempt < VALUATION_ATTEMPTS; attempt += 1) {
+      const valuation = await this.approvalLimit.valuationOf(cartId, effect);
+      try {
+        return await change(valuation);
+      } catch (err) {
+        if (!(err instanceof StaleCartValuation)) throw err;
+      }
     }
+    throw new CartChangedMeanwhile();
   }
 
   /**
@@ -323,7 +348,11 @@ export class CartApprovalService {
       );
     }
 
-    if (!(await this.submissionRequired(cart.id, actor)).required) {
+    // A cart whose value is not known is not sent: its approvers would be asked for one the limit may cover.
+    const { required } = await this.#submissionRequired(cart.id, actor, (err) => {
+      throw err;
+    });
+    if (!required) {
       throw new HttpError(
         422,
         ERROR_CODES.CART_APPROVAL_NOT_REQUIRED,
@@ -422,9 +451,11 @@ export class CartApprovalService {
    * nothing to take off.
    */
   async dropCoupon(
-    input: Omit<Parameters<typeof makeCartCouponDropCommand>[0], 'approvalWithin'>,
+    input: Omit<Parameters<typeof makeCartCouponDropCommand>[0], 'valuation'>,
   ): Promise<Cart | null> {
-    const cart = await this.commandBus.run(makeCartCouponDropCommand({ ...input, ...this.#approvalWithin }));
+    const cart = await this.#valuedFirst(input.cartId, { dropsCoupon: true }, (valuation) =>
+      this.commandBus.run(makeCartCouponDropCommand({ ...input, valuation })),
+    );
     if (cart) await this.#askAgain(cart, input.customerAccountId);
     return cart;
   }
@@ -432,7 +463,9 @@ export class CartApprovalService {
   /**
    * {@link writeContents} for a change the system makes: an `approved` cart goes
    * back to its approvers (`pending`), who are asked again as on a submission. A
-   * `write` that answers `false` changed nothing, so nobody is asked.
+   * `write` that answers `false` changed nothing, so nobody is asked. `write` may
+   * run again, on the cart read again, when the cart changed after it was valued
+   * ({@link #valuedFirst}); it changes stored prices only.
    */
   async writeSystemChange(
     em: EntityManager,
@@ -685,17 +718,13 @@ export class CartApprovalService {
       return cart;
     }
     const written = cartIsInApproval(cart) ? null : await this.#writeOutsideApproval(cart.id, write);
-    return (
-      written ??
-      this.commandBus.run(
-        makeCartContentsReArmCommand({
-          cartId: cart.id,
-          customerAccountId,
-          write,
-          ...(system ? { system, ...this.#approvalWithin } : {}),
-        }),
-      )
-    );
+    if (written) return written;
+    const input = { cartId: cart.id, customerAccountId, write };
+    return system
+      ? this.#valuedFirst(cart.id, { dropsCoupon: false }, (valuation) =>
+          this.commandBus.run(makeCartContentsReArmCommand({ ...input, system, valuation })),
+        )
+      : this.commandBus.run(makeCartContentsReArmCommand(input));
   }
 
   /** {@link writeContents} for a cart in no approval; `null`, with nothing written, when the locked cart is in one. */

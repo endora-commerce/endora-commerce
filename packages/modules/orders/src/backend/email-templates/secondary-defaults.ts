@@ -62,12 +62,16 @@ export const ADMIN_CREATED_ORDER_DEFAULT = {
       'en-US': simpleEmailBodyTree({
         idPrefix: 'admin-order',
         heading: 'Order created for you',
-        text: 'Our team has prepared order {{var order.businessId}} on your account.\nOpen your orders list to review and pay for it at checkout.',
+        text: "Our staff placed order {{var order.businessId}} for you.\nYou will find its lines, address and payment on the order's page.\nIf something is not right, please contact us.",
+        ctaLabel: 'View your order',
+        ctaHref: '{{var order.url}}',
       }),
       'pl-PL': simpleEmailBodyTree({
         idPrefix: 'admin-order',
         heading: 'Zamówienie utworzone dla Ciebie',
-        text: 'Nasz zespół przygotował zamówienie {{var order.businessId}} na Twoim koncie.\nOtwórz listę zamówień, aby je sprawdzić i opłacić przy kasie.',
+        text: 'Nasz zespół złożył dla Ciebie zamówienie {{var order.businessId}}.\nPozycje, adres i płatność znajdziesz na stronie zamówienia.\nJeśli coś się nie zgadza, skontaktuj się z nami.',
+        ctaLabel: 'Zobacz zamówienie',
+        ctaHref: '{{var order.url}}',
       }),
     },
   } as Record<string, unknown>,

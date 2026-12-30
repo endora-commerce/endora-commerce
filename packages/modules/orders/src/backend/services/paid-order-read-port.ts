@@ -14,8 +14,10 @@ import { Order } from '../entities/order.entity.js';
 import { OrderItem } from '../entities/order-item.entity.js';
 import { OrderStatus } from '../entities/order-status.entity.js';
 import { paymentSurchargeOf } from '../payment-surcharge.js';
+import type { OrderAmountDueService } from './order-amount-due-service.js';
 import { orderAmountRows } from './order-money.js';
 import { withProductSlugs, type OrderLineLinkDeps } from './order-line-links.js';
+import { variantSnapshotView, withCurrentVariants, type VariantDescriptionReads } from './order-line-variants.js';
 
 const SCOPE_REASON = 'orders: orders billed to a related payer';
 
@@ -56,8 +58,12 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       readonly organizations: Pick<OrganizationDetailsPort, 'findByIds'>;
       /** `invoices`' read port, or `null` while that module is absent (no documents listed). */
       readonly invoiceRead: () => Pick<InvoiceReadPort, 'listForOrder'> | null;
+      /** What settled returns lowered the amount to pay to (issue #3757). */
+      readonly amountDue: Pick<OrderAmountDueService, 'of'>;
       /** `catalog`'s reads behind a line's `productSlug`. */
       readonly lineLinks: OrderLineLinkDeps;
+      /** `catalog`'s present variants, for a line that recorded none. */
+      readonly variants: VariantDescriptionReads;
     },
   ) {}
 
@@ -91,7 +97,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
     const detail = await this.#detail(payerOrganizationId, orderId);
     if (!detail || !reader) return detail;
     // Outside the system scope: which products the payer may open is the payer's own question.
-    return { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    const linked = { ...detail, items: await withProductSlugs(this.deps.lineLinks, detail.items, reader) };
+    return withCurrentVariants(this.deps.variants, linked, reader.languageCode);
   }
 
   /**
@@ -127,6 +134,8 @@ export class PaidOrderReadService implements PaidOrderReadPort {
       // The order passed the payer predicate above; its documents are read in the same scope
       // (an invoice is transitively scoped to the buyer's order).
       const invoices = invoiceRead ? await invoiceRead.listForOrder(order.id) : [];
+      // What the shop owes for a payment above it is the shop's task, not shown to a customer.
+      const amountDue = await this.deps.amountDue.of(order);
       return {
         ...summary!,
         items: items.map((it) => ({
@@ -134,7 +143,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
           productId: it.productId,
           productSnapshot: it.productSnapshot,
           variantId: it.variantId ?? null,
-          variantSnapshot: it.variantSnapshot ?? null,
+          variantSnapshot: variantSnapshotView(it.variantSnapshot),
           quantity: it.quantity,
           unitPrice: Number(it.unitPrice),
           taxRate: Number(it.taxRate),
@@ -150,6 +159,7 @@ export class PaidOrderReadService implements PaidOrderReadPort {
         deliveryTotal: Number(order.deliveryTotal),
         paymentSurcharge: paymentSurchargeOf(order),
         ...orderAmountRows(order, items),
+        ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
         billingAddress: order.billingAddress,
         payer: {
           organizationId: order.payerSnapshot.organizationId,

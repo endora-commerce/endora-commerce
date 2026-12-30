@@ -55,6 +55,23 @@ zmiany statusu płatności w panelu administracyjnym przechodzą przez
 Ponowienie płatności przez kupującego (`POST /api/v1/orders/:orderId/payments/retry`) to trasa
 klienta i jest autoryzowane przez `requireCustomer`, a nie przez uprawnienie.
 
+### Powrót do rozpoczętej płatności
+
+Dopóki próba jest otwarta, ponowienie przez kupującego niczego nie rozpoczyna w bramce. Zwraca
+`opened: false` i stronę, na której próba się rozpoczęła (`nextAction.kind = 'redirect'`), więc
+kupujący, który zamknął stronę bramki, może dokończyć płatność. Platforma zachowuje adres zwrócony
+przez adapter, przy składaniu zamówienia i przy ponowieniu, a usuwa go, gdy próba zostanie opłacona
+albo się nie powiedzie lub gdy zamówienie się zakończy. O tym, jak długo działa strona bramki,
+decyduje bramka.
+
+- Adres dostaje tylko kupujący, który może rozpocząć nową próbę, po tych samych sprawdzeniach. Nie
+  ma go w odpowiedziach panelu, zdarzeniach, dzienniku audytu ani logach.
+- Gdy zwrot obniżył kwotę do zapłaty, ponowienie jest odrzucane z kodem `PAYMENT_AMOUNT_LOWERED`,
+  więc kupujący nie trafia na stronę, która żąda pierwotnej kwoty.
+- `nextAction.kind = 'none'` przy `opened: false` oznacza, że adres nie jest znany: próbę rozpoczęto
+  przed tym wydaniem, rozpoczął ją operator albo adapter nie zwraca adresu. Sklep prosi wtedy
+  kupującego o dokończenie płatności na otwartej jeszcze stronie albo o kontakt.
+
 ## Odmowy
 
 Ponowienie albo rozliczenie, którego nie pozwala stan samej płatności, ma własny kod i zdanie po
@@ -66,6 +83,7 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_ALREADY_PAID` | `409` | ponowienie płatności opłaconego zamówienia (`code` `retry`) albo `POST /api/v1/payments/receive` z `outcome: "failure"` dla opłaconej płatności (`code` `mark_failed`; status nie jest obniżany) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_REFUNDED` | `409` | ponowienie płatności zwróconej w całości lub w części | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | ponowienie płatności zamówienia rozliczanego poza bramką (`deferred`) | `orderId`, `paymentId` |
+| `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
 
@@ -123,19 +141,26 @@ porównywane z kwotą i walutą samej próby. Kwota jest porównywana dokładnie
 zaokrąglana**: zgłoszone `100.004` nie jest równe `100.00`, a `100` i `100.00` to ta sama kwota.
 Kod waluty jest porównywany bez względu na wielkość liter.
 
+Gdy zwroty obniżyły [kwotę do zapłaty](orders.md#the-amount-to-pay-after-a-return), zgadza się także
+rozliczenie na tę kwotę. Próba zapisuje ją wtedy jako swoją, więc nie można zwrócić więcej. Rozliczenie na
+pierwotną kwotę próby nadal jest księgowane, bo taką pobiera płatność otwarta przed zwrotem.
+
 Rozliczenie z inną kwotą lub walutą nie jest księgowane. Płatność pozostaje oczekująca, zamówienie
 zachowuje swój status płatności i swój status, zdarzenie `payment.received.v1` nie jest emitowane i
 e-mail „opłacone” nie jest wysyłany. Różnica zostaje zapisana przy próbie płatności do wyjaśnienia —
 należna kwota i waluta, zgłoszona kwota i waluta, identyfikator w bramce i czas zapisu — jako
-`providerDetails.settlementMismatch`, który historia płatności udostępnia jako `settlementMismatch`,
-a zakładka **Płatności i faktury** zamówienia pokazuje przy próbie, dopóki nie jest rozliczona. Trafia też do
+`providerDetails.settlementMismatches`, od najstarszej, nie więcej niż dwadzieścia ostatnich. Historia płatności
+udostępnia je jako `settlementMismatches`, a pole `settlementMismatch` obok to najnowsza z nich. Zakładka
+**Płatności i faktury** zamówienia pokazuje je przy próbie, dopóki nie jest rozliczona, a oprócz niej okno oznaczania
+zamówienia jako opłaconego i rozliczenie zwrotu. Różnica trafia też do
 logu. Operator sprawdza płatność w bramce i rozlicza ją ręcznie albo czeka na zgodne rozliczenie,
-które jest księgowane jak zwykle.
+które jest księgowane jak zwykle. Zapis zostaje, gdy próba zostanie później opłacona albo odrzucona, bo tamte pieniądze
+gdzieś wpłynęły.
 
 Wywołanie kończy się normalnie, z niezmienionym statusem próby i polem `settlementMismatch` w
 wyniku, więc webhook bramki potwierdza powiadomienie operatora płatności i nie otrzymuje go
 ponownie. Powtórzenie tego samego powiadomienia odpowiada `idempotent: true` i niczego nowego nie
-zapisuje; inne powiadomienie zastępuje zapis. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
+zapisuje; inne powiadomienie jest dopisywane do wcześniejszych. Rozliczenie, które nie zgłasza ani kwoty, ani waluty,
 jest księgowane jak dotąd, dlatego moduł bramki powinien przekazywać obie wartości.
 
 ## Zwroty przez bramkę płatności

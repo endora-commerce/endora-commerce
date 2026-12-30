@@ -6,6 +6,7 @@ import { recordPhrase } from '../../../lib/api/search';
 import { getServerContext } from '../../../lib/server-context';
 import { Hook } from '../../../components/Hook';
 import { backendBaseUrl } from '../../../lib/env.mjs';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Never indexed (`specs/217-sitemap-index/`, owner ruling OQ-13, FR-018): a search results page
@@ -15,7 +16,7 @@ import { backendBaseUrl } from '../../../lib/env.mjs';
  * A constant of the page, not a setting: search noindex is structural.
  */
 export async function generateMetadata(): Promise<Metadata> {
-  return { robots: { index: false, follow: true } };
+  return { title: await pageTitle('nav.search'), robots: { index: false, follow: true } };
 }
 
 interface PageProps {

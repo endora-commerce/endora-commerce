@@ -67,13 +67,16 @@ import { formatMoney } from '../../../lib/i18n/money';
 import { localeRedirect } from '../../../lib/i18n/navigation';
 import { LocalizedLink } from '../../../lib/i18n/localized-link';
 import { OrderCurrencyNotice } from '../../../components/OrderCurrencyNotice';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('commerce.cart.heading'), robots: { index: false, follow: false } };
+}
 
 /**
  * Cart page — Industria-themed (feature 027 T045 / T046 / T059 / T074 / T096).
@@ -135,12 +138,13 @@ export default async function CartPage({
   // the buyer is told nothing about, so the page may stop waiting for it.
   await withReadTimeout('/api/v1/cart/touch', () => touchCart(jar)).catch(() => undefined);
 
-  const result = await getCart(jar);
+  const { locale, ctx, modules, currency, defaultCurrency } = await getServerContext();
+  // Read in the page's language, which the line names and variant labels follow.
+  const result = await getCart(jar, ctx);
   if (result === CART_UNAVAILABLE) {
     // `carts` is not present (issue #132). The page renders the absence rather
     // than a Next error page: an empty cart is a cart, and this is not one.
-    const { locale: absentLocale } = await getServerContext();
-    const absentStrings = STRINGS(absentLocale);
+    const absentStrings = STRINGS(locale);
     return (
       <div className="mx-auto max-w-[1360px] px-[24px]">
         <Breadcrumbs strings={absentStrings.breadcrumbs} />
@@ -170,7 +174,6 @@ export default async function CartPage({
   // keeps editing the guest basket (owner ruling PR-4). Whether the basket
   // must be sent for approval is not judged here at all: the backend answers
   // it in `primaryCta` from the role (issue #619, FR-031).
-  const { locale, ctx, modules, currency, defaultCurrency } = await getServerContext();
   // Issue #672 (Principle XVII item 5) — the conversion into a quote request and
   // save-to-list are offered only while their modules are present, too.
   const abilities = withModulePresence(commerceAbilities(memberSession(me)), moduleActionPresence(modules));
@@ -296,7 +299,13 @@ export default async function CartPage({
       <header className="mb-4 flex items-end justify-between gap-4">
         <div>
           <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em] text-fg">{strings.heading}</h1>
-          <p className="mt-1 text-[13px] text-muted">{strings.subheading(cart.items.length, primaryCta)}</p>
+          <p className="mt-1 text-[13px] text-muted">
+            {/* A line that cannot be ordered: nothing is ready for checkout yet. */}
+            {strings.subheading(
+              cart.items.length,
+              primaryCta === 'checkout' && cartBlocksCheckout(cart) ? 'blocked_by_organization' : primaryCta,
+            )}
+          </p>
         </div>
       </header>
 
@@ -542,8 +551,11 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     // unknown (a deleted product, FR-037) fall back to the SKU, then to a
     // sentence — never to the raw product id.
     productName: cartLineDisplayName(it, locale),
-    sku: it.productSku ?? null,
+    sku: it.variantSku ?? it.productSku ?? null,
+    variantSku: it.variantSku ?? null,
+    variantLabel: it.variantLabel ?? null,
     productSlug: it.productSlug ?? null,
+    thumbnailUrl: it.productThumbnailUrl ?? null,
     quantity: it.quantity,
     unitPrice: it.unitPrice,
     lineTotal: it.lineTotal ?? {
@@ -552,6 +564,7 @@ function toViewModel(it: CartItem, locale: string): CartLineViewModel {
     },
     ...(it.unavailable !== undefined ? { unavailable: it.unavailable } : {}),
     ...(it.unavailableReason !== undefined ? { unavailableReason: it.unavailableReason } : {}),
+    ...(it.orderableQuantity !== undefined ? { orderableQuantity: it.orderableQuantity } : {}),
     // Feature 155 — the input floor and the server's below-minimum verdict.
     packagingUnitName: it.packagingUnitName ?? null,
     minOrderQuantity: it.minOrderQuantity ?? null,
@@ -714,7 +727,7 @@ async function convertToQrAction(formData: FormData): Promise<void> {
   const note = ((formData.get('note') as string) ?? '').trim() || null;
   let slug: string;
   try {
-    slug = (await convertCartToQuoteRequest(await readJar(), note)).quoteRequestSlug;
+    slug = (await convertCartToQuoteRequest(await readJar(), note, (await getServerContext()).ctx)).quoteRequestSlug;
   } catch (err) {
     return await localeRedirect(`/cart?error=${CART_ERRORS.failureCode(err, 'CONVERT_FAILED')}`);
   }

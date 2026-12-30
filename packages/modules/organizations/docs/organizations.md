@@ -505,6 +505,7 @@ When this rule was introduced, every existing Organization was assigned the syst
 
 - **Sales channels panel** — on an Organization's page, its heading badged *Applies immediately*. With `customers:manage` it is a list of checkboxes, one per channel, and each tick or untick is saved the moment it is made — there is no Save of its own, and it is not part of the page's Save. While a change is being saved the panel says so (*"Adding Trade…"*) and takes no other change until it is done; a change that could not be saved puts the checkbox back and says why. Without `customers:manage` it is a read-only list. Inactive channels are marked *(inactive)* and the system-default channel is badged. Unticking the last channel is refused: *"An organization must be assigned at least one sales channel."* Removing a channel asks no confirmation: ticking it again restores it. Each change writes one audit entry on the Organization (`organization.sales_channels.set`) and one audit row per channel added or removed. A change applies at once on the server that saved it and on every other server within 30 seconds.
 - **New organization** — a button on the Organizations list and an action in the command palette (⌘K / Ctrl+K), both shown with `customers:manage`. The form asks for the name, tax ID, registered address, status (*Active* or *Pending verification*) and the sales channels, with the system-default channel pre-selected. A platform administrator (not a sales representative) also gets an optional *parent organization*, which creates the Organization as a branch of it; once a parent is chosen, the tax-ID field notes that a branch may use its head office's tax ID when the tax-ID scope is *One tree per tax ID*. The creation is one audited command; the new Organization's page opens when it is saved. Members are invited from that page once the Organization exists.
+- **Fetch company data** — a button beside the tax ID on *New organization*. It asks the public company registries what they know about the tax ID — GUS REGON and the VAT White List for a Polish NIP, VIES for another EU VAT number, as the registration lookup does — and fills the name and the registered address. It fills **only the fields that are still empty, or still hold what an earlier fetch put there** — so fetching again after correcting the tax ID replaces the first company's data, and a field the first company had and the second has not is emptied. A fetch for another tax ID that finds nothing — not found, not valid, or no answer — empties what the previous fetch filled too, and says which fields it emptied; a fetch for the same tax ID that gets no answer leaves them. A value typed by hand is kept, and the message under the field names the fields it filled, the ones it kept because they differ from the registry's, and the ones it could not fill, so the operator can correct them. A field a form override hides or makes read-only is never filled. Editing the tax ID or the country clears the message. The button never saves the form. The country comes from the *Country* field, or from an EU prefix the tax ID starts with (`DE123456789`); with neither, the button asks for the country first, and when the prefix names another country than the one typed it asks the operator to make them agree. When the registry does not know the tax ID, the tax ID is not valid for the country, no registry serves the country, or the registry does not answer — which includes a Polish NIP while *Registration — registries for Polish NIPs* is *GUS REGON only* and no GUS credential is set up — the message says so and the form stays as typed. It works whatever the storefront's *Registration — company registry lookup* switch says, and shares that lookup's cache. Operators' fetches together may use **a third** of each registry's platform-wide budget — 20 of the VAT White List's 60 lookups a day — so registrations on the storefront keep the rest; past that share a fetch says the registry did not answer, and an answer a spent share may have shaped — no answer, or one registry missing from it — is not kept in the cache, so the next registration of that tax ID asks the registries itself. Each administrator may also fetch 30 times per 10 minutes.
 
 ## Commercial party and moderation
 
@@ -768,6 +769,24 @@ Organization that names a method outside a non-empty list is refused with
 storefront checkout, admin create on a customer's behalf, the API-key intake —
 and one-click buy is not offered while a default method is excluded. The
 refusal codes are in the `orders` module, *Method allow-lists at placement*.
+
+The warehouse list binds the order too. An order for the Organization takes its
+stock only from the warehouses of the order's sales channel that are on a
+non-empty list, whoever places it: the storefront checkout, one-click buy, an
+accepted quote, an administrator on the customer's behalf, the API-key intake.
+There is no exemption for administrators, as with the two method lists. The
+product page counts the same warehouses.
+
+- A list that names none of the channel's warehouses leaves nothing that tracks
+  stock to order there, a backorder included. The *Assigned warehouses* list on
+  the Organization's page warns about each such channel, before you save.
+- A product whose stock is not managed is sold as before.
+- A backorder is recorded against the first choice among the assigned
+  warehouses, and the fulfilment strategy *Defined order* passes over the others.
+- Orders already placed keep their reservations. A quote accepted before the
+  list was set follows it when it is ordered.
+
+See the `inventory` module, *Which warehouses an order takes stock from*.
 
 Admin endpoints:
 
@@ -1093,6 +1112,7 @@ field.
 | `GET /api/v1/organizations/registration-options` | Whether the lookup is on, and for which countries (cached by the storefront for up to 5 minutes, refreshed when the setting changes) |
 | `POST /api/v1/organizations/registry-lookup` | One lookup (`{ taxId, country }`); answers `found`, `not_found`, `unavailable`, `invalid_tax_id` or `unsupported_country` with a `lookupId` |
 | `POST /api/v1/organizations/register` | Accepts an optional top-level `registryLookupId`; the snapshot is read from the platform's own store, never from the request |
+| `POST /api/v1/admin/organizations/registry-lookup` | *Fetch company data* on the admin *New organization* form, with `customers:manage` (`{ taxId, country }`); the same statuses, with the company in the form's field names (`name`, `street`, `postalCode`, `city`, `country`, `vatStatus`, `activityStatus`) and no `lookupId`. Draws on a third of each registry's budget (`unavailable` past it); `429` past 30 lookups per administrator per 10 minutes |
 
 ### Custom fields at registration
 
@@ -2136,13 +2156,30 @@ open tab (`?tab=members`, `commerce`, `tax`, `sales`, `history`), so a link can 
 | **Sales** | The sales representatives (with `organizations:assign-sales-rep`), then the panels other modules add about selling to the organization (CRM opportunities, projects). Shown only while one of them is there |
 | **History** | What was changed, by whom and when, with the values before and after (see *The change history* below) |
 
+The Commerce tab is long, so its sections fold: each shows its heading and its one-line
+description, and opens when you click the heading; **Sales channels** starts open. A folded
+section keeps what you typed in it, says **Unsaved changes** while it holds a change the **Save**
+has not sent, and opens by itself when the Save refuses one of its fields or its lists, or when it
+starts showing an error or a warning (an overdrawn credit limit, say), and stays open while you fix
+it. If you fold it again while the warning is still there, it stays folded. The panels other modules add fold with the tab's own.
+
+For module authors: a panel in a folding section reports its unsaved work from inside its own
+`EditorSection`. `useSaveParticipant` does it when it is called in a child of the section; a panel
+that calls it above its section renders `<EditorSectionWork dirty invalid>` inside the section from
+the participant's status. Content that must open its folded section without interrupting a screen
+reader, as `role="alert"` would, carries `data-section-attention`. The `admin-kit` README, section
+*Folding sections*, has the whole contract.
+
 For module authors: the Commerce tab's panels are the admin zone `organization.detail.after`, and
 the Sales tab's are `organization.detail.sales`, which hands a contribution `{ organizationId }`
 and no save session — the Sales tab is not part of the screen's one Save. Contributions to
 `organization.detail.after` keep working unchanged.
 
 The Overview tab has a zone of its own, `organization.detail.overview`, directly under the
-moderation panel. It hands a contribution `{ organizationId, saveSession, status }`: `status` is
+moderation panel while the organization awaits verification, is blocked or was rejected, so the
+decision to make, or the reason, comes first. For an active organization the zone opens the tab and
+the moderation section closes it, so the tab starts with what the people selling to it need. The place is set by the status the page was opened
+with: an **Approve** leaves the section where it is. The zone hands a contribution `{ organizationId, saveSession, status }`: `status` is
 the organization's current status, so a panel can show itself only while the organization is
 `pending_verification`, and after a moderation decision it receives the new status. A panel that
 edits something joins the screen's one Save through `saveSession`, and its unsaved changes mark
@@ -2234,9 +2271,9 @@ the roles and the sales representatives.
 
 **Status and VAT status.** Each has one place where it is changed, and neither is part of the Save:
 
-- The organization's **status** (pending verification, active, blocked, rejected) is shown and
-  changed only in the **Moderation** section, by approving, rejecting, blocking or unblocking.
-  Those actions check which change is allowed from the current status, record the dates and the
+- The organization's **status** (pending verification, active, blocked, rejected) is changed only
+  in the **Moderation** section, by approving, rejecting, blocking or unblocking; the page header
+  shows it read-only. Those actions check which change is allowed from the current status, record the dates and the
   reason, and notify the customer. They are offered only with `customers:manage`; without it the
   section shows the status and the reason alone.
 - The **VAT status** (VAT payer, VAT exempt, reverse charge) is shown in the page header, after the

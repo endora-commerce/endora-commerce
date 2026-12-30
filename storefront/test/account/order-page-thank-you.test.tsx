@@ -46,7 +46,8 @@ beforeEach(() => {
   order = {
     id: ID, businessId: 'ORD-7', status: 'new', paymentStatus: 'paid', items: [], itemGroups: [], currency: 'PLN',
     subtotal: 0, taxTotal: 0, discountTotal: 0, deliveryTotal: 0, total: 123, placedAt: placedAgo(HOUR),
-    paymentMethod: { id: 'p1', code: 'payu', name: {}, kind: 'gateway' }, nextAction: null,
+    paymentMethod: { id: 'p1', code: 'payu', name: 'PayU', kind: 'gateway' }, deliveryMethod: { id: 'd1', code: 'courier', name: 'Courier', cost: 0 },
+    deliveryAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' }, billingAddress: { recipientName: 'Jan Kowalski', street: 'Prosta 1', city: 'Warszawa', postalCode: '00-001', country: 'PL' }, nextAction: null,
   };
 });
 afterEach(() => vi.useRealTimers());

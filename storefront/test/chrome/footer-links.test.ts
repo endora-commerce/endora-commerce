@@ -41,6 +41,8 @@ describe('getFooterLinks', () => {
   it.each([
     [{ allowRegistrationWithoutOrganization: true }, true],
     [{ allowRegistrationWithoutOrganization: false }, false],
+    [{ allowRegistrationWithoutOrganization: false, personalAccountExists: false }, false],
+    [{ allowRegistrationWithoutOrganization: false, personalAccountExists: true }, true],
     [null, true],
   ])('says whether the shop sells to consumers, for the way to withdraw from a contract: %j', async (answer, expected) => {
     reads.registration.mockResolvedValue(answer);

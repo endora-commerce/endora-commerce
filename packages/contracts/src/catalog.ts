@@ -33,6 +33,7 @@ import type { AggregateCommandOptions, CustomFieldMerge } from './aggregate-port
 import type { EntityExtensionReadOptions, WithEntityExtensions } from './entity-extensions.js';
 import { scopeVersionTokenSchema } from './scoped-write-encoding.js';
 import { EntityExtensionsInputSchema } from './schema-extensions.js';
+import { utf8ByteLength } from './utf8-length.js';
 
 /**
  * Catalog module contracts — Source of truth per Principle V.
@@ -367,8 +368,36 @@ export const productVariantSchema = z.object({
   sku: z.string().min(1).max(255),
   variantAttributeValues: z.record(z.string(), z.unknown()),
   stockLevel: z.number().int().nullable(),
+  /**
+   * Issue #3579 — whether the shop offers it for choosing. `false`: it has no value for one of the
+   * product's variant attributes, or the same values as another. It can still be ordered by its SKU.
+   */
+  offered: z.boolean(),
+  /** Issue #377 — its value on each axis of `variantAxes` it has one on, as the `value` of an option there. */
+  values: z.record(z.string(), z.string()).optional(),
+  /**
+   * Issue #377 — what this viewer pays for one piece, net: the price of the basket. `null` when
+   * nothing prices it or the viewer is shown no prices. On the product page's own read only.
+   */
+  price: z.object({ amount: z.string(), currency: z.string().length(3) }).nullable().optional(),
+  /** Issue #377 — the items of `gallery` that show this variant; none: the whole gallery does. */
+  galleryItemIds: z.array(uuidSchema).optional(),
 });
 export type ProductVariant = z.infer<typeof productVariantSchema>;
+
+/**
+ * Issue #377 — one attribute a buyer chooses a variant by, in the order of the product's attribute
+ * set. `options` holds the values the offered variants have. `label` is in the request's language;
+ * it is `null` for a value that is no option of a list (a number, a date, yes or no, a text), which
+ * the reader formats by `valueType`.
+ */
+export const productVariantAxisSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  valueType: z.string(),
+  options: z.array(z.object({ value: z.string(), label: z.string().nullable() })),
+});
+export type ProductVariantAxis = z.infer<typeof productVariantAxisSchema>;
 
 // --- Product detail (PDP response) ------------------------------------------
 
@@ -389,7 +418,14 @@ export type SeoMeta = z.infer<typeof seoMetaSchema>;
  * this `*Inline` alias exists only to avoid a circular import.
  */
 /** One language's Page Builder document. Opaque beyond being a JSON object. */
-const pageBuilderTreeSchema = z.record(z.string(), z.unknown());
+const pageBuilderTreeSchema = z
+  .record(z.string(), z.unknown())
+  .describe('The Page Builder document of one language, as the Page Builder writes it.');
+
+/** The attribute values a write sends: by attribute key, judged against the attributes on write. */
+const attributeValuesInputSchema = z
+  .record(z.string(), z.unknown())
+  .describe('Attribute values by attribute key, each of the type its attribute states.');
 
 /**
  * Feature 172 — one content attribute as the product page renders it: the
@@ -441,16 +477,20 @@ const productLinkSummarySchemaInline = z.object({
  * variants: the buyer chooses one of `variants` on the page of the set.
  */
 const setMemberVariantFields = {
-  /** Present on a `configurable` member only; empty: it has no variant and cannot be ordered. */
+  /** Present on a `configurable` member only: the variants to choose from; empty: it has no variant and cannot be ordered. */
   variants: z
     .array(
       z.object({
         id: uuidSchema,
         sku: z.string(),
         variantAttributeValues: z.record(z.string(), z.unknown()),
+        /** Issue #377 — as `values` of a product's variant. */
+        values: z.record(z.string(), z.string()).optional(),
       }),
     )
     .optional(),
+  /** Issue #377 — what names the values of `variants`, as `variantAxes` of a product. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   /** `price` is the lowest: the variants resolve to different prices. */
   priceVariesByVariant: z.boolean().optional(),
 } as const;
@@ -460,6 +500,8 @@ export const productDetailSchema = productSummarySchema.extend({
   attributeValues: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
   assets: z.array(productAssetSchema),
   variants: z.array(productVariantSchema),
+  /** Issue #377 — what a variant is chosen by; empty for a product not sold in variants. */
+  variantAxes: z.array(productVariantAxisSchema).optional(),
   categories: z.array(
     z.object({
       id: uuidSchema,
@@ -824,7 +866,7 @@ const baseProductRequestObject = z.object({
   /** Feature 174 (FR-014) — the Global description; `null` = none. */
   description: z.string().max(PRODUCT_DESCRIPTION_MAX).nullable(),
   categoryIds: z.array(uuidSchema),
-  attributeValues: z.record(z.string(), z.unknown()),
+  attributeValues: attributeValuesInputSchema,
   stockMode: stockModeSchema.optional(),
   visibility: productVisibilitySchema,
   // Feature 022 — accepted by the single-product PATCH and the bulk
@@ -1118,7 +1160,7 @@ const bulkUpdateFieldsObject = z.object({
   // Feature 022 — assign (or clear, with null) the Attribute Set on every
   // selected product.
   attributeSetId: uuidSchema.nullable().optional(),
-  attributeValues: z.record(z.string(), z.unknown()).optional(),
+  attributeValues: attributeValuesInputSchema.optional(),
   /** Feature 155 — set (or unset) the returnable flag on every selected product. */
   returnable: z.boolean().optional(),
   /**
@@ -1366,12 +1408,32 @@ export const adminProductVariantSchema = z.object({
   updatedAt: z.string(),
 });
 export type AdminProductVariant = z.infer<typeof adminProductVariantSchema>;
-export const adminProductVariantsResponseSchema = z.object({ data: z.array(adminProductVariantSchema) });
+/**
+ * Issue #3579 — what is wrong with a stored variant's values, computed on each read: axes without a
+ * value, axes whose value they do not have, keys that are no variant axis of the product, and the
+ * ids of the other complete variants with the same values. All empty: nothing is.
+ */
+export const adminProductVariantProblemsSchema = z.object({
+  missingAxes: z.array(z.string()),
+  wrongValues: z.array(z.string()),
+  unknownKeys: z.array(z.string()),
+  sameValuesAs: z.array(z.string().uuid()),
+});
+export type AdminProductVariantProblems = z.infer<typeof adminProductVariantProblemsSchema>;
+export const adminProductVariantsResponseSchema = z.object({
+  data: z.array(
+    adminProductVariantSchema.extend({
+      problems: adminProductVariantProblemsSchema,
+      /** Issue #377 — the images of the product's gallery that show this variant. */
+      galleryItemIds: z.array(z.string().uuid()),
+    }),
+  ),
+});
 export type AdminProductVariantsResponse = z.infer<typeof adminProductVariantsResponseSchema>;
 
 export const createVariantRequestSchema = z.object({
   sku: z.string().min(1).max(255),
-  variantAttributeValues: z.record(z.string(), z.unknown()),
+  variantAttributeValues: attributeValuesInputSchema,
   stockLevel: z.number().int().nonnegative().optional(),
 });
 export type CreateVariantRequest = z.infer<typeof createVariantRequestSchema>;
@@ -1681,7 +1743,7 @@ export const updateCategoryRequestSchema = z
     /** Feature 013 / US5 — Library Asset rendered as the category's main image. */
     mainImageAssetId: uuidSchema.nullable().optional(),
     /** Feature 055 — custom-field values for this category (validated on write). */
-    customFieldValues: z.record(z.string(), z.unknown()).optional(),
+    customFieldValues: customFieldValuesSchema.optional(),
     /**
      * Feature 214 (`contracts/admin-api.md` §3) — Channel and Channel × language URL keys. Absent ⇒
      * no key row changes; listed entries are applied, the others are left as they are.
@@ -1713,29 +1775,6 @@ export const PAGE_BUILDER_CONTENT_MAX_BYTES = 1_048_576;
  * is held to the same number.
  */
 export const CATEGORY_CONTENT_MAX_BYTES = PAGE_BUILDER_CONTENT_MAX_BYTES;
-
-/**
- * The UTF-8 length of a string, counted rather than encoded: this package
- * compiles for the admin, the storefront and the backend alike and declares
- * neither `TextEncoder` nor `Buffer`. A lone surrogate counts three bytes,
- * which is what an encoder writes for it.
- */
-function utf8ByteLength(text: string): number {
-  let bytes = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const unit = text.charCodeAt(index);
-    if (unit < 0x80) bytes += 1;
-    else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && index + 1 < text.length) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        bytes += 4;
-        index += 1;
-      } else bytes += 3;
-    } else bytes += 3;
-  }
-  return bytes;
-}
 
 /**
  * The content an operator authors for a category's storefront page: one Page
@@ -2300,6 +2339,14 @@ export const reorderGalleryRequestSchema = z
   })
   .strict();
 export type ReorderGalleryRequest = z.infer<typeof reorderGalleryRequestSchema>;
+
+/** Issue #377 — the variants one image of the gallery shows; an empty list: none in particular. */
+export const setGalleryItemVariantsRequestSchema = z
+  .object({
+    variantIds: z.array(uuidSchema).max(5_000),
+  })
+  .strict();
+export type SetGalleryItemVariantsRequest = z.infer<typeof setGalleryItemVariantsRequestSchema>;
 
 // --- Feature 002 — Attachments (US3) ----------------------------------------
 
@@ -2982,6 +3029,17 @@ export interface CatalogProductVariantRecord {
   updatedAt: Date;
 }
 
+/**
+ * Issue #3558 — what a buyer reads for a variant: its SKU and, by language tag, its label
+ * ("Colour: Red · Size: M"). `labels` has every language that was asked for; a text with no
+ * translation is the attribute's default one.
+ */
+export interface CatalogVariantDescription {
+  readonly variantId: string;
+  readonly sku: string;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
 /** A packaging unit — "box of 12" — a cart line may be placed in. */
 export interface CatalogPackagingUnitRecord {
   id: string;
@@ -3186,6 +3244,16 @@ export interface CatalogProductReadPort {
     parentProductId: string,
     variantId: string,
   ): Promise<CatalogProductVariantRecord | null>;
+
+  /**
+   * Issue #3558 — the SKU and the label of the given variants, as they are now, in each of
+   * `languages`. The attributes stand in the order of the product's attribute set. An id with no
+   * variant contributes nothing. No policy: a caller names only variants of lines it has vetted.
+   */
+  describeVariants(
+    variantIds: readonly string[],
+    languages: readonly string[],
+  ): Promise<CatalogVariantDescription[]>;
 
   /** A packaging unit, but only if it belongs to that product. */
   findPackagingUnitInProduct(
@@ -3832,7 +3900,7 @@ export interface CatalogAttributeOptionLabels {
   labelDefault: string;
 }
 
-/** Which of the three quick-search predicates a hit satisfied. */
+/** Which of the three quick-search predicates a hit satisfied; `sku` is the product's SKU or one of its variants'. */
 export type CatalogQuickSearchField = 'sku' | 'name' | 'attribute';
 
 export interface CatalogQuickSearchParams {
@@ -3878,7 +3946,17 @@ export interface CatalogQuickSearchHit {
   /** Issue #3558 — a `configurable` product is ordered as one of its variants. */
   type: ProductType;
   matchedOn: CatalogQuickSearchField[];
+  /**
+   * Issue #3855 — the variants of a `configurable` product whose SKU matched, in SKU order, at most
+   * {@link CATALOG_QUICK_SEARCH_VARIANTS_MAX}. A variant is named only when its SKU says more than
+   * the product's: a needle the product's own SKU contains names none, unless it is the variant's
+   * whole SKU. Absent when none is named.
+   */
+  matchedVariants?: Array<{ variantId: string; sku: string }>;
 }
+
+/** The most variants of one product a quick-search hit names. */
+export const CATALOG_QUICK_SEARCH_VARIANTS_MAX = 10;
 
 /**
  * Container name: `catalogQuickSearchPort`. Owner: `catalog`.
@@ -4127,13 +4205,22 @@ export interface CatalogProductCommandPort {
   restore(id: string, options?: AggregateCommandOptions): Promise<CatalogProductRecord>;
   /** `product.delete` (soft); `409 PRODUCT_DELETE_BLOCKED` while an order or cart line names it. */
   delete(id: string, options?: AggregateCommandOptions): Promise<void>;
-  /** `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`. */
+  /**
+   * `product_variant.create`; `400 PRODUCT_TYPE_MISMATCH` unless the product is `configurable`.
+   *
+   * Issue #3579 — a value that is sent must be right: `400 ATTRIBUTE_VALUE_REJECTED` names in its
+   * details the key that is no variant axis of the product (`not_variant_axis`) or the axis and the
+   * value it does not have (`variant_value_not_allowed`). A text that is exactly one number is stored as the number on a number
+   * axis, and a number as its text on a text axis. A missing axis is accepted, and so are the
+   * values another variant has: two variants can exchange theirs in two writes. Both are marked in the
+   * admin until it is resolved.
+   */
   createVariant(
     productId: string,
     req: CreateVariantRequest,
     options?: AggregateCommandOptions,
   ): Promise<CatalogProductVariantRecord>;
-  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. */
+  /** `product_variant.update`; `404 NOT_FOUND` for a variant that is not the product's. The values are checked as in `createVariant`; one that is stored may be sent again. */
   updateVariant(
     productId: string,
     variantId: string,
@@ -4514,6 +4601,8 @@ export interface CatalogGalleryBatchItem {
   productId: string;
   assetId: string;
   position: number;
+  /** Issue #377 — the variants the operator chose this image for; absent or empty: none in particular. */
+  variantIds?: readonly string[];
 }
 
 /**
@@ -5050,3 +5139,15 @@ export const CATALOG_WEBHOOK_EVENT_SCHEMAS = {
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_UPDATED]: ProductUpdatedEventV1Schema,
   [CATALOG_WEBHOOK_EVENTS.PRODUCT_ARCHIVED]: ProductArchivedEventV1Schema,
 } as const;
+
+/**
+ * Container name: `catalogReturnableReadPort`. Owner: `catalog`.
+ *
+ * Whether any product of the shop may be returned (issue #905): one marked returnable itself or on
+ * a sales channel, neither deleted nor archived. No product is until somebody marks it.
+ *
+ * **Owner off:** the seam fails closed.
+ */
+export interface CatalogReturnableReadPort {
+  anyReturnable(): Promise<boolean>;
+}

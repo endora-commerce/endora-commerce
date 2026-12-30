@@ -40,7 +40,18 @@ describe('returnContextFrom', () => {
     ['bank_transfer', 'pending', false],
   ])('says whether an order bought by %s and %s is owed on a credit limit (issue #3377)', (kind, paymentStatus, owed) => {
     const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentMethodSnapshot: { kind }, paymentStatus } as never;
-    expect(returnContextFrom(bought, []).owedOnCreditLimit).toBe(owed);
+    expect(returnContextFrom(bought, [])).toMatchObject({ owedOnCreditLimit: owed, paymentMethodKind: kind });
+  });
+
+  it.each([
+    ['awaiting_payment', false],
+    ['failed', false],
+    ['paid', true],
+    ['refunded', true],
+    ['deferred', true],
+  ])('says whether the payment of an order that is %s is recorded (issue #3757)', (paymentStatus, recorded) => {
+    const bought = { ...(order('per_rate', '1.00', '0.00') as object), paymentStatus } as never;
+    expect(returnContextFrom(bought, []).paymentRecorded).toBe(recorded);
   });
 
   it('reports a legacy order’s stored line totals and products total, not today’s method', () => {

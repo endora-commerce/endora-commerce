@@ -13,12 +13,13 @@ import { withModuleOff } from '../../helpers/off-state.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { setSellerSettings } from '../invoices/helpers.js';
-import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, settleAsPreviewed } from './helpers.js';
+import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 
 const RETURNS_MODULE_PATH = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../packages/modules/returns');
 
 /** The refund method every attempt names, unless a test changes it. */
-const METHOD = randomUUID();
+const METHOD = SEED_PAYMENT_METHOD_ID;
 
 interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
@@ -96,7 +97,7 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
 
   /** Approve `approved` of the 100.00 line, withholding the rest as a fee or as damages, or nothing at the full 100.00. */
   const settle = (caseId: string, itemId: string, approved: number, kind: 'damages' | 'fee' = 'fee') =>
-    admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, {
+    settleAsPreviewed(h, caseId, {
       resolutionType: 'refund',
       refundPaymentMethodId: METHOD,
       lines: [
@@ -158,7 +159,7 @@ describe('returns — a settlement finished after its commit failed (#2903)', ()
   }
 
   type Body = Parameters<typeof admin>[2];
-  const post = (caseId: string, body: Body) => admin('POST', `/api/v1/admin/returns/${caseId}/settlement`, body);
+  const post = (caseId: string, body: Body) => settleAsPreviewed(h, caseId, body ?? {});
   const errorOf = (res: { json(): unknown }) => (res.json() as ErrorBody).error;
   const line = (itemId: string, approved: number, extra: object = { deductionKind: 'fee', deductionReason: 'Scratched housing' }) => ({
     returnCaseItemId: itemId,

@@ -16,6 +16,11 @@ Trasy administracyjne są chronione przez `returns:read` (odczyt) i `returns:wri
 sprawy pokazuje *Autoryzuj i nadaj numer RMA*, *Odrzuć* i *Przenieś do …* tylko tam, gdzie pozwala na to graf statusów,
 a bez `returns:write` służy tylko do odczytu. Zamówienie jest linkiem dla osoby z uprawnieniem
 `orders:read`, a faktura korygująca dla osoby z `invoices:read`.
+Strona podaje klienta i organizację, dla której złożono sprawę, a dla osoby
+z `customers:read` prowadzą do nich linki. Administrator, który nie może zobaczyć konta,
+nie widzi nazwiska, a po usunięciu danych osobowych konta nie widzi go nikt. Pod każdym
+produktem jest powód w języku administratora (także wyłączony od tego czasu), opis tak, jak
+napisał go klient, i numer seryjny, każde z nich tylko wtedy, gdy je podano.
 Zgłoszenie odrzuca tylko przycisk *Odrzuć*, który pyta o powód, a sprawę z widocznym formularzem
 rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do …*.
 
@@ -48,6 +53,7 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `POST /api/v1/admin/returns/:id/reject` | administrator | Odrzucenie z obowiązkowym powodem |
 | `POST /api/v1/admin/returns/:id/transition` | administrator | Kontrolowana zmiana statusu |
 | `GET\|POST /api/v1/admin/returns/:id/settlement` | administrator | Wstępne wypełnienie / wykonanie rozliczenia |
+| `POST /api/v1/admin/returns/:id/settlement/preview` | administrator | Ile wyniosłoby rozliczenie; niczego nie zapisuje |
 | `PUT /api/v1/admin/returns/:id/delivery-refused` | administrator | Oznaczenie, że przyjęcia przesyłki zwrotu odmówiono i towar nie został doręczony, albo usunięcie oznaczenia, przed rozliczeniem (zob. *Odmowa przyjęcia przesyłki*) |
 | `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement` | administrator (`returns:write`) | Wpisanie albo poprawienie numeru i daty dokumentu, który zastępuje fakturę korygującą czekającą na wystawienie (zob. *Rozliczenie rozpoczęte i niedokończone*) |
 | `PUT /api/v1/admin/returns/:id/refund-payout` | administrator (`returns:write`) | Potwierdzenie, że zwrot wysyłany samodzielnie wypłacono (`paidOut: true`), albo cofnięcie potwierdzenia (`false`; zob. *Zwrot wypłacany przez człowieka*) |
@@ -55,8 +61,10 @@ rozliczenia zamyka jej rozliczenie: żadne z nich nie ma przycisku *Przenieś do
 | `PUT\|DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark` | administrator (`returns:write`) | Oznaczenie zwrotu jako odstąpienia konsumenta albo poprawienie oznaczenia / jego cofnięcie (zob. *Oznaczanie zwrotu jako odstąpienia konsumenta*) |
 | `POST\|DELETE /api/v1/admin/returns/:id/alternative-consent` | administrator | Zapisanie / wycofanie zgody konsumenta na inne rozliczenie niż zwrot pieniędzy (zob. *Odstąpienie konsumenta od umowy*) |
 | `GET\|PUT\|DELETE /api/v1/admin/returns/:id/refund-account` | administrator (`returns:write`) | Odczyt pełnego numeru rachunku, na który trafi zwrot pieniędzy dla konsumenta / zapisanie go, ze zgodą na przelew lub bez niej / usunięcie obu (zob. *Rachunek do zwrotu pieniędzy*) |
+| `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` | administrator (`returns:read`) | W ilu sprawach konta zostałby numer rachunku do zwrotu, gdyby konto usunięto teraz (zob. *Rachunek do zwrotu pieniędzy*) |
 | `GET\|POST /api/v1/admin/returns/:id/comments` | administrator | Lista / dodanie komentarza (widoczność i powiadomienie; zob. *Powiadomienia*) |
 | `GET /api/v1/admin/returns/notification-health` | administrator | Gdzie wiadomość o nowym zgłoszeniu nie trafia do nikogo (zob. *Powiadomienia*) |
+| `GET /api/v1/admin/returns/withdrawal-readiness` | administrator | Czy klienci prywatni mogą zamawiać, choć żaden produkt nie jest oznaczony jako podlegający zwrotowi (zob. *Produkty podlegające zwrotowi*) |
 | `GET\|POST /api/v1/admin/returns/:id/shipments` + `/:shipmentId/receive` | administrator | Przesyłki zwrotne |
 | `GET /api/v1/admin/returns/:id/attachments/:attachmentId/file` | administrator | Pobranie pliku sprawy |
 | `POST /api/v1/admin/returns/:id/guest/tracking-link` | administrator | Wysłanie gościowi nowego linku do śledzenia (zob. *Reklamacje od gości*) |
@@ -191,7 +199,8 @@ Kopia dla sklepu (*New return or complaint*) jest zawsze w domyślnym języku ka
   wysyła do spraw, które już go mają. *Authorized* i *Rejected* nie można oznaczyć: wysyłają własną
   wiadomość, więc klient dostaje jedną wiadomość na przejście.
 - **Rozliczenie** (zgłoszenie #3284) — rozliczenie sprawy zawsze wysyła jedną wiadomość, która mówi,
-  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, kwota, o którą zmniejszył się dług na limicie
+  jak ją rozstrzygnięto: zwrot pieniędzy albo kredyt, o ile spadła kwota do zapłaty za nieopłacone
+  zamówienie, kwota, o którą zmniejszył się dług na limicie
   kredytowym, i to, co zostaje do wypłaty, wymiana, naprawa albo zakończenie poza sklepem, oraz ile
   łącznie potrącono. Kredytu dla organizacji bez limitu kredytowego nie obiecuje: wiadomość i strona
   kupującego mówią, że sklep rozliczy tę kwotę z klientem. Zastępuje ona wiadomość o statusie dla tego przejścia, niezależnie od oznaczenia
@@ -371,9 +380,9 @@ działać.
   wiadomość. Wymaga uprawnienia **Usuwanie danych osobowych gości w zwrotach i reklamacjach**
   (`returns:erase_personal_data`, które wymaga `returns:read`); nadaj je w **Rolach administratorów**
   osobom obsługującym żądania osób, których dane dotyczą.
-- **Wyłączony moduł** — codzienny przebieg `returns-maintenance` nie działa, gdy moduł `returns` jest
-  wyłączony, więc usunięcie, którego termin wtedy przypada, zostaje odłożone; wykonuje się przy
-  pierwszym przebiegu po ponownym włączeniu modułu.
+- **Wyłączony moduł** — usunięcie, którego termin przypada, gdy moduł `returns` jest wyłączony,
+  zostaje odłożone do pierwszego codziennego przebiegu `returns-maintenance` po jego ponownym
+  włączeniu; zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia modułu*.
 - **Anonimizacja konta klienta nie dotyczy spraw gości** z tym samym adresem e-mail: nie należą do
   tego konta. Usuń ich dane osobno, jak wyżej.
 - **Zapisy potwierdzeń** — adresy wpisane w storefroncie są usuwane po 7 dniach od prośby, bez
@@ -445,17 +454,18 @@ widocznej tylko dla zespołu. Zwrot pieniędzy, kredyt kupiecki i faktura korygu
 ## Usuwanie danych osobowych
 
 Gdy konto klienta zostaje zanonimizowane, jego sprawy zachowują pozycje, dane zakupu i komentarze,
-a tracą dane kontaktowe, adres zwrotny, numer rachunku do zwrotu, wszystkie pliki, powód, który operator wpisał przy kwocie
+a tracą dane kontaktowe, komentarz wysłany z odstąpieniem, adres zwrotny, numer rachunku do zwrotu (chyba że może jeszcze nastąpić przelew; zob. *Rachunek do zwrotu pieniędzy*), wszystkie pliki, powód, który operator wpisał przy kwocie
 potrąconej na pozycji, notatki operatora o odstąpieniu (jak je otrzymano, dlaczego wyłączono je z
 terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się zgodzono, zostają), powód
-i dzień ze zwrotu oznaczonego jako odstąpienie konsumenta, i
+ze zwrotu oznaczonego jako odstąpienie konsumenta, i
 powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
 `returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
 Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
 dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
 moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
-ponownym włączeniu. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
+ponownym włączeniu (zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
+modułu*). Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
 
 Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko
@@ -509,6 +519,23 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   `returns.rma_number_suffix`, nadawana przy autoryzacji, unikalna i nigdy nieużywana ponownie.
 - **Zwroty częściowe i wielokrotne** — ilość w każdej pozycji jest ograniczona do pozostałej ilości
   możliwej do zwrotu, bez ilości objętych już sprawami, które nie zostały odrzucone ani anulowane.
+  Odstąpienie konsumenta może objąć także sztuki, które po reklamacji zostały u klienta: zobacz
+  [Rozlicza odstąpienie po reklamacji](./consumer-withdrawals.md#complaints).
+- **Kwota zwrotu na listach** (zgłoszenie #3800) — dopóki sprawa nie jest rozliczona, lista *Zwroty*
+  kupującego i lista w panelu pokazują, ile sprawa ma zwrócić: jej pozycje oraz, przy odstąpieniu od
+  całego zamówienia, dostawę i dopłatę za płatność, z dopiskiem *(oczekiwana)* albo *(oczekiwany)*.
+  Kreska stoi tam, gdzie kwoty nie ma: w sprawie zakończonej bez rozliczenia albo takiej, która nic nie
+  zwraca. Sprawa zamówienia bez zapisanej wpłaty zamiast kwoty mówi, że wpłaty nie ma
+  (`nothingOwed`, zgłoszenie #3889), chyba że zamówienie obciąża limit kredytowy albo inna jego sprawa
+  już wypłaciła zwrot. Po rozliczeniu listy pokazują, ile oddano. Jeśli nic nie wypłacono, mówią, co się
+  obniżyło: kwota do zapłaty za zamówienie albo dług na limicie kredytowym. Gdy stało się jedno
+  i drugie, listy pokazują tylko to, co oddano (`refundLowered`). Eksport CSV zostawia
+  `totalRefundAmount` puste do rozliczenia, a potem kolumna zawiera całą rozliczoną kwotę. W API `resolutionType` ma
+  wartość `null`, kwotę niesie `expectedRefundAmount`, a `totalRefundAmount` wynosi do tego czasu 0.
+- **Sprawa u kupującego** (zgłoszenie #3800) — przy każdym produkcie jest powód wybrany przez
+  kupującego, w jego języku, oraz podany numer seryjny i opis. Pod pozycjami stoi suma, przed
+  rozliczeniem oczekiwana. Pozycja zwrotu, którą obniżyła wcześniejsza reklamacja, mówi o ile
+  i podaje numer reklamacji (`earlierComplaints`).
 - **Rozliczenie** — domyślna kwota zwrotu dla pozycji to kwota zapłacona za zwracaną ilość i nigdy
   jej nie przekracza. Dla zamówienia złożonego przy metodzie VAT liczonego dla każdej stawki ta kwota
   to spadek wartości towarów, które kupujący zatrzymuje: to, co pozostało zapłacone, pomniejszone o
@@ -525,11 +552,12 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   *Odstąpienie konsumenta od umowy*). Przy zamówieniu
   kupionym na limit kredytowy i nieoznaczonym jako opłacone środki albo zwrot pieniędzy najpierw obniżają
   kwotę należną za zamówienie. Wypłacane jest, albo podnosi limit, tylko to, o co wartość zwrotu ją
-  przewyższa. Formularz pokazuje obie kwoty, nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
+  przewyższa. Formularz pokazuje obie kwoty (zob. [Suma przed rozliczeniem](#settlement-sum)), nie pyta o metodę płatności, gdy nic nie jest wypłacane, i
   nigdy nie proponuje samego limitu kredytowego, a po rozliczeniu to samo mówi strona kupującego. Jeśli
   zamówienie zostanie opłacone między decyzją a wypłatą, nic się nie dzieje: rozliczenie jest odrzucane
   z kodem `RETURN_PAYOUT_MISMATCH`, a operator decyduje ponownie według nowych kwot. Kwoty
-  potrącone pozostają należne. Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
+  potrącone pozostają należne. Zwrot pieniędzy za nieopłacone zamówienie pyta, co dzieje się z
+  pieniędzmi (zob. [Zamówienie bez zapisanej wpłaty](#order-not-paid)). Gdy moduł `credit_limits` jest wyłączony, żadne z tych rozwiązań nie jest
   możliwe: włącz go albo oznacz zamówienie jako opłacone, jeśli je opłacono (zob. *Limity kredytowe*). Przy rozliczeniu pieniędzmi lub
   środkami na koncie wymagana jest faktura korygująca (`invoices` rodzaju `correction`). Zamówienie,
   które nigdy nie zostało zafakturowane, nie ma dokumentu VAT do skorygowania, więc korekta nie
@@ -606,6 +634,7 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   nie wie, która sztuka wróciła, dlatego formularz rozliczenia zwrotu wymienia pod produktem każdą
   wcześniejszą reklamację, w której zwrócono pieniądze za tę samą pozycję, z kwotą i linkiem: jeśli
   wraca właśnie wadliwa sztuka, za którą zrekompensowano reklamację, obniż kwotę ręcznie.
+  Przy odstąpieniu konsumenta proponowana kwota nie obejmuje już obniżek ceny.
 - **Odstąpienie konsumenta od umowy zwraca koszt dostawy i dopłatę za płatność**
   (art. 13 ust. 1 dyrektywy 2011/83/UE, art. 32 ust. 1 ustawy o prawach konsumenta).
   Sprawa, z którą wraca ostatnia zwracana sztuka zamówienia B2C (organizacja zamówienia jest
@@ -614,7 +643,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
   - sprawa jest zwrotem, a nie reklamacją;
   - z tą sprawą wróciła każda sztuka każdej pozycji zamówienia, w zwrotach rozliczonych zwrotem
     pieniędzy albo zasileniem limitu. Zamówienia z pozycją, której nie można było zwrócić, nie da
-    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat;
+    się zwrócić w całości, więc nigdy nie zwraca ono tych opłat. Przy odstąpieniu konsumenta sztuka,
+    za którą reklamacja zwróciła całą cenę, liczy się jako zwrócona;
   - sprawa jest rozliczana zwrotem pieniędzy albo zasileniem limitu. Wymiana i naprawa nie zwracają
     żadnej z opłat, a kwota wyższa niż 0 wysłana dla nich jest odrzucana.
 
@@ -832,7 +862,10 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
   wysłany zwrot nie jest wysyłany ponownie, wystawiona faktura korygująca i nota zostają takie, jakie
   są, a powstaje to, czego brakuje. Każdy inny wybór — środki zamiast zwrotu pieniędzy, inna metoda
   płatności, inna kwota, brak faktury korygującej — jest odrzucany z `409 RETURN_SETTLEMENT_DECIDED`.
-  Powód potrącenia nie jest porównywany; używany jest zapisany.
+  Powód potrącenia nie jest porównywany; używany jest zapisany. Wyjątkiem jest rozliczenie, które
+  [niczego nie wypłaca](#order-not-paid): żadne pieniądze nie zostały przekazane, więc zastępują je
+  inne ustawienia. Faktura korygująca, którą już wystawiło, zachowuje swoje kwoty, a zwrot jest
+  rozliczany na te kwoty.
 - **Co strona mówi o pieniądzach.** Że zostały wysłane; że zwrot nie jest odnotowany, więc
   dokończenie może wysłać go przez bramkę; albo — gdy odpowiedź
   bramki nie jest znana — że zwrot mógł już zostać wysłany.
@@ -974,6 +1007,98 @@ czy wystawiana jest faktura korygująca, oraz dzień. Zamknięcie sprawy usuwa t
 
 Usunięcie danych osobowych klienta usuwa powody z otwartej decyzji; rozliczenie nadal można dokończyć.
 
+## Zamówienie bez zapisanej wpłaty {#order-not-paid}
+
+Zamówienie, które *oczekuje na płatność* albo którego płatność *się nie powiodła*, nie ma zapisanej
+wpłaty, więc zwrot pieniędzy za jego towary wypłacałby kwotę, której sklep nie dostał (zgłoszenie
+#3757). Formularz rozliczenia mówi o tym, a operator wybiera, co dzieje się z pieniędzmi:
+
+- **Nic nie jest wypłacane, a kwota do zapłaty maleje.** Zaznaczone od razu przy zwrocie pieniędzy. Sprawa jest rozliczona, faktura korygująca
+  powstaje jak przy każdym zwrocie, a kwota do zapłaty za zamówienie jest niższa o rozliczoną kwotę:
+  produkty oraz dostawę i dopłatę, jeśli sprawa je zwraca. Gdy firma zwraca wszystkie produkty,
+  dostawa i dopłata nadal są do zapłaty. Zamówienie zachowuje swoją sumę i status płatności. Niższą
+  kwotę pokazują strona zamówienia w panelu i w sklepie, dane do przelewu, strona sprawy i e-mail o
+  rozliczeniu.
+- **Pieniądze wpłynęły, więc są zwracane.** Rozliczenie przebiega jak przy opłaconym zamówieniu, a
+  wpis audytu zapisuje ten wybór. Zamówienie *nie* zostaje przez to oznaczone jako opłacone: zrób to
+  na stronie zamówienia.
+
+Kredyt wymaga, aby pieniądze wpłynęły. Wymiana i naprawa o nic nie pytają, podobnie jak zamówienie
+kupione na limit kredytowy, przy którym maleje dług. Sprawy rozliczone przed wersją 0.118.0 nie
+zmieniają się.
+
+- **Odszkodowania** nie można potrącić, gdy nic nie jest wypłacane, bo nota obciążeniowa mówi, że
+  potrącono je ze zwrotu. Rozlicz sprawę niższą kwotą uznaną albo opłatą, jeśli to właściwe; w
+  przeciwnym razie najpierw zapisz wpłatę za zamówienie.
+- **Rozpoczęte, ale nieukończone.** Strona sprawy pokazuje obok *Dokończ rozliczenie* przycisk
+  *Rozlicz ponownie z innymi ustawieniami*, na przykład gdy pieniądze jednak wpłynęły.
+- **Co liczy się jako zapłacone.** Faktura i kwoty przy oznaczeniu zamówienia jako *zwrócone* nigdy
+  nie liczą tego rozliczenia jako zwrotu pieniędzy. Dla zamówienia oznaczonego jako opłacone, bez
+  zaksięgowanej płatności, liczą sumę zamówienia pomniejszoną o obniżenie.
+- **Inny zwrot mówi już, że pieniądze wpłynęły.** Gdy któryś zwrot tego zamówienia rozliczono jako
+  *Pieniądze wpłynęły, więc są zwracane*, późniejszy można tylko wypłacić: formularz podaje, który to był zwrot, a API
+  odrzuca `amount_due_lowered` z kodem `409 RETURN_PAYMENT_STATED_RECEIVED`. W odwrotnej kolejności wolno:
+  wypłata po zwrocie, który obniżył kwotę.
+- **Pieniądze zgłoszone, ale niezaksięgowane.** Wpłaty, którą operator płatności zgłosił w kwocie innej niż
+  należna, system nie księguje (zob. stronę `payments`). Formularz rozliczenia pokazuje takie kwoty przy
+  pytaniu o pieniądze, więc przed wyborem sprawdź je u operatora płatności.
+- **Opłacone w międzyczasie.** Gdy zamówienie zostanie oznaczone jako opłacone między otwarciem
+  formularza a końcem rozliczenia, nic nie jest rozliczane: `409 RETURN_PAYMENT_RECORDED`, a operator
+  rozlicza sprawę ponownie jak przy opłaconym zamówieniu. Sprawa już rozliczona zachowuje swój wynik,
+  a późniejszy zwrot tego samego zamówienia jest wypłacany.
+- **Reszty nie można zapłacić online.** Nowa płatność online objęłaby pełną sumę, więc *Zapłać
+  ponownie* nie jest dostępne, a `payments` jej odmawia (`PAYMENT_AMOUNT_LOWERED`); sklep uzgadnia z
+  klientem, jak zapłacić resztę. Płatność otwarta przed rozliczeniem może jeszcze objąć pełną sumę.
+  Strona zamówienia mówi wtedy, ile klient zapłacił i ile mu się należy, według kwoty samej płatności, i tam
+  zapisujesz, że różnicę oddano (zob. [Kwota do zapłaty po
+  zwrocie](orders.md#the-amount-to-pay-after-a-return)). Strona sprawy mówi tylko, że klientowi należy się
+  różnica, i prowadzi do zamówienia. Zamówienie oznaczone przez operatora jako opłacone nie pokazuje takiej
+  kwoty, bo nikt nie zapisał, ile wpłynęło: system liczy je tak, jakby różnicę już oddano, więc jeśli klient
+  zapłacił pełną sumę, oddaj mu ją samodzielnie.
+- **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
+  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+- **Zanim wyłączysz moduł `returns`.** Gdy jest wyłączony, nic nie wie, o ile zwrot obniżył kwotę:
+  nieopłacone zamówienie pokazuje jako kwotę do zapłaty pełną sumę, *Zapłać ponownie* pobiera pełną sumę, a
+  faktura ją podaje. Najpierw zakończ nieopłacone zamówienia z obniżoną kwotą: odbierz resztę albo oznacz je
+  jako opłacone.
+- **Zamówienie pozostaje otwarte.** Rozliczenie zwrotu niczego nie anuluje. Gdy zwrot objął wszystko z
+  zamówienia, nic nie wskazuje na wysłanie towaru, a zamówienie nie jest zakończone ani zamknięte,
+  strona sprawy mówi, że zamówienie trzeba jeszcze anulować, aby zwolnić towar, i prowadzi do niego
+  (`orderToCancel` w API). Dotyczy to także zamówienia opłaconego.
+
+W API `GET /api/v1/admin/returns/:id/settlement` odpowiada dla takiego zamówienia
+`paymentNotRecorded: true`, a w sytuacjach opisanych wyżej także `paymentStatedReceivedBy` i
+`unmatchedPayments`. `POST` przyjmuje `paymentNotRecorded`: `amount_due_lowered` albo
+`payment_received`. Zwrot pieniędzy lub kredyt bez tego pola jest odrzucany z kodem
+`422 RETURN_PAYMENT_NOT_RECORDED`. Odczyty zamówienia niosą `amountDue` (`lowered`, `due`, a dla
+administratora także `overpaid`), a sprawa `amountDueLowered`.
+## Suma przed rozliczeniem {#settlement-sum}
+
+Formularz rozliczenia pokazuje nad przyciskiem *Rozlicz sprawę*, ile wyniesie rozliczenie: zwracaną wartość
+towarów, dostawy i dopłaty za płatność, ich sumę, kwotę potrąconą, to, co obniża dług na limicie
+kredytowym albo kwotę do zapłaty za zamówienie, oraz to, co zostanie wypłacone, przez bramkę płatności
+albo ręcznie. Przy środkach na przyszłe zamówienia widać, ile otrzyma klient. Sumę oblicza serwer według tych samych zasad co
+samo rozliczenie (zgłoszenie #3859).
+
+- Każda zmiana w formularzu oznacza nową sumę. Dopóki nie nadejdzie, gdy formularz jest odrzucany albo
+  gdy któraś z kwot nie jest liczbą, sumy nie ma, a *Rozlicz sprawę* niczego nie rozlicza.
+- To, czego jeszcze brakuje, na przykład metoda płatności, jest wypisane pod sumą.
+- Jeśli zamówienie zmieni się po pokazaniu sumy i zwrot wypłaciłby inną kwotę, rozliczenie jest odrzucane
+  z kodem `RETURN_PAYOUT_MISMATCH`, a formularz pokazuje nową sumę.
+- Wymiana, naprawa i sprawa rozliczana poza platformą nie przenoszą pieniędzy, więc sumy nie pokazują.
+- Suma nie przewiduje nieudanej wypłaty ani dokumentu, którego nie da się wystawić: to wiadomo dopiero
+  przy rozliczeniu.
+
+W API `POST /api/v1/admin/returns/:id/settlement/preview` przyjmuje treść żądania rozliczenia i wymaga tego
+samego uprawnienia, `returns:write`. Niczego nie zapisuje, niczego nie wysyła i nie zostawia wpisu w
+dzienniku audytu. Odpowiada polami `currency`, `resolutionType`, `total`, `goods`, `delivery`, `surcharge`,
+`withheld`, `debtLowered`, `amountDueLowered`, `credited`, `paidOut`, `paidOutBy` (`gateway`, `hand` albo
+`null`, gdy nic nie jest wypłacane) i `missing`. To, czego tylko brakuje, stoi w `missing` obok kwot:
+`payment_method`, `refund_method_consent`, `deduction_reason` (z `returnCaseItemId`),
+`payment_not_recorded`, `nothing_done_earlier` i `resolution_note`. To, co jest błędne, na przykład więcej
+niż zapłacono, jest odrzucane tak jak przy rozliczeniu. Odeślij `paidOut` jako `payoutAmount` rozliczenia,
+a zostanie ono odrzucone, jeśli kwota się zmieniła.
+
 ## Zwrot wypłacany przez człowieka {#refund-payout}
 
 Rozliczenie od razu odnotowuje zwrot pieniędzy, ale samodzielnie wysyła je tylko bramka
@@ -986,6 +1111,9 @@ które nie podniosły limitu kredytowego, wysyła później człowiek. Strona sp
 - Zwrot wykonany przez bramkę niczego tu nie pokazuje i nie da się go potwierdzić
   (`409 RETURN_REFUND_STATEMENT_REFUSED`, `no_payout_due`). Rozliczenie dokończone z oświadczeniem, że
   zwrot wypłacono ręcznie, jest nim potwierdzone.
+- Zwrot liczy się jako oddany dopiero od potwierdzenia: na fakturze lub proformie wystawionej później i w
+  kwotach przy oznaczeniu zamówienia jako zwróconego. Do tego czasu sklep jest go winien. Gdy operator
+  płatności też zgłosi te pieniądze, liczą się raz.
 - Przy zwrocie pozostawionym jako `pending_manual` pierwsze potwierdzenie trafia też do modułu
   `payments` (`statePaidByHand`), więc żadna bramka nie zostanie o niego później poproszona i liczy się
   on do tego, ile można jeszcze zwrócić z płatności. Cofnięcie potwierdzenia tego nie zmienia:
@@ -1011,20 +1139,30 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
 
   | Stan | Znaczenie |
   | --- | --- |
-  | `awaiting_goods` | nie dotarł ani towar, ani dowód jego odesłania, a zamówienie zrealizowano przed odstąpieniem |
-  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło albo konsument odstąpił przed zrealizowaniem zamówienia; `due_soon` zaczyna się trzy dni przed terminem |
+  | `awaiting_goods` | towar ma wrócić, a nie dotarł ani on, ani dowód jego odesłania |
+  | `on_track`, `due_soon`, `overdue` | jedno z nich dotarło albo towar nie ma wrócić; `due_soon` zaczyna się trzy dni przed terminem |
   | `payout_pending` | sprawa rozliczona, a człowiek nie potwierdził jeszcze wypłaty (zob. *Zwrot wypłacany przez człowieka*) |
   | `settlement_unfinished` | rozliczenie zaczęto i nie dokończono, np. dlatego, że bramka nie potwierdziła zwrotu. Pieniądze mogły już wyjść: dokończ rozliczenie, zanim cokolwiek wyślesz |
   | `reimbursed` | zwrot wysłała bramka, wypłatę potwierdzono albo sprawę rozliczono inaczej. Lista nic wtedy nie pokazuje |
 
-  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu.
-- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received` albo gdy przesyłkę zwrotną
+  Sprawa odrzucona, anulowana albo zamknięta bez rozliczenia nie ma terminu. Nie ma go też sprawa
+  zamówienia bez zapisanej wpłaty: nic nie jest należne, według tej samej reguły co przy rozliczeniu.
+  Gdy wpłata zostanie zapisana, termin wraca z tą samą datą; lista i dzwonek nadążają w ciągu godziny.
+- **Towar dotarł**, gdy sprawa po raz pierwszy przechodzi do `received`, a towar ma wrócić, albo gdy przesyłkę zwrotną
   oznaczono jako odebraną. W procesie bez statusu `received` oznacz przesyłkę. **Dowód odesłania** to
   pierwsza przesyłka zwrotna zapisana z numerem śledzenia.
-- **Odstąpienie przed zrealizowaniem zamówienia**: towar mógł nigdy nie opuścić sklepu, a wtedy nic nie
-  wróci. Taka sprawa nie czeka: jest na liście i uruchamia dzwonek tak, jakby towar dotarł, a sama
-  sprawa mówi dlaczego. Jeśli towar został już wysłany, sklep nadal może wstrzymać się ze zwrotem,
-  dopóki nie dotrze towar albo dowód jego odesłania.
+- **Towar nie ma wrócić**, gdy nic nie opuściło sklepu. Taka sprawa nie czeka: jest na liście i
+  uruchamia dzwonek tak, jakby towar dotarł, a sama sprawa mówi dlaczego. Klient dowiaduje się na
+  stronie sprawy i z e-maila o jej zaakceptowaniu, że nie musi nic odsyłać.
+  - Sklep przyjmuje to, gdy w chwili otrzymania odstąpienia zachodzą oba warunki: nikt nie zajął się
+    jeszcze zamówieniem (ma status początkowy albo zmieniła je tylko płatność) i nie ma ono przesyłki
+    innej niż nieudana. W każdym innym przypadku, także gdy sklep nie może tego wiedzieć, sprawa czeka
+    na towar.
+  - *Towar nie wróci* w czekającej sprawie mówi inaczej i wymaga powodu. Zwrot pieniędzy już wtedy nie
+    czeka; po upływie 14 dni sprawa od razu jest po terminie, o czym uprzedza okno. *Towar wróci* to
+    cofa, a także poprawia sklep, gdy paczka wyszła bez zmiany statusu zamówienia.
+  - Gdy wysłano część zamówienia, towar ma wrócić. Jeśli klient odstępuje tylko od pozycji, które nie
+    opuściły sklepu, zaznacz, że towar nie wróci.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
   późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).
@@ -1032,11 +1170,14 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   sklep. *Wyłącz z terminu* pyta o powód i zachowuje go w sprawie razem z tym, kto go podał; *Przywróć
   termin* to cofa. Poza tym sprawa pozostaje odstąpieniem konsumenta, a inne rozliczenie nadal wymaga
   jego zgody.
-- Obie czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta, odpowiadają
-  `422` (`details.code: 'not_consumer_withdrawal'`). Kupujący niczego z tego nie widzi.
+- Wszystkie te czynności wymagają `returns:write`. W sprawie, która nie jest odstąpieniem konsumenta,
+  odpowiadają `422` (`details.code: 'not_consumer_withdrawal'`), a *Towar nie wróci* także wtedy, gdy
+  zapisano już towar lub dowód jego odesłania (`goods_on_record`). Dziennik audytu zapisuje, że powód
+  podano, a nie jego treść; anonimizacja klienta usuwa powód. Kupujący nie widzi terminu ani powodów.
 - **Dzwonek** powiadamia każdego administratora, który może przeglądać zwroty (`returns:read`), raz, gdy
   zbliża się termin zwrotu pieniędzy, i raz, gdy minął, także wtedy, gdy wypłaty nie potwierdzono albo
-  rozliczenia nie dokończono. Milczy, dopóki sklep może wstrzymać się ze zwrotem, i nie podaje klienta.
+  rozliczenia nie dokończono. Dopóki sklep może wstrzymać się ze zwrotem, dzwonek tylko raz pyta, dwa dni
+  przed terminem, czy towar wróci, chyba że ktoś już zaznaczył to w sprawie. Nie podaje klienta.
   O terminie ustawionym od nowa powiadamia od nowa.
 - **Zwroty zgłoszone przed aktualizacją** i wciąż otwarte dostają termin w cogodzinnym zadaniu
   `returns-housekeeping`, które najpierw ustala, czy zwrot był odstąpieniem konsumenta, tak jak przy
@@ -1070,7 +1211,11 @@ zmienił. Kod statusu trafia do `details.statusCode`, bo `details.code` jest mie
 | `RETURN_SETTLEMENT_DECISION_UNREADABLE` | `409` | trasa rozliczenia — zapisanej decyzji nie da się odczytać | `reference`, `returnCaseId` |
 | `RETURN_EARLIER_ATTEMPT_UNKNOWN` | `409` | trasa rozliczenia — sprawa zgłoszona przed aktualizacją może kryć wcześniejszą próbę, a moduł, który by to wiedział, jest wyłączony; wyślij `nothingDoneEarlier: true`, aby oświadczyć, że niczego nie zrobiono | `code` (`payments`, `credit_limits` albo `invoices`, pierwszy z nich), `modules`, `reference`, `returnCaseId` |
 | `RETURN_CORRECTION_WAIVER_REFUSED` | `409` | trasa rozliczenia z `withoutCorrectiveInvoice` oraz trasa dokumentu zastępczego — sprawy nie można zostawić bez faktury korygującej | `code` (`not_started`, `correction_possible`, `money_not_moved`, `future_date`, `not_to_issue`), `returnCaseId` |
-| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty; reszta obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYOUT_MISMATCH` | `422` | trasa rozliczenia — `payoutAmount`, czyli kwota, jakiej wypłaty żądanie oczekuje, nie jest kwotą do wypłaty: zamówienie zmieniło się od tego czasu albo część obniża dług na limicie kredytowym | `requested`, `payable`, `lowered`, `currency` |
+| `RETURN_PAYMENT_NOT_RECORDED` | `422` | trasa rozliczenia — zwrot pieniędzy lub kredyt za zamówienie bez zapisanej wpłaty, bez pola `paymentNotRecorded`; kredyt wymaga `payment_received` | `code`: `refund` albo `credit` |
+| `RETURN_PAYMENT_RECORDED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a zamówienie zostało w międzyczasie opłacone | `returnCaseId` |
+| `RETURN_PAYMENT_STATED_RECEIVED` | `409` | trasa rozliczenia — nic nie miało być wypłacone, a inny zwrot tego zamówienia rozliczono ze stwierdzeniem, że pieniądze wpłynęły | `returnCaseId`, `reference` tamtego zwrotu |
+| `RETURN_DAMAGES_WITHOUT_PAYOUT` | `422` | trasa rozliczenia — potrącone odszkodowanie, gdy nic nie jest wypłacane | — |
 | `RETURN_REFUND_STATEMENT_REFUSED` | `409` | trasa rozliczenia (`refundMade`, `refundNotMade`), `POST …/refund-statement` i `PUT …/refund-payout` — oświadczenie o zwrocie pieniędzy w tej sprawie nie zgadza się z tym, co wiadomo | `code` (`partly_reported`, `corrected`, `invoices_off`, `none_unconfirmed`, `future_date`, `case_open`, `before_request`, `already_stated`, `no_payout_due`, `gateway_asked` albo `reported_after_statement`), `returnCaseId`, przy `partly_reported` i `reported_after_statement` także `amount`, `reported`, `currency`, a przy `already_stated` `statedBy` i `statedOn` |
 | `RETURN_REFUND_EXCEEDS_PAID` | `422` | ta sama trasa — zwrot wyższy niż dopuszczalny, dla pozycji albo, z `code` `delivery` / `surcharge`, dla opłaty | `returnCaseItemId` (pozycja), `requested`, `maximum`, `currency` |
 | `RETURN_REFUND_GATEWAY_FAILED` | `502` | ta sama trasa — bramka płatności odrzuciła zwrot; nic nie zostaje rozliczone. Z `code` `unconfirmed` nic nie potwierdza, że pieniądze nie ruszyły, i rozliczenie pozostaje otwarte | `code`, `settlementState`, `failureReason` (słowa bramki), `providerDetails` |
@@ -1110,7 +1255,9 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   domyślnie puste; wpisana w nim strefa (nazwa IANA, ustawiana także dla kanału sprzedaży; strefa
   nieznana środowisku jest odrzucana) ma pierwszeństwo. Samego dnia realizacji się nie wlicza.
 - **Weekendy.** Ostatni dzień przypadający w sobotę lub niedzielę przesuwa się na najbliższy
-  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt.
+  poniedziałek. Święta nie są uwzględniane: nie ma kalendarza świąt. Gdy ostatni dzień jest świętem,
+  przyjmij oświadczenie złożone następnego dnia roboczego; dzięki 7 dniom karencji funkcja
+  odstąpienia jest wtedy nadal dostępna.
 - **Termin ustawowy** wynosi 14 dni bez względu na `returns.free_return_days` — kanał ustawiony na
   `0` lub na mniej dni nie może go skrócić.
 - **7 dni karencji.** Operator może zrealizować zamówienie, zanim paczka dotrze, dlatego odstąpienie
@@ -1119,6 +1266,12 @@ modułu Shipments, więc jego wyłączenie nie zmienia żadnego z terminów.
   ustawowym jest przyjmowane, a panel **Odstąpienie konsumenta od umowy** w otwartej sprawie mówi, kiedy
   skończyło się 14 dni, do oceny operatora (zob. [Odstąpienie konsumenta od umowy: przewodnik dla
   sklepu](./consumer-withdrawals.md)).
+- **Co czyta klient.** Strona zamówienia, formularz i e-mail o anulowanym odstąpieniu mówią, że data
+  liczy się od dnia, w którym sklep zrealizował zamówienie, i że klient, który otrzymał towar później,
+  ma więcej czasu. Gdy trwa własny, dłuższy okres zwrotu sklepu, formularz podaje jego koniec zamiast
+  pisać, że 14 dni minęło (`shopPeriodEndsAt`).
+- **Co czyta operator.** Daty sprawy związane z terminami są podane w strefie, w której liczy się
+  termin, razem z jej nazwą (`timeZone`).
 
 We wcześniejszych wydaniach okres bezpłatnego zwrotu kończył się dokładnie `free_return_days × 24 h` po
 ostatniej edycji zamówienia. Teraz kończy się do jednego dnia później (do trzech przy weekendzie),
@@ -1158,10 +1311,18 @@ odróżnia taką sprawę od każdego innego zwrotu i rozlicza ją zgodnie z tym.
   odrzuca z `422 RETURN_ALTERNATIVE_RESOLUTION_CONSENT_REQUIRED` (`details.resolution` wskazuje
   odrzucony sposób). Dane wstępne wymieniają je w `consentRequiredFor` i nadal podają wszystkie sposoby
   w `resolutionOptions`. Zwroty firm i reklamacje się nie zmieniają.
-- **Inny sposób płatności ostrzega, ale nie blokuje.** Zamówienia płaconego przy odbiorze nie da się
-  zwrócić „tym samym sposobem”, a przyjętą praktyką jest wtedy przelew. Formularz pokazuje
-  ostrzeżenie, rozliczenie przechodzi, a jego wpis w dzienniku zdarzeń (`return.settled`) zawiera
-  `consumerWithdrawal: true` i `refundMethodDiffers: true`.
+- **Inna metoda płatności wymaga zgody klienta.** Pieniądze wracają tą drogą, którą opłacono
+  zamówienie. Zwrot inną metodą jest odrzucany z `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`, dopóki
+  nie ma zapisanej zgody samego klienta: danej w sklepie razem z odstąpieniem albo zapisanej przez
+  operatora z datą i źródłem (*Rachunek do zwrotu pieniędzy*, który formularz pokazuje pod metodą).
+  Dla zamówienia opłaconego przelewem każda metoda typu przelew to ta sama droga. Metoda samego
+  zamówienia jest przyjmowana zawsze, także po jej usunięciu. Przy zamówieniu opłaconym gotówką
+  oznacza oddanie pieniędzy do ręki i formularz to mówi: przelew wymaga zgody. Metody, które jej nie
+  wymagają, formularz dostaje w `refundMethodsWithoutConsent`. Rozpoczęte rozliczenie kończy się bez
+  ponownego sprawdzania. Wpis w historii (`return.settled`) zapisuje `consumerWithdrawal: true` i
+  `refundMethodDiffers`.
+- **Metoda musi istnieć.** W każdej sprawie identyfikator, który nie wskazuje metody płatności, jest
+  odrzucany z `422 RETURN_REFUND_METHOD_UNKNOWN`.
 - **Zapisanie zgody konsumenta.** Zgoda zwykle dociera do sklepu e-mailem albo telefonicznie.
   Operator z uprawnieniem `returns:write` zapisuje ją w panelu **Odstąpienie konsumenta od umowy**
   sprawy: na co konsument się zgodził (środki na koncie, wymiana albo naprawa), kiedy (nie w
@@ -1194,8 +1355,8 @@ oświadczenia i o powód (do 2000 znaków). To, czy klient ma prawo odstąpić o
   dopłatę za płatność, gdy oświadczenie przyszło w terminie na odstąpienie.
 - **Dzień** liczy się w strefie `returns.time_zone` i może być późniejszy niż zgłoszenie zwrotu. Dzień z
   przyszłości i dzień sprzed złożenia zamówienia są odrzucane (`422`, `details.code`
-  `received_in_future`, `received_before_order`). Od tego dnia liczy się termin. Gdy jest wcześniejszy
-  niż dzień zrealizowania zamówienia, sprawa nie czeka na towar, tak jak przy funkcji odstąpienia.
+  `received_in_future`, `received_before_order`). Od tego dnia liczy się termin. To, czy
+  towar ma wrócić, sklep ocenia tak jak przy funkcji odstąpienia, w chwili oznaczenia.
   *Ustaw wcześniejszą datę otrzymania* nie jest wtedy dostępne: dzień zmienia się razem z oznaczeniem
   (`withdrawal_marked`).
 - **Zmień dzień lub powód** poprawia oznaczenie. **Cofnij oznaczenie** przywraca zwykły zwrot i usuwa
@@ -1205,9 +1366,9 @@ oświadczenia i o powód (do 2000 znaków). To, czy klient ma prawo odstąpić o
   już zwrócono, oznaczenia nie można zmienić (`409`, `mark_frozen`, a przy niedokończonym rozliczeniu
   `RETURN_SETTLEMENT_UNFINISHED`), podobnie w sprawie zamkniętej (`409`, `case_closed`).
 - **Z powodu oznaczenia nie wychodzi żaden e-mail**, a kupujący nie widzi, kto je dodał ani dlaczego.
-- **Sprawa** podaje je jako `withdrawalMark`. Anonimizacja konta klienta usuwa powód i dzień; data, do
-  której trzeba zwrócić pieniądze, zostaje, a takiej sprawy nie można już oznaczyć (`409`,
-  `personal_data_erased`).
+- **Sprawa** podaje je jako `withdrawalMark`. Anonimizacja konta klienta usuwa powód. Dzień zostaje,
+  jako sama data, bo liczą się od niego rozliczenie i zgody. Zostaje też data, do której trzeba zwrócić
+  pieniądze. Takiej sprawy nie można już oznaczyć (`409`, `personal_data_erased`).
 
 ### Funkcja odstąpienia od umowy {#the-withdrawal-function}
 
@@ -1226,7 +1387,9 @@ dodany dyrektywą (UE) 2023/2673).
 - **Gdzie w sklepie.** Strona zamówienia ma przycisk *Odstąp od umowy tutaj*, taki sam jest w
   e-mailu z potwierdzeniem zamówienia, a stopka prowadzi do `/withdraw`, gdzie klient wybiera
   zamówienie. Kto nie jest zalogowany, najpierw się loguje i wraca do formularza. Link w stopce widzą
-  klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy. Strona
+  klienci z kontem osobistym oraz odwiedzający, dopóki sklep pozwala na rejestrację bez firmy
+  albo ma klienta z kontem osobistym. To ostatnie może być widoczne dopiero po pięciu minutach.
+  Po odstąpieniu strona zamówienia pokazuje temu, kto je wysłał, datę, status sprawy i link do niej. Strona
   CMS o adresie `/withdraw` przestaje być widoczna: nadaj jej inny adres.
 - **Trzy kroki, bez JavaScriptu.** Formularz (całe zamówienie albo wybrane produkty, imię i nazwisko,
   adres e-mail i, gdy jest potrzebny, rachunek do zwrotu), podsumowanie z przyciskiem *Potwierdź
@@ -1244,17 +1407,33 @@ dodany dyrektywą (UE) 2023/2673).
 - **Wysłane dwa razy.** Powtórzony `submissionId` zwraca pierwsze oświadczenie z pierwszą datą i
   godziną: jedno oświadczenie, jedna sprawa, jeden e-mail. Ten sam identyfikator z inną treścią jest
   odrzucany z `422 RETURN_WITHDRAWAL_SUBMISSION_ID_USED`.
-- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta, licząc powtórzone. Odmowa,
-  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie.
+- **Najwyżej 10 potwierdzeń na godzinę** z jednego konta. Odmowa,
+  `429 RETURN_WITHDRAWAL_RATE_LIMITED`, podaje, kiedy spróbować ponownie. Powtórzenie własnego
+  oświadczenia konta — ten sam `submissionId`, dla tego samego zamówienia, z tą samą treścią — także
+  po przekroczeniu limitu dostaje swoje oświadczenie i nie jest liczone: nie wysyła e-maila. Każde inne
+  żądanie jest liczone jak dotąd, więc limit nie mówi wywołującemu nic o identyfikatorach innych kont.
 - **Formularz zwrotu też się liczy.** Zwrot, który to samo konto zgłasza zwykłym formularzem, gdy
   mogłoby odstąpić od umowy, jest także oświadczeniem o odstąpieniu i również nie wymaga przyczyny.
   Zwrot współpracownika nadal rozlicza się jak odstąpienie konsumenta, ale nie jest oświadczeniem i
   dostaje zwykłe potwierdzenie.
 - **Potwierdzenie** powtarza oświadczenie z datą, godziną i strefą czasową. Trafia na adres z
   oświadczenia, a gdy konto ma inny adres, także na niego, więc literówka w adresie nie zostawia
-  konsumenta bez dowodu. Gdy nie da się go wysłać, próba jest ponawiana co godzinę, pięć razy; potem
-  administratorzy dostają powiadomienie w panelu i wysyłają je sami, a gdy nikt nie może go dostać,
-  ostrzeżenie trafia do dziennika serwera. **Zmieniając treść, zachowaj
+  konsumenta bez dowodu. Gdy nie da się go wysłać, cogodzinne zadanie `returns-housekeeping` ponawia
+  próbę przy każdym przebiegu w pierwszej dobie po oświadczeniu, potem raz dziennie, aż zostanie
+  wysłane albo adres zostanie usunięty. Po piątej nieudanej próbie administratorzy dostają
+  powiadomienie w panelu, jeden raz, a gdy nikt nie może go dostać, ostrzeżenie trafia do dziennika
+  serwera. Jeden przebieg bierze najwyżej 200 oświadczeń, od najstarszego. Wysłane z kilkudniowym
+  opóźnieniem nadal podaje, kiedy oświadczenie otrzymano, a nie kiedy jest wysyłane.
+- **W sprawie** karta *Potwierdzenie odstąpienia od umowy* mówi, kiedy wysłano potwierdzenie, a dopóki
+  nie zostało wysłane — ile razy próbowano, kiedy ostatnio, dlaczego się nie udało i czy adres został
+  usunięty; widok oświadczenia dla operatora podaje to jako `acknowledgementDelivery`. **Wyślij
+  potwierdzenie ponownie** (`returns:write`,
+  `POST /api/v1/admin/returns/:id/withdrawal-acknowledgement/send`) próbuje raz, tą samą drogą co
+  zadanie i jedna próba naraz, więc dwa jednoczesne kliknięcia wysyłają jedną wiadomość; dziennik audytu zapisuje to jako `return_case.withdrawal_acknowledgement.send`, z
+  informacją, czy wysłano, i nigdy z adresem. Gdy nie da się go wysłać, **Pokaż treść do
+  samodzielnego wysłania** (`returns:read`, `GET …/withdrawal-acknowledgement/text`) podaje
+  potwierdzenie w języku oświadczenia, do skopiowania lub wydrukowania, aby sklep wysłał je sam. To
+  treść dostarczana z platformą, a nie zmieniona przez sklep. **Zmieniając treść, zachowaj
   wszystko, co ona podaje**: prawo wymaga treści odstąpienia oraz daty i godziny jego otrzymania.
 - **Anulowanie.** Klient może anulować sprawę jak każdą inną. Dostaje e-mail, że umowa obowiązuje, i
   może odstąpić ponownie, dopóki trwa termin; potrzebny jest nowy `submissionId`. Oświadczenie zostaje
@@ -1262,8 +1441,9 @@ dodany dyrektywą (UE) 2023/2673).
   bez zgody sklepu. Operator nadal może to zrobić, na przykład na prośbę klienta, a e-mail mówi wtedy,
   że anulował je sklep.
 - **Dane osobowe.** Usunięcie danych osobowych klienta czyści imię, nazwisko i adres e-mail w
-  oświadczeniu, numer rachunku do zwrotu pieniędzy, a także ten adres w dzienniku wysłanych e-maili,
-  chyba że używa go inne konto. Reszta zostaje jako dowód sklepu.
+  oświadczeniu, komentarz wysłany razem z nim, a także ten adres w dzienniku wysłanych e-maili, chyba
+  że używa go inne konto. Numer rachunku do zwrotu pieniędzy też znika, chyba że może jeszcze nastąpić
+  przelew (zob. *Rachunek do zwrotu pieniędzy*). Reszta zostaje jako dowód sklepu.
 - **Wyłączenie `returns.enabled`** usuwa tę funkcję razem z modułem. Sklep, który sprzedaje
   konsumentom przez internet, musi ją wtedy zapewnić w inny sposób.
 
@@ -1282,6 +1462,11 @@ odstąpienia może więc poprosić o numer rachunku bankowego i o zgodę na zwro
 Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 /api/v1/orders/:orderId/withdrawal` podaje to w `refundDetails`.
 
+Gdy do zamówienia nie zarejestrowano jeszcze płatności, według tej samej zasady, której używa
+rozliczenie, formularz nie mówi, że pieniądze wrócą. Mówi, że sklep nie odnotował płatności i że
+klient może mimo to podać numer rachunku, na wypadek gdyby przelew był w drodze. Numer pozostaje
+nieobowiązkowy. Ta sama odpowiedź podaje to w `nothingPaid`.
+
 - **Nic z tego nie wstrzymuje odstąpienia.** Oba pola są nieobowiązkowe. Nieprawidłowy numer nie
   jest zapisywany; odstąpienie jest przyjęte, a odpowiedź i e-mail z potwierdzeniem mówią, że numeru
   nie zapisano i że klient powinien skontaktować się ze sklepem. E-mail podaje adres obsługi klienta
@@ -1291,8 +1476,11 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
 - **To, co klient poda e-mailem lub telefonicznie,** operator z uprawnieniem `returns:write` zapisuje
   w panelu **Odstąpienie konsumenta od umowy** w szczegółach sprawy: numer i, jeśli klient jej
   udzielił, zgodę z datą i dowodem. Zgoda dotyczy numeru, dla którego jej udzielono: inny numer bez
-  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Zamknięta sprawa przyjmuje numer tylko
-  wtedy, gdy rozliczono ją zwrotem pieniędzy.
+  nowej zgody jej nie ma, a **Usuń numer i zgodę** usuwa oba. Numer można zapisać lub zmienić tylko
+  wtedy, gdy zwrot jest należny lub może jeszcze być należny: odstąpienie nie jest jeszcze rozliczone,
+  a sprawa nie jest oznaczona jako taka, w której nic nie jest należne, albo jego zwrot wysyła
+  człowiek i nie oznaczono go jeszcze jako wypłaconego. W pozostałych sprawach panel nie proponuje
+  numeru, a API odpowiada `409`, kod `no_refund_owed`; **Usuń numer i zgodę** nadal działa.
 - **Kto widzi numer.** Każdy, kto może czytać sprawę, oraz klient widzą kraj i cztery ostatnie znaki.
   **Pokaż cały numer** wymaga `returns:write`, a dziennik audytu zapisuje, kto i w której sprawie go
   odczytał. Współpracownik klienta nie widzi ani numeru, ani zgody.
@@ -1300,9 +1488,52 @@ Gdy moduł płatności jest wyłączony, formularz prosi o jedno i drugie. `GET
   zwrotu, licząc od późniejszego z tych zdarzeń. Zwrot, który wysyła człowiek, liczy się od chwili, gdy
   operator potwierdzi wypłatę (**Oznacz jako wypłacone**): do tego czasu numer zostaje, a po cofnięciu
   potwierdzenia znowu nie jest usuwany. Zostaje też, dopóki zwrot przez bramkę czeka albo się nie powiódł. Informacja, kiedy i jak udzielono zgody, zostaje w sprawie. Dowodem przelewu
-  jest wyciąg bankowy sklepu, a nie ten numer.
+  jest wyciąg bankowy sklepu, a nie ten numer. Gdy cogodzinne zadanie nie zdoła usunąć numeru, którego
+  czas minął, próbuje ponownie przy następnym przebiegu, a administratorzy, którzy mogą przeglądać
+  zwroty, dostają powiadomienie w panelu o tej sprawie, jeden raz.
+- **Po usunięciu konta przez klienta.** Numer zostaje do 30 dni po wypłacie zwrotu, i tylko tam, gdzie
+  może jeszcze nastąpić przelew: odstąpienie nie jest jeszcze rozliczone, a sprawa nie jest oznaczona
+  jako taka, w której nic nie jest należne, albo jego zwrot wysyła
+  człowiek i nie oznaczono go jeszcze jako wypłaconego, albo wypłacono go mniej niż 30 dni temu. W
+  każdej innej sprawie numer znika razem z resztą danych klienta: sprawa zakończyła się bez zwrotu
+  pieniędzy, rozliczono ją inaczej albo nic nie jest należne. Imię, nazwisko, adres i notatki znikają
+  od razu w każdej sprawie, podobnie jak skrót potwierdzenia. 30 dni liczy się od samej wypłaty, bez
+  względu na to, czy sprawa jest zamknięta. Sprawa, która kończy się bez niczego do wypłaty, traci
+  numer przy następnym przebiegu cogodzinnego zadania, tak samo jak sprawa, której wypłata ma więcej
+  niż 30 dni. Sprawa oznaczona jako taka, w której nic nie jest należne, bo do zamówienia nie
+  zarejestrowano płatności, traci numer od razu, a jeśli zostanie tak oznaczona później, przy
+  następnym przebiegu cogodzinnego zadania; jeśli pieniądze wpłyną potem, numer nie wraca i prosisz
+  klienta o niego. Zadanie znajduje takie numery po stanie sprawy, także po okresie, gdy moduł był wyłączony.
+- **W takiej sprawie nikt nie może dodać ani zmienić numeru**, nawet gdy pieniądze są jeszcze
+  należne: `409 INVALID_TRANSITION`, kod `customer_erased`. Sprawa pokazuje, że klient usunął konto i
+  do kiedy numer jest przechowywany, a dopóki wypłata jest przed nami: *do 30 dni po wypłacie zwrotu*.
+  **Usuń numer i zgodę** nadal działa. Nadal możesz wykonać przelew i oznaczyć zwrot jako wypłacony bez
+  zapisywania numeru.
+- **Nazwa odbiorcy przelewu** znika razem z danymi klienta. Zamówienie zachowuje swoje adresy po
+  anonimizacji konta, więc nazwą odbiorcy przelewu jest odbiorca podany w zamówieniu, i sprawa o tym
+  mówi. Jeśli rachunek należał do kogoś innego, zapytaj klienta.
+- **Cofnięcie dawnego potwierdzenia wypłaty.** W takiej sprawie, w której numeru już nie ma, **Cofnij potwierdzenie**
+  najpierw pyta i mówi, że numeru nie ma już w sprawie: żeby wysłać zwrot ponownie, poproś klienta o
+  numer.
+- **Klient się o tym dowiaduje.** Gdy klientowi należy się jeszcze zwrot, okno usuwania jego konta
+  prosi operatora, żeby powiedział, że numer jest przechowywany do 30 dni po wypłacie. Okno pyta
+  `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept`
+  (`returns:read`), które liczy sprawy, w których numer zostałby, gdyby konto usunięto teraz. Operator,
+  który nie może przeglądać zwrotów, tej informacji nie widzi.
+- **Dwie rzeczy naraz.** Usunięcie danych konta blokuje jego sprawy i ich zwroty, zanim zapadnie
+  decyzja. Rozliczenie albo potwierdzanie lub cofanie wypłaty kończy się najpierw, a usunięcie decyduje
+  na podstawie jego wyniku, albo czeka na usunięcie. Jeśli usunięcie zachowało numer dla rozliczenia,
+  które potem go nie potrzebowało, usuwa go następny przebieg cogodzinnego zadania.
+- Numery usunięte przed aktualizacją do tego działania nie wracają. Do przelewu, który jest jeszcze
+  należny w takiej sprawie, poproś klienta o numer rachunku; sprawa go nie przyjmie, a przelew można
+  oznaczyć jako wypłacony bez niego.
 
 ## Produkty podlegające zwrotowi
+
+Żaden produkt nie podlega zwrotowi, dopóki ktoś go tak nie oznaczy. Gdy klienci prywatni mogą zamawiać,
+a żaden produkt nie jest oznaczony, nikt nie może odstąpić od umowy w sklepie. Mówią o tym pusta lista
+zwrotów i ekran *Statusy*. Klienci prywatni mogą zamawiać, gdy któryś z nich ma konto albo gdy aktywny
+kanał sprzedaży pozwala na rejestrację bez firmy.
 
 O tym, czy pozycję można zwrócić, decyduje flaga **Podlega zwrotowi** produktu w stanie z chwili
 złożenia zamówienia — moduł Orders zapisuje ją na każdej pozycji zamówienia przy jego składaniu, a
@@ -1386,7 +1617,8 @@ zapisane.
 Reklamacja bez zamówienia na platformie rozliczona poza platformą zapisuje `offPlatform: true` i to,
 czy podano notatkę, nigdy samą notatkę. Złożenie sprawy (`return_case.create`), dodanie pliku i
 zmiana klauzuli są zapisywane bez tekstu klienta i klauzuli. Usunięcie danych konta
-(`return_case.erase_personal_data`) zapisuje liczbę spraw i plików oraz nazwy usuniętych pól.
+(`return_case.erase_personal_data`) zapisuje liczbę spraw i plików, nazwy usuniętych pól i liczbę
+spraw, w których został numer rachunku do zwrotu (`refundAccountsKept`), nigdy sam numer.
 
 Rachunek do zwrotu pieniędzy dla konsumenta (`return_case.refund_account.record`, `.clear` i
 `.read`) zapisuje, czy numer jest i czy jest inny niż poprzednio oraz kiedy i jak udzielono zgody:
@@ -1413,6 +1645,10 @@ oraz `resolutionStatedByOperator: true`, gdy sposób rozliczenia podał wskazany
 
 ## Interfejsy między modułami
 
+Panel boczny ekranu zamówienia wymienia jego zwroty i reklamacje, każdą sprawę ze statusem i linkiem
+do jej strony, dla operatora z uprawnieniem `returns:read`. To wkład modułu do strefy panelu
+administracyjnego `order.detail.sidebar`.
+
 Moduł odczytuje i zmienia dane innych domen wyłącznie przez udokumentowane porty, nigdy przez
 importy wnętrza innych modułów:
 
@@ -1429,6 +1665,9 @@ importy wnętrza innych modułów:
   dostawy i dopłatę za płatność zamówienia.
 - `OrganizationDetailsPort` (organizations) — czy organizacja zamówienia jest organizacją osobistą
   (B2C), od czego zależy, czy odstąpienie zwraca dostawę i dopłatę.
+- `CatalogReturnableReadPort` (catalog) i `PersonalOrganizationReadPort` (organizations) — czy jakiś
+  produkt podlega zwrotowi i czy istnieje klient prywatny, na potrzeby ostrzeżenia, że nikt nie może
+  odstąpić od umowy.
 - `PaymentRefundPort` (payments) — wykonanie zwrotu, odpowiedź `pending_manual`, gdy nie ma
   integracji z operatorem płatności, informacja `moneySent`, że nikt nie musi już wysyłać pieniędzy, albo
   odmowa, gdy bramka, która przyjęła płatność, jest wyłączona.

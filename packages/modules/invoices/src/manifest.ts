@@ -435,7 +435,11 @@ export const manifest = defineModuleManifest({
     // reach an operator settling a return. The two `details.code` tokens the
     // currency and lines-total refusals used to carry are gone: each code has
     // one reason, except the two tokens declared below.
-    { code: 'INVOICE_SELLER_DATA_MISSING' },
+    // One missing field is named; more than one leaves the general sentence (issue #3838).
+    {
+      code: 'INVOICE_SELLER_DATA_MISSING',
+      tokens: ['tax_id', 'legal_name', 'address_line1', 'postal_code', 'city', 'country'],
+    },
     { code: 'INVOICE_CORRECTION_CURRENCY_MISMATCH' },
     { code: 'INVOICE_CORRECTION_TOTAL_EXCEEDS_LINES', tokens: ['below_charges'] },
     { code: 'INVOICE_CORRECTION_EXCEEDS_RATE_REMAINING' },

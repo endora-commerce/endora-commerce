@@ -20,7 +20,8 @@ import type { OrderReturnContext } from '@endora-commerce/contracts';
  * 2011/83 recital 41 applies): the anchor's own day is not counted, the period
  * ends at the end of its last day, and a last day on a Saturday or Sunday moves
  * to the following Monday. Public holidays are not modelled — there is no
- * calendar — and the grace below covers them.
+ * calendar — so the shop is told to accept a statement on the next working day,
+ * and the grace below keeps the function available for it.
  *
  * **The grace.** The operator may complete an order before the parcel arrives,
  * so the withdrawal function stays available for {@link WITHDRAWAL_GRACE_DAYS}
@@ -73,6 +74,12 @@ export function withdrawalPeriod(anchor: Date | null, settings: WithdrawalPeriod
     freeWindowEndsAt,
     availableUntil: endOfDay(addDays(calendarDay(later, settings.timeZone), WITHDRAWAL_GRACE_DAYS), settings.timeZone),
   };
+}
+
+/** The end of the channel's free-return window when it is later than the statutory end; `null` otherwise. */
+export function longerShopPeriodEnd(period: WithdrawalPeriod): Date | null {
+  const { endsAt, freeWindowEndsAt } = period;
+  return endsAt !== null && freeWindowEndsAt !== null && freeWindowEndsAt > endsAt ? freeWindowEndsAt : null;
 }
 
 /** Whether `at` falls in the statutory period. Always `true` before the period has started. */

@@ -608,11 +608,12 @@ describe('worked examples — §10.17 and §10.18 every document an order produc
 
       // The order-confirmation e-mail.
       expect(mailer.sent).toHaveLength(1);
-      const mail = mailer.sent[0]!.text ?? '';
-      for (const expected of v.expectedLines) expect(mail).toContain(`— ${expected[2]} PLN`);
-      expect(mail).toContain(`: ${v.net} PLN`);
-      for (const [, , vat] of v.charged.rows) expect(mail).toContain(`: ${vat} PLN`);
-      expect(mail).toMatch(new RegExp(`: ${v.total.replace('.', '\\.')} PLN`));
+      // The currency stands before the amount, after a no-break space.
+      const mail = (mailer.sent[0]!.text ?? '').replaceAll('\u00a0', ' ');
+      for (const expected of v.expectedLines) expect(mail).toContain(`— PLN ${expected[2]}`);
+      expect(mail).toContain(`: PLN ${v.net}`);
+      for (const [, , vat] of v.charged.rows) expect(mail).toContain(`: PLN ${vat}`);
+      expect(mail).toContain(`: PLN ${v.total}`);
 
       // The VAT invoice, issued for the order once it is paid.
       const paidEm = h.em().fork();

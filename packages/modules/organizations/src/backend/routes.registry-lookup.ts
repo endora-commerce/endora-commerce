@@ -67,6 +67,7 @@ export async function registerRegistryLookupRoutes(
   const optionsConfig = { salesChannelAccess: 'open' as const };
   const lookupConfig = {
     salesChannelAccess: 'open' as const,
+    request: { body: registryLookupRequestSchema },
     rateLimit: {
       ...REGISTRY_LOOKUP_ROUTE_RATE_LIMIT,
       // Off means absent: no count, no 429 (see above).

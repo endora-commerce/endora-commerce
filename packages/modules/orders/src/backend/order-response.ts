@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomFieldValuePort,
   Order as OrderResponse,
+  OrderAmountDue,
   OrderComment as OrderCommentView,
 } from '@endora-commerce/contracts';
 import type { OrderComment } from './entities/order-comment.entity.js';
@@ -11,6 +12,7 @@ import { OrderAppliedPromotion } from './entities/order-applied-promotion.entity
 import { paymentSurchargeOf } from './payment-surcharge.js';
 import { orderAmountRows } from './services/order-money.js';
 import { loadArrangedOrderLines } from './services/order-line-order.js';
+import { variantSnapshotView } from './services/order-line-variants.js';
 
 /**
  * Which keys of an order's custom-field bag a non-administrator may read.
@@ -63,6 +65,7 @@ export async function serializeOrderForCustomer(
   order: Order,
   customFields: CustomerCustomFieldProjection | undefined,
   capabilities?: { customerCancellable: boolean },
+  amountDue?: OrderAmountDue | null,
 ): Promise<OrderResponse> {
   return {
     ...(await serializeShared(em, order)),
@@ -70,6 +73,8 @@ export async function serializeOrderForCustomer(
       ? await customFields.projectForCustomer('order', order.customFieldValues ?? {})
       : {},
     ...(capabilities ? { customerCancellable: capabilities.customerCancellable } : {}),
+    // Issue #3757 — an overpayment is the operator's to act on, so the buyer's reply leaves it out.
+    ...(amountDue ? { amountDue: { lowered: amountDue.lowered, due: amountDue.due } } : {}),
   };
 }
 
@@ -120,7 +125,7 @@ async function serializeShared(
       productId: it.productId,
       productSnapshot: it.productSnapshot,
       variantId: it.variantId ?? null,
-      variantSnapshot: it.variantSnapshot ?? null,
+      variantSnapshot: variantSnapshotView(it.variantSnapshot),
       quantity: it.quantity,
       unitPrice: Number(it.unitPrice),
       taxRate: Number(it.taxRate),

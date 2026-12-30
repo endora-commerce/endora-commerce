@@ -38,6 +38,8 @@ vi.mock('../../lib/api/federated-sign-in', () => ({ getFederatedSignInProviders:
 vi.mock('../../components/newsletter/NewsletterConsent', () => ({ NewsletterConsent: () => null }));
 vi.mock('../../lib/dictionary/pickers/CountryPicker', () => ({ CountryPicker: () => null }));
 vi.mock('../../lib/session', () => ({
+  readSignInEmailFlash: async () => '',
+  setSignInEmailFlash: async () => undefined,
   getSessionCookie: vi.fn(async () => session.cookie),
   getMfaChallengeCookie: vi.fn(async () => 'challenge'),
   getMfaSetupTicketCookie: vi.fn(async () => ({
@@ -128,8 +130,8 @@ beforeEach(() => {
 });
 
 inBoth('the sign-in page', () => render(LoginPage), {
-  'en-US': ['Sign in</h1>', 'Use your work email and password.', 'Forgot your password?', 'Create an account'],
-  'pl-PL': ['Zaloguj się</h1>', 'Użyj służbowego adresu e-mail i hasła.', 'Nie pamiętasz hasła?', 'Załóż konto'],
+  'en-US': ['Sign in</h1>', 'Use your email and password.', 'Forgot your password?', 'Create an account'],
+  'pl-PL': ['Zaloguj się</h1>', 'Użyj swojego adresu e-mail i hasła.', 'Nie pamiętasz hasła?', 'Załóż konto'],
 });
 
 inBoth('the forced 2FA setup page', () => render(SetupPage), {
@@ -229,8 +231,8 @@ inBoth(
 );
 
 inBoth('the password-reset link without a token', () => render(ResetConfirmPage), {
-  'en-US': ['Reset link missing', 'This page expects a <code>?token=</code> query parameter'],
-  'pl-PL': ['Brak linku do resetowania hasła', 'Ta strona wymaga parametru <code>?token=</code> z linku'],
+  'en-US': ['Reset link missing', 'Open this page with the link from your password reset e-mail.'],
+  'pl-PL': ['Brak linku do resetowania hasła', 'Otwórz tę stronę linkiem z wiadomości o resetowaniu hasła.'],
 });
 
 inBoth('the password updated page', () => render(ResetConfirmPage, { status: 'done' }), {

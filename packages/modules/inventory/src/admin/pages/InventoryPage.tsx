@@ -299,6 +299,27 @@ export function InventoryPage(): ReactNode {
               className: 'text-right font-semibold tabular-nums',
               render: (r) => r.cumulativeOnHand.toLocaleString(),
             },
+            // Issue #3841 — an order's pieces stay reserved, and on hand, after it is sent.
+            {
+              id: 'reservedNotSent',
+              header: t('inventory.column.reservedNotSent'),
+              className: 'text-right tabular-nums',
+              render: (r) => r.cumulativeReservedNotSent.toLocaleString(),
+            },
+            {
+              id: 'reservedSent',
+              header: t('inventory.column.reservedSent'),
+              className: 'text-right tabular-nums',
+              render: (r) => r.cumulativeReservedSent.toLocaleString(),
+            },
+            {
+              id: 'available',
+              header: t('inventory.column.available'),
+              className: 'text-right tabular-nums',
+              render: (r) => (
+                <span className={r.cumulativeAvailable < 0 ? 'text-destructive' : undefined}>{r.cumulativeAvailable.toLocaleString()}</span>
+              ),
+            },
             {
               id: 'perWarehouse',
               header: t('inventory.column.perWarehouse'),

@@ -21,6 +21,7 @@ import { normalize, type PageSizeOption } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, EmptyState, FormField, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { dictionaryClient } from '../api/client.js';
+import { loadTranslationCompleteness } from '../translation-completeness.js';
 import { DictionaryRowActions } from '../components/DictionaryRowActions.js';
 import { EntryStatusBadges } from '../components/EntryStatusBadges.js';
 import { RowReorder } from '../components/RowReorder.js';
@@ -98,9 +99,9 @@ export function LanguagesTab({ ref, onEmptyChange, canWrite = false }: Dictionar
       ]);
       setRows(languagePage.data);
       setCountries(countryPage.data);
-      // The rows are on screen before the badges are: completeness is one
-      // request per language, and only an active language has any — a
-      // translation cannot be saved in an inactive one, and nothing serves it.
+      // The rows are on screen before the badges are, and only an active language
+      // has one: a translation cannot be saved in an inactive one, and nothing
+      // serves it.
       setLoading(false);
       setTranslationCompleteness(
         await loadTranslationCompleteness(
@@ -725,20 +726,4 @@ function CountryChips({
 
 function nextSortOrder(rows: Array<{ sortOrder: number }>): number {
   return rows.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 10;
-}
-
-async function loadTranslationCompleteness(
-  entryType: 'language',
-  entryCodes: string[],
-  languages: DictionaryLanguage[],
-): Promise<Record<string, boolean>> {
-  const activeLanguageCodes = languages.filter((language) => language.isActive).map((language) => language.code);
-  const pairs = await Promise.all(
-    entryCodes.map(async (code) => {
-      const res = await dictionaryClient.listTranslations(entryType, code);
-      const translated = new Set(res.data.map((row) => row.languageCode));
-      return [code, activeLanguageCodes.every((languageCode) => translated.has(languageCode))] as const;
-    }),
-  );
-  return Object.fromEntries(pairs);
 }

@@ -690,12 +690,13 @@ export function OpportunityBoardPage(): ReactNode {
             columns={lanes}
             cardFields={shownFields}
             targetsOf={targetsOf}
+            quoteSharedStatusCode={workflow?.quoteSharedStatusCode ?? null}
             canWrite={canWrite}
             movingIds={movingIds}
             refusedOrders={refusedOrders}
             filtered={filtered}
             onMove={(item, toCode, via): Promise<void> => move(item, toCode, via === 'menu')}
-            onQuoteClosingRefused={(item, to, reason): void => {
+            onQuoteStageRefused={(item, to, reason): void => {
               setNotice('');
               setMoveRefusal({ title: item.title, status: to.name, reason });
             }}

@@ -35,6 +35,12 @@ import { normalize } from '../lib/text-normalization.js';
  * picker puts its failure), or how many options are listed. It is mounted from
  * the first render and stays empty while the list is closed, because a live
  * region that arrives already holding its message is not reliably announced.
+ *
+ * **What was typed is not dropped when it names one option** (issue #3838).
+ * Leaving the field takes an option whose value or label is exactly the text
+ * ("PL"), and Tab also takes the only option the text leaves. Anything less
+ * certain is dropped as before, and Escape always drops it. A server-side
+ * picker (`manualFilter`) is left out: its list may still answer older text.
  */
 
 export interface ComboboxOption<T = string> {
@@ -169,6 +175,7 @@ function ComboboxInner<T>(
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listboxRef = useRef<HTMLUListElement>(null);
+  const leaveRef = useRef<() => void>(() => undefined);
 
   const setRefs = useCallback(
     (node: HTMLInputElement | null): void => {
@@ -214,8 +221,7 @@ function ComboboxInner<T>(
       const target = e.target as Node | null;
       if (!containerRef.current || !target) return;
       if (containerRef.current.contains(target)) return;
-      setOpen(false);
-      setQuery('');
+      leaveRef.current();
     };
     document.addEventListener('pointerdown', handler);
     return (): void => document.removeEventListener('pointerdown', handler);
@@ -254,6 +260,24 @@ function ComboboxInner<T>(
     inputRef.current?.blur();
   };
 
+  /** The option the typed text names, or `null`: see the note on the component. */
+  const namedOption = (leftByTab: boolean): ComboboxOption<T> | null => {
+    const typed = normalize(query.trim());
+    if (!open || manualFilter || typed === '') return null;
+    const offered = filtered.filter((opt) => !opt.disabled);
+    const exact = offered.filter((opt) => normalize(String(opt.value)) === typed || normalize(opt.label) === typed);
+    if (exact.length === 1) return exact[0]!;
+    return leftByTab && offered.length === 1 ? offered[0]! : null;
+  };
+
+  /** Closes the list on the way out of the field, taking the option the text names. */
+  const leave = (byTab: boolean): void => {
+    const named = namedOption(byTab);
+    if (named) onChange(named.value);
+    closeMenu();
+  };
+  leaveRef.current = (): void => leave(false);
+
   const clear = (): void => {
     onChange(null);
     setQuery('');
@@ -287,6 +311,8 @@ function ComboboxInner<T>(
       if (!open) return;
       e.preventDefault();
       closeMenu();
+    } else if (e.key === 'Tab') {
+      leave(true);
     } else if (e.key === 'Home') {
       if (!open) return;
       e.preventDefault();
@@ -355,7 +381,7 @@ function ComboboxInner<T>(
             // here; without this a form tabbed through left every listbox it
             // had passed standing open over the fields below.
             if (containerRef.current?.contains(e.relatedTarget)) return;
-            closeMenu();
+            leave(false);
           }}
           onKeyDown={onKeyDown}
           className={cn(

@@ -17,19 +17,31 @@ import { codeLabel, richText } from '../../../../lib/account/labels';
 import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
-import { CaseConversation, CaseFiles, CaseItems, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { CaseConversation, CaseFiles, CaseItems, CaseItemFacts, CasePurchaseContact } from '../../../../components/returns/CaseSections';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
+import { NoAmount } from '../../../../components/returns/NoAmount';
 import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
 import { caseViewOfDetail } from '../../../../lib/returns/caseView';
 import { TableScroll } from '../../../../components/TableScroll';
 import { formatDay } from '../../../../lib/i18n/moment';
+import { recordTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Not indexed (`specs/098-storefront-ssr-seo-a11y-suite/`, FR-010): an
  * authenticated or transactional surface, of no use to a crawler and not a
  * page a search result should ever land a buyer on.
  */
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const title = await recordTitle(async () => {
+    const session = await getSessionCookie();
+    if (!session || !isRecordId(id)) return null;
+    const { kind, rmaNumber, reference } = await getMyReturn(session, id, (await getServerContext()).ctx);
+    const number = rmaNumber ?? reference;
+    return number ? [`returns.case.title.${kind}`, { reference: number }] : null;
+  }, 'account.returns.heading');
+  return { title, robots: { index: false, follow: false } };
+}
 
 /**
  * Return / RMA case detail + conversation (feature 046, US1/US4).
@@ -78,7 +90,8 @@ export default async function ReturnDetailPage({
   const isTerminal = ['rejected', 'closed', 'cancelled'].includes(detail.statusCode);
   const isColleaguesCase = filedByColleague(detail.customerAccountId, me?.customerAccount.id);
   const t = tForLocale(locale);
-  const charges = detail.chargeRefunds;
+  // Of a case closed without a settlement, or of an order nothing was received for, nothing is refunded.
+  const charges = detail.resolutionType || (!isTerminal && !detail.nothingOwed) ? detail.chargeRefunds : undefined;
   const money = (amount: number): string => formatMoney(amount, detail.currency, locale);
   const offPlatform = detail.offPlatform === true;
   const attachments = detail.attachments ?? [];
@@ -159,6 +172,9 @@ export default async function ReturnDetailPage({
         <p className="b2b-auth__notice">{format(t('account.return.rejectionReason'), { reason: detail.rejectionReason })}</p>
       ) : null}
 
+      {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
+      {detail.nothingOwed ? <p className="b2b-auth__notice">{t('returns.case.nothingOwed')}</p> : null}
+
       <section className="b2b-stacked__card">
       <h2>{t('account.common.items')}</h2>
       {offPlatform ? (
@@ -171,15 +187,40 @@ export default async function ReturnDetailPage({
             <tr>
               <th>{t('account.common.product')}</th>
               <th>{t('account.common.quantity')}</th>
-              <th className="text-right">{t('account.returns.col.refund')}</th>
+              <th className="text-right">
+                {t(!detail.resolutionType && !isTerminal ? 'returns.case.col.expectedRefund' : 'account.returns.col.refund')}
+              </th>
             </tr>
           </thead>
           <tbody>
             {detail.items.map((it) => (
               <tr key={it.id}>
-                <td>{it.productName}</td>
+                <td>
+                  {it.productName}
+                  <div className="mt-2">
+                    <CaseItemFacts item={it} t={t} />
+                  </div>
+                </td>
                 <td>{it.quantity}</td>
-                <td className="text-right">{money(it.approvedRefundAmount)}</td>
+                <td className="text-right">
+                  {!detail.resolutionType && (isTerminal || detail.nothingOwed || it.approvedRefundAmount === 0) ? (
+                    // Issue #3800 — not decided yet, or closed without a settlement: no amount to give.
+                    <NoAmount words={t('returns.list.noAmount')} />
+                  ) : (
+                    <>
+                      {money(it.approvedRefundAmount)}
+                      {it.earlierComplaints ? (
+                        <span className="block text-[12px] text-muted">
+                          {format(t(`returns.case.afterComplaint.${it.earlierComplaints.references.length === 1 ? 'one' : 'more'}`), {
+                            full: money(it.defaultRefundAmount),
+                            amount: money(it.earlierComplaints.amount),
+                            references: it.earlierComplaints.references.join(', '),
+                          })}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
             {/* Issue #876 — what a withdrawal from the whole order refunds beside the goods. */}
@@ -196,13 +237,12 @@ export default async function ReturnDetailPage({
               </tr>
             ) : null}
           </tbody>
-          {/* Issue #3285 — the amount the list shows. Until the case is settled it is 0 while the lines
-              carry expected amounts, so there is no total to give yet. */}
-          {detail.resolutionType ? (
+          {/* Issue #3285 — the amount the list shows: the settled one, before that the expected one (#905). */}
+          {detail.resolutionType || detail.expectedRefundAmount !== undefined ? (
             <tfoot>
               <tr>
-                <th scope="row" colSpan={2} className="text-right"><strong>{t('account.common.total')}</strong></th>
-                <td className="text-right"><strong>{money(detail.totalRefundAmount)}</strong></td>
+                <th scope="row" colSpan={2} className="text-right"><strong>{t(detail.resolutionType ? 'account.common.total' : 'returns.case.expectedTotal')}</strong></th>
+                <td className="text-right"><strong>{money(detail.resolutionType ? detail.totalRefundAmount : (detail.expectedRefundAmount ?? 0))}</strong></td>
               </tr>
             </tfoot>
           ) : null}
@@ -215,7 +255,11 @@ export default async function ReturnDetailPage({
         <CaseSettlement
           resolution={detail.resolutionType}
           amount={money(detail.totalRefundAmount)}
-          debt={creditDebtSentence}
+          debt={
+            detail.amountDueLowered !== undefined
+              ? format(t('account.return.amountDueLowered'), { amount: money(detail.amountDueLowered) })
+              : creditDebtSentence
+          }
           withheld={withheld}
           documents={await settlementDocuments(session, detail, t)}
           t={t}

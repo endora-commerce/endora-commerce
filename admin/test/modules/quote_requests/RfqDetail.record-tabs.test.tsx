@@ -287,7 +287,7 @@ describe('RfqDetail — the quote_request.detail.tabs zone (spec 197 WP-7)', () 
     renderDetail({ query: 'tab=modify' });
     await loaded();
     expect(selected().textContent).toBe(MODIFY);
-    expect(await screen.findByRole('spinbutton', { name: AGREED_PRICE })).toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: AGREED_PRICE })).toBeInTheDocument();
   });
 
   it('opens Overview for ?tab=modify on a closed request, and leaves the address alone', async () => {
@@ -316,7 +316,7 @@ describe('RfqDetail — the quote_request.detail.tabs zone (spec 197 WP-7)', () 
     renderDetail();
     await loaded();
     await userEvent.click(screen.getByRole('tab', { name: MODIFY }));
-    const input = (await screen.findByRole('spinbutton', { name: AGREED_PRICE })) as HTMLInputElement;
+    const input = (await screen.findByRole('textbox', { name: AGREED_PRICE })) as HTMLInputElement;
     expect(input.value).toBe('100.00');
     await userEvent.clear(input);
     await userEvent.type(input, '95');
@@ -324,12 +324,12 @@ describe('RfqDetail — the quote_request.detail.tabs zone (spec 197 WP-7)', () 
     await userEvent.click(await screen.findByRole('tab', { name: 'Files' }));
     expect(await within(screen.getByRole('tabpanel')).findByText(`probe panel for ${RFQ_ID}`)).toBeInTheDocument();
     // Hidden, the draft is not exposed on the contributed tab.
-    expect(screen.queryByRole('spinbutton', { name: AGREED_PRICE })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: AGREED_PRICE })).toBeNull();
     // Selecting the contributed tab asked nothing: no unsaved-changes dialog.
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await userEvent.click(screen.getByRole('tab', { name: new RegExp(`^${MODIFY}`) }));
-    expect((screen.getByRole('spinbutton', { name: AGREED_PRICE }) as HTMLInputElement).value).toBe('95');
+    expect((screen.getByRole('textbox', { name: AGREED_PRICE }) as HTMLInputElement).value).toBe('95');
   });
 
   it('draws the screen’s own strip unchanged when nobody contributes', async () => {

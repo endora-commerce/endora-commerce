@@ -65,7 +65,7 @@ function setUp(type: ProductType): void {
     read: read(type),
     extra: (path) => {
       if (path === `${BASE}/variants`) {
-        return { data: [{ id: 'v1', parentProductId: PRODUCT_ID, sku: 'TEE-RED-M', variantAttributeValues: { color: 'red' }, stockLevel: null }] };
+        return { data: [{ id: 'v1', parentProductId: PRODUCT_ID, sku: 'TEE-RED-M', variantAttributeValues: { color: 'red' }, stockLevel: null, galleryItemIds: [], problems: { missingAxes: [], wrongValues: [], unknownKeys: [], sameValuesAs: [] } }] };
       }
       if (path === '/api/v1/admin/catalog/attributes/by-flag?flag=isVariantAxis') {
         return { data: { items: [{ id: COLOR, key: 'color', label: {}, labelDefault: 'Colour', valueType: 'select' }] } };
