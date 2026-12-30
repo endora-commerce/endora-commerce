@@ -3,6 +3,7 @@ import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { isQuoteLedMode } from '../domain/quote-led-mode.js';
+import { CrmQuoteTriggerMapping } from '../entities/crm-quote-trigger-mapping.entity.js';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 
 /** The acts quote-led mode refuses an operator (`specs/209-quote-led-crm/` research R-10). */
@@ -13,6 +14,7 @@ export type QuoteLedManagedToken =
   | 'value'
   | 'managed_field'
   | 'closing_stage'
+  | 'shared_stage'
   | 'delete';
 
 const SENTENCES: Readonly<Record<QuoteLedManagedToken, string>> = {
@@ -22,6 +24,7 @@ const SENTENCES: Readonly<Record<QuoteLedManagedToken, string>> = {
   value: 'The value is calculated from the quote and its order.',
   managed_field: 'This is set from the quote.',
   closing_stage: "The quote's progress sets this stage.",
+  shared_stage: 'This stage is set automatically when the quote is shared or first answered.',
   delete: 'This opportunity belongs to a quote and is removed only with the mode off.',
 };
 
@@ -86,6 +89,18 @@ export class QuoteLedGuard {
   /** Refuses `token` while the mode is on — for any Opportunity (`create`, `link`). */
   async refuseInMode(token: 'create' | 'link', opportunityId?: string): Promise<void> {
     if (await this.modeOn()) throw quoteLedManaged(token, opportunityId);
+  }
+
+  /**
+   * Refuses an operator's move of a quote's Opportunity to a stage the quote sets: into or out of
+   * a closing stage, or into the one the `shared` trigger is mapped to — a card moved there by
+   * hand would say the customer has a quote nobody shared.
+   */
+  async refuseStageMove(em: EntityManager, opportunityId: string, move: { to: string; closing: boolean }): Promise<void> {
+    if (move.closing) return this.refuseForQuote(em, opportunityId, 'closing_stage');
+    if (!(await this.modeOn())) return;
+    const shared = await em.count(CrmQuoteTriggerMapping, { triggerCode: 'shared', opportunityStatusCode: move.to });
+    if (shared > 0) await this.refuseForQuote(em, opportunityId, 'shared_stage');
   }
 
   /** Refuses `token` while the mode is on and the Opportunity is a quote's. */

@@ -141,6 +141,16 @@ export const manifest = defineModuleManifest({
   ],
   nonBindingDependencies: [
     {
+      moduleId: 'inventory',
+      name: 'inventoryOrderabilityPort',
+      kind: 'degrades-without',
+      whenAbsent: 'no basket line is reported as sold out, and orders are placed without a stock check',
+      reason:
+        'The basket says before the order is placed which lines would be refused for their stock. ' +
+        '`cart-line-stock.ts` asks `effectiveState.isPresent` before the port. Not `dependencies`: ' +
+        '`inventory` declares `orders`, which declares this module, so the edge would close a cycle.',
+    },
+    {
       moduleId: 'related_payers',
       name: 'relatedPayerPolicyPort',
       kind: 'degrades-without',

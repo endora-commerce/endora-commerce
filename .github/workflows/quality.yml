@@ -169,6 +169,7 @@ jobs:
           pnpm --filter backend run check:entry-scope
           pnpm --filter backend run check:container-imports
           pnpm --filter backend run check:entity-decorators
+          pnpm --filter backend run check:entity-null-comparisons
           pnpm --filter backend run check:port-dependencies
           pnpm --filter backend run check:port-catches
           pnpm --filter backend run check:port-shape
@@ -177,6 +178,7 @@ jobs:
           pnpm --filter backend run check:extensible-tables
           pnpm --filter backend run check:merge-participation
           pnpm --filter backend run check:transaction-context
+          pnpm --filter backend run check:query-builder-scope
           pnpm --filter backend run check:trusted-proxy-entries
           pnpm --filter backend run check:singleton-identity
           pnpm --filter backend run check:entry-presence
@@ -193,10 +195,12 @@ jobs:
           pnpm --filter backend run check:docs-translations
           pnpm --filter backend run check:error-translations
           pnpm --filter backend run check:bundle-pairing
+          pnpm --filter backend run check:route-requests
           pnpm --filter backend run check:text-budget
           pnpm --filter backend run check:env-inputs
           pnpm --filter backend run check:block-names
           pnpm --filter backend run check:block-renderers
+          pnpm --filter backend run check:module-layers
           pnpm --filter backend run check:class-vocabulary
           pnpm --filter backend run check:off-state-coverage
           pnpm --filter backend run check:test-ownership

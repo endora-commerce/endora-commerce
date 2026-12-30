@@ -144,7 +144,15 @@ export const manifest = defineModuleManifest({
       ],
     },
   ],
-  activation: { settingCode: 'newsletter.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily check are gated by presence, so an erasure that falls
+  // due while this module is off waits for its next pass after it is switched on again,
+  // and the switch-off confirmation says so.
+  activation: {
+    settingCode: 'newsletter.enabled',
+    default: true,
+    keepsPersonalDataWhileOff: true,
+  },
   /**
    * `ALREADY_SUBSCRIBED` — D-129's remaining sweep, MR 4
    * (`specs/090-module-owned-error-codes/d129-sweep.md` §5.2, Appendix A;

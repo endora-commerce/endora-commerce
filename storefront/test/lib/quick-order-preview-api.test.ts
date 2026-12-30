@@ -13,7 +13,7 @@ import {
  */
 
 const originalFetch = globalThis.fetch;
-const calls: Array<{ url: string; method: string; cookie: string | null; body: unknown }> = [];
+const calls: Array<{ url: string; method: string; cookie: string | null; language: string | null; body: unknown }> = [];
 
 function answer(status: number, body?: unknown): void {
   globalThis.fetch = vi.fn(async (url: string | URL, init?: RequestInit) => {
@@ -22,6 +22,7 @@ function answer(status: number, body?: unknown): void {
       url: String(url),
       method: init?.method ?? 'GET',
       cookie: headers.get('cookie'),
+      language: headers.get('accept-language'),
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
     return status === 204
@@ -63,6 +64,15 @@ describe('quick-order preview bindings (issue #809)', () => {
     expect(calls[0]!.method).toBe('PUT');
     expect(new URL(calls[0]!.url).pathname).toBe('/api/v1/quick-order/preview');
     expect(calls[0]!.body).toEqual(preview);
+  });
+
+  it('reads what the variants are called in the page’s language, and never sends it back', async () => {
+    const labelled = { ...preview, recognized: [{ ...preview.recognized[0]!, variantLabel: 'Kolor: Niebieski' }] };
+    answer(200, { data: labelled });
+    await expect(readQuickOrderPreview('session-cookie', { locale: 'pl-PL', salesChannelCode: 'b2b' })).resolves.toEqual(labelled);
+    expect(calls[0]!.language).toBe('pl-PL');
+    await writeQuickOrderPreview('session-cookie', labelled);
+    expect(calls[1]!.body).toEqual(preview);
   });
 
   it('reports a preview over the line cap as not kept', async () => {

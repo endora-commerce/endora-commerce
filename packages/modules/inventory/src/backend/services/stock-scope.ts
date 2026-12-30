@@ -1,3 +1,4 @@
+import type { InventoryStockReadPort } from '@endora-commerce/contracts';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { StockAllocation } from '../entities/stock-allocation.entity.js';
 import { StockLevel } from '../entities/stock-level.entity.js';
@@ -96,6 +97,12 @@ export function lockProductsForSwitch(em: EntityManager, productIds: readonly st
   return lockProducts(em, productIds, () => true);
 }
 
+/** Both of the above for one transaction, in one statement, so the locks are taken in their one order. */
+export function lockProductsForRun(em: EntityManager, products: { toSwitch: readonly string[]; toRead: readonly string[] }): Promise<void> {
+  const exclusive = new Set(products.toSwitch);
+  return lockProducts(em, [...exclusive, ...products.toRead], (id) => exclusive.has(id));
+}
+
 /** The pieces of a product that count, over all warehouses. */
 export async function countedOnHand(em: EntityManager, productId: string): Promise<number> {
   const rows = (await em.execute(
@@ -103,6 +110,75 @@ export async function countedOnHand(em: EntityManager, productId: string): Promi
     [productId],
   )) as Array<{ on_hand: string | null }>;
   return Number(rows[0]?.on_hand ?? 0);
+}
+
+export interface OrderableStock {
+  total: number;
+  /** For a product that counts per variant; a variant without a row is absent and has none. */
+  ofVariant: Map<string, number>;
+}
+
+/** What an order can still take of one stock in one warehouse. */
+export interface OrderableStockRow {
+  productId: string;
+  /** `null` while the variants share the product's stock. */
+  variantId: string | null;
+  warehouseId: string;
+  /** On hand less everything reserved there; below zero in a warehouse that owes pieces. */
+  available: number;
+}
+
+/** The warehouses an order of an organization on a channel can draw from; none means that nothing can be ordered. */
+export type OrderWarehouses = InventoryStockReadPort['listOrderWarehouses'];
+
+/**
+ * What `lockStockForPlacement` answers as `available`, for many products in one read and without its
+ * locks. Over `warehouseIds`, or over all; a stock without a row has none and is absent.
+ */
+export async function orderableStockRows(
+  em: EntityManager,
+  productIds: readonly string[],
+  warehouseIds?: readonly string[],
+): Promise<OrderableStockRow[]> {
+  if (productIds.length === 0) return [];
+  const rows = (await em.execute(
+    `select sl.product_id, sl.warehouse_id,
+            case when pv.product_id is null then null else sl.variant_id end as stock_variant_id,
+            case when bool_or(${countedRows('sl')})
+                 then sum(case when ${countedRows('sl')} then sl.on_hand else 0 end) - sum(sl.reserved)
+                 else 0 end as available
+       from stock_levels sl
+       left join inventory_per_variant_products pv on pv.product_id = sl.product_id
+      where sl.product_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)
+        and (pv.product_id is null or ${countedRows('sl')})
+        ${warehouseIds ? 'and sl.warehouse_id in (select (jsonb_array_elements_text(?::jsonb))::uuid)' : ''}
+      group by 1, 2, 3`,
+    [JSON.stringify([...new Set(productIds)]), ...(warehouseIds ? [JSON.stringify(warehouseIds)] : [])],
+  )) as Array<{ product_id: string; warehouse_id: string; stock_variant_id: string | null; available: string }>;
+  return rows.map((row) => ({
+    productId: row.product_id,
+    variantId: row.stock_variant_id,
+    warehouseId: row.warehouse_id,
+    available: Number(row.available),
+  }));
+}
+
+/**
+ * The pieces of one product an order can still take, added up over {@link orderableStockRows}: never
+ * less than nothing in a warehouse, because one that owes pieces takes none from another.
+ */
+export async function orderableStock(
+  em: EntityManager,
+  productId: string,
+  warehouseIds?: readonly string[],
+): Promise<OrderableStock> {
+  const stock: OrderableStock = { total: 0, ofVariant: new Map() };
+  for (const { variantId, available } of await orderableStockRows(em, [productId], warehouseIds)) {
+    const pieces = Math.max(available, 0);
+    stock.total += pieces;
+    if (variantId) stock.ofVariant.set(variantId, (stock.ofVariant.get(variantId) ?? 0) + pieces);
+  }
+  return stock;
 }
 
 /** A product went back to shared stock while a variant's quantity waited for its lock; nothing is written. */
@@ -144,6 +220,13 @@ export interface PerVariantSwitch {
  * the same pieces would be sold twice. A variant may then hold more reservations than stock: that
  * is the true state, and it is neither refused nor cut. A reservation that names no variant stays
  * on the product's row until it is released.
+ *
+ * A reservation of a variant the product no longer has moves to a row of that variant too. The
+ * caller retires such rows once its write has committed (`retireSwitchedProducts`, issue #3793),
+ * reading the variants after the rows and outside this transaction, so a variant created meanwhile
+ * is never taken for a deleted one. Until then the row holds what the write gave it, 0 unless the
+ * write named that variant; the reservation keeps its row, so a cancellation still gives the
+ * pieces back there.
  *
  * Every product is locked until the transaction ends: exclusively when it has to switch, shared when
  * it counts per variant already, so an operator who returns it to shared stock comes before the write

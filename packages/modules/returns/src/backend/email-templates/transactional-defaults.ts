@@ -26,7 +26,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Return approved', 'Complaint approved'),
         text: [
           `${byKind('Your return request', 'Your complaint')} has been approved. Your RMA number is {{var rmaNumber}}.`,
-          'Please write this RMA number on the package or the return label before sending the goods back.',
+          '{{if goodsExpected}}Please write this RMA number on the package or the return label before sending the goods back.{{/if}}{{if goodsNotExpected}}You have nothing to send back unless the goods have reached you or still do. In that case, write this RMA number on the package.{{/if}}',
           'You can track the case from your account under Returns.',
         ].join('\n'),
       }),
@@ -35,7 +35,7 @@ export const RETURN_AUTHORIZED_DEFAULT = {
         heading: byKind('Zwrot zaakceptowany', 'Reklamacja zaakceptowana'),
         text: [
           `${byKind('Twój wniosek o zwrot został zaakceptowany', 'Twoja reklamacja została zaakceptowana')}. Numer RMA to {{var rmaNumber}}.`,
-          'Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.',
+          '{{if goodsExpected}}Umieść ten numer RMA na paczce lub etykiecie zwrotnej przed odesłaniem towaru.{{/if}}{{if goodsNotExpected}}Nie musisz nic odsyłać, chyba że towar już do Ciebie dotarł lub jeszcze dotrze. Wtedy umieść ten numer RMA na paczce.{{/if}}',
           'Status sprawy możesz śledzić w swoim koncie w sekcji Zwroty.',
         ].join('\n'),
       }),
@@ -167,52 +167,74 @@ export const RETURN_SUBMITTED_DEFAULT = {
  * text the operator may edit; every variable named here is part of what the law asks for, apart
  * from the case's reference and link.
  */
+/**
+ * The wording of the acknowledgement in each language it comes in: the e-mail's default, and the
+ * plain text the operator is offered when the e-mail cannot go out (issue
+ * #905). It states when the statement was received and nothing about when it is sent, so it
+ * reads right also when it goes out days later.
+ */
+export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING: Readonly<
+  Record<'en-US' | 'pl-PL', { subject: string; heading: string; lines: readonly string[]; ctaLabel: string }>
+> = {
+  'en-US': {
+    subject: 'We received your withdrawal from the contract (order {{var orderNumber}})',
+    heading: 'We received your withdrawal from the contract',
+    lines: [
+      'We received your statement of withdrawal on {{var submittedAt}}. Keep this e-mail as your confirmation.',
+      'Name: {{var consumerName}}',
+      'Order: {{var orderNumber}}',
+      '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
+      '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
+      'E-mail address for this confirmation: {{var confirmationEmail}}',
+      'Case: {{var caseReference}}',
+      '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
+      'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
+      '{{if caseUrl}}You can follow the case and write to us on its page.{{/if}}',
+      '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
+    ],
+    ctaLabel: 'View the case',
+  },
+  'pl-PL': {
+    subject: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy (zamówienie {{var orderNumber}})',
+    heading: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy',
+    lines: [
+      'Twoje oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}. Zachowaj tę wiadomość jako potwierdzenie.',
+      'Imię i nazwisko: {{var consumerName}}',
+      'Zamówienie: {{var orderNumber}}',
+      '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
+      '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
+      'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
+      'Sprawa: {{var caseReference}}',
+      '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
+      'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
+      '{{if caseUrl}}Na stronie sprawy sprawdzisz jej stan i napiszesz do nas.{{/if}}',
+      '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
+    ],
+    ctaLabel: 'Zobacz sprawę',
+  },
+};
+
+const acknowledgementBody = (language: 'en-US' | 'pl-PL') => {
+  const wording = RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING[language];
+  return simpleEmailBodyTree({
+    idPrefix: 'return-withdrawal',
+    heading: wording.heading,
+    text: wording.lines.join('\n'),
+    ctaLabel: wording.ctaLabel,
+    ctaHref: '{{var caseUrl}}',
+  });
+};
+
 export const RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT = {
   defaultSubject: {
-    'en-US': 'We received your withdrawal from the contract (order {{var orderNumber}})',
-    'pl-PL': 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy (zamówienie {{var orderNumber}})',
+    'en-US': RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING['en-US'].subject,
+    'pl-PL': RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_WORDING['pl-PL'].subject,
   } as Record<string, string>,
   defaultContent: {
     schema_version: 1,
     languages: {
-      'en-US': simpleEmailBodyTree({
-        idPrefix: 'return-withdrawal',
-        heading: 'We received your withdrawal from the contract',
-        text: [
-          'We received your statement of withdrawal on {{var submittedAt}}. Keep this e-mail as your confirmation.',
-          'Name: {{var consumerName}}',
-          'Order: {{var orderNumber}}',
-          '{{if wholeOrder}}You withdraw from the whole order{{/if}}{{if partOfOrder}}You withdraw from part of the order{{/if}}: {{var withdrawnItems}}',
-          '{{if notIncludedItems}}Not included, because it cannot be returned: {{var notIncludedItems}}{{/if}}',
-          'E-mail address for this confirmation: {{var confirmationEmail}}',
-          'Case: {{var caseReference}}',
-          '{{if refundAccountRejected}}The bank account number you gave was not valid, so we did not keep it. Your withdrawal stands. Contact us to give the right number.{{/if}}',
-          'We refund your payment within 14 days of receiving the statement. We may wait with the refund until the goods, or proof that you sent them back, reach us.',
-          '{{if caseUrl}}How to send the goods back and what happens next is on the page of the case.{{/if}}',
-          '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
-        ].join('\n'),
-        ctaLabel: 'View the case',
-        ctaHref: '{{var caseUrl}}',
-      }),
-      'pl-PL': simpleEmailBodyTree({
-        idPrefix: 'return-withdrawal',
-        heading: 'Otrzymaliśmy Twoje oświadczenie o odstąpieniu od umowy',
-        text: [
-          'Twoje oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}. Zachowaj tę wiadomość jako potwierdzenie.',
-          'Imię i nazwisko: {{var consumerName}}',
-          'Zamówienie: {{var orderNumber}}',
-          '{{if wholeOrder}}Odstępujesz od umowy w całości{{/if}}{{if partOfOrder}}Odstępujesz od umowy w części{{/if}}: {{var withdrawnItems}}',
-          '{{if notIncludedItems}}Nie obejmuje produktów, których nie można zwrócić: {{var notIncludedItems}}{{/if}}',
-          'Adres e-mail do tego potwierdzenia: {{var confirmationEmail}}',
-          'Sprawa: {{var caseReference}}',
-          '{{if refundAccountRejected}}Podany numer rachunku bankowego był nieprawidłowy, więc go nie zapisaliśmy. Twoje odstąpienie od umowy jest ważne. Skontaktuj się z nami, aby podać właściwy numer.{{/if}}',
-          'Płatność zwrócimy w ciągu 14 dni od otrzymania oświadczenia. Możemy wstrzymać się ze zwrotem do chwili otrzymania towaru lub dowodu jego odesłania.',
-          '{{if caseUrl}}Jak odesłać towar i co dalej, znajdziesz na stronie sprawy.{{/if}}',
-          '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
-        ].join('\n'),
-        ctaLabel: 'Zobacz sprawę',
-        ctaHref: '{{var caseUrl}}',
-      }),
+      'en-US': acknowledgementBody('en-US'),
+      'pl-PL': acknowledgementBody('pl-PL'),
     },
   } as Record<string, unknown>,
   languages: LANGS,
@@ -237,7 +259,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
         text: [
           '{{if byCustomer}}You cancelled{{/if}}{{if byShop}}We cancelled{{/if}} the withdrawal from the contract we received from you on {{var submittedAt}}. The contract for order {{var orderNumber}} stands.',
           'Products: {{var withdrawnItems}}',
-          'You can withdraw again as long as the withdrawal period runs{{if withdrawUntil}}, until {{var withdrawUntil}}{{/if}}.',
+          'You can withdraw again as long as the withdrawal period runs.{{if withdrawUntil}} Counted from the day we completed the order, it ends on {{var withdrawUntil}}. If you received the goods later, you have longer: contact us.{{/if}}',
           '{{if byCustomer}}If you did not mean to cancel it, withdraw again or contact us.{{/if}}{{if byShop}}You did not ask for this? Withdraw again or contact us.{{/if}}',
           '{{if shopContact}}Contact: {{var shopContact}}{{/if}}',
         ].join('\n'),
@@ -250,7 +272,7 @@ export const RETURN_WITHDRAWAL_CANCELLED_DEFAULT = {
         text: [
           '{{if byCustomer}}Na Twoją prośbę anulowaliśmy{{/if}}{{if byShop}}Anulowaliśmy{{/if}} odstąpienie od umowy, które otrzymaliśmy od Ciebie {{var submittedAt}}. Umowa dotycząca zamówienia {{var orderNumber}} obowiązuje.',
           'Produkty: {{var withdrawnItems}}',
-          'Możesz odstąpić od umowy ponownie, dopóki trwa termin na odstąpienie{{if withdrawUntil}}, do {{var withdrawUntil}}{{/if}}.',
+          'Możesz odstąpić od umowy ponownie, dopóki trwa termin na odstąpienie.{{if withdrawUntil}} Liczony od dnia, w którym zrealizowaliśmy zamówienie, kończy się {{var withdrawUntil}}. Jeśli towar dotarł do Ciebie później, masz więcej czasu: skontaktuj się z nami.{{/if}}',
           '{{if byCustomer}}Jeśli anulowanie nie było Twoim zamiarem, odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}{{if byShop}}To nie była Twoja prośba? Odstąp od umowy ponownie lub skontaktuj się z nami.{{/if}}',
           '{{if shopContact}}Kontakt: {{var shopContact}}{{/if}}',
         ].join('\n'),
@@ -645,6 +667,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Your refund: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Your credit for future orders: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}What you have to pay for the order is lower by {{var amountDueLowered}}. Nothing is paid out, because we have no payment for the order. {{/if}}',
             '{{if debtLowered}}What you owe for the order on your credit limit is lower by {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}To be paid out to you: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Your credit for future orders: {{var remainingCredit}}. {{/if}}',
@@ -662,6 +685,7 @@ export const RETURN_SETTLED_DEFAULT = {
           [
             '{{if refundAmount}}Zwrot pieniędzy: {{var refundAmount}}. {{/if}}',
             '{{if creditAmount}}Kredyt na przyszłe zamówienia: {{var creditAmount}}. {{/if}}',
+            '{{if amountDueLowered}}Kwota do zapłaty za zamówienie jest niższa o {{var amountDueLowered}}. Nic nie wypłacamy, bo nie mamy wpłaty za to zamówienie. {{/if}}',
             '{{if debtLowered}}Kwota do zapłaty za zamówienie na limicie kredytowym jest niższa o {{var debtLowered}}. {{/if}}',
             '{{if payoutAmount}}Do wypłaty: {{var payoutAmount}}. {{/if}}',
             '{{if remainingCredit}}Kredyt na przyszłe zamówienia: {{var remainingCredit}}. {{/if}}',

@@ -30,7 +30,7 @@ const submitQuoteRequest = vi.fn();
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: (to: string) => void pushed.push(to) }) }));
 vi.mock('../../app/(commerce)/quote-request/actions', () => ({
-  readDraftMinimums: async () => ({}),
+  readDraftProducts: async () => ({ minimums: {}, variantNames: {} }),
   submitQuoteRequest: (...args: unknown[]) => submitQuoteRequest(...args),
 }));
 

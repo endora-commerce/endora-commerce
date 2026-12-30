@@ -3,6 +3,8 @@ import type { TransactionalEmailSendInput, TransactionalSendOutcome } from '@end
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { ReturnsNotificationDispatch, type DispatchDeps, type NotificationCase, type NotificationStatement } from './dispatch.js';
 import type { AdminBell } from './admin-bell.js';
+import { formatReceivedAt } from './messages.js';
+import { RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT } from '../../email-templates/transactional-defaults.js';
 import en from '../../../../i18n/en.json' with { type: 'json' };
 import pl from '../../../../i18n/pl.json' with { type: 'json' };
 
@@ -45,6 +47,8 @@ function harness(
     debitNoteEmail?: DispatchDeps['debitNoteEmail'];
     guestVerification?: Awaited<ReturnType<DispatchDeps['store']['loadGuestVerification']>>;
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
+    now?: () => Date;
+    claimed?: boolean;
   } = {},
 ) {
   const sent: TransactionalEmailSendInput[] = [];
@@ -55,6 +59,7 @@ function harness(
       return { status: 'recorded' as const, adminUserIds: ['a1'] };
     }),
     announceUnsentAcknowledgement: vi.fn(async () => ({ status: 'recorded' as const, adminUserIds: ['a1'] })),
+    announceRefundAccountNotCleared: vi.fn(async () => ({ status: 'recorded' as const, adminUserIds: ['a1'] })),
   };
   const send = vi.fn(async (input: TransactionalEmailSendInput): Promise<TransactionalSendOutcome> => {
     const outcome = opts.send ? await opts.send(input) : ({ status: 'sent' } as const);
@@ -72,6 +77,8 @@ function harness(
       ),
       loadStatement: vi.fn(async () => opts.statement ?? null),
       markAcknowledged: vi.fn(async () => undefined),
+      claimAcknowledgement: vi.fn(async () => opts.claimed ?? true),
+      releaseAcknowledgement: vi.fn(async () => undefined),
       loadGuestVerification: vi.fn(async () => opts.guestVerification ?? null),
       loadStatus: vi.fn(async (code: string) =>
         code === 'received' ? { code, name: { en: 'Received', pl: 'Odebrane' }, defaultName: 'Received' } : null,
@@ -109,6 +116,7 @@ function harness(
     shopContact: async () => 'help@shop.example',
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
+    ...(opts.now ? { now: opts.now } : {}),
   };
   return { dispatch: new ReturnsNotificationDispatch(deps), sent, send, log, bell, deps };
 }
@@ -194,6 +202,70 @@ describe('a withdrawal', () => {
     await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
     await h.dispatch.dispatch({ kind: 'case_submitted', returnCaseId: CASE_ID });
     expect(h.to(), 'a late job repeats neither').toEqual(['filer@example.test', 'typo@example.test']);
+  });
+
+  it('sent three days after it was received states when it was received, never when it is sent', async () => {
+    const received = statement().submittedAt;
+    const late = new Date(received.getTime() + 3 * 86_400_000);
+    const h = harness({ rc, statement: statement(), now: () => late });
+    await expect(h.dispatch.acknowledge(CASE_ID)).resolves.toBe(true);
+    const at = h.sent[0]!.variables['submittedAt'];
+    expect(at).toBe(formatReceivedAt(received, 'pl-PL', 'Europe/Warsaw'));
+    expect(at).toMatch(/13/);
+    expect(at).not.toMatch(/16/);
+    expect(h.deps.store.markAcknowledged).toHaveBeenCalledWith(statement().id, false, late);
+  });
+
+  it('reads right when it goes out days later: the time it was received, and nothing about now', () => {
+    const content = RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultContent as { languages: Record<string, unknown> };
+    const en = `${RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultSubject['en-US']} ${JSON.stringify(content.languages['en-US'])}`;
+    const pl = `${RETURN_WITHDRAWAL_ACKNOWLEDGEMENT_DEFAULT.defaultSubject['pl-PL']} ${JSON.stringify(content.languages['pl-PL'])}`;
+    expect(en).toContain('We received your statement of withdrawal on {{var submittedAt}}');
+    expect(pl).toContain('oświadczenie o odstąpieniu od umowy otrzymaliśmy {{var submittedAt}}');
+    expect(en).not.toMatch(/\b(today|just now|right now|a moment ago|recently|just received|have just)\b/i);
+    expect(pl).not.toMatch(/(dziś|dzisiaj|właśnie|przed chwilą|teraz|niedawno)/i);
+  });
+
+  it('gives the operator the text to send, in the statement’s language, with the time it was received', async () => {
+    const h = harness({ rc, statement: statement(), now: () => new Date('2026-11-20T08:00:00Z') });
+    const out = await h.dispatch.acknowledgementText(CASE_ID);
+    expect(out!.language).toBe('pl-PL');
+    expect(out!.text).toContain(`otrzymaliśmy ${formatReceivedAt(statement().submittedAt, 'pl-PL', 'Europe/Warsaw')}.`);
+    expect(out!.text).toContain('Imię i nazwisko: Ewa Nowak');
+    expect(out!.text).toContain('filer@example.test');
+    expect(h.send, 'nothing is sent').not.toHaveBeenCalled();
+    const erased = harness({ rc, statement: statement({ consumerName: null, confirmationEmail: null }), customerEmail: null });
+    expect((await erased.dispatch.acknowledgementText(CASE_ID))!.text).not.toContain('Ewa Nowak');
+    expect(await harness({ rc, statement: null }).dispatch.acknowledgementText(CASE_ID)).toBeNull();
+  });
+
+  it('sends one try at a time: a statement another send has claimed is answered busy, and the claim is let go after', async () => {
+    const taken = harness({ rc, statement: statement(), claimed: false });
+    await expect(taken.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'busy' });
+    expect(taken.send).not.toHaveBeenCalled();
+    expect(taken.deps.store.releaseAcknowledgement).not.toHaveBeenCalled();
+
+    const free = harness({ rc, statement: statement() });
+    await expect(free.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
+    expect(free.deps.store.claimAcknowledgement).toHaveBeenCalledWith(statement().id, expect.any(Date), expect.any(Date));
+    expect(free.deps.store.releaseAcknowledgement).toHaveBeenCalledWith(statement().id);
+
+    const throwing = harness({ rc, statement: statement() });
+    vi.mocked(throwing.deps.store.markAcknowledged).mockRejectedValue(new Error('boom'));
+    await expect(throwing.dispatch.sendAcknowledgementNow(CASE_ID)).rejects.toThrow('boom');
+    expect(throwing.deps.store.releaseAcknowledgement).toHaveBeenCalledWith(statement().id);
+
+    const sent = harness({ rc, statement: statement({ acknowledgementSentAt: new Date(), copySentAt: new Date() }) });
+    await expect(sent.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
+    expect(sent.deps.store.claimAcknowledgement, 'nothing to send, nothing to claim').not.toHaveBeenCalled();
+  });
+
+  it('tells the operator why one try did not send it', async () => {
+    const down = harness({ rc, statement: statement(), send: async () => ({ status: 'no_transport' }) as never });
+    await expect(down.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'no_transport' });
+    const nowhere = harness({ rc, statement: statement({ confirmationEmail: null }), customerEmail: null });
+    await expect(nowhere.dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: false, reason: 'no_recipient' });
+    await expect(harness({ rc, statement: statement() }).dispatch.sendAcknowledgementNow(CASE_ID)).resolves.toEqual({ sent: true });
   });
 
   it('names what a withdrawal from the whole order did not include', async () => {
@@ -455,6 +527,7 @@ describe('case_settled', () => {
     refundAmount: '',
     creditAmount: '',
     debtLowered: '',
+    amountDueLowered: '',
     payoutAmount: '',
     remainingCredit: '',
     outstandingCredit: '',
@@ -468,6 +541,7 @@ describe('case_settled', () => {
 
   it.each([
     ['a refund and what was withheld', settled({ withheld: ['9.60', '0.40'] }), { refundAmount: '15,00 zł', withheldAmount: '10,00 zł' }],
+    ['a refund that lowered what is left to pay (issue #3757)', settled({ amountDueLowered: '15.00' }), { amountDueLowered: '15,00 zł' }],
     ['a credit', settled({ resolutionType: 'credit' }), { creditAmount: '15,00 zł' }],
     [
       'a refund that lowered a debt, and the part to pay out',

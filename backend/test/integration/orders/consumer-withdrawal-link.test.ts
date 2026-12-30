@@ -9,6 +9,7 @@ import {
   SEED_DELIVERY_METHOD_ID,
   SEED_PAYMENT_METHOD_ID,
 } from '../../helpers/seed-commerce.js';
+import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { CUSTOMER_COOKIE } from '../invoices/helpers.js';
@@ -24,6 +25,8 @@ describe('order placement — what it knows of a consumer (#905)', () => {
 
   const sql = (statement: string, params: unknown[] = []) => h.em().getConnection().execute(statement, params);
 
+  const returnable = (value: boolean) => sql(`update products set returnable = ? where id = ?`, [value, SEED_PRODUCT_101_ID]);
+
   beforeAll(async () => {
     h = await setupBackendServer({ organizationsMailer: mailer });
     [{ tax_id: taxId }] = (await sql(`select tax_id from organizations where id = ?`, [TEST_ORGANIZATION_ID])) as [
@@ -32,11 +35,14 @@ describe('order placement — what it knows of a consumer (#905)', () => {
   });
   afterAll(async () => {
     await company();
+    await returnable(false);
     await teardownBackendServer(h);
   });
   beforeEach(async () => {
     mailer.sent.length = 0;
     await seedCartForStubCustomer(h.em());
+    // Nobody withdraws from what cannot be returned, and a product cannot until somebody says so.
+    await returnable(true);
   });
 
   const company = () => sql(`update organizations set is_personal = false, tax_id = ? where id = ?`, [taxId, TEST_ORGANIZATION_ID]);
@@ -84,6 +90,16 @@ describe('order placement — what it knows of a consumer (#905)', () => {
     const { id, mail } = await place();
     expect(await buyer(id)).toMatchObject({ personalAccount: false });
     expect(`${mail.text} ${mail.html}`).not.toMatch(/withdraw/i);
+  });
+
+  it('leaves it out when no product of the order can be returned, and keeps it when one can', async () => {
+    await personal();
+    const { id } = await place();
+    const form = h.container.resolve<WithdrawalFunctionReadPort>('withdrawalFunctionReadPort');
+    await sql(`update order_items set returnable_at_purchase = false where order_id = ?`, [id]);
+    expect(await form.addressForOrder(id, 'en-US')).toBeNull();
+    await sql(`update order_items set returnable_at_purchase = true where id = (select min(id::text)::uuid from order_items where order_id = ?)`, [id]);
+    expect(await form.addressForOrder(id, 'en-US')).toContain(`/orders/${id}/withdraw`);
   });
 
   it('leaves it out with the returns module off, and still sends the e-mail', async () => {

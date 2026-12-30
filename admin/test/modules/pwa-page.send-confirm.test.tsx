@@ -22,6 +22,7 @@ installOffsetParentShim();
 const CHANNEL = '22222222-2222-4222-8222-222222222222';
 const CONFIG: PwaAdminConfig = {
   salesChannelId: CHANNEL,
+  channelsWithOwnValues: [],
   appName: 'Shop',
   shortName: 'Shop',
   themeColor: '#1d4ed8',

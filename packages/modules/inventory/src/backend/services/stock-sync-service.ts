@@ -32,6 +32,8 @@ import {
   type StockSyncRefusal,
 } from '../commands/stock-sync.commands.js';
 import type { LowStockAlertService } from './low-stock-alert-service.js';
+import { retireSwitchedProducts } from './retired-variants.js';
+import type { StockImportNotifier } from './stock-import-notices.js';
 
 const MINUTE_MS = 60_000;
 
@@ -66,7 +68,7 @@ export async function dispatchAdjustedEvents(
       const change = changes[next]!;
       next += 1;
       try {
-        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, syncId) as never));
+        await bus.run(async () => bus.emit(INVENTORY_ADJUSTED_EVENT, adjustedEvent(change, { syncId }) as never));
       } catch (err) {
         console.warn(
           JSON.stringify({ level: 'warn', msg: 'stock synchronisation event dispatch failed', error: String(err) }),
@@ -78,6 +80,8 @@ export async function dispatchAdjustedEvents(
 }
 
 export interface StockSyncServiceDeps {
+  /** Tells whoever waits for a product that it can be ordered again. */
+  notifier?: Pick<StockImportNotifier, 'announceProducts'>;
   emFactory: () => EntityManager;
   commandBus: Pick<CommandBus, 'run'>;
   /** SKU → product, `catalog`'s answer (`liveOnly`: a deleted product's SKU is unknown). */
@@ -87,7 +91,7 @@ export interface StockSyncServiceDeps {
   /** `inventory.adjusted.v1`, once per changed level, after the completion committed (FR-022). */
   eventBus?: Pick<EventBus, 'emit' | 'run'>;
   /** One digest of the products the run took to their low-stock threshold (issue #2897). */
-  lowStockAlerts?: Pick<LowStockAlertService, 'sendSyncDigest'>;
+  lowStockAlerts?: Pick<LowStockAlertService, 'sendDigest' | 'sendVariantStockReport'>;
   now?: () => Date;
 }
 
@@ -156,11 +160,13 @@ export class StockSyncService {
     // Outside the Command: resolving a SKU is a read of another module.
     const products = await this.deps.catalogProducts.findBySkus([...seen], { liveOnly: true });
     const idBySku = new Map(products.map((product) => [product.sku, product.id]));
+    const variantBySku = await this.variantsOf([...seen].filter((sku) => !idBySku.has(sku)));
     const staged: StagedItem[] = items.map((item) => ({
       sku: item.sku,
       // FR-013 — an ERP's available-to-sell goes negative on oversale.
       quantity: Math.max(0, item.quantity),
-      productId: idBySku.get(item.sku) ?? null,
+      productId: idBySku.get(item.sku) ?? variantBySku.get(item.sku)?.productId ?? null,
+      variantId: variantBySku.get(item.sku)?.variantId ?? null,
     }));
 
     const outcome = await this.deps.commandBus.run(
@@ -178,6 +184,17 @@ export class StockSyncService {
     };
   }
 
+  /** Issue #3558 — the SKUs that belong to a variant of a product that is not deleted. */
+  private async variantsOf(skus: readonly string[]): Promise<Map<string, { productId: string; variantId: string }>> {
+    const variants = skus.length === 0 ? [] : await this.deps.catalogProducts.findVariantsBySkus(skus);
+    if (variants.length === 0) return new Map();
+    const products = await this.deps.catalogProducts.findByIds([...new Set(variants.map((v) => v.parentProductId))], { liveOnly: true });
+    const live = new Set(products.map((product) => product.id));
+    return new Map(
+      variants.flatMap((v) => (live.has(v.parentProductId) ? [[v.sku, { productId: v.parentProductId, variantId: v.id }]] : [])),
+    );
+  }
+
   async complete(syncId: string, batchCount: number, apiKeyId: string | null): Promise<StockSyncSummary> {
     if (!isUuidShape(syncId)) throw notFound();
     const id = syncId.toLowerCase();
@@ -189,20 +206,54 @@ export class StockSyncService {
         now: this.now(),
         syncedLines: (system, orderItemIds, notAfter) =>
           this.deps.orderReferences.listItemsSyncedBy(system, orderItemIds, notAfter),
+        variantsOfProducts: async (productIds) => {
+          const products = await this.deps.catalogProducts.findByIds(productIds);
+          const variants = await this.deps.catalogProducts.listVariantsByProductIds(productIds);
+          const byProduct = new Map<string, Array<{ id: string; sku: string }>>(products.map((product) => [product.id, []]));
+          for (const { id, sku, parentProductId } of variants) byProduct.get(parentProductId)?.push({ id, sku });
+          return products.map((product) => ({ productId: product.id, sku: product.sku, variants: byProduct.get(product.id)! }));
+        },
       }),
     );
     if (outcome.refused !== undefined) throw notOpen(outcome);
+    await retireSwitchedProducts(this.deps.emFactory, this.deps.catalogProducts, outcome.switched);
     const summary = await this.summaryOf(id);
     // After the commit, and not awaited: the answer says the stock is applied,
     // which it is; what the events trigger (back-in-stock e-mails, low-stock
     // alerts) follows, as it does after any stock change.
     if (this.deps.eventBus) void dispatchAdjustedEvents(this.deps.eventBus, outcome.changes, id);
-    this.deps.lowStockAlerts?.sendSyncDigest(id, outcome.changes).catch((err: unknown) => {
+    // The products of which more may be ordered now, once each: whoever waits is told from the queue.
+    await this.deps.notifier?.announceProducts([
+      ...outcome.changes.filter((change) => change.after > change.before).map((change) => change.productId),
+      ...outcome.switched,
+      ...outcome.releasedProducts,
+    ]);
+    this.deps.lowStockAlerts?.sendDigest(id, [...outcome.changes.filter((change) => change.variantId === null), ...outcome.variantTotals]).catch((err: unknown) => {
       console.warn(
         JSON.stringify({ level: 'warn', msg: 'stock synchronisation low-stock digest failed', syncId: id, error: String(err) }),
       );
     });
+    if (!outcome.alreadyCompleted) {
+      this.reportVariantStock(summary).catch((err: unknown) => {
+        console.warn(
+          JSON.stringify({ level: 'warn', msg: 'stock synchronisation variant report failed', syncId: id, error: String(err) }),
+        );
+      });
+    }
     return summary;
+  }
+
+  /** Issue #3558 — tells the operator what the run did with variants, unless the warehouse's run before said the same. */
+  private async reportVariantStock({ syncId, warehouseCode, variantStock }: StockSyncSummary): Promise<void> {
+    if (!variantStock || !this.deps.lowStockAlerts) return;
+    const em = this.deps.emFactory();
+    const run = await em.findOneOrFail(StockSync, { id: syncId });
+    const previous = await em.findOne(
+      StockSync,
+      { warehouseId: run.warehouseId, status: 'completed', snapshotAt: { $lt: run.snapshotAt } },
+      { orderBy: { snapshotAt: 'desc' } },
+    );
+    await this.deps.lowStockAlerts.sendVariantStockReport(syncId, warehouseCode, variantStock, previous?.variantStock ?? null);
   }
 
   async status(syncId: string): Promise<StockSyncSummary> {
@@ -251,6 +302,7 @@ export class StockSyncService {
         releasedAllocations: row.releasedAllocationsCount,
       },
       unknownSkus: live?.unknownSkus ?? row.unknownSkus,
+      variantStock: row.variantStock ?? null,
     };
   }
 }

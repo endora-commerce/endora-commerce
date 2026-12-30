@@ -114,4 +114,30 @@ describe('SettingsPage — the wording of staged edits and of a refused save', (
     fireEvent.click(refresh);
     await vi.waitFor(() => expect(listSpy.mock.calls.length).toBeGreaterThan(reads));
   });
+
+  it('drops the refusal of a value once it is saved (#3869)', async () => {
+    setValueSpy.mockRejectedValueOnce(new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'Odmowa.' } }));
+    setValueSpy.mockResolvedValue(flag());
+    await stageOne();
+    fireEvent.click(await screen.findByRole('button', { name: 'Zapisz 1 zmianę' }));
+    expect(await screen.findByText('Odmowa.')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Zapisz 1 zmianę' }));
+    expect(await screen.findByText('Zapisano ustawień: 1.')).toBeInTheDocument();
+    expect(screen.queryByText('Odmowa.')).toBeNull();
+  });
+
+  it('names an empty default value in words (#3869)', async () => {
+    listSpy.mockResolvedValue(listOf({ ...flag(), valueType: 'string', defaultValue: '', globalValue: 'x' } as SettingDto));
+    renderWithI18n(
+      withSession(
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>,
+        { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['settings', 'fixture_mod'] }) },
+      ),
+      { settings: settingsPl },
+      { language: 'pl' },
+    );
+    expect((await screen.findByText('Domyślnie:', { exact: false })).textContent).toContain('Domyślnie: puste');
+  });
 });

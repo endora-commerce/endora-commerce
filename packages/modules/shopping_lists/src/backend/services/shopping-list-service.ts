@@ -53,7 +53,8 @@ export interface ConversionSkip {
     | 'product_not_found'
     | 'below_minimum'
     | 'composite_product'
-    | 'variant_required';
+    | 'variant_required'
+    | 'out_of_stock';
   /** Feature 155 — on `below_minimum`: the minimum the line missed. */
   minimum?: number;
 }
@@ -432,6 +433,8 @@ export class ShoppingListService {
         } else if (outcome.error.code === ERROR_CODES.CART_PRODUCT_COMPOSITE) {
           // Issue #3376 — named, so the buyer adds the set from its product page.
           skipped.push({ itemId: item.id, productId: item.productId, reason: 'composite_product' });
+        } else if (outcome.error.code === ERROR_CODES.STOCK_UNAVAILABLE) {
+          skipped.push({ itemId: item.id, productId: item.productId, reason: 'out_of_stock' });
         } else {
           // Anything else was thrown by `addItem` before the batch, and still
           // is — with its details, so the answer is the one `addItem` gave.

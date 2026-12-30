@@ -44,6 +44,7 @@ import type {
   CatalogProductFilterPort,
   CatalogProductLinkPort,
   CatalogProductReadPort,
+  CatalogReturnableReadPort,
   CatalogProductCommandPort,
   CatalogAttributeCommandPort,
   CatalogPromoAttributePort,
@@ -79,7 +80,7 @@ import {
   type EntityExtensionReads,
   deferRequireAdmin,
 } from '@endora-commerce/platform/kernel';
-import { effectiveState } from '@endora-commerce/platform/kernel';
+import { effectiveState, messageLanguageOf } from '@endora-commerce/platform/kernel';
 import { CATALOG_MERGE_PARTICIPATION_KEY, CatalogMergeParticipant } from './merge/organization-merge-participant.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { ChannelMembershipAdmissionRegistryPort, SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
@@ -102,6 +103,7 @@ import { GalleryRoleScopeOverride } from './entities/gallery-role-scope-override
 import { ProductAttachmentScopeOverride } from './entities/product-attachment-scope-override.entity.js';
 import { ProductPackagingUnitScopeOverride } from './entities/product-packaging-unit-scope-override.entity.js';
 import { GalleryItemLabel } from './entities/gallery-item-label.entity.js';
+import { VariantGalleryItem } from './entities/variant-gallery-item.entity.js';
 import { GalleryItem } from './entities/gallery-item.entity.js';
 import { GroupedItem } from './entities/grouped-item.entity.js';
 import { ProductAttachment } from './entities/product-attachment.entity.js';
@@ -174,6 +176,7 @@ import { PackagingUnitService } from './services/packaging-unit.service.js';
 import { CatalogAttributeReadService } from './services/catalog-attribute-read.service.js';
 import { CatalogCategoryReadService } from './services/catalog-category-read.service.js';
 import { CatalogProductFilterService } from './services/catalog-product-filter.service.js';
+import { CatalogReturnableReadService } from './services/catalog-returnable-read-port.js';
 import { CatalogProductReadService } from './services/catalog-product-read.service.js';
 import { CatalogQueryService, type CatalogCursorSeal } from './services/catalog-query.service.js';
 import { ProductCountCache, readAllowListedOrganizationIds } from './services/product-count-cache.js';
@@ -663,13 +666,14 @@ export function registerModule(ctx: ModuleContext): void {
           resolveAvailabilityBands(
             productIds: string[],
             salesChannelId: string,
+            organizationId: string | null,
           ): Promise<Map<string, ProductAvailability>>;
         }>(ctx, 'inventoryAvailabilityPort');
-        return async (productIds: string[], salesChannelId: string) => {
+        return async (productIds: string[], salesChannelId: string, organizationId: string | null) => {
           if (!effectiveState.isPresent('inventory')) {
             return new Map<string, ProductAvailability>();
           }
-          return availability.resolveAvailabilityBands(productIds, salesChannelId);
+          return availability.resolveAvailabilityBands(productIds, salesChannelId, organizationId);
         };
       })
       .singleton(),
@@ -975,8 +979,8 @@ export function registerModule(ctx: ModuleContext): void {
             requireBoundApiKey: requireBoundApiKeyGate,
             resolveAdminAuditContext: (req: FastifyRequest) =>
               cradle().catalogAdminAuditContext(req),
-            resolveExternalAvailability: (productIds, salesChannelId) =>
-              cradle().catalogExternalAvailability(productIds, salesChannelId),
+            resolveExternalAvailability: (productIds, salesChannelId, organizationId) =>
+              cradle().catalogExternalAvailability(productIds, salesChannelId, organizationId),
             resolveProductImagePlaceholderUrl: (salesChannelCode) =>
               cradle().catalogImagePlaceholderUrl(salesChannelCode),
             reindexSearchIndexes: () => cradle().catalogSearchReindex(),
@@ -1050,9 +1054,28 @@ export function registerModule(ctx: ModuleContext): void {
       // Spec 202 (T043) — the admin-name page narrows by the scope its caller passes.
       .asFunction(
         ({ emFactory }: CatalogCradle) =>
-          new CatalogProductReadService(emFactory, { extensionReads: extensionReads(), visibility: adminProductVisibility }),
+          new CatalogProductReadService(emFactory, {
+            extensionReads: extensionReads(),
+            visibility: adminProductVisibility,
+            variantLabels: {
+              attributes: lazyPort<CatalogAttributeReadService>(ctx, 'catalogAttributeReadPort'),
+              yesNo: async (language) => {
+                const i18n = lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService');
+                return {
+                  yes: await i18n.translate('catalog', 'variantLabel.yes', messageLanguageOf(language)),
+                  no: await i18n.translate('catalog', 'variantLabel.no', messageLanguageOf(language)),
+                };
+              },
+            },
+          }),
       )
       .singleton(),
+  );
+
+  // Issue #905 — whether any product of the shop may be returned.
+  ctx.di.providePort<CatalogReturnableReadPort>(
+    'catalogReturnableReadPort',
+    ctx.asFunction(({ emFactory }: CatalogCradle) => new CatalogReturnableReadService(emFactory)).singleton(),
   );
 
   ctx.di.providePort<CatalogCategoryReadPort>(
@@ -2066,6 +2089,7 @@ export const entities = [
   CategoryUpgradeSlugRename,
   CategoryUrlKey,
   GalleryItemLabel,
+  VariantGalleryItem,
   GalleryItemScopeOverride,
   GalleryItem,
   GalleryRoleScopeOverride,

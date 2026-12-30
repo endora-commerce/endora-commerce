@@ -93,7 +93,7 @@ function renderDetail(permissions: readonly string[], customer: Record<string, u
       </MemoryRouter>,
       {
         session: adminSession({ permissions: ['customers:read', ...permissions] }),
-        presence: modulePresence({ present: ['customers'] }),
+        presence: modulePresence({ present: ['customers', 'mfa'] }),
         contributions: [],
       },
     ),

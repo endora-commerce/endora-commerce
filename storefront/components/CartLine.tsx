@@ -6,10 +6,13 @@ import {
   belowMinimumText,
   cartLineFixQuantity,
   cartLineFloor,
+  cartLineUnavailableText,
+  isShortOfStock,
   type CartLineBelowMinimum,
   type CartLineEditError,
 } from '../lib/cartMinimum';
 import { formatCount } from '../lib/orderMinimum';
+import { toAbsoluteAssetUrl } from '../lib/asset-url';
 import { LocalizedAnchor } from '../lib/i18n/localized-link';
 import {
   CartLineQuantity,
@@ -48,6 +51,7 @@ export interface CartLineViewModel {
   unavailable?: boolean;
   unavailableReason?:
     | 'out_of_stock'
+    | 'insufficient_stock'
     | 'not_purchasable'
     | 'no_price_in_customer_list'
     | 'variant_required'
@@ -55,12 +59,20 @@ export interface CartLineViewModel {
     | 'no_variants'
     | 'awaiting_seller'
     | null;
+  /** On `insufficient_stock`, where the shop shows exact stock numbers: how many pieces can be ordered. */
+  orderableQuantity?: number;
   /** Resolved + display-ready name; the parent looked it up. */
   productName: string;
-  /** Optional SKU surfaced above the name. */
+  /** Optional SKU surfaced above the name: the variant's, or the product's without a variant. */
   sku?: string | null;
+  /** Issue #3558 — "Colour: Red · Size: M", under the name. */
+  variantLabel?: string | null;
+  /** The variant the link to the product page opens. */
+  variantSku?: string | null;
   /** Optional PDP slug — when set the name links back to the product card. */
   productSlug?: string | null;
+  /** Issue #3799 — the product's picture; without one the line shows a placeholder. */
+  thumbnailUrl?: string | null;
   /** Feature 043 — set when the line was added as a packaging unit. */
   packagingUnitName?: string | null;
   /** Feature 155 — the product's current pieces minimum (`null` = none). */
@@ -160,11 +172,14 @@ export function CartLine({
       </>
     );
   };
+  const activeLocale = locale ?? 'en-US';
   const unavailableLabel =
     line.unavailable && line.unavailableReason
-      ? strings.unavailable[line.unavailableReason]
+      ? line.unavailableReason === 'insufficient_stock'
+        ? cartLineUnavailableText(line, activeLocale)
+        : strings.unavailable[line.unavailableReason]
       : null;
-  const activeLocale = locale ?? 'en-US';
+  const stockShort = line.unavailable === true && isShortOfStock(line);
   // Feature 155 (FR-037) — the product record is gone: nothing about the line can be
   // changed or kept, so the only action left is to remove it.
   // Issue #3558 — nor about a line whose product needs a variant it does not have: the buyer
@@ -199,18 +214,23 @@ export function CartLine({
   return (
     <div
       className={`cart-line grid grid-cols-[56px_1fr_130px_110px_130px_28px] items-center gap-[14px] border-b border-line px-[22px] py-[14px] last:border-b-0${
-        line.unavailable ? ' opacity-60' : ''
+        line.unavailable && !stockShort ? ' opacity-60' : ''
       }`}
     >
       <div
-        className="grid h-[56px] w-[56px] place-items-center rounded-sm bg-surface-alt text-line-strong [&_svg]:h-[60%] [&_svg]:w-[60%] max-[720px]:[grid-area:media]"
+        className="grid h-[56px] w-[56px] place-items-center overflow-hidden rounded-sm bg-surface-alt text-line-strong [&_svg]:h-[60%] [&_svg]:w-[60%] max-[720px]:[grid-area:media]"
         aria-hidden="true"
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="6" width="18" height="13" rx="2" />
-          <path d="M3 10h18" />
-          <path d="M8 6V4h8v2" />
-        </svg>
+        {line.thumbnailUrl ? (
+          // Decorative: the product's name is beside it.
+          <img src={toAbsoluteAssetUrl(line.thumbnailUrl)} alt="" width={56} height={56} loading="lazy" className="h-full w-full object-contain" />
+        ) : (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="6" width="18" height="13" rx="2" />
+            <path d="M3 10h18" />
+            <path d="M8 6V4h8v2" />
+          </svg>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-[2px] max-[720px]:[grid-area:body]">
@@ -219,7 +239,7 @@ export function CartLine({
         ) : null}
         {line.productSlug ? (
           <LocalizedAnchor
-            href={`/p/${encodeURIComponent(line.productSlug)}`}
+            href={`/p/${encodeURIComponent(line.productSlug)}${line.variantSku ? `?variant=${encodeURIComponent(line.variantSku)}` : ''}`}
             className="line-clamp-2 text-[14px] font-semibold leading-[1.3] text-fg no-underline hover:underline"
           >
             {line.productName}
@@ -229,8 +249,11 @@ export function CartLine({
             {line.productName}
           </span>
         )}
+        {line.variantLabel ? (
+          <span className="text-[12px] text-fg-soft [overflow-wrap:anywhere]">{line.variantLabel}</span>
+        ) : null}
         {unavailableLabel ? (
-          <span className={`mt-[2px] text-[11px] ${gone ? 'font-semibold text-bad' : 'text-muted'}`}>
+          <span className={`mt-[2px] text-[11px] ${gone || stockShort ? 'font-semibold text-bad' : 'text-muted'}`}>
             {unavailableLabel}
           </span>
         ) : null}

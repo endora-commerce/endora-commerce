@@ -185,7 +185,10 @@ kupującego, samego kupującego i skrótu sesji. Kupujący z innej organizacji a
 zalogowany w innej sesji niczego nie odczytają. Wszystkie trzy wymagają zalogowanego kupującego, a
 żaden identyfikator podglądu nie trafia do adresu URL. Zapis wymaga uprawnienia importu
 (`carts.create` albo `quote_requests.create`); odczyt i usunięcie własnego podglądu wymagają tylko
-sesji.
+sesji. Wiersz wariantu jest odczytywany z polem `variantLabel`, nazwą wariantu w języku żądania,
+którą strona pokazuje w kolumnie *Wariant*. Pole jest tylko wtedy, gdy SKU wiersza oznacza ten
+wariant, a kupujący widzi jego produkt; w przeciwnym razie strona pokazuje SKU. Nazwa nie jest
+zapisywana, a `PUT`, który ją odeśle, zostanie przyjęty bez niej.
 
 - **Limit wierszy to `quick_order.import_max_rows`** w chwili zapisu podglądu (ograniczany do
   1–10 000). Liczą się wiersze wczytane przez import, rozpoznane i odrzucone. Wiersze ponad limit
@@ -273,7 +276,12 @@ oznaczonych jako **`quick_searchable`** (osobna flaga logiczna w `product_attrib
 zarządzaniu atrybutami w panelu). Wartości atrybutów bez tej flagi nigdy nie są dopasowywane.
 Wymaga sesji; ograniczone do kanału sprzedaży.
 Produkt sprzedawany w wariantach ma w wyniku `variantRequired: true`: zamiast go dodać, strona
-prowadzi na stronę produktu, na której wybiera się wariant.
+prowadzi na stronę produktu, na której wybiera się wariant. Taki produkt można też znaleźć po SKU
+wariantu lub jego części. Wynik ma wtedy pole `variants`: każdy wariant, którego SKU pasuje, z jego
+`variantId`, `sku` i `label` (na przykład `Kolor: Niebieski · Rozmiar: M`), najwyżej 10 w kolejności
+SKU. Strona pokazuje je pod produktem, każdy z własną ilością i przyciskiem **Dodaj**. Dopóki
+wpisany tekst jest częścią SKU samego produktu, wariantów nie ma na liście, bo pasowałyby wszystkie;
+pełne SKU wariantu zawsze go pokazuje.
 Dostępność i nazwy wyników zależą od języka żądania: `Accept-Language` jest czytany jako lista z
 wagami `q` dopasowywana do języków kanału sprzedaży, a w braku dopasowania obowiązuje język domyślny
 kanału. W tym samym języku oceniane są produkty przy budowaniu i przy zakupie jednym kliknięciem.
@@ -335,8 +343,33 @@ zamówienia, już po zapisaniu pozycji (stan magazynowy, organizacja, metoda pł
 ponownie usuwa koszyk roboczy.
 
 Obowiązują te same warunki co przy zwykłym zamówieniu (aktywna organizacja, wartość minimalna, limit
-kredytowy, stan magazynowy, minimalna ilość zamówienia). Dla produktu `simple` lub `configurable` z
-minimalną ilością zamówienia jedno kliknięcie zamawia to minimum zamiast 1.
+kredytowy, stan magazynowy, minimalna ilość zamówienia).
+
+**Ilość** pochodzi z pola na stronie produktu, w wybranym tam opakowaniu i z wybranym wariantem
+(zgłoszenie #3810). Ilość pusta albo taka, której nie można zamówić, nie jest zamawiana: strona
+poprawia pole, mówi o tym i czeka na kolejne naciśnięcie. `POST /api/v1/quick-order/one-click`
+przyjmuje `quantity` i `packagingUnitId` tak jak `POST /api/v1/cart/items`. Bez `quantity` zamawia
+jedno opakowanie albo minimalną ilość zamówienia produktu `simple` lub `configurable`, albo 1.
+
+**Klienci prywatni.** Dla nich przycisk ma treść *Zamawiam z obowiązkiem zapłaty*, a zdanie pod nim
+mówi, że zamówienie składa się od razu. Można go nacisnąć tylko wtedy, gdy widać kwotę zamówienia.
+
+**Kwota przed zamówieniem.** Pod przyciskiem strona produktu pokazuje, ile kosztuje zamówienie, w
+kwotach brutto: produkty, rabat, dostawę, dopłatę za płatność i razem do zapłaty (zgłoszenie #3892).
+Kwotę oblicza dla wybranego wariantu, ilości i opakowania, z zapisaną dostawą i metodą płatności
+kupującego, ten sam kod, który składa zamówienie, i ponownie po zmianie któregoś z nich. Dopóki kwota
+się oblicza albo nie da się jej obliczyć, przycisk klienta prywatnego jest nieaktywny, a strona mówi
+dlaczego; przycisk firmy działa dalej. Zamówienie, które kosztowałoby więcej niż pokazana kwota, jest
+odrzucane z `409 ORDER_TOTAL_INCREASED`, tak jak w checkoucie, a strona pokazuje nową kwotę;
+zamówienie tańsze jest składane.
+
+`GET /api/v1/quick-order/one-click/eligibility` podaje ją w `total` (`goods`, `discount`, `delivery`,
+`paymentSurcharge`, `total` i `currency`), gdy zapytanie zawiera `productId` i `quantity`, a w razie
+potrzeby `variantId` i `packagingUnitId`. Gdy kwoty nie da się obliczyć, `total` ma wartość `null`, a
+`totalRefusal` zawiera kod błędu. Niczego to nie zapisuje ani nie rezerwuje, a koszyk kupującego nie
+jest odczytywany. Stan magazynowy, limit kredytowy i minimalna wartość zamówienia są sprawdzane przy
+składaniu zamówienia. `POST /api/v1/quick-order/one-click` przyjmuje pokazaną kwotę jako
+`expectedTotal`, tak jak `POST /api/v1/orders`; bez niej nic nie jest porównywane.
 
 **Kto może kupić jednym kliknięciem.** Zakup jednym kliknięciem to uprawnienie organizacji
 `quick_order.one_click`, deklarowane przez ten moduł i domyślne dla członka. Wymaga też

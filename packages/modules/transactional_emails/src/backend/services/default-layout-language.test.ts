@@ -73,7 +73,7 @@ describe('the shared layout of a transactional e-mail', () => {
   it('is Polish in a Polish e-mail, under the name of the shop on its channel', async () => {
     const { html, text, asked } = await sent('pl-PL', 'Acme & Syn');
     for (const part of [html, text]) {
-      expect(part).toContain('Otrzymujesz tę wiadomość w związku z aktywnością na Twoim koncie.');
+      expect(part).toContain('To automatyczna wiadomość z naszego sklepu.');
       expect(part).not.toContain('You are receiving');
       expect(part).not.toContain('Wypisz');
       expect(part).not.toContain('{{');

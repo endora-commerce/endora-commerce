@@ -141,3 +141,56 @@ export function editableContentLanguages(
   }
   return out;
 }
+
+/**
+ * The channels an e-mail block or template can be used in (issue #3776): the ones it is linked
+ * to, and every channel when it is linked to none — a global block is embedded on every channel.
+ */
+export function channelsInUse(
+  channels: ReadonlyArray<ChannelContentLanguages>,
+  salesChannelIds: readonly string[],
+): ChannelContentLanguages[] {
+  if (salesChannelIds.length === 0) return [...channels];
+  return channels.filter((channel) => channel.id !== undefined && salesChannelIds.includes(channel.id));
+}
+
+/** A tag whose primary language is an enabled translation language. */
+function offerable(tag: string | undefined): tag is string {
+  if (!tag) return false;
+  const primary = translationLanguageOf(tag);
+  return primary !== null && messageLanguageOf(tag) === primary;
+}
+
+/**
+ * The platform's default content language: the shop's default channel's default language, the
+ * one a template-routed e-mail is written in, while that language is enabled; else `en-US`, the
+ * language every e-mail ships and the default channel is seeded with.
+ */
+export function platformDefaultContentLanguage(channels: ReadonlyArray<ChannelContentLanguages>): string {
+  const shop = channels.find((channel) => channel.systemDefault)?.defaultLanguage;
+  return offerable(shop) ? shop : ENGLISH;
+}
+
+/**
+ * The languages a new e-mail block or template starts in when its creator names none (issue
+ * #3776): every content language of the channels it can be used in (`inUse`), the shop's default
+ * channel's first, by {@link editableContentLanguages}; the platform's default language
+ * when they offer none. `all` is every channel, which says which one is the shop's default.
+ */
+export function initialContentLanguages(
+  inUse: ReadonlyArray<ChannelContentLanguages>,
+  all: ReadonlyArray<ChannelContentLanguages>,
+): string[] {
+  const ordered = [...inUse.filter((channel) => channel.systemDefault), ...inUse.filter((channel) => !channel.systemDefault)];
+  const offered = editableContentLanguages([], ordered);
+  return offered.length > 0 ? offered : [platformDefaultContentLanguage(all)];
+}
+
+/**
+ * The tags an e-mail block or template holding `stored` and linked to `salesChannelIds` may be
+ * written in (issue #3776): {@link editableContentLanguages} over {@link channelsInUse}.
+ */
+export type FragmentEditableLanguages = (
+  stored: readonly string[],
+  salesChannelIds: readonly string[],
+) => Promise<string[]>;

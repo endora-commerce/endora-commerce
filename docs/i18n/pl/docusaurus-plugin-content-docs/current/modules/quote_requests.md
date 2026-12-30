@@ -82,7 +82,7 @@ które odpowiedziało błędem, tworzy jedno zapytanie ofertowe, nie dwa.
 
 | Metoda + ścieżka | Odbiorca | Cel |
 | --- | --- | --- |
-| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. |
+| `GET /api/v1/quote-requests` | klient | Lista widocznych zapytań ofertowych (rola *Administrator* rozszerza widoczność na całą organizację — zob. *Model widoczności*), od ostatnio otrzymanego: według chwili, w której operator udostępnił ofertę, a w jej braku według utworzenia. Oferty nieudostępnione nigdy się na niej nie pojawiają. Opcjonalnie `section=current\|closed` — zob. [Aktualne i zamknięte zapytania](#customer-sections). |
 | `GET /api/v1/quote-requests/:id` | klient | Szczegóły, z opcjonalnym blokiem `comparisonAgainstLastSeen`, gdy zapytanie czeka na akceptację. |
 | `POST /api/v1/quote-requests` | klient | Utworzenie i wysłanie w jednym wywołaniu. Wymaga `quote_requests.create`. |
 | `PATCH /api/v1/quote-requests/:id` | klient | Edycja zapytania w statusie Pending, którego strona wewnętrzna jeszcze nie zmieniła — zob. *Edycja szkicu przez klienta*. |
@@ -458,7 +458,10 @@ powiązanie płatnika, jak w każdym zamówieniu: bez niego nie jest kandydatem 
 `related_payers` jest wyłączony, powiązań nie ma. `GET /api/v1/admin/quote-requests/party-candidates` zwraca
 kandydatów, osoby kontaktowe i ustawienie domyślne dla ekranów tworzenia i zmiany, a
 `GET /api/v1/admin/quote-requests/branch-search` znajduje oddział po nazwie lub NIP w drzewach, do
-których handlowiec ma dostęp. Oba wymagają `rfqs:handle`.
+których handlowiec ma dostęp. Każdy oddział jest podany ze swoją centralą; centrala, do której
+handlowiec nie sięga, jest podana tylko z nazwy (`{ name, outOfReach: true }`). Wyszukanie centrali
+spoza zasięgu nadal znajduje oddziały w zasięgu, które leżą pod nią. Obie trasy wymagają
+`rfqs:handle`.
 
 **Kiedy płatnik jest ustalony.** W szkicu płatnik może się zmieniać. Ustala go (`payerFixedAt`)
 pierwsza odpowiedź sprzedawcy na udostępnionej ofercie — udostępnienie oferty operatora, pierwsza
@@ -594,7 +597,9 @@ W praktyce oznacza to, że:
 ## Wariant pozycji {#line-variant}
 
 Produkt sprzedawany w wariantach wycenia się jako jeden z nich, aby zamówienie utworzone z oferty
-mówiło, co wysłać.
+mówiło, co wysłać. Pozycja zachowuje nazwę wariantu (`variantLabel`, na przykład
+`Kolor: Czerwony · Rozmiar: M`), zapisaną, gdy wariant trafia do pozycji, w języku, w którym
+zachowana jest nazwa produktu.
 
 - **Zapytanie klienta** wskazuje wariant w każdej takiej pozycji. Pozycja bez wariantu jest odrzucana
   z kodem `422 PRODUCT_VARIANT_REQUIRED`, a pozycja z wariantem usuniętym albo należącym do innego
@@ -1312,6 +1317,23 @@ wewnętrzna akceptacja zapytań ofertowych, ta widoczność przejdzie na osobne 
 `RfqCustomerPort.listForCustomer` — z którego `customers` czyta własną listę kupującego i listę
 jednego klienta w panelu administracyjnym — zawsze zwraca zapytania wysłane przez to konto, bez
 względu na jego rolę, i nigdy oferty nieudostępnionej.
+
+### Aktualne i zamknięte zapytania {#customer-sections}
+
+Lista zapytań ofertowych w sklepie ma dwie sekcje, każdą pod własnym adresem i z liczbą zapytań:
+*Aktualne* pod `/quote-requests`, od których lista się otwiera, i *Zamknięte* pod
+`/quote-requests/closed`. *Zamknięte* obejmują każde zapytanie *Anulowane*, *Wygasłe* i *Zastąpione*,
+które klient może zobaczyć, zamknięte przed aktualizacją lub po niej; każdy inny status, także
+*Zrealizowane*, jest aktualny. To, kto może otworzyć zamknięte zapytanie i wysłać je ponownie, się nie
+zmienia, a każdy link do niego nadal działa.
+
+`GET /api/v1/quote-requests?section=current` lub `?section=closed` zwraca zapytania tej sekcji w
+kolejności listy oraz `counts: { current, closed }`, liczone według tej samej reguły co wiersze. Bez
+`section` odpowiedź jest taka jak dotąd: każde widoczne zapytanie, także zamknięte, bez `counts`. Każda
+inna wartość daje `400 VALIDATION_FAILED`.
+
+**Aktualizacja.** Po aktualizacji lista zapytań w sklepie zyskuje sekcję *Zamknięte*, a zapytania
+zamknięte wcześniej od razu do niej trafiają. Nie trzeba niczego uruchamiać.
 
 ## Uprawnienia organizacyjne
 

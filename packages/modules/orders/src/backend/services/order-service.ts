@@ -15,6 +15,7 @@ import {
   roundHalfUp,
   type CartSnapshot,
   type CustomFieldCarryPort,
+  type CartWithItems,
   type FulfilmentStrategy,
   type InventoryFulfilmentPlanningPort,
   type InventoryStockReadPort,
@@ -166,6 +167,7 @@ import {
   quoteBoundProductIds,
 } from './placement-minimums.js';
 import { refuseLinesWithoutVariant } from './placement-variants.js';
+import { variantSnapshots } from './order-line-variants.js';
 import { returnableAtPurchase } from './returnable-at-purchase.js';
 import { discountedDelivery, orderAmountRows, orderSummaryNumbers, orderTotalsMoney } from './order-money.js';
 import { apiKeyPlacementAuditState, placeAuditState, placeOnBehalfAuditState } from './order-audit-state.js';
@@ -687,6 +689,9 @@ const NO_QUOTE_REQUEST_SOURCE: QuoteRequestSourceAssessment = Object.freeze({
   quoteRequestLines: [],
 });
 
+/** `details.code` of a `STOCK_UNAVAILABLE` refusal; keys its own sentence in `inventory`'s bundle. */
+const NO_WAREHOUSE_FOR_ORGANIZATION = 'no_warehouse_for_organization';
+
 export class OrderService {
   /**
    * The buyer's order read scope. `null` for a service built without one — a
@@ -1142,6 +1147,7 @@ export class OrderService {
           moreLines: await this.confirmationMoreLines(order, items.length, language),
           items: items.map((it) => ({
             productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
+            variantSnapshot: it.variantSnapshot ?? null,
             quantity: it.quantity,
             unitPrice: it.unitPrice,
             lineTotal: it.lineTotal,
@@ -1234,6 +1240,7 @@ export class OrderService {
         moreLines: await this.confirmationMoreLines(order, items.length, language),
         items: items.map((it) => ({
           productSnapshot: { sku: it.productSnapshot.sku, name: it.productSnapshot.name },
+          variantSnapshot: it.variantSnapshot ?? null,
           quantity: it.quantity,
           unitPrice: it.unitPrice,
           lineTotal: it.lineTotal,
@@ -1867,6 +1874,8 @@ export class OrderService {
        * channel language `language` names, else the channel's default.
        */
       languageTag?: string | undefined;
+      /** Issue #3892 — preview the order placed from this basket, not from the active one. */
+      basket?: CartWithItems | undefined;
     } = {},
   ): Promise<ReturnType<typeof orderSummaryNumbers> & {
     currency: string;
@@ -1899,11 +1908,13 @@ export class OrderService {
     if (!basketChannel) throw new NoSystemDefaultChannel();
     const basketChannelId = basketChannel.id;
     const orderCurrency = basketChannel.defaultCurrency;
-    const basket = await this.neighbours.cartRead.findActiveForCustomer({
-      customerAccountId: ctx.customerAccountId,
-      organizationId: null,
-      salesChannelId: basketChannelId,
-    });
+    const basket =
+      options.basket ??
+      (await this.neighbours.cartRead.findActiveForCustomer({
+        customerAccountId: ctx.customerAccountId,
+        organizationId: null,
+        salesChannelId: basketChannelId,
+      }));
     const cart = basket?.cart ?? null;
     const items = basket?.items ?? [];
     if (!cart || items.length === 0) {
@@ -2722,6 +2733,13 @@ export class OrderService {
         // Issue #3558 — the last word on a line's variant, for every way in and for lines stored
         // before the ways in asked. A line sold at a quote's price is the seller's to complete.
         await refuseLinesWithoutVariant(this.neighbours.catalogProductRead, items, productById);
+        // Beside the product's names: the variant's SKU and label as the buyer reads them now.
+        const variantById = await variantSnapshots(
+          this.neighbours.catalogProductRead,
+          items.flatMap((item) => item.variantId ?? []),
+          placedLanguage,
+          channelLanguages,
+        );
 
         // `specs/182-related-payers/` — a named payer is vouched for inside this
         // transaction (FR-068: nothing is reserved or written before), and its billing
@@ -2906,15 +2924,20 @@ export class OrderService {
           // This was a knex join over `warehouse_channel_assignments` and
           // `warehouses` written here, plus a default-warehouse fallback spelled
           // out of a UUID constant imported from `inventory`'s entity file. Both
-          // are inside `listChannelWarehouses` now, where the tables live.
+          // are inside the port now, where the tables live.
           //
           // Note which port method this is **not**: `candidatesFor` answers the
           // richer question, and answers it through `inventory`'s own
           // `EntityManager` — so it neither takes nor holds the
           // `PESSIMISTIC_WRITE` below, which is the whole reason the reservation
           // stays here (test/contract/orders/place-stock-race.test.ts).
-          const candidateWarehouses = await inventory.stockRead.listChannelWarehouses(
+          //
+          // Issue #3840 — narrowed to the warehouses assigned to the Organization the
+          // order is for. Every way of placing an order comes through here, an
+          // administrator's included, as with the payment and delivery allow-lists.
+          const candidateWarehouses = await inventory.stockRead.listOrderWarehouses(
             channelForStock.id,
+            ctx.organizationId,
           );
 
           // Load product flags + strategy overrides.
@@ -3045,8 +3068,16 @@ export class OrderService {
                 {
                   productId: item.productId,
                   sku: flags?.sku ?? '',
+                  // The line's own variant, so a client can name the line the buyer has to change.
+                  variantId,
                   productName: flags?.name || flags?.sku || item.productId,
                   requestedQuantity: item.quantity,
+                  // Issue #3840 — an administrator learns that the Organization's warehouse
+                  // list is the reason; the buyer is refused as for any product out of stock.
+                  // Only that list can leave no candidate: the channel always has one.
+                  ...(candidateWarehouses.length === 0 && ctx.impersonatorAdminUserId
+                    ? { code: NO_WAREHOUSE_FOR_ORGANIZATION }
+                    : {}),
                 },
               );
             }
@@ -3429,7 +3460,9 @@ export class OrderService {
                   },
                 }
               : {}),
-            ...(item.variantId ? { variantId: item.variantId } : {}),
+            ...(item.variantId
+              ? { variantId: item.variantId, variantSnapshot: variantById.get(item.variantId) ?? null }
+              : {}),
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             // Feature 160 (FR-030) — the tier that priced the cart line, copied.
@@ -3580,6 +3613,9 @@ export class OrderService {
             })
           : ({ kind: 'none' } as const);
         order.nextAction = this.mapNextAction(startResult, { total, currency });
+        if (startResult.kind === 'redirect') {
+          await this.neighbours.paymentPlacementApply.keepGatewayUrl(tx, { paymentId: payment.id, url: startResult.url });
+        }
 
         // Feature 035 (FR-020) — fire the shipping adapter's order_created hook.
         // Offline adapters are no-ops; a Shipment is opened later by the explicit

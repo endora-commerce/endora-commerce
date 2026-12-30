@@ -42,9 +42,18 @@ export function OrderItemRows(props: {
               it.productSnapshot.name
             )}
             <br />
+            {it.variantSnapshot ? <small className="block">{it.variantSnapshot.label}</small> : null}
             <small className="text-subtle">
               {format(t('account.common.sku'), { sku: it.variantSnapshot?.sku ?? it.productSnapshot.sku })}
             </small>
+            {/* Issue #3558 — a line placed before the variant was recorded: what it is called now, said as such. */}
+            {it.variantSnapshot || it.variantCurrent === undefined ? null : (
+              <small className="block text-subtle">
+                {it.variantCurrent
+                  ? format(t('account.order.items.variantNow'), it.variantCurrent)
+                  : t('account.order.items.variantDeleted')}
+              </small>
+            )}
             <small aria-hidden="true" className={SHOWN_WHEN_FOLDED}>
               {`${it.quantity} × `}
               {format(t('commerce.checkout.lineAmountNet'), { amount: formatMoney(it.unitPrice, order.currency, locale, { unitPrice: true }) })}

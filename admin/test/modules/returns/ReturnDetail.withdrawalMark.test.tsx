@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDate } from '@endora-commerce/admin-kit/lib';
 import type { ConsumerWithdrawalMark } from '@endora-commerce/contracts';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import returnsEn from '../../../../packages/modules/returns/i18n/en.json';
@@ -74,7 +74,7 @@ const MARKED = {
     pastDue: false,
     receivedAt: '2026-12-02T23:00:00.000Z',
     receivedNote: null,
-    goodsNotExpected: false,
+    goodsNotExpected: false, goodsStatement: null,
     excluded: null,
   },
 };
@@ -182,6 +182,15 @@ describe('ReturnDetail — a return marked as a consumer withdrawal (#3722)', ()
     expect(await screen.findByText(text('mark.undoneInfo'))).toBeTruthy();
     expect(api.delete).toHaveBeenCalledWith(PATH);
     expect(button('mark.action')).toBeTruthy();
+  });
+
+  it('says which day counts once the customer’s data was erased, and that the day of filing does where it was lost (#3778)', async () => {
+    const erased = { ...MARKED, personalDataErasedAt: '2026-12-06T10:00:00Z', withdrawalMark: { ...MARK, reason: null } };
+    const day = (key: 'mark.receivedOn' | 'mark.receivedOnLost', of: string) => new RegExp(text(key).replace('{day}', formatDate(of, 'en')).replaceAll('.', '\\.'));
+    await render(erased);
+    expect(screen.getByText(day('mark.receivedOn', MARK.receivedOn!))).toBeTruthy();
+    await render({ ...erased, withdrawalMark: { ...erased.withdrawalMark, receivedOn: null } });
+    expect(screen.getByText(day('mark.receivedOnLost', OPEN.submittedAt))).toBeTruthy();
   });
 
   it('is not offered where it does not apply, nor to whoever may only read', async () => {

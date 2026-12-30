@@ -19,7 +19,6 @@ import {
   quoteRequestHistoryChangeSchema,
   uuidSchema,
   type AdminUserRecord,
-  type CatalogProductVariantRecord,
   type CustomerAccountRecord,
   type QuoteRequestHistoryActor,
   type QuoteRequestDelivery,
@@ -131,23 +130,6 @@ export function customerActorDirectory(
       record.id,
       { name: fullName(record.firstName, record.lastName), email: record.email ?? null },
     ]),
-  );
-}
-
-/**
- * A variant's label: its attribute values as the catalogue editor shows them
- * (`key=value`, comma-separated), else its SKU.
- */
-export function variantLabelDirectory(
-  records: readonly CatalogProductVariantRecord[],
-): Map<string, string> {
-  return new Map(
-    records.map((record) => {
-      const values = Object.entries(record.variantAttributeValues ?? {})
-        .map(([key, value]) => `${key}=${String(value)}`)
-        .join(', ');
-      return [record.id, values || record.sku];
-    }),
   );
 }
 

@@ -163,5 +163,6 @@ export function validateScopedWrite(
  */
 export const scopeVersionTokenSchema = z
   .string()
-  .regex(/^\d{1,19}$/)
+  // `abort`: the range is read only of digits.
+  .regex(/^\d{1,19}$/, { abort: true })
   .refine((value) => BigInt(value) <= 9223372036854775807n, 'out of range');

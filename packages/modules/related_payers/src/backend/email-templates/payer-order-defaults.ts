@@ -59,6 +59,7 @@ export const RELATED_PAYER_ORDER_CANCELLED_DEFAULT = {
         heading: 'An order billed to you was cancelled',
         text: [
           'Order {{var order.number}} placed by {{var buyer.name}} for {{var order.total}}, to be paid by {{var payer.name}}, has been cancelled.',
+          '{{if order.amountDue}}Returned goods had lowered the amount to pay to {{var order.amountDue}}.{{/if}}',
           'Sign in to your account and open Orders we pay for to see the order.',
         ].join('\n'),
         ctaLabel: 'View the order',
@@ -69,6 +70,7 @@ export const RELATED_PAYER_ORDER_CANCELLED_DEFAULT = {
         heading: 'Zamówienie rozliczane na Was zostało anulowane',
         text: [
           'Zamówienie {{var order.number}} złożone przez {{var buyer.name}} na kwotę {{var order.total}}, opłacane przez {{var payer.name}}, zostało anulowane.',
+          '{{if order.amountDue}}Zwrócone towary obniżyły wcześniej kwotę do zapłaty do {{var order.amountDue}}.{{/if}}',
           'Zaloguj się na swoje konto i otwórz Zamówienia, za które płacimy, aby zobaczyć zamówienie.',
         ].join('\n'),
         ctaLabel: 'Zobacz zamówienie',

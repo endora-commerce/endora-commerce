@@ -1,13 +1,16 @@
+import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { FailurePanel } from '../../../../components/checkout/FailurePanel';
 import { PaymentFailurePanel } from '../../../../components/checkout/PaymentFailurePanel';
 import { getMyOrder } from '../../../../lib/api/orders';
 import { retryOrderPayment } from '../../../../lib/api/payments';
-import { offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
+import { isClosedOrder, offersPaymentRetry, paymentRetryDestination } from '../../../../lib/payment-retry';
 import { getSessionCookie, readRemovedCouponFlash } from '../../../../lib/session';
 import { orderCouponRemovedText } from '../../../../lib/checkout/coupon-removed';
 import { getServerContext } from '../../../../lib/server-context';
-import { StorefrontApiError } from '../../../../lib/api/client';
+import { CART_UNAVAILABLE, getCart } from '../../../../lib/api/cart';
+import { cartLineNameWithVariant, cartLineUnavailableText, isShortOfStock } from '../../../../lib/cartMinimum';
+import { StorefrontApiError, type RequestContext } from '../../../../lib/api/client';
 import {
   checkoutSuccessUrl,
   parseReturnOutcome,
@@ -15,11 +18,14 @@ import {
   resolvePostPaymentLanding,
 } from '../../../../lib/payments/post-payment-landing';
 import { localeRedirect } from '../../../../lib/i18n/navigation';
-import { CHECKOUT_ERRORS, refusalChangedCart } from '../../../../lib/commerce-errors';
+import { refusalChangedCart } from '../../../../lib/commerce-errors';
+import { checkoutSections } from '../../../../lib/checkout/sections/compose';
+import { placementErrors } from '../../../../lib/checkout/sections/host';
 import { urlErrorText } from '../../../../lib/url-error-figures';
 import { ORDER_ERRORS, paymentRetryRefusedHref } from '../../../../lib/orders/order-errors';
 import { currencyMismatchText, isCurrencyMismatchReason, readCurrencyMismatch } from '../../../../lib/checkout/currency-mismatch';
 import { tForLocale } from '../../../../lib/i18n/messages';
+import { pageTitle } from '../../../../lib/seo/page-title';
 
 /**
  * Checkout Failure Page — **two readers**, told different things (issue #287).
@@ -43,7 +49,9 @@ import { tForLocale } from '../../../../lib/i18n/messages';
  *
  * Authenticated, transactional → noindex.
  */
-export const metadata = { robots: { index: false, follow: false } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: await pageTitle('checkout.failure.title'), robots: { index: false, follow: false } };
+}
 
 export default async function CheckoutFailurePage({
   searchParams,
@@ -65,7 +73,7 @@ export default async function CheckoutFailurePage({
   }>;
 }): Promise<ReactNode> {
   const { reason: rawReason, id, outcome: rawOutcome, currency: rawCurrency, why, ...figures } = await searchParams;
-  const { locale } = await getServerContext();
+  const { locale, ctx } = await getServerContext();
 
   // The placement failure: no order was ever created, so there is nothing to
   // read and nothing to pay. Issue #745 — `reason` is a code, worded here; one
@@ -83,9 +91,15 @@ export default async function CheckoutFailurePage({
         : null;
     const text = mismatch
       ? currencyMismatchText(mismatch, tForLocale(locale))
-      : (couponText ?? urlErrorText(CHECKOUT_ERRORS, fallbackReason, { ...figures, currency }, locale));
+      : (couponText ??
+        // Issue #2681 — a checkout section words its own module's refusal codes.
+        urlErrorText(placementErrors(checkoutSections()), fallbackReason, { ...figures, currency }, locale));
+    // The cart was kept, so it says which lines are short and why, under the names the buyer knows:
+    // the address carries none.
+    const stockLines = reason === 'STOCK_UNAVAILABLE' ? await linesShortOfStock(locale, ctx) : [];
     return (
       <FailurePanel
+        stockLines={stockLines}
         reason={text}
         alreadyOrdered={reason === 'VERSION_CONFLICT.cart_ordered'}
         cartChanged={refusalChangedCart(reason)}
@@ -120,6 +134,9 @@ export default async function CheckoutFailurePage({
   if (landing.kind === 'success') return await localeRedirect(checkoutSuccessUrl(order.id));
   if (landing.kind === 'pending') return await localeRedirect(paymentReturnUrl(order.id, outcome));
 
+  // The order is over, so it is not waiting to be paid: its own page says where it stands.
+  if (isClosedOrder(order.status)) return await localeRedirect(`/orders/${order.id}`);
+
   return (
     <PaymentFailurePanel
       businessId={order.businessId}
@@ -130,6 +147,22 @@ export default async function CheckoutFailurePage({
       locale={locale}
     />
   );
+}
+
+/** The lines of the buyer's cart the shop has too few of; none when the cart cannot be read. */
+async function linesShortOfStock(
+  locale: string,
+  ctx: RequestContext,
+): Promise<Array<{ id: string; name: string; reason: string }>> {
+  const session = await getSessionCookie();
+  if (!session) return [];
+  const result = await getCart({ session }, ctx).catch(() => CART_UNAVAILABLE);
+  if (result === CART_UNAVAILABLE) return [];
+  return result.cart.items.filter(isShortOfStock).map((item) => ({
+    id: item.id,
+    name: cartLineNameWithVariant(item, locale),
+    reason: cartLineUnavailableText(item, locale),
+  }));
 }
 
 /**

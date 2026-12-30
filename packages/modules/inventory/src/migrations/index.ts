@@ -32,6 +32,7 @@ import { Migration20261115T065605InventoryAvailabilityNotificationScope } from '
 import { Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus } from './20261115T182156_inventory_availability_notification_notified_status.js';
 import { Migration20261222T140949InventoryStockSyncs } from './20261222T140949_inventory_stock_syncs.js';
 import { Migration20261227T170500InventorySharedVariantStock } from './20261227T170500_inventory_shared_variant_stock.js';
+import { Migration20261227T234423InventoryStockSyncVariants } from './20261227T234423_inventory_stock_sync_variants.js';
 
 export const migrations = [
   Migration20260503T182812InventoryWorkflow,
@@ -44,6 +45,7 @@ export const migrations = [
   Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus,
   Migration20261222T140949InventoryStockSyncs,
   Migration20261227T170500InventorySharedVariantStock,
+  Migration20261227T234423InventoryStockSyncVariants,
 ];
 
 export {
@@ -57,4 +59,5 @@ export {
   Migration20261115T182156InventoryAvailabilityNotificationNotifiedStatus,
   Migration20261222T140949InventoryStockSyncs,
   Migration20261227T170500InventorySharedVariantStock,
+  Migration20261227T234423InventoryStockSyncVariants,
 };

@@ -12,19 +12,18 @@ import {
   type CartApprovalLimitSetter,
 } from '../commands/cart-approval-limit-set.command.js';
 import { CartApprovalLimit } from '../entities/cart-approval-limit.entity.js';
-import type { Cart } from '../entities/cart.entity.js';
+import { Cart } from '../entities/cart.entity.js';
 import { CartItem } from '../entities/cart-item.entity.js';
+import {
+  valuedCartContents,
+  type AutomaticCartApproval,
+  type CartApprovalValuation,
+  type ValuedCart,
+} from './cart-approval-valuation.js';
 import { cartLineTaxRates } from './cart-coupon-check.js';
 import type { CartCouponService } from './cart-coupon-service.js';
 import { agreementOf, currentCartLinePrices, type CartLinePricing } from './cart-line-pricing.js';
 import { cartVatMoney } from './cart-money.js';
-
-/** An approval nobody had to give: the limit, and the net value of the cart it covered. */
-export interface AutomaticCartApproval {
-  readonly limit: string;
-  readonly amount: string;
-  readonly currency: string;
-}
 
 /** What {@link CartApprovalLimitService} values a cart from. */
 export interface CartApprovalLimitReads {
@@ -66,17 +65,48 @@ export class CartApprovalLimitService {
    * the goods after every discount, at the prices the lines may be ordered at now, so
    * a stored price that is out of date neither hides nor causes an approval.
    */
-  async approvalWithin(em: EntityManager, cart: Cart): Promise<AutomaticCartApproval | null> {
+  async approvalWithin(
+    em: EntityManager,
+    cart: ValuedCart,
+    lines?: readonly CartItem[],
+  ): Promise<AutomaticCartApproval | null> {
     const row = cart.organizationId ? await this.#row(em, cart.organizationId) : null;
     if (!row) return null;
-    const amount = await this.#goodsNet(em, cart, row.currency);
+    const items = lines ?? (await em.find(CartItem, { cartId: cart.id }));
+    const amount = await this.#goodsNet(em, cart, items, row.currency);
     if (amount === null || compareDecimals(amount, row.amount) > 0) return null;
     return { limit: row.amount, amount, currency: row.currency };
   }
 
+  /**
+   * {@link approvalWithin} for the cart as a change by the system will leave it, read
+   * on a manager of its own: the caller hands the answer to the Command that makes
+   * the change, which uses it while the contents are still these.
+   */
+  async valuationOf(cartId: string, change: { readonly dropsCoupon: boolean }): Promise<CartApprovalValuation> {
+    const em = this.emFactory();
+    const stored = await em.findOne(Cart, { id: cartId });
+    if (stored?.approvalStatus !== 'approved') return { contents: null, automatic: null };
+    const items = await em.find(CartItem, { cartId });
+    const cart: ValuedCart = {
+      id: stored.id,
+      organizationId: stored.organizationId ?? null,
+      salesChannelId: stored.salesChannelId ?? null,
+      customerAccountId: stored.customerAccountId ?? null,
+      buyingForOrganizationId: stored.buyingForOrganizationId ?? null,
+      buyingForTerms: stored.buyingForTerms ?? null,
+      appliedPromotionCode: change.dropsCoupon ? null : (stored.appliedPromotionCode ?? null),
+    };
+    return { contents: valuedCartContents(cart, items), automatic: await this.approvalWithin(em, cart, items) };
+  }
+
   /** The goods' net after the discount, or `null` when a line is not priced in `currency`. */
-  async #goodsNet(em: EntityManager, cart: Cart, currency: string): Promise<string | null> {
-    const items = await em.find(CartItem, { cartId: cart.id });
+  async #goodsNet(
+    em: EntityManager,
+    cart: ValuedCart,
+    items: readonly CartItem[],
+    currency: string,
+  ): Promise<string | null> {
     if (items.length === 0) return '0.00';
     const { answers, products } = await currentCartLinePrices(this.reads, em, {
       organizationId: cart.organizationId ?? null,

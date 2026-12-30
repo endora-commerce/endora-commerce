@@ -5,6 +5,7 @@ import type { Command } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { PromotionRuleEntity } from '../entities/promotion-rule.entity.js';
 import { Promotion } from '../entities/promotion.entity.js';
+import { assertRuleValues } from '../services/rule-values-refusal.js';
 
 /**
  * The named promotion rule Commands (issue #2474, Constitution XIII). `POST`,
@@ -56,6 +57,7 @@ export function makeCreatePromotionRuleCommand(input: PromotionRuleInput): Comma
     objectType: 'promotion_rule',
     objectId: id,
     run: async ({ em }) => {
+      assertRuleValues(input.definition);
       const existing = await em.findOne(PromotionRuleEntity, { name: input.name });
       if (existing) throw nameTaken(input.name);
       const row = em.create(PromotionRuleEntity, {
@@ -86,6 +88,7 @@ export function makeUpdatePromotionRuleCommand(id: string, input: PromotionRuleI
       if (!isUuidShape(id)) throw notFound(id);
       const row = await em.findOne(PromotionRuleEntity, { id });
       if (!row) throw notFound(id);
+      assertRuleValues(input.definition, row.definition);
       if (input.name !== row.name) {
         const clash = await em.findOne(PromotionRuleEntity, { name: input.name });
         if (clash) throw nameTaken(input.name);

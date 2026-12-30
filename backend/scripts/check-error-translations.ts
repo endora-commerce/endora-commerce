@@ -468,8 +468,8 @@ export const UNRAISED_ERROR_CODES: ReadonlySet<string> = new Set([
   // blog (5)
   'BLOG_ASSET_KIND_MISMATCH', 'BLOG_CATEGORY_NO_CHANNEL', 'BLOG_POST_NO_CHANNEL',
   'BLOG_POST_NO_LANGUAGE', 'BLOG_SLUG_INVALID',
-  // catalog (2)
-  'VARIANT_AXIS_MISSING', 'VARIANT_COMBINATION_EXISTS',
+  // catalog (1)
+  'VARIANT_AXIS_MISSING',
   // cms (1)
   'CMS_SCHEMA_UPGRADE_FAILED',
   // credit_limits (1) — also on UNTRANSLATED_ERROR_CODES, on this ground.

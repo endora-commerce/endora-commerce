@@ -24,6 +24,7 @@ import {
   type SavedViewState,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { NoReturnableProductsAlert } from '../components/NoReturnableProductsAlert.js';
 import { returnsClient } from '../api/returns-client.js';
 import { returnStatusName } from '../labels.js';
 
@@ -63,6 +64,32 @@ const REIMBURSEMENTS: readonly ReimbursementFilter[] = [
 ];
 const DUE_FIRST = 'reimbursementDueAt:asc';
 const reimbursementsIn = (values: readonly unknown[]): ReimbursementFilter[] => REIMBURSEMENTS.filter((s) => values.includes(s));
+
+/** Issue #3800 — the refund of a settled case; before that the expected amount, named so, or a dash, never a 0. */
+function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
+  const t = useTranslation('returns');
+  // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
+  if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  const lowered = row.refundLowered;
+  if (lowered && lowered.givenBack === 0) {
+    return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;
+  }
+  if (row.offPlatform || (row.resolutionType === null && row.expectedRefundAmount === undefined)) {
+    return (
+      <span>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">{t(row.offPlatform ? 'list.notApplicable' : 'list.noAmount')}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="tabular-nums">
+      {row.expectedRefundAmount === undefined
+        ? formatMoney(lowered?.givenBack ?? row.totalRefundAmount, row.currency)
+        : t('list.expectedRefund', { amount: formatMoney(row.expectedRefundAmount, row.currency) })}
+    </span>
+  );
+}
 
 /** Returns / RMA admin list (feature 046, US8). */
 export function ReturnsList(): ReactNode {
@@ -435,28 +462,21 @@ export function ReturnsList(): ReactNode {
     {
       id: 'refund',
       header: t('returns.col.refund'),
-      render: (r) =>
-        r.offPlatform ? (
-          <span>
-            <span aria-hidden="true">—</span>
-            <span className="sr-only">{tr('list.notApplicable')}</span>
-          </span>
-        ) : (
-          <span className="tabular-nums">{formatMoney(r.totalRefundAmount, r.currency)}</span>
-        ),
+      render: (r) => <RefundCell row={r} />,
     },
     {
       // Issue #905 — by when a consumer's withdrawal has to be reimbursed; words, never colour alone.
       id: 'reimbursement',
       header: tr('list.reimbursement'),
-      hideOnMobile: true,
+      // A phone shows it where a case on the page has a date: the list of refunds due is about it.
+      hideOnMobile: !rows.some((r) => r.reimbursement),
       render: (r) => {
         if (!r.reimbursement) return '—';
         const tone = reimbursementTone(r.reimbursement);
         return (
           <span className="flex flex-col items-start gap-1">
             <Badge variant={tone === 'default' ? 'outline' : tone}>{tr(`reimbursement.state.${r.reimbursement.state}`)}</Badge>
-            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language)}</span>
+            <span className="text-xs tabular-nums text-muted-foreground">{formatDateTime(r.reimbursement.dueAt, language, r.timeZone)}</span>
           </span>
         );
       },
@@ -665,7 +685,10 @@ export function ReturnsList(): ReactNode {
               focusAfterClear={searchRef}
             />
           ) : (
-            <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            <>
+              <NoReturnableProductsAlert />
+              <EmptyState icon={<Undo2 size={20} />} title={tr('list.emptyTitle')} description={tr('list.empty')} />
+            </>
           )
         }
         // The case number is the way in; the menu holds where else a row

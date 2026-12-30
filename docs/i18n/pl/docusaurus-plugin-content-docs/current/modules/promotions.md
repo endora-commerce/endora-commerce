@@ -16,12 +16,23 @@ kolejności priorytetu i pokazuje wynik w koszyku oraz w złożonym zamówieniu.
   (wartość koszyka, metoda płatności, metoda dostawy, kraj dostawy, kod pocztowy dostawy,
   organizacja, grupa klientów, kategoria produktu) oraz atrybutach produktów, które mogą być
   używane w promocjach. Warunki mają operator
-  (`eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`) i wartości;
+  (*jest równe*, *jest różne od*, *więcej niż*, *od*, *mniej niż*, *do*, *pomiędzy*, *jest jednym z*,
+  *nie jest żadnym z*, *zawiera*, *zaczyna się od*; *od*, *do* i *pomiędzy* obejmują podane wartości;
+  zapisywane jako `eq`/`neq`/`gt`/`gte`/`lt`/`lte`/`between`/`in`/`notIn`/`contains`/`startsWith`)
+  i wartości;
   grupy łączą elementy podrzędne przez `AND`/`OR` (najwyżej 5 poziomów). Regułę można zapisać
   bezpośrednio w promocji albo odwołać się do biblioteki **nazwanych reguł** (`promotion_rules`).
   Zapisana wartość, której nie ma na liście wyboru, na przykład organizacja, do której nie masz
   dostępu albo która już nie istnieje, jest pokazana jako *Spoza listy* i zostaje w warunku, dopóki
-  jej nie usuniesz.
+  jej nie usuniesz. Biblioteka ma te same listy wyboru co reguła promocji. Lista organizacji
+  pokazuje pierwsze 200 według nazwy; wpisz część nazwy, aby znaleźć każdą inną.
+- **Wpisywane wartości** — kwota przyjmuje przecinek albo kropkę jako znak dziesiętny: `500,50`
+  i `500.50` znaczą to samo. *Pomiędzy* ma dwa pola. *Jest jednym z* i *nie jest żadnym z* przyjmują
+  listę: jej wartości rozdziel średnikiem, nowym wierszem albo przecinkiem i spacją. Gdy opuścisz
+  pole, wiersz pod nim mówi, jak wartość została odczytana; tekst, który nie jest liczbą,
+  i pusta kwota zostają tam odrzucone. Zapisany warunek, który ma więcej wartości, niż używa jego operator, jest pokazany razem
+  z tym, co się liczy i o co prawdopodobnie chodziło, a regułę zapiszesz dopiero po wyborze. Do tego
+  czasu promocja działa jak dotąd.
 - **Akcja** — jeden skonfigurowany skutek z rejestru. Wbudowane: `free_delivery`,
   `percentage_off_cart`, `amount_off_cart`, `buy_x_get_y_free` (gratis najtańszy albo najdroższy
   produkt), `spend_x_percent_off`, `spend_x_amount_off`, `every_nth_product_percent_off`,
@@ -139,7 +150,7 @@ z kupującym porównuje je wywołujący.
 | `GET /api/v1/admin/promotions?page=&pageSize=` | Jedna strona promocji według nazwy, z `meta: { page, pageSize, total }`; bez `pageSize` cała lista (issue #1664) |
 | `GET /api/v1/admin/promotions/action-types` | Katalog akcji dla edytora |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Atrybuty, których można używać w promocjach |
-| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
+| `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | Pozostałe listy wyboru edytora reguł. `organizations` zwraca pierwsze 200 według nazwy; `?search=` znajduje inne po części nazwy, a `?ids=` (najwyżej 100, rozdzielone przecinkami) podaje nazwy tych, które są w regule. Lista metod płatności lub dostawy jest pusta, gdy moduł, do którego należą, jest wyłączony. |
 | `POST /api/v1/admin/promotions/preview` | Podgląd zastosowania dla `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Zarządzanie pojedynczymi kuponami |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Aktywowanie lub dezaktywowanie wielu kuponów naraz |
@@ -232,6 +243,7 @@ komunikatu; status się nie zmienił.
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — inna reguła ma już tę nazwę | `name` |
 | `PROMOTION_RULE_IN_USE` | `409` | `DELETE /api/v1/admin/promotion-rules/:id` — z reguły korzystają promocje | `ruleId`, `promotionCount` |
 | `PROMOTION_ATTRIBUTE_NOT_ELIGIBLE` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — kryterium wskazuje atrybut, którego nie można używać w regułach promocyjnych | `attributeKey` |
+| `PROMOTION_RULE_VALUES_INVALID` | `400` | `POST`, `PUT /api/v1/admin/promotions[/:id]`, `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — wartości warunku nie pasują do jego operatora. Zapisana reguła odesłana bez zmian jest przyjmowana | `code` (`too_many_values`, `two_values_needed` albo `not_a_number`), `ruleField`, `op` |
 
 Partia większa niż limit generatora, nieznany typ akcji, reguła lub atrybut, operator niedozwolony
 dla typu atrybutu i opcja, której atrybut nie ma, nadal dają `VALIDATION_FAILED`.

@@ -4,6 +4,7 @@ import { logoutCustomer } from '../api/auth';
 import { clearSessionCookie, getSessionCookie } from '../session';
 import { localeRedirect } from '../i18n/navigation';
 import { clearQuickOrderPreview } from '../api/quick-order-preview';
+import { clearWithdrawalDraft } from '../returns/withdrawal-draft-cookie';
 
 /**
  * Ends the buyer's session and sends them to the sign-in page.
@@ -20,5 +21,6 @@ export async function signOutAction(): Promise<void> {
   if (session) await clearQuickOrderPreview(session).catch(() => undefined);
   await logoutCustomer(session);
   await clearSessionCookie();
+  await clearWithdrawalDraft();
   return await localeRedirect('/login');
 }

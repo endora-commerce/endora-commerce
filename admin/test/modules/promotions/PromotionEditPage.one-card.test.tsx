@@ -176,7 +176,7 @@ describe('PromotionEditPage — one card, four sections, one Save (SALES-23)', (
     await renderEditor();
     const type = screen.getByLabelText(en('promotions.edit.actionType'));
     expect(type.tagName).toBe('SELECT');
-    expect(screen.getByLabelText(en('promotions.actionField.percent'))).toHaveValue(10);
+    expect(screen.getByLabelText(en('promotions.actionField.percent'))).toHaveValue('10');
     fireEvent.change(type, { target: { value: 'buy_x_units_amount_off' } });
     for (const key of ['actionField.productId', 'actionField.buyUnits', 'actionField.amount', 'field.currency']) {
       expect(screen.getByLabelText(en(`promotions.${key}`))).toBeInTheDocument();

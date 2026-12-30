@@ -272,6 +272,10 @@ members' carts need no approval. Without a limit nothing changes.
   placed. A cart that comes to more than the limit, because of a new line, a price
   or a lost coupon, needs approval from then on, and an order placed from it is
   refused with `409 ORDER_CART_APPROVAL_REQUIRED`.
+- **When it cannot be judged.** A cart whose value cannot be worked out, because
+  prices, VAT or promotions do not answer, can still be read, and its approval stays
+  as it is. Sending it for approval and ordering it fail, and no approver gets an
+  e-mail.
 - **Changing it.** A cart that already waits for approval keeps waiting when the
   limit is raised; the buyer takes it back by changing it, and can then order it.
   A lowered limit does not affect placed orders. When organizations are merged, the
@@ -424,7 +428,10 @@ price for the line's **current** quantity:
   chooses a variant on the product page and removes the old line. When the product
   has no variant left the reason is `no_variants`, and the line can only be
   removed. The cart never
-  picks a variant by itself. On a line priced by a quote the reason is
+  picks a variant by itself. A line with a variant answers its SKU and its label
+  (`variantSku`, `variantLabel`) in the language of the request, beside the
+  product's `productSku`; the basket, the checkout and the approval screen show
+  them. On a line priced by a quote the reason is
   `awaiting_seller`: the seller sets the variant on the quote.
 - A line seeded from an accepted quote keeps the agreed price only while it
   holds the agreed quantity. At any other quantity it is priced from the price
@@ -624,6 +631,36 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   both are refused. A composition that contributes its own
   `cartShoppingListBridge` keeps it.
 
+## Lines that cannot be filled {#lines-that-cannot-be-filled}
+
+The cart view (`GET /api/v1/cart`) says of each line whether an order would be
+refused for its stock, before the buyer places it. The storefront shows it on
+the line, in the checkout summary and on the page after a refused order, and
+does not offer the order while a line is short.
+
+| `unavailableReason` | Meaning |
+| --- | --- |
+| `out_of_stock` | Not one piece can be ordered now |
+| `insufficient_stock` | Some can, but fewer than the line asks for. `orderableQuantity` says how many, only where `inventory.display_mode` is `exact` |
+
+- The answer is the inventory module's (`inventoryOrderabilityPort`), counted as
+  the order placement counts: what open orders reserve is taken off, and lines
+  of the same stock are judged one after another. The inventory page describes it.
+- A line refused for another reason (its product or variant is gone, or it has
+  no price) says that reason.
+- Quick order and a saved list leave a sold-out line out, name it with
+  `STOCK_UNAVAILABLE` or `out_of_stock`, and add the rest; ordering again does
+  the same. A line of which some pieces can be ordered is added, and the cart
+  says what is wrong with it. A line added one by one on the product page is not
+  checked, and neither is a line an operator adds or an accepted quote: the cart
+  says it on its next read.
+- It is a statement of the moment. The placement checks the stock again under
+  its locks and refuses with `409 STOCK_UNAVAILABLE`; the refusal's details name
+  the product (`productId`, `sku`, `productName`), its `variantId` and the
+  quantity asked for, never what is left.
+- While the inventory module is off, no line is reported as short and orders are
+  placed without a stock check.
+
 ## Order minimums
 
 The cart applies the catalogue's minimum order quantities — the product's
@@ -652,7 +689,9 @@ line of the product in the cart (the Catalog module's page defines both).
   channel's audience); such a line keeps its `productName` and `productSku`, so
   the buyer can tell which line it is, and has `productSlug: null` — the
   storefront shows it without a link, because its product page answers
-  `404` there. Placing the order still refuses it. **If the
+  `404` there. Each line carries `productThumbnailUrl`, the picture a listing
+  of the basket's sales channel and language shows of the product, or `null`:
+  the product has none, or it is not available there. Placing the order still refuses it. **If the
   catalogue cannot be read the view fails with a `5xx`** instead of answering
   a cart without these flags. The mini view (`?view=mini`) is unchanged.
 - **Batch adds** — quote request → cart, shopping list → cart, quick order and
@@ -674,7 +713,8 @@ line of the product in the cart (the Catalog module's page defines both).
   customer's basket. Before the working basket is created, the batch also
   prices every line it is about to write, so a product with no price or one
   sold on request only refuses the request with nothing written. At most 200
-  lines per call.
+  lines per call. `CartWritePort.previewItem` answers the working basket one line
+  would make, with the same checks and nothing written.
 - **A basket filled from an accepted quote request** keeps the quote's
   negotiated quantities: each line seeded from the quote is exempt from the
   minimums **while its quantity equals the quote's quantity** for that line

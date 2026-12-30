@@ -8,11 +8,11 @@ import { localeRedirect } from '../../../lib/i18n/navigation';
 import { withdrawalHref } from '../../../lib/returns/withdrawal';
 import { getServerContext } from '../../../lib/server-context';
 import { getSessionCookie } from '../../../lib/session';
+import { pageTitle } from '../../../lib/seo/page-title';
 
 /** Not indexed: a signed-in, transactional surface. */
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale } = await getServerContext();
-  return { title: tForLocale(locale)('account.withdraw.heading'), robots: { index: false, follow: false } };
+  return { title: await pageTitle('account.withdraw.heading'), robots: { index: false, follow: false } };
 }
 
 /**

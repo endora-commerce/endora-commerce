@@ -96,7 +96,7 @@
     "schemas": {}
   },
   "info": {
-    "description": "B2B Platform API. Generated at runtime from the Zod schemas in @endora-commerce/contracts. Source of truth: specs/001-b2b-platform-foundation/contracts/.",
+    "description": "B2B Platform API. Generated at runtime from the Zod schemas in @endora-commerce/contracts. Source of truth: specs/001-b2b-platform-foundation/contracts/. An operation marked `x-request-described: false` may accept more than it lists.",
     "title": "B2B Platform API (test)",
     "version": "test"
   },
@@ -1891,6 +1891,15 @@
         }
       }
     },
+    "/api/v1/admin/catalog/products/{productId}/gallery/{itemId}/variants": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/catalog/products/{productId}/packaging-units": {
       "get": {
         "responses": {
@@ -3626,6 +3635,15 @@
         }
       }
     },
+    "/api/v1/admin/dictionary/translations/{entryType}": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/dictionary/translations/{entryType}/{entryCode}": {
       "get": {
         "responses": {
@@ -4674,6 +4692,24 @@
     },
     "/api/v1/admin/inventory/products/{productId}/share-stock": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/products/{productId}/split-stock": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/inventory/products/{productId}/variant-levels": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -5737,6 +5773,24 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/overpayment-returns": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/orders/{id}/overpayment-returns/{returnId}": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/payment-status": {
       "post": {
         "responses": {
@@ -5949,6 +6003,15 @@
     },
     "/api/v1/admin/organizations/custom-field-filters": {
       "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/organizations/registry-lookup": {
+      "post": {
         "responses": {
           "200": {
             "description": "OK"
@@ -8794,6 +8857,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/customer-accounts/{customerAccountId}/refund-accounts-kept": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/delivery-methods": {
       "get": {
         "responses": {
@@ -8949,6 +9021,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/withdrawal-readiness": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}": {
       "get": {
         "responses": {
@@ -9060,6 +9141,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/goods-not-expected": {
+      "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/guest/erase": {
       "post": {
         "responses": {
@@ -9160,6 +9250,15 @@
         }
       }
     },
+    "/api/v1/admin/returns/{id}/settlement/preview": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/returns/{id}/shipments": {
       "get": {
         "responses": {
@@ -9187,6 +9286,24 @@
     },
     "/api/v1/admin/returns/{id}/transition": {
       "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/send": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/returns/{id}/withdrawal-acknowledgement/text": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"
@@ -10261,6 +10378,15 @@
         }
       },
       "put": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/transactional-emails/embeds": {
+      "get": {
         "responses": {
           "200": {
             "description": "OK"

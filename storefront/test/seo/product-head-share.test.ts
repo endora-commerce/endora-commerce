@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * - issue #3209 — `og:image` is an image a link preview can fetch, never a `data:` URI: the next
  *   product image is taken, and with none there is no image tag;
  * - issue #3213 — `og:url` is the page's own address, as on a CMS page and a filter landing page;
+ * - issue #377 — the address of a choice of variant in progress is not indexed;
  * - issue #3208 — a product left with one language names no alternates, as its sitemap entry.
  */
 
@@ -33,7 +34,8 @@ vi.mock('../../lib/api/catalog', async (original) => ({
 }));
 
 const { generateMetadata } = await import('../../app/(catalog)/p/[slug]/page');
-const head = async () => await generateMetadata({ params: Promise.resolve({ slug: 'wiertarka' }) } as never);
+const head = async (query: Record<string, string> = {}) =>
+  await generateMetadata({ params: Promise.resolve({ slug: 'wiertarka' }), searchParams: Promise.resolve(query) } as never);
 
 function product(over: Detail = {}): Detail {
   return {
@@ -93,5 +95,32 @@ describe('the product head — alternates (issue #3208)', () => {
   it('names none once its English version is kept out (a canonical pointing elsewhere)', async () => {
     directives = { robots: null, canonicalPath: null, excludedLanguages: ['en-US'], defaultLanguage: 'pl-PL' };
     expect((await head()).alternates).toEqual({ canonical: '/pl/p/wiertarka' });
+  });
+});
+
+describe('the product head — a choice of variant in progress (issue #377)', () => {
+  it('is no page for a search engine, and its canonical is the product', async () => {
+    expect(await head({ 'opt.colour': 'red' })).toMatchObject({
+      robots: { index: false, follow: true },
+      alternates: { canonical: '/pl/p/wiertarka' },
+    });
+    expect((await head({ variant: 'ANY' })).robots).toBeUndefined();
+  });
+});
+
+describe('the product head — the address of a variant (issue #377)', () => {
+  const image = (id: string, labels: string[] = []) => ({ id, position: 0, labels, asset: { id, kind: 'image', url: `https://cdn.example.com/${id}.jpg` } });
+  it('shares the image chosen for the variant, else the image of the product', async () => {
+    detail = product({
+      gallery: [image('front', ['base_image']), image('warm')],
+      variants: [
+        { id: 'r', sku: 'RED', galleryItemIds: ['warm'] },
+        { id: 'b', sku: 'BLUE', galleryItemIds: [] },
+      ],
+    });
+    const shared = async (query: Record<string, string>) => (await head(query)).openGraph?.images;
+    expect(await shared({ variant: 'RED' })).toEqual(['https://cdn.example.com/warm.jpg']);
+    expect(await shared({ variant: 'BLUE' })).toEqual(await shared({}));
+    expect(await shared({})).toEqual(['https://cdn.example.com/front.jpg']);
   });
 });

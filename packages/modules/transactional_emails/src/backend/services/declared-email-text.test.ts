@@ -75,6 +75,8 @@ function serviceOver(i18n: AdminI18nTranslatePort | null = translator, email = r
       version: null,
       language: opts.language,
     }),
+    // Issue #3779 — the detail lists the languages with text at the scope.
+    storedLanguages: async () => ['en-US', 'pl-PL'],
   } as unknown as ContentResolver;
   const defaults = new EmailDefaultsRegistry();
   defaults.register(

@@ -71,6 +71,8 @@ import {
 } from '../lib/seo/robots-directive';
 import { outageLocale } from './service-unavailable/page';
 import './globals.css';
+import { REFERENCE_BRAND_NAME } from '../lib/theme/reference-brand';
+import { layoutTitle } from '../lib/seo/page-title';
 
 /**
  * Did the reachability gate rewrite this request to the unavailable notice?
@@ -162,7 +164,8 @@ export async function generateMetadata(): Promise<Metadata> {
   const t = tForLocale(locale);
   return {
     metadataBase,
-    title: t('chrome.layout.title'),
+    // A page without a title of its own shows the shop's name (issue #3797).
+    title: outage ? REFERENCE_BRAND_NAME : await layoutTitle(),
     description: t('chrome.layout.description'),
     manifest: '/manifest.webmanifest',
     // Read as a literal `process.env.<NAME>` so Next inlines the value the build
@@ -457,7 +460,7 @@ export default async function RootLayout({
               navigation: t('chrome.mobileTabBar.label'),
               home: t('nav.home'),
               quoteRequest: t('nav.quoteRequest'),
-              quickOrder: t('nav.quickOrder'),
+              quickOrder: t('nav.quickOrder.short'),
               cart: t('nav.cart'),
               account: t('nav.account'),
             }}

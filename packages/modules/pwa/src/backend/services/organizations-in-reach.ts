@@ -20,3 +20,12 @@ export async function organizationsInReach<T extends { readonly id: string }>(
     if (reached.length >= limit || rows.length < page) return reached.slice(0, limit);
   }
 }
+
+/** The Organizations of `rows` that the caller reaches; the others are left out. */
+export async function reachedAmong<T extends { readonly id: string }>(
+  rows: readonly T[],
+  constraint: OrgConstraint = orgConstraintFor(),
+): Promise<readonly T[]> {
+  const reaches = await orgScopeTest(constraint);
+  return rows.filter((row) => reaches(row.id));
+}

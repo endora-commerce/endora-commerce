@@ -74,14 +74,17 @@ const ACCEPTED = {
   createdAt: '2026-08-19T13:00:00Z',
 };
 
-const BUNDLE = passthroughBundle('core', [
+const BUNDLE = {
+  orders: { 'detail.shipments.statusHelp': 'status help' },
+  ...passthroughBundle('core', [
   'orderDetail.shipments.title',
   'orderDetail.shipments.status.pending',
   'orderDetail.shipments.status.pending_manual',
   'orderDetail.shipments.carrierNotContacted.title',
   'orderDetail.shipments.carrierNotContacted.body',
   'orderDetail.shipments.generate.again',
-]);
+]),
+};
 
 beforeEach(() => {
   getSpy.mockReset();
@@ -167,5 +170,19 @@ describe('OrderShipmentsTab — a shipment no carrier was asked for (#250)', () 
     expect(
       screen.queryByText('orderDetail.shipments.carrierNotContacted.title'),
     ).not.toBeInTheDocument();
+  });
+
+  it('says what a pending shipment means, and only of one the carrier has not answered (issue #3838)', async () => {
+    getSpy.mockResolvedValue({ data: [ACCEPTED] });
+    renderTab();
+    expect(await screen.findByText('status help')).toBeInTheDocument();
+  });
+
+  it('has no such sentence for a shipment with an answer', async () => {
+    getSpy.mockResolvedValue({ data: [{ ...ACCEPTED, status: 'success' }] });
+    renderTab();
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(SHIPMENTS_PATH));
+    await screen.findByRole('table');
+    expect(screen.queryByText('status help')).toBeNull();
   });
 });

@@ -54,22 +54,6 @@ export function createAssetUrlResolver(
 }
 
 /**
- * The channel a settings read or write falls back to when the admin surface
- * names none: the deployment's system default.
- *
- * `null` is still in the return type and is still unreachable through this
- * implementation — D-48 says exactly one row holds the flag on a booted
- * deployment. The seam admits it because {@link PwaCrossModulePorts} is not the
- * only thing that could ever answer, and because the option it feeds
- * (`resolveScopeChannelId`) means "read platform-wide" by it.
- */
-export function createDefaultChannelIdResolver(
-  channels: Pick<SalesChannelResolutionPort, 'getSystemDefault'>,
-): () => Promise<string | null> {
-  return async () => (await channels.getSystemDefault()).id;
-}
-
-/**
  * A channel id to its code, because a settings subset write is keyed by code.
  *
  * `getById` is the resolver's `em.findOne(SalesChannel, { id })` with a cache

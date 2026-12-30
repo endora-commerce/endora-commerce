@@ -167,9 +167,9 @@ describe('blog page titles', () => {
   }
 
   it('titles the index, a tag, a category and a miss in English and in Polish', async () => {
-    expect(await title('en-US', undefined)).toBe('Blog');
-    expect(await title('en-US', ['tag', 'tips'])).toBe('#tips — Blog');
-    expect(await title('en-US', ['news'])).toBe('News — Blog');
+    expect(await title('en-US', undefined)).toBe('Blog · Industria');
+    expect(await title('en-US', ['tag', 'tips'])).toBe('#tips — Blog · Industria');
+    expect(await title('en-US', ['news'])).toBe('News — Blog · Industria');
     expect(await title('en-US', ['missing'])).toBe('Not found');
     expect(await title('pl-PL', ['missing'])).toBe('Nie znaleziono');
     expect(await title('pl-PL', ['tag', 'missing'])).toBe('Nie znaleziono');

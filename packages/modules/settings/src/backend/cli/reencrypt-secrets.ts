@@ -8,9 +8,8 @@
  *   pnpm run cli settings reencrypt-secrets
  *
  * Run after changing the key: set the new key, move the old one to
- * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, restart, run this (and the
- * `reencrypt-secrets` command of every other module storing values under the
- * same key), then remove the previous key once nothing is reported unreadable.
+ * `SETTINGS_SECRET_ENCRYPTION_KEY_PREVIOUS`, restart, run this, then remove the
+ * previous key once nothing is reported unreadable.
  *
  * The stores other modules register in `secretReencryptionRegistry` are covered too, each with a report of
  * its own; one whose module is switched off is named and left as it is, and the run then exits 1.

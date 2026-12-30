@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
+import { useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { Button, Card, CardContent, CardHeader, CardTitle, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { ReturnRefundPayout } from '@endora-commerce/contracts';
@@ -14,13 +15,21 @@ export function RefundPayoutCard({
   caseId,
   payout,
   currency,
+  timeZone,
   canWrite,
+  accountGone = false,
   onChanged,
 }: {
   caseId: string;
   payout: ReturnRefundPayout;
   currency: string;
+  timeZone?: string | undefined;
   canWrite: boolean;
+  /**
+   * Issue #905 — the customer deleted their account and the refund's account number is no longer on the
+   * case: taking the confirmation back asks first, and says so.
+   */
+  accountGone?: boolean;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
 }): ReactNode {
@@ -29,11 +38,20 @@ export function RefundPayoutCard({
   const { language } = useTranslationContext();
   const [busy, setBusy] = useState(false);
   const status = useInlineStatus();
+  const { confirm, confirmDialog } = useConfirmDialog();
   const amount = formatMoney(payout.amount, currency);
   const { paidOutAt, by } = payout;
 
   const record = async (): Promise<void> => {
     if (busy) return;
+    if (paidOutAt !== null && accountGone) {
+      const yes = await confirm({
+        title: tr('detail.refundPayout.takeBackTitle'),
+        message: tr('detail.refundPayout.takeBackAccountGone'),
+        confirmLabel: tr('detail.refundPayout.takeBack'),
+      });
+      if (!yes) return;
+    }
     setBusy(true);
     status.clear();
     try {
@@ -58,7 +76,7 @@ export function RefundPayoutCard({
             ? tr('detail.refundPayout.due', { amount })
             : tr(by ? 'detail.refundPayout.paidOutBy' : 'detail.refundPayout.paidOut', {
                 amount,
-                at: formatDateTime(paidOutAt, language),
+                at: formatDateTime(paidOutAt, language, timeZone),
                 by: by ?? '',
               })}
         </p>
@@ -68,6 +86,7 @@ export function RefundPayoutCard({
           </Button>
         )}
         <InlineStatus {...status.props} />
+        {confirmDialog}
       </CardContent>
     </Card>
   );

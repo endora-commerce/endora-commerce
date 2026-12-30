@@ -19,6 +19,7 @@ import {
   orderEmailNotSent,
   sendOrderTransactionalEmail,
 } from './transactional-email-helper.js';
+import { orderEmailLanguage } from './order-email-language.js';
 import { rethrowIfModuleDisabled, type PlatformLogger } from '@endora-commerce/platform/kernel';
 import {
   assertChannelAllowedForOrganization,
@@ -114,7 +115,20 @@ export class OrderCreationAdminService {
      * it the failure is still tolerated, and not reported.
      */
     private readonly log?: PlatformLogger,
+    /** The order's page in the shop it was placed in. Absent, the e-mail has no link to it (issue #3838). */
+    private readonly orderPageUrl?: (orderId: string, channelId: string | null, language: string) => Promise<string | null>,
   ) {}
+
+  /** The order's page, in the language of the e-mail; `''` when it cannot be read — the order stands. */
+  async #orderAddress(em: EntityManager, order: Order, buyerLanguage: string | null | undefined): Promise<string> {
+    try {
+      const language = await orderEmailLanguage(em, order, buyerLanguage);
+      return (await this.orderPageUrl?.(order.id, order.salesChannelId, language)) ?? '';
+    } catch (error) {
+      this.log?.warn({ err: error, orderId: order.id }, 'the address of the order page could not be read');
+      return '';
+    }
+  }
 
   /**
    * The new order's bag: the values sent, validated as a merge onto an empty
@@ -399,6 +413,7 @@ export class OrderCreationAdminService {
       orderEmailNotSent(undefined, emailContext, 'no_recipient');
     } else {
       const sender = this.getTransactionalEmailSender?.();
+      const url = await this.#orderAddress(em, order, customer.preferredLanguage);
       if (sender) {
         await sendOrderTransactionalEmail(em, sender, order, {
           orderId: order.id,
@@ -406,7 +421,7 @@ export class OrderCreationAdminService {
           to: customer.email,
           buyerLanguage: customer.preferredLanguage,
           messageId: `order_created_for_you:${order.id}`,
-          variables: { order: { businessId: order.businessId, id: order.id } },
+          variables: { order: { businessId: order.businessId, id: order.id, url } },
           meta: { orderId: order.id, kind: 'order_created_for_you' },
         });
       } else if (!this.mailer) {
@@ -414,7 +429,7 @@ export class OrderCreationAdminService {
       } else {
         try {
           const outcome = await this.mailer.send(
-            buildAdminCreatedOrderEmail({ to: customer.email, businessId: order.businessId, orderId: order.id }),
+            buildAdminCreatedOrderEmail({ to: customer.email, businessId: order.businessId, orderId: order.id, url }),
           );
           if (outcome.status !== 'sent') {
             orderEmailNotSent(undefined, emailContext, outcome.status);

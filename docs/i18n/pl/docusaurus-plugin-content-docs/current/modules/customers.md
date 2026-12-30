@@ -205,6 +205,14 @@ dokumentację modułu Newsletter. Jeśli konto zostanie usunięte, a wypisanie s
 mówi o tym i pozwala spróbować ponownie. Jeśli nie uda się wczytać samego pytania, okno o tym mówi i usuwa konto
 dopiero po ponownym potwierdzeniu.
 
+Gdy moduł Zwroty jest włączony, a klientowi należy się jeszcze zwrot pieniędzy, okno prosi też, żeby powiedzieć
+klientowi, że numer rachunku bankowego podany do tego zwrotu przechowujemy do 30 dni po jego wypłacie. Sprawa, w
+której nic nie jest należne, bo do zamówienia nie zarejestrowano płatności, nie zachowuje numeru. Reszta jego
+danych w zwrotach znika przy anonimizacji konta; zobacz *Rachunek do zwrotu pieniędzy* w dokumentacji modułu
+Zwroty. Tę informację widzą tylko operatorzy, którzy mogą przeglądać zwroty. Jeśli nie da się tego sprawdzić, okno o
+tym mówi i nadal usuwa konto; jeśli potwierdzisz, zanim sprawdzenie się skończy, okno na nie czeka i mówi, co
+znalazło, zanim potwierdzisz ponownie, tak jak przy newsletterze.
+
 Moduł dodaje takie pytanie przez strefę panelu `customer.delete.choices`, która przekazuje mu
 `{ customerId, saveSession }`. `saveSession` należy do samego okna: wybór zgłoszony przez `useSaveParticipant`
 jest zapisywany po usunięciu, przez własną trasę modułu, a gdy usunięcie zostanie odrzucone, nie jest zapisywany

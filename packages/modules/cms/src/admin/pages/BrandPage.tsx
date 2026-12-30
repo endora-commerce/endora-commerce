@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BRAND_SCHEMES,
@@ -32,7 +32,7 @@ import {
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
 import { AssetFieldPicker, SalesChannelPicker, useConfirmDialog } from '@endora-commerce/admin-kit/components';
-import { ApiError, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, useAuth, useScopeRead } from '@endora-commerce/admin-kit/lib';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 import { cmsClient } from '../api/cms-client.js';
 import { BrandPreview } from '../components/BrandPreview.js';
@@ -236,8 +236,6 @@ export function BrandPage(): ReactNode {
   const [read, setRead] = useState<CmsBrandTokensAdminRead | null>(null);
   const [draft, setDraft] = useState<CmsBrandTokens | null>(null);
   const [overriding, setOverriding] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   // Issue #1499 (UX audit SALES-17, DEC-12 a) — "Saved" and "Reset" are said
@@ -245,30 +243,19 @@ export function BrandPage(): ReactNode {
   // button is gone once the channel follows the global set, and a success banner
   // under the header was far from both and competed with the errors.
   const { props: statusProps, show: showStatus, clear: clearStatus } = useInlineStatus();
-  // Only the latest read may land: switching channels while one is in flight
-  // must not leave the previous channel's set on screen.
-  const requestRef = useRef(0);
-
-  const load = useCallback(async (scopeChannelId: string | null): Promise<void> => {
-    const request = ++requestRef.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const next = await cmsClient.getBrandTokens(scopeChannelId);
-      if (request !== requestRef.current) return;
+  // Issue #3839 — nothing of one channel's set is shown or stored under another choice, and
+  // nothing is edited while the set is read again after a save, which changes its version.
+  const tokensRead = useScopeRead(
+    channelId ?? 'all',
+    () => cmsClient.getBrandTokens(channelId),
+    (next) => {
       setRead(next);
       setDraft(structuredClone(next.effective));
       setOverriding(false);
-    } catch (err) {
-      if (request === requestRef.current) setLoadError(errorMessage(err));
-    } finally {
-      if (request === requestRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load(channelId);
-  }, [channelId, load]);
+    },
+  );
+  const { reload } = tokensRead;
+  const loading = !tokensRead.current && tokensRead.error === null;
 
   const edit = useCallback((mutate: (tokens: CmsBrandTokens) => void): void => {
     clearStatus();
@@ -282,7 +269,7 @@ export function BrandPage(): ReactNode {
 
   const channelState = channelId !== null && read?.channel?.salesChannelId === channelId ? read.channel : null;
   const hasOverride = channelState?.tokens != null;
-  const editable = canEdit && !loading && (channelId === null || hasOverride || overriding);
+  const editable = canEdit && tokensRead.current && (channelId === null || hasOverride || overriding);
   const scope: CmsBrandTokensScope =
     channelId === null ? { kind: 'all' } : { kind: 'channel', salesChannelId: channelId };
   const storedVersion = channelId === null ? (read?.global.version ?? 0) : (channelState?.version ?? 0);
@@ -292,7 +279,7 @@ export function BrandPage(): ReactNode {
   const failed = async (err: unknown): Promise<void> => {
     if (err instanceof ApiError && err.status === 409) {
       setFeedback({ kind: 'conflict' });
-      await load(channelId);
+      reload();
       return;
     }
     setFeedback({ kind: 'error', message: errorMessage(err) });
@@ -312,7 +299,7 @@ export function BrandPage(): ReactNode {
     try {
       await cmsClient.putBrandTokens({ scope, tokens: parsed.data, expectedVersion: storedVersion });
       showStatus(t('brand.saved'));
-      await load(channelId);
+      reload();
       return true;
     } catch (err) {
       await failed(err);
@@ -342,7 +329,7 @@ export function BrandPage(): ReactNode {
     try {
       await cmsClient.putBrandTokens({ scope, tokens: null, expectedVersion: channelState?.version ?? 0 });
       showStatus(t('brand.resetDone'));
-      await load(channelId);
+      reload();
     } catch (err) {
       await failed(err);
     } finally {
@@ -360,6 +347,7 @@ export function BrandPage(): ReactNode {
   };
 
   const disabled = !editable;
+  const shown = tokensRead.state === 'ready' ? draft : null;
 
   return (
     <div className="b2b-page b2b-page--wide space-y-4">
@@ -400,12 +388,12 @@ export function BrandPage(): ReactNode {
         {loading ? t('brand.loading') : ''}
       </p>
 
-      {loadError ? (
+      {tokensRead.error !== null ? (
         <Alert variant="destructive">
           <AlertTitle>{t('brand.loadFailed')}</AlertTitle>
           <AlertDescription className="space-y-2">
-            <p>{loadError}</p>
-            <Button type="button" variant="outline" size="sm" onClick={(): void => void load(channelId)}>
+            <p>{tokensRead.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={tokensRead.retry}>
               {t('brand.retry')}
             </Button>
           </AlertDescription>
@@ -427,6 +415,7 @@ export function BrandPage(): ReactNode {
                     setChannelId(next);
                   }}
                   clearable
+                  disabled={saving}
                   placeholder={t('brand.scope.allChannels')}
                   emptyMessage={t('brand.scope.noChannels')}
                   ariaLabel={t('brand.scope.channelLabel')}
@@ -435,7 +424,7 @@ export function BrandPage(): ReactNode {
               </div>
               <ScopeState
                 channelId={channelId}
-                loading={loading}
+                loading={!tokensRead.current}
                 hasOverride={hasOverride}
                 overriding={overriding}
                 canEdit={canEdit}
@@ -446,7 +435,7 @@ export function BrandPage(): ReactNode {
               />
             </EditorSection>
 
-            {draft ? (
+            {shown ? (
               <>
                 <EditorSection title={t('brand.section.colors')} contentClassName="space-y-6">
                   <fieldset className="space-y-3">
@@ -456,7 +445,7 @@ export function BrandPage(): ReactNode {
                         <ColorField
                           key={role}
                           label={t(`brand.colors.${role}`)}
-                          value={draft.colors[role]}
+                          value={shown.colors[role]}
                           disabled={disabled}
                           onChange={(hex): void => edit((d) => void (d.colors[role] = hex))}
                         />
@@ -468,20 +457,20 @@ export function BrandPage(): ReactNode {
                     <div className="grid gap-3 sm:grid-cols-3">
                       <ColorField
                         label={t('brand.gradient.from')}
-                        value={draft.accentGradient.from}
+                        value={shown.accentGradient.from}
                         disabled={disabled}
                         onChange={(hex): void => edit((d) => void (d.accentGradient.from = hex))}
                       />
                       <ColorField
                         label={t('brand.gradient.to')}
-                        value={draft.accentGradient.to}
+                        value={shown.accentGradient.to}
                         disabled={disabled}
                         onChange={(hex): void => edit((d) => void (d.accentGradient.to = hex))}
                       />
                       <NumberField
                         id="brand-gradient-angle"
                         label={t('brand.gradient.angle')}
-                        value={draft.accentGradient.angle}
+                        value={shown.accentGradient.angle}
                         min={0}
                         max={360}
                         disabled={disabled}
@@ -496,7 +485,7 @@ export function BrandPage(): ReactNode {
                         <ColorField
                           key={step}
                           label={t('brand.colors.neutralStep', { step })}
-                          value={draft.colors.neutral[step]}
+                          value={shown.colors.neutral[step]}
                           disabled={disabled}
                           onChange={(hex): void => edit((d) => void (d.colors.neutral[step] = hex))}
                         />
@@ -510,7 +499,7 @@ export function BrandPage(): ReactNode {
                     <SchemeFields
                       key={scheme}
                       scheme={scheme}
-                      tokens={draft}
+                      tokens={shown}
                       disabled={disabled}
                       edit={edit}
                       t={t}
@@ -523,19 +512,19 @@ export function BrandPage(): ReactNode {
                     <BrandFontFields
                       idPrefix="brand-font-heading"
                       legend={t('brand.fonts.heading')}
-                      value={draft.fonts.heading}
+                      value={shown.fonts.heading}
                       disabled={disabled}
                       onChange={(next): void => edit((d) => void (d.fonts.heading = next))}
                     />
                     <BrandFontFields
                       idPrefix="brand-font-body"
                       legend={t('brand.fonts.body')}
-                      value={draft.fonts.body}
+                      value={shown.fonts.body}
                       disabled={disabled}
                       onChange={(next): void => edit((d) => void (d.fonts.body = next))}
                     />
                   </div>
-                  <TypeScaleTable tokens={draft} disabled={disabled} edit={edit} t={t} />
+                  <TypeScaleTable tokens={shown} disabled={disabled} edit={edit} t={t} />
                 </EditorSection>
 
                 <EditorSection title={t('brand.section.buttons')}>
@@ -544,7 +533,7 @@ export function BrandPage(): ReactNode {
                       <Label htmlFor="brand-button-radius">{t('brand.buttons.radius')}</Label>
                       <Select
                         id="brand-button-radius"
-                        value={draft.buttons.radius}
+                        value={shown.buttons.radius}
                         disabled={disabled}
                         onChange={(e): void =>
                           edit((d) => void (d.buttons.radius = e.target.value as CmsBrandTokens['buttons']['radius']))
@@ -559,7 +548,7 @@ export function BrandPage(): ReactNode {
                       <Label htmlFor="brand-button-weight">{t('brand.buttons.fontWeight')}</Label>
                       <Select
                         id="brand-button-weight"
-                        value={String(draft.buttons.fontWeight)}
+                        value={String(shown.buttons.fontWeight)}
                         disabled={disabled}
                         onChange={(e): void =>
                           edit(
@@ -579,7 +568,7 @@ export function BrandPage(): ReactNode {
                       <Label htmlFor="brand-button-transform">{t('brand.buttons.textTransform')}</Label>
                       <Select
                         id="brand-button-transform"
-                        value={draft.buttons.textTransform}
+                        value={shown.buttons.textTransform}
                         disabled={disabled}
                         onChange={(e): void =>
                           edit((d) => void (d.buttons.textTransform = e.target.value as 'none' | 'uppercase'))
@@ -594,7 +583,7 @@ export function BrandPage(): ReactNode {
                       <Label htmlFor="brand-button-hover">{t('brand.buttons.hoverStyle')}</Label>
                       <Select
                         id="brand-button-hover"
-                        value={draft.buttons.hoverStyle ?? 'shade'}
+                        value={shown.buttons.hoverStyle ?? 'shade'}
                         disabled={disabled}
                         onChange={(e): void =>
                           edit((d) => void (d.buttons.hoverStyle = e.target.value as 'shade' | 'invert'))
@@ -609,7 +598,7 @@ export function BrandPage(): ReactNode {
                         key={size}
                         id={`brand-button-height-${size}`}
                         label={t(`brand.buttons.height${size[0]!.toUpperCase()}${size.slice(1)}`)}
-                        value={draft.buttons.heights[size]}
+                        value={shown.buttons.heights[size]}
                         min={28}
                         max={72}
                         disabled={disabled}
@@ -641,7 +630,7 @@ export function BrandPage(): ReactNode {
                                   field: t(`brand.spacing.${tier}`),
                                 })}
                                 labelHidden
-                                value={draft.spacing[step][tier]}
+                                value={shown.spacing[step][tier]}
                                 min={0}
                                 max={320}
                                 disabled={disabled}
@@ -662,7 +651,7 @@ export function BrandPage(): ReactNode {
                         key={key}
                         id={`brand-layout-${key}`}
                         label={t(`brand.layout.${key}`)}
-                        value={draft.layout[key]}
+                        value={shown.layout[key]}
                         min={key.startsWith('gutter') ? 0 : 320}
                         max={key.startsWith('gutter') ? 160 : 3840}
                         disabled={disabled}
@@ -678,7 +667,7 @@ export function BrandPage(): ReactNode {
                         key={tier}
                         id={`brand-tier-scale-${tier}`}
                         label={t(tier === 'tablet' ? 'brand.layout.tabletScale' : 'brand.layout.smallDesktopScale')}
-                        value={draft.tierScale?.[tier]}
+                        value={shown.tierScale?.[tier]}
                         disabled={disabled}
                         onChange={(value): void => edit((d) => setTierScale(d, tier, value))}
                       />
@@ -689,17 +678,17 @@ export function BrandPage(): ReactNode {
                     <label className="flex items-center gap-2 text-sm">
                       <Checkbox
                         id="brand-tier-scale-fluidDesktop"
-                        checked={draft.tierScale?.fluidDesktop === true}
+                        checked={shown.tierScale?.fluidDesktop === true}
                         disabled={disabled}
                         onChange={(event): void => edit((d) => setTierScale(d, 'fluidDesktop', event.target.checked ? true : undefined))}
                       />
                       {t('brand.layout.fluidDesktop')}
                     </label>
-                    {draft.tierScale?.fluidDesktop === true ? (
+                    {shown.tierScale?.fluidDesktop === true ? (
                       <FactorField
                         id="brand-tier-scale-fluidUntilPx"
                         label={t('brand.layout.fluidUntilPx')}
-                        value={draft.tierScale?.fluidUntilPx}
+                        value={shown.tierScale?.fluidUntilPx}
                         min={1025}
                         max={3840}
                         step={1}
@@ -710,7 +699,7 @@ export function BrandPage(): ReactNode {
                     <label className="flex items-center gap-2 text-sm">
                       <Checkbox
                         id="brand-tier-scale-buttons"
-                        checked={draft.tierScale?.buttons === true}
+                        checked={shown.tierScale?.buttons === true}
                         disabled={disabled}
                         onChange={(event): void => edit((d) => setTierScale(d, 'buttons', event.target.checked ? true : undefined))}
                       />
@@ -723,7 +712,7 @@ export function BrandPage(): ReactNode {
           </CardContent>
         </Card>
 
-        {draft ? (
+        {shown ? (
           <div className="lg:col-span-4">
             <div className="space-y-4 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto">
               {findings.length > 0 ? (
@@ -740,7 +729,7 @@ export function BrandPage(): ReactNode {
                 </Alert>
               ) : null}
               <EditorSection chrome="card" title={t('brand.preview.title')}>
-                <BrandPreview tokens={draft} />
+                <BrandPreview tokens={shown} />
               </EditorSection>
             </div>
           </div>

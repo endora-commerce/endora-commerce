@@ -1,4 +1,5 @@
-import type { ProductDetail } from '@endora-commerce/contracts';
+import type { ProductDetail, ProductVariant } from '@endora-commerce/contracts';
+import { openingImage } from '../catalog/variant-gallery';
 
 /**
  * Issue #3209 — the image a page names for link previews (`og:image`, and the `twitter:image` Next
@@ -39,12 +40,21 @@ export function firstShareableImage(candidates: Iterable<string | null | undefin
 /**
  * A product's sharing image: the resolved Open Graph image (an override, else the gallery's base
  * image, its thumbnail, or the primary asset), then the product's other images in gallery order,
- * then its image assets, then its primary asset.
+ * then its image assets, then its primary asset. The address of a `variant` shares the image chosen
+ * for it, when there is one (issue #377).
  */
 export function productShareImage(
   product: Pick<ProductDetail, 'seo' | 'gallery' | 'assets' | 'primaryAssetUrl'>,
+  variant: ProductVariant | null = null,
 ): string | null {
-  return firstShareableImage(productImageCandidates(product));
+  return firstShareableImage([...variantImageCandidates(product.gallery ?? [], variant), ...productImageCandidates(product)]);
+}
+
+function variantImageCandidates(gallery: NonNullable<ProductDetail['gallery']>, variant: ProductVariant | null): string[] {
+  const own = new Set(variant?.galleryItemIds ?? []);
+  const images = gallery.filter(({ id, asset }) => asset.kind === 'image' && own.has(id));
+  const first = openingImage(images);
+  return first ? [first.asset.url, ...images.map(({ asset }) => asset.url)] : [];
 }
 
 /** Every image of the product that {@link isShareableImageUrl qualifies}, in the order of {@link productShareImage}, once each. */

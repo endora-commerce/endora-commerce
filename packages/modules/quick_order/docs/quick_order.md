@@ -213,7 +213,11 @@ of the session. A buyer of another Organization, or the same buyer signed in
 from another session, reads nothing. All three need a signed-in buyer, and no
 preview id travels in a URL. Writing needs the import's permission
 (`carts.create` or `quote_requests.create`); reading and dropping one's own
-preview need only the session.
+preview need only the session. A line of a variant is read with
+`variantLabel`, the variant's name in the request's language, which the page
+shows in the *Variant* column. It is there only when the line's SKU stands for
+that variant and the buyer is shown its product; otherwise the page shows the
+SKU. The label is not stored, and a `PUT` that sends it has it ignored.
 
 - **The line cap is `quick_order.import_max_rows`** as it stands when the
   preview is written (clamped to 1–10 000). It counts the rows the import read,
@@ -312,7 +316,13 @@ values of attributes flagged **`quick_searchable`** (an independent boolean on
 `product_attributes`, toggled in the admin Attributes manager). Values of
 non-flagged attributes never match. Session-gated; channel-scoped.
 A product sold in variants is found with `variantRequired: true`: the page leads
-to its product page to choose one instead of adding it.
+to its product page to choose one instead of adding it. It is also found by the
+SKU of a variant, or a part of it. The result then carries `variants`: each
+variant whose SKU matched, with its `variantId`, `sku` and `label` (such as
+`Colour: Blue · Size: M`), at most 10 in SKU order. The page lists them below the
+product, each with its own quantity and **Add**. While the text is a part of the
+product's own SKU, no variant is listed, because every one of them would match;
+the full SKU of a variant always lists it.
 Availability and the hits' names follow the request's language: `Accept-Language`
 is read as a q-weighted list matched against the sales channel's languages,
 else the channel's default. The build, and one-click buy, judge their products
@@ -385,8 +395,39 @@ refusal at placement, after the line was written (stock, the organization, a
 payment or delivery method), deletes the working basket again.
 
 Same validations as a normal order (org active, minimum value, credit limit,
-stock, minimum order quantity). For a `simple` or `configurable` product with
-a minimum order quantity, one click orders that minimum instead of 1.
+stock, minimum order quantity).
+
+**The quantity** is the one of the field on the product page, in the packaging
+unit chosen there, with the chosen variant (issue #3810). An empty quantity, or
+one that cannot be ordered, is not ordered: the page corrects the field, says so,
+and waits for another press. `POST /api/v1/quick-order/one-click` takes
+`quantity` and `packagingUnitId` as `POST /api/v1/cart/items` does. Without
+`quantity` it orders one unit, or the minimum order quantity of a `simple` or
+`configurable` product, or 1.
+
+**Private customers.** For them the button reads *Order with obligation to pay*,
+and a line under it says that it orders at once. It can be pressed only while the
+total of the order is shown.
+
+**The total before the order.** Under the button the product page shows what the
+order costs, gross: the products, a discount, the delivery, a payment surcharge
+and the total to pay (issue #3892). It is calculated for the variant, quantity and
+unit chosen, with the buyer's saved delivery and payment method, by the code that
+places the order, and again when any of them changes. While it is being
+calculated, or when it cannot be, the button of a private customer is disabled
+and the page says why; the button of a company keeps working.
+An order that would cost more than the total shown is refused with
+`409 ORDER_TOTAL_INCREASED`, as in the checkout, and the page shows the new
+total; one that costs less goes through.
+
+`GET /api/v1/quick-order/one-click/eligibility` answers it in `total` (`goods`,
+`discount`, `delivery`, `paymentSurcharge`, `total` and `currency`) when it is asked
+with `productId` and `quantity`, and `variantId` and `packagingUnitId` where they
+apply. When the total cannot be calculated, `total` is `null` and `totalRefusal`
+holds the error code. Nothing is written or reserved, and the buyer's basket is
+not read. Stock, the credit limit and the minimum order value are checked when the
+order is placed. `POST /api/v1/quick-order/one-click` takes the total shown as
+`expectedTotal`, as `POST /api/v1/orders` does; without it nothing is compared.
 
 **Who may buy in one click.** One-click purchase is an organization permission,
 `quick_order.one_click`, declared by this module and member-default. It also

@@ -27,6 +27,7 @@ typowanym błędem konfliktu, a nie cichym uszkodzeniem danych.
 | `PUT /api/v1/admin/catalog/products/:id/scoped-values` | administrator | Tekst alternatywny, ukrycie i elementy pełniące role w zakresie globalnym, w kanale albo w kanale i języku (zob. niżej) |
 | `DELETE /api/v1/admin/catalog/products/:id/gallery/:itemId` | administrator | Usunięcie z galerii (wiersz pliku pozostaje) |
 | `PUT /api/v1/admin/catalog/products/:id/gallery/order` | administrator | Zmiana kolejności według listy identyfikatorów |
+| `PUT /api/v1/admin/catalog/products/:id/gallery/:itemId/variants` | administrator | Warianty, które pokazuje element, wszystkie naraz (zob. [niżej](#zdjęcia-wariantu)) |
 
 ## Atomowa zamiana oznaczeń
 
@@ -34,6 +35,35 @@ Bez parametru `?replace=true` przypisanie przy dodawaniu oznaczenia, które ma j
 `409 GALLERY_LABEL_ALREADY_TAKEN`. Z tym parametrem usługa najpierw usuwa kolidujące przypisania, a
 potem wstawia nowe — wszystko w jednej transakcji, więc administratorzy pracujący równocześnie nigdy
 nie zobaczą stanu zmienionego do połowy.
+
+## Zdjęcia wariantu
+
+Zdjęcie można wybrać dla niektórych wariantów produktu: przód czerwonej koszulki dla każdego rozmiaru
+czerwonej. Karta **Warianty** w edytorze produktu wymienia zdjęcia w sekcji **Zdjęcia wariantów**.
+Wybierz warianty zdjęcia i naciśnij **Zastosuj** albo naciśnij **Wszystkie warianty**. Sekcja mówi,
+których zdjęć nie wybrano dla żadnego wariantu i które warianty nie mają własnego zdjęcia.
+
+- Wariant z własnymi zdjęciami pokazuje **tylko je**, w kolejności z galerii. Jako pierwsze otwiera się
+  zdjęcie główne, gdy jest wśród nich, a w przeciwnym razie pierwsze z nich.
+- Wariant bez zdjęć pokazuje całą galerię, tak samo jak wariant, którego wszystkie zdjęcia są ukryte
+  w kanale sprzedaży lub języku. Całą galerię pokazuje też strona produktu przed wyborem.
+- Gdy kupujący jeszcze wybiera, strona pokazuje zdjęcia wariantów, które pozostały.
+- Podgląd linku do wariantu (`?variant=<sku>`) ma zdjęcie wariantu. Feed z jedną pozycją na wariant
+  podaje zdjęcia wariantu.
+
+Zdjęcie wspólne dla wszystkich wariantów, na przykład tabelę rozmiarów, trzeba wybrać dla każdego
+z nich: wariant, który ma choć jedno własne zdjęcie, nie pokazuje już pozostałych.
+
+`PUT …/gallery/:itemId/variants` przyjmuje `{ "variantIds": [] }`, czyli pełną listę dla tego zdjęcia;
+pusta lista cofa wybór. Wariant innego produktu albo taki, którego administrator nie może zobaczyć,
+jest odrzucany z `400 VALIDATION_FAILED` i nic nie zostaje zapisane. Wariant ukryty przed
+administratorem, który miał to zdjęcie, zachowuje je. Zapis jest audytowanym poleceniem
+`product.media.update` z `galleryItemId` i `variantIds` przed zmianą i po niej, i ogłasza
+`product.updated.v1`.
+
+`GET /api/v1/admin/catalog/products/:id/variants` podaje `galleryItemIds` każdego wariantu,
+a `productDetail.variants[]` to samo bez zdjęć ukrytych w zakresie żądania. Usunięcie zdjęcia lub
+wariantu usuwa też wybór, a kopia produktu ma te same wybory dla własnych zdjęć.
 
 ## W zakresie: globalnym, kanału, kanału × języka
 
@@ -132,3 +162,5 @@ ukrycie elementu w kanale albo w kanale i języku, a `gallery_role_scope_overrid
 rolę w tych zakresach (`gallery_item_id` równe `null` oznacza, że żaden element jej nie pełni). Obie
 tabele wskazują element razem z jego produktem, więc nadpisanie nie może wskazać obrazu innego
 produktu, a ich wiersze są usuwane razem z produktem, elementem i kanałem.
+`product_variant_gallery_items` (klucz główny `variant_id`, `gallery_item_id`) przechowuje zdjęcia
+wariantu i usuwa je kaskadowo razem z wariantem i ze zdjęciem.

@@ -41,7 +41,7 @@ const toPayOut = (refund: Pick<Refund, 'amount' | 'creditDebtLowered'>): string 
  * the case is settled, and the money goes out later, by a person. The deadline
  * of a consumer's withdrawal ends when an operator confirms that; the
  * confirmation may be taken back. `settlementState` stays what the settlement
- * recorded: the invoices read what was paid from it.
+ * recorded. An invoice and the *refunded* mark count the refund from the confirmation on (issue #3819).
  */
 export class ReturnRefundPayoutService {
   constructor(private readonly deps: ReturnRefundPayoutServiceDeps) {}

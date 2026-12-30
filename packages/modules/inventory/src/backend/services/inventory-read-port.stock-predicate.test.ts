@@ -17,7 +17,7 @@ const columns = {
 describe('InventoryStockReadService.stockStatePredicate (issue #1624)', () => {
   const service = new InventoryStockReadService((): EntityManager => {
     throw new Error('the predicate must not touch the database');
-  });
+  }, { allowedIdsFor: () => Promise.reject(new Error('the predicate asks about no organization')) });
 
   it('correlates on the caller\'s product column and names no caller table', () => {
     for (const state of ['low', 'out'] as const) {

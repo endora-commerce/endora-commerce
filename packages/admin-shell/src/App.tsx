@@ -79,6 +79,12 @@ function NoAccessPage({ requirement }: { requirement: PermissionRequirement }): 
   );
 }
 
+/** A screen of the host itself, for a role that holds the code its sidebar row asks for. */
+function HostScreen({ requiredPermission, children }: { requiredPermission: string; children: ReactNode }): ReactNode {
+  const isVisible = useSurfaceVisibility();
+  return isVisible({ module: null, requiredPermission }) ? children : <NoAccessPage requirement={requiredPermission} />;
+}
+
 /**
  * `/login` for an admin who is already signed in (issue #859) — a bookmark, or
  * a link in an e-mail. The sign-in screen is rendered only while
@@ -166,9 +172,9 @@ function ModuleScreenFallback(): ReactNode {
  * degrades open (see `ModulePresenceProvider`); either is diagnosable, and a
  * skeleton that never ends is not.
  *
- * It wraps `<Routes>` only, not the providers above it, so the bundle, presence
- * and admin-actions requests all start on the same render rather than one after
- * another. It closes once and stays closed: a later language flip keeps the
+ * It wraps `<Routes>` only, not the providers above it, so the bundle and presence
+ * requests start on the same render rather than one after another; the palette's
+ * actions follow the presence answer (issue #3787). It closes once and stays closed: a later language flip keeps the
  * previous bundle on screen (`TranslationProvider`'s `ready` never returns to
  * `false`), and a presence `refresh()` keeps the projection it already has.
  */
@@ -428,8 +434,8 @@ export function App({ contributions, modulePresence, translations }: AppProps): 
             `@endora-commerce/mod-cms/admin-ui` — D-191's published-component
             subpath, decided from the component's own signature (Z1: `data` in,
             `onChange` back, so the consumer decides that it appears). */}
-        <Route path="/platform/modules" element={<PlatformModulesPage />} />
-        <Route path="/api-description" element={<ApiDescriptionPage />} />
+        <Route path="/platform/modules" element={<HostScreen requiredPermission="platform.modules.read"><PlatformModulesPage /></HostScreen>} />
+        <Route path="/api-description" element={<HostScreen requiredPermission="platform.api_description.read"><ApiDescriptionPage /></HostScreen>} />
         {/* `specs/176-command-hooks-outbox/` FR-041 — the execution plan and the
             outbox, two tabs of one kernel-served screen: hooks span every module
             that declares or registers one, so no module's presence decides it. */}

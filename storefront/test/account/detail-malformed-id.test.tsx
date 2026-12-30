@@ -143,6 +143,7 @@ describe('a malformed record id renders the not-found answer (issue #749)', () =
   it('quote request detail', async () => {
     const out = await html(QuoteRequestPage(params(MALFORMED)));
     expect(out).toContain('Quote request not found.');
+    expect(out).toContain('href="/quote-requests"');
     expect(calls).not.toContain('getRfqById');
   });
 

@@ -590,9 +590,9 @@ purchase* marker, and lose the author's name, the link to the account and organi
 to the order. The abuse reports the customer sent, and
 their review requests, are deleted.
 
-While the module is off it does not hear about an anonymisation, so the names stay stored, though
-nothing shows them. The first daily maintenance after the module is switched back on anonymises the
-reviews of every account it missed.
+An anonymisation while the module is off follows *Personal data in a switched-off module* in the
+*Module lifecycle* guide: the names stay stored, though nothing shows them, until the first daily
+maintenance after the module is switched back on.
 
 ## How long data is kept {#retention}
 

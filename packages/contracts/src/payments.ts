@@ -70,8 +70,10 @@ export type PaymentRetryNextAction = z.infer<typeof paymentRetryNextActionSchema
  *              session.
  *  - `false` — an attempt was already open (a double-click, a reload, a buyer
  *              coming back to a payment they abandoned). Nothing was opened and
- *              no provider was contacted, so `nextAction` is `none` and the
- *              buyer belongs on the existing payment step for that attempt.
+ *              no provider was contacted. `nextAction` is `redirect` to the
+ *              page that attempt was started on, or `none` when the platform
+ *              does not know it: the gateway answered no address, or the
+ *              attempt is older than the release that keeps it.
  *
  * That split is what makes the endpoint idempotent at the provider: one click
  * is one provider object, whatever the buyer does to the button. It matters
@@ -136,6 +138,12 @@ export interface PaymentRecord {
   status: PaymentAttemptStatus;
   amount: string;
   refundedAmount: string;
+  /**
+   * Issue #3819 — the part of `refundedAmount` that is the provider's report of refunds an operator
+   * stated they paid by hand: the same money, so a reader counts it once. A two-place decimal
+   * string, given by `listByOrderId`. Absent: none.
+   */
+  reportedOfPaidByHand?: string;
   currency: string;
   paidAt: Date | null;
   externalReference: string | null;
@@ -257,6 +265,46 @@ export interface ReceivePaymentSettlementMismatch {
   externalReference: string | null;
   /** ISO timestamp of when the difference was first recorded. */
   recordedAt: string;
+}
+
+/**
+ * Issue #3765 — money a provider reported for an attempt that was not applied, because its amount or
+ * currency differed from what was owed. `amount` is the provider's exact decimal text; `null` when it
+ * reported none.
+ */
+export const unmatchedPaymentSchema = z.object({
+  amount: z.string().nullable(),
+  currency: z.string(),
+  reportedAt: isoDateTimeSchema,
+});
+export type UnmatchedPayment = z.infer<typeof unmatchedPaymentSchema>;
+
+/**
+ * Every difference an attempt keeps, oldest first: `providerDetails.settlementMismatches`, or the one
+ * under `settlementMismatch` that an attempt recorded before 0.118.0 has.
+ */
+export function settlementMismatchesOf(
+  providerDetails: Record<string, unknown> | null | undefined,
+): ReceivePaymentSettlementMismatch[] {
+  const list = providerDetails?.['settlementMismatches'];
+  const kept = Array.isArray(list) ? list : [providerDetails?.['settlementMismatch']];
+  return kept.filter((entry): entry is ReceivePaymentSettlementMismatch => entry != null && typeof entry === 'object');
+}
+
+/** What was reported for the attempts that took no money, in the order it came. */
+export function unmatchedPaymentsOf(
+  payments: readonly Pick<PaymentRecord, 'status' | 'currency' | 'providerDetails'>[],
+): UnmatchedPayment[] {
+  return payments
+    .filter((payment) => payment.status === 'awaiting_payment' || payment.status === 'failed')
+    .flatMap((payment) =>
+      settlementMismatchesOf(payment.providerDetails).map((entry) => ({
+        amount: entry.notifiedAmount,
+        currency: entry.notifiedCurrency ?? payment.currency,
+        reportedAt: entry.recordedAt,
+      })),
+    )
+    .sort((a, b) => a.reportedAt.localeCompare(b.reportedAt));
 }
 
 export interface ReceivePaymentResult {
@@ -399,6 +447,8 @@ export interface PaymentEmailContext {
   /** Flat surcharge applied for this method (order currency). */
   additionalPrice: number;
   currency: string;
+  /** The e-mail's language, for the amount (issue #3822); absent, `12.00 PLN`. */
+  language?: string;
 }
 
 /**

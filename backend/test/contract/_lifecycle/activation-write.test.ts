@@ -427,6 +427,30 @@ describe('POST /api/v1/admin/modules/:id/activation [contract]', () => {
     );
   });
 
+  it('reports beforehand what a flip would be refused for, by the same rule (issue #3838)', async () => {
+    const blockedBy = async (moduleId: string): Promise<string[] | undefined> => {
+      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/module-presence', cookies: ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+      const row = (res.json() as { modules: Array<{ id: string; activationBlockedBy?: string[] }> }).modules.find(
+        (m) => m.id === moduleId,
+      );
+      expect(row, `${moduleId} is in the presence answer`).toBeDefined();
+      return row!.activationBlockedBy;
+    };
+
+    // Switching off: exactly the modules the refusal names.
+    const off = await flip(HUB, false);
+    expect(await blockedBy(HUB)).toEqual(off.json().error.details.blockedBy);
+    // Nothing stands in the way of this one, and a module with no control reports none.
+    expect(await blockedBy(MODULE)).toBeUndefined();
+    expect(await blockedBy('settings')).toBeUndefined();
+
+    // Switching on: exactly what the refusal says is missing.
+    registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: ['credentials', MODULE, ...familySiblingsOf(MODULE)] });
+    const on = await flip(MODULE, true);
+    expect(await blockedBy(MODULE)).toEqual(on.json().error.details.missing);
+  });
+
   it('refuses to switch a module on while a module it needs is switched off (T046)', async () => {
     // The symmetric direction, unchanged in meaning. Feature 074 paired the
     // subject with `credentials` in place of `price_lists`, which is now core

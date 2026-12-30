@@ -1,7 +1,7 @@
 import { OptionalProps } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { GlobalEntity } from '@endora-commerce/platform/tenancy';
-import type { StockSyncStatus } from '@endora-commerce/contracts';
+import type { StockSyncStatus, StockSyncVariantStock } from '@endora-commerce/contracts';
 import { randomUUID } from 'crypto';
 
 /**
@@ -36,7 +36,8 @@ export class StockSync {
     | 'changedCount'
     | 'zeroedCount'
     | 'releasedAllocationsCount'
-    | 'unknownSkus';
+    | 'unknownSkus'
+    | 'variantStock';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -100,4 +101,8 @@ export class StockSync {
   /** At most `STOCK_SYNC_UNKNOWN_SKUS_LISTED_MAX`, ascending. */
   @Property({ type: 'json' })
   unknownSkus: string[] = [];
+
+  /** What the completion did with products that have variants (issue #3558). */
+  @Property({ type: 'json', nullable: true })
+  variantStock?: StockSyncVariantStock | null = null;
 }

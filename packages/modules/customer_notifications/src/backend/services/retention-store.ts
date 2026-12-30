@@ -35,6 +35,8 @@ export class MikroRetentionStore implements RetentionStore {
   }
 
   async accountIdsAfter(after: string | null, limit: number): Promise<string[]> {
+    // unfiltered-query-builder: the daily retention sweep goes through the accounts of every
+    // Organization, to drop the notifications of those that were deleted or anonymised.
     const rows = (await this.emFactory()
       .createQueryBuilder(CustomerNotification, 'n')
       .select('n.customerAccountId', true)

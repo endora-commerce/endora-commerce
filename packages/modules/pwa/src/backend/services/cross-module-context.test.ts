@@ -4,7 +4,6 @@ import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kerne
 import {
   createAssetUrlResolver,
   createChannelCodeResolver,
-  createDefaultChannelIdResolver,
 } from './cross-module-context.js';
 
 /** The channel as the kernel's resolution port answers it (the cache's own type is not published). */
@@ -85,14 +84,6 @@ describe('pwa — an asset id becomes a URL over assetReadPort', () => {
 });
 
 describe('pwa — the channel reads go through the kernel resolver', () => {
-  it('resolves the system default channel id', async () => {
-    const resolve = createDefaultChannelIdResolver({
-      getSystemDefault: async () => cachedChannel({ id: 'chan-default' }),
-    });
-
-    expect(await resolve()).toBe('chan-default');
-  });
-
   it('maps a channel id to the code a settings subset write is keyed by', async () => {
     const asked: string[] = [];
     const resolve = createChannelCodeResolver({

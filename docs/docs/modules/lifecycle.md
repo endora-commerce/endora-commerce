@@ -190,6 +190,20 @@ The refused module is named in `details.module` on **every** `MODULE_DISABLED` r
 
 The enabled set is cached per process and refreshed via Redis pub/sub on the `b2b:module:state-changed` channel; cache lookups are O(1) in-memory (~50 µs).
 
+## Personal data in a switched-off module {#personal-data-while-off}
+
+**A switched-off module postpones its erasure duty until it is switched on again.** Its erasure work stops with everything else it runs: it does not hear that a customer account was anonymised, and its erasure passes wait. So the personal data of a customer who deleted their account meanwhile stays in that module. Nothing shows it while the module is off. The module's **next erasure pass after it is switched on again** removes it, because that pass looks for every anonymised account, not only the ones it was told about.
+
+To honour an erasure request quickly for such a module, switch it on and let its next erasure pass run. When you switch off a module that keeps personal data, the confirmation on **Platform → Modules** says so.
+
+A module declares this in its manifest, beside its activation control:
+
+```typescript
+activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
+```
+
+Declare it when the module stores customers' personal data and erases it on anonymisation or on a retention period. The field is optional and means nothing on a `nonDeactivatable` module, which is never off; `defineModuleManifest` refuses it there. The module's own guide names this section instead of restating the rule.
+
 ## Adding a new module — walkthrough
 
 A worked example for a fictional `coupons` module that depends on `pricing` and `sales_channels`.

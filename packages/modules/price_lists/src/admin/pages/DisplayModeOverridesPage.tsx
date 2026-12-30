@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, Filter, Save, Settings as SettingsIcon, Trash2 } from 'lucide-react';
 import type { DisplayMode } from '@endora-commerce/contracts';
-import { ApiError, apiClient, normalize, useAuth, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, normalize, useAuth, useScopeRead, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { ListToolbar, ListToolbarSearch } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
   AlertDescription,
+  AlertTitle,
   Button,
   Card,
   CardContent,
@@ -101,7 +102,6 @@ export function DisplayModeOverridesPage(): ReactNode {
   };
   const [scope, setScope] = useState<Scope>('organization');
   const [overrides, setOverrides] = useState<DisplayModeOverrideRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
@@ -114,24 +114,15 @@ export function DisplayModeOverridesPage(): ReactNode {
   const [products, setProducts] = useState<Record<string, ProductRow>>({});
   const localizedName = useLocalizedName();
 
-  const refresh = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiClient.get<{ data: { items: DisplayModeOverrideRow[] } }>(
+  // Issue #3839 — each tab lists its own overrides, whatever order the answers come in.
+  const read = useScopeRead(
+    scope,
+    () =>
+      apiClient.get<{ data: { items: DisplayModeOverrideRow[] } }>(
         `/api/v1/admin/pricing/display-mode-overrides?scope=${scope}`,
-      );
-      setOverrides(res.data.items);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.envelope.error.message : t('priceLists.displayModes.error.load'));
-    } finally {
-      setLoading(false);
-    }
-  }, [scope, t]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+      ),
+    (res) => setOverrides(res.data.items),
+  );
 
   // Eagerly load name dictionaries the first time the page is opened so the
   // table can render labels instead of bare UUIDs. Each lookup endpoint is
@@ -195,7 +186,7 @@ export function DisplayModeOverridesPage(): ReactNode {
         { mode },
       );
       setInfo(mode === 'inherit' ? t('priceLists.displayModes.info.removed') : t('priceLists.displayModes.info.saved'));
-      await refresh();
+      read.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('priceLists.displayModes.error.save'));
     }
@@ -216,6 +207,17 @@ export function DisplayModeOverridesPage(): ReactNode {
           <Banner kind="info" message={info} onDismiss={(): void => setInfo(null)} />
         ) : null}
       </div>
+      {read.error !== null ? (
+        <Alert variant="destructive">
+          <AlertTitle>{t('priceLists.displayModes.error.load')}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{read.error}</p>
+            <Button type="button" variant="outline" size="sm" onClick={read.retry}>
+              {t('common.action.retry')}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {error ? (
         <Banner kind="error" message={error} onDismiss={(): void => setError(null)} />
       ) : null}
@@ -260,7 +262,7 @@ export function DisplayModeOverridesPage(): ReactNode {
               }
             />
 
-            {loading ? (
+            {read.state === 'failed' ? null : read.state === 'loading' ? (
               <p role="status" className="p-8 text-sm text-muted-foreground">
                 {t('priceLists.loading')}
               </p>
@@ -371,6 +373,10 @@ export function DisplayModeOverridesPage(): ReactNode {
   );
 }
 
+const SIGNED_IN_MODE = 'pricing.default_display_mode';
+const VISITOR_MODE = 'pricing.unauthenticated_display_mode';
+type DefaultModeKey = typeof SIGNED_IN_MODE | typeof VISITOR_MODE;
+
 function PricingSettingsCard({
   onError,
   onInfo,
@@ -386,34 +392,35 @@ function PricingSettingsCard({
     both: t('priceLists.displayMode.both'),
     none: t('priceLists.displayMode.none'),
   };
-  const [defaultMode, setDefaultMode] = useState<DisplayMode>('gross_only');
-  const [unauthMode, setUnauthMode] = useState<DisplayMode>('gross_only');
-  const [loading, setLoading] = useState(true);
-  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [modes, setModes] = useState<Record<DefaultModeKey, DisplayMode> | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [savingKey, setSavingKey] = useState<DefaultModeKey | null>(null);
 
-  useEffect(() => {
-    void (async (): Promise<void> => {
-      try {
-        const [a, b] = await Promise.all([
-          apiClient.get<{ defaultValue: DisplayMode }>(
-            '/api/v1/admin/settings/pricing.default_display_mode',
-          ),
-          apiClient.get<{ defaultValue: DisplayMode }>(
-            '/api/v1/admin/settings/pricing.unauthenticated_display_mode',
-          ),
-        ]);
-        if (a.defaultValue) setDefaultMode(a.defaultValue);
-        if (b.defaultValue) setUnauthMode(b.defaultValue);
-      } catch {
-        // ignore — leave defaults; the operator can still write
-      } finally {
-        setLoading(false);
-      }
-    })();
+  // Issue #3854 — the stored mode, and the shipped one only while nothing is stored. A failed read
+  // shows no mode at all: the shipped one would pass for the one in force.
+  const load = useCallback(async (): Promise<void> => {
+    setLoadFailed(false);
+    const read = async (key: DefaultModeKey): Promise<DisplayMode> => {
+      const setting = await apiClient.get<{ globalValue: DisplayMode | null; defaultValue: DisplayMode }>(`/api/v1/admin/settings/${key}`);
+      return setting.globalValue ?? setting.defaultValue;
+    };
+    try {
+      const [signedIn, visitors] = await Promise.all([read(SIGNED_IN_MODE), read(VISITOR_MODE)]);
+      setModes({ [SIGNED_IN_MODE]: signedIn, [VISITOR_MODE]: visitors });
+    } catch {
+      setLoadFailed(true);
+    }
   }, []);
 
-  const save = async (key: string, value: DisplayMode): Promise<void> => {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const save = async (key: DefaultModeKey, value: DisplayMode): Promise<void> => {
+    const before = modes?.[key];
+    const show = (mode: DisplayMode): void => setModes((held) => (held ? { ...held, [key]: mode } : held));
     setSavingKey(key);
+    show(value);
     try {
       await apiClient.put(`/api/v1/admin/settings/${encodeURIComponent(key)}/value`, {
         scope: 'all',
@@ -421,6 +428,7 @@ function PricingSettingsCard({
       });
       onInfo(t('priceLists.displayModes.settings.info.saved'));
     } catch (err) {
+      if (before) show(before);
       onError(err instanceof ApiError ? err.envelope.error.message : t('priceLists.displayModes.error.save'));
     } finally {
       setSavingKey(null);
@@ -428,8 +436,8 @@ function PricingSettingsCard({
   };
 
   const fields = [
-    { key: 'pricing.default_display_mode', id: 'pl-default-display', label: t('priceLists.displayModes.settings.defaultLabel'), value: defaultMode, set: setDefaultMode },
-    { key: 'pricing.unauthenticated_display_mode', id: 'pl-unauth-display', label: t('priceLists.displayModes.settings.unauthLabel'), value: unauthMode, set: setUnauthMode },
+    { key: SIGNED_IN_MODE, id: 'pl-default-display', label: t('priceLists.displayModes.settings.defaultLabel') },
+    { key: VISITOR_MODE, id: 'pl-unauth-display', label: t('priceLists.displayModes.settings.unauthLabel') },
   ] as const;
 
   return (
@@ -443,7 +451,16 @@ function PricingSettingsCard({
           <CardDescription>{t('priceLists.displayModes.settings.subtitle')}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          {loading ? (
+          {loadFailed ? (
+            <Alert variant="destructive">
+              <AlertDescription className="flex flex-wrap items-center gap-3">
+                {t('priceLists.displayModes.error.load')}
+                <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+                  {t('common.action.retry')}
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : modes === null ? (
             <p role="status" className="text-sm text-muted-foreground">
               {t('priceLists.loading')}
             </p>
@@ -454,11 +471,9 @@ function PricingSettingsCard({
                 mayWrite ? (
                   <FormField key={field.key} label={field.label} id={field.id}>
                     <Select
-                      value={field.value}
+                      value={modes[field.key]}
                       onChange={(e): void => {
-                        const v = e.target.value as DisplayMode;
-                        field.set(v);
-                        void save(field.key, v);
+                        void save(field.key, e.target.value as DisplayMode);
                       }}
                       disabled={savingKey === field.key}
                       aria-busy={savingKey === field.key || undefined}
@@ -473,7 +488,7 @@ function PricingSettingsCard({
                 ) : (
                   <div key={field.key} className="space-y-1.5">
                     <div className="text-sm font-medium leading-none">{field.label}</div>
-                    <div className="text-sm">{MODE_LABEL[field.value]}</div>
+                    <div className="text-sm">{MODE_LABEL[modes[field.key]]}</div>
                   </div>
                 ),
               )}
