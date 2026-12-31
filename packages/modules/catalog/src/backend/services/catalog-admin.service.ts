@@ -251,6 +251,7 @@ import {
   type AttributeOptionResult,
 } from '../commands/attribute-commands.js';
 import { assetNotFound, requireLinkableAsset, type LinkableAssetReader } from './linkable-asset.js';
+import { assertDefinedOrderHasWarehouses } from './fulfilment-strategy-check.js';
 import { downloadProblem, refuseFieldsWrittenElsewhere } from './product-request-fields.js';
 import {
   attributeSetExists,
@@ -598,6 +599,7 @@ export class CatalogAdminService {
     // Feature 155 (FR-001, D5) — the range and the type rule hold for every
     // caller, not only for the ones a route schema stands in front of.
     assertOrderMinimumAllowed(req.type, req.minOrderQuantity);
+    assertDefinedOrderHasWarehouses({}, req);
     // Feature 166 (FR-006) — a download file the caller may not see answers
     // as a missing one, and is never linked.
     if (req.downloadAssetId) await requireLinkableAsset(this.#requireAssets(), req.downloadAssetId);
@@ -967,6 +969,7 @@ export class CatalogAdminService {
         throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `unknown_category_ids: ${missing.join(', ')}`);
       }
     }
+    assertDefinedOrderHasWarehouses(product, req);
     // Issue #3600 — the scoped save's check of the download, only when the request names it.
     const download = await downloadProblem(this.assets, product, req);
     if (download?.kind === 'file') throw assetNotFound(download.assetId);

@@ -9,7 +9,7 @@ import { useTranslation, useTranslationContext } from '@endora-commerce/admin-ki
  * Issue #3757 — returns of an order with no recorded payment paid nothing out;
  * they lowered what the customer has to pay. The order's total stays.
  */
-export function AmountDueRows({ amountDue, currency }: { amountDue: OrderAmountDue; currency: string }): ReactNode {
+export function AmountDueRows({ amountDue, currency, labelSpan }: { amountDue: OrderAmountDue; currency: string; labelSpan: number }): ReactNode {
   const t = useTranslation('orders');
   const rows = [
     { key: 'lowered', amount: `−${formatMoney(amountDue.lowered, currency)}`, className: 'font-medium text-muted-foreground' },
@@ -17,7 +17,7 @@ export function AmountDueRows({ amountDue, currency }: { amountDue: OrderAmountD
   ];
   return rows.map((row) => (
     <tr key={row.key}>
-      <th colSpan={4} className={`text-right ${row.className}`}>
+      <th colSpan={labelSpan} className={`text-right ${row.className}`}>
         {t(`amountDue.${row.key}`)}
       </th>
       <td className={`text-right tabular-nums ${row.key === 'due' ? 'font-semibold' : ''}`}>{row.amount}</td>

@@ -55,6 +55,8 @@ import './response-messages.js';
 import './request-shapes.js';
 
 export { HttpError } from './error-envelope.js';
+export { localizableError } from './localizable-detail.js';
+export type { LocalizableMessageRef } from './localizable-detail.js';
 // Also carries the `adminGuard` route option, the way the imports above carry theirs.
 export { AdminRouteWithoutGuardError } from './admin-route-guard.js';
 export {

@@ -4,7 +4,7 @@ import {
   isIanaTimeZone,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /**
  * `sales_channels.time_zone` must be a time zone the runtime knows (issue #2991): every date the
@@ -16,10 +16,13 @@ export function createSalesChannelTimeZoneValidator(): SettingWriteValidator {
     codes: [SALES_CHANNEL_TIME_ZONE_SETTING],
     validate: async (input) => {
       if (!isIanaTimeZone(input.proposedValue)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+          ),
+          { moduleId: 'sales_channels', key: 'settingRefusals.timeZone' },
         );
       }
     },

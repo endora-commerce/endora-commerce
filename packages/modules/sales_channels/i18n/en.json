@@ -167,5 +167,6 @@
   "settingLabels.sales_channels.time_zone.description": "IANA time zone of the dates customers see and of invoice dates. Do not change it on a day documents were issued.",
   "module.name": "Sales channels",
   "module.description": "Multi-channel storefront resolver and channel registry.",
-  "module.nonDeactivatableReason": "Channel scoping is structural: every scoped read resolves the request's channel and there is no unscoped path to fall back to."
+  "module.nonDeactivatableReason": "Channel scoping is structural: every scoped read resolves the request's channel and there is no unscoped path to fall back to.",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw."
 }

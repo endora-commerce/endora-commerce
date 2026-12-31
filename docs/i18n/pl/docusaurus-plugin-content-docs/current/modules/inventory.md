@@ -210,6 +210,11 @@ Pięć strategii znajduje się w `fulfilment-strategy-resolver.ts`:
 | `highest_stock_first` | Magazyn z największym `available` (remisy według kodu) |
 | `defined_order` | Przechodzi skonfigurowaną listę magazynów w podanej kolejności; wygrywa pierwszy wystarczający |
 
+`defined_order` wymaga co najmniej jednego magazynu na liście. Ustawienia, organizacja i produkt nie zapiszą tej
+strategii bez niego (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`). Gdy zapisano ją tak wcześniej albo listę
+przywrócono do wartości domyślnej, zamówienia biorą towar jak przy `default_first`. Lista, która wymienia tylko
+magazyny niedostępne dla zamówienia, obowiązuje bez zmian: takie zamówienie jest odrzucane.
+
 Gdy `backorderEnabled = true` (i `inventory.allow_negative_stock` jest włączone), każda z pięciu strategii pozwala złożyć zamówienie, a brakująca część
 jest oznaczana jako sprzedaż na zamówienie w magazynie pierwszego wyboru. Dla `lowest_stock_first` i `highest_stock_first`
 jest nim magazyn z największym `available` (remisy według kodu), który bierze całą pozycję.
@@ -522,6 +527,18 @@ każdy aktywny kanał sprzedaży ma co najmniej jeden przypisany magazyn i dokł
 - `DEFAULT_WAREHOUSE_CODE` = `default`
 
 Obie są eksportowane z `packages/modules/inventory/src/backend/entities/warehouse.entity.ts`.
+
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta prośby o powiadomienie o dostępności, które klient złożył po
+zalogowaniu, są usuwane, niezależnie od tego, czy wiadomość została wysłana. Codzienny przebieg
+(kolejka `inventory.customer-erasure`) robi to samo dla kont zanonimizowanych wcześniej i dla kont,
+które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samą liczbą próśb. Prośba
+gościa, który podał tylko adres e-mail, zostaje.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

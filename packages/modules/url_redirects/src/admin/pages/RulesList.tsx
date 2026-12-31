@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Ban, CheckCircle2, Plus, Signpost, Trash2, Undo2, X } from 'lucide-react';
+import { Ban, CheckCircle2, Plus, Signpost, Trash2, Undo2 } from 'lucide-react';
 import type { UrlRedirectChannelStatus, UrlRedirectIssue, UrlRedirectRule, UrlRedirectUndoConflict } from '@endora-commerce/contracts';
 import { ApiError, formatDateTime, useAdminName, useAuth, withReturnTo } from '@endora-commerce/admin-kit/lib';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { Alert, AlertDescription, Badge, Button, Checkbox, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
+import { Alert, AlertDescription, Badge, Button, EmptyState, InlineStatus, Select, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import {
   adminLanguageToLocale,
   ListPage,
   ListToolbar,
   ListToolbarSearch,
   ResponsiveTable,
+  SelectionBar,
   contentLanguageName,
+  selectionColumn,
   useChannelLanguages,
   useConfirmDialog,
   useCursorPagination,
+  useRowSelection,
   type ListPageLoad,
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
@@ -143,7 +146,6 @@ export function RulesList(): ReactNode {
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
   const [q, setQ] = useState(() => (searchParams.get('q') ?? '').trim());
   const [sort, setSort] = useState<SortChoice>(() => sortFrom(searchParams));
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [acting, setActing] = useState<BulkAction | null>(null);
   const [refusal, setRefusal] = useState<UrlRedirectIssue | null>(null);
   const [channels, setChannels] = useState<readonly UrlRedirectChannelStatus[]>([]);
@@ -205,8 +207,11 @@ export function RulesList(): ReactNode {
 
   useEffect(() => {
     resetPage();
-    setSelected(new Set());
   }, [filters, q, sort, resetPage]);
+
+  // Only a rule of this module is selected: a former key's id would mean nothing to a bulk action.
+  const editableIds = useMemo(() => rows.filter((row) => isRuleOrigin(row.origin)).map((row) => row.id), [rows]);
+  const selection = useRowSelection({ rowIds: editableIds, resetKey: JSON.stringify([filters, q, sort, limit, cursor]) });
 
   // The query the page on screen answers; a "search further" belongs to it alone, so any change drops it.
   const scanKey = JSON.stringify([filters, q, sort, limit, cursor, reloadKey]);
@@ -266,28 +271,14 @@ export function RulesList(): ReactNode {
     setQ('');
   }, []);
 
-  const toggleOne = (id: string): void => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-  // Only a rule of this module is selected: a former key's id would mean nothing to a bulk action.
-  const editableRows = rows.filter((row) => isRuleOrigin(row.origin));
-  const allSelected = editableRows.length > 0 && editableRows.every((row) => selected.has(row.id));
-  const someSelected = editableRows.some((row) => selected.has(row.id)) && !allSelected;
-  const toggleAll = (): void => setSelected(allSelected ? new Set() : new Set(editableRows.map((row) => row.id)));
-
   const bulkDone = (action: BulkAction, affected: number): void => {
-    setSelected(new Set());
+    selection.clear();
     status.show(t(BULK_DONE[action], { count: affected }), 'success');
     setReloadKey((key) => key + 1);
   };
 
   const runBulk = async (action: BulkAction): Promise<void> => {
-    const ids = editableRows.filter((row) => selected.has(row.id)).map((row) => row.id);
+    const ids = [...selection.selectedIds];
     if (ids.length === 0 || acting !== null || undoing || checking.current) return;
     setRefusal(null);
     setUndoable(null);
@@ -384,31 +375,7 @@ export function RulesList(): ReactNode {
 
   const columns = ((): ResponsiveColumn<UrlRedirectRule>[] => {
     const list: ResponsiveColumn<UrlRedirectRule>[] = [];
-    if (selectable) {
-      list.push({
-        id: 'select',
-        header: (
-          <Checkbox
-            aria-label={t('bulk.selectPage')}
-            checked={allSelected}
-            ref={(element): void => {
-              if (element) element.indeterminate = someSelected;
-            }}
-            onChange={toggleAll}
-          />
-        ),
-        primary: true,
-        className: 'w-8 pl-3.5',
-        render: (row) =>
-          isRuleOrigin(row.origin) ? (
-            <Checkbox
-              aria-label={t('bulk.selectRow', { source: row.sourceDisplay })}
-              checked={selected.has(row.id)}
-              onChange={(): void => toggleOne(row.id)}
-            />
-          ) : null,
-      });
-    }
+    if (selectable) list.push(selectionColumn({ selection, rowId: (row) => row.id, rowLabel: (row) => row.sourceDisplay }));
     list.push(
       {
         id: 'source',
@@ -485,7 +452,6 @@ export function RulesList(): ReactNode {
     return list;
   })();
 
-  const selectedCount = editableRows.filter((row) => selected.has(row.id)).length;
 
   const toolbar = (
     <ListToolbar
@@ -630,13 +596,9 @@ export function RulesList(): ReactNode {
                 </AlertDescription>
               </Alert>
             )}
-            {selectable && selectedCount > 0 ? (
-              <div
-                data-testid="url-redirects-bulk-bar"
-                className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm"
-              >
-                <span className="font-medium">{t('bulk.selected', { count: selectedCount })}</span>
-                <div className="ml-auto flex flex-wrap gap-1.5">
+            {selectable ? (
+              <div data-testid="url-redirects-bulk-bar">
+                <SelectionBar selection={selection}>
                   <Button
                     type="button"
                     size="sm"
@@ -668,17 +630,7 @@ export function RulesList(): ReactNode {
                   >
                     <Trash2 aria-hidden="true" /> {t('bulk.delete')}
                   </Button>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 max-lg:size-11"
-                  aria-label={t('bulk.clear')}
-                  onClick={() => setSelected(new Set())}
-                >
-                  <X aria-hidden="true" />
-                </Button>
+                </SelectionBar>
               </div>
             ) : null}
           </>
@@ -688,7 +640,7 @@ export function RulesList(): ReactNode {
           columns={columns}
           data={rows}
           keyExtractor={(row) => row.id}
-          isRowSelected={(row) => selected.has(row.id)}
+          isRowSelected={(row) => selection.isSelected(row.id)}
           label={t('list.table')}
           emptyState={
             further !== null ? (

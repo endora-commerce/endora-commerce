@@ -5,7 +5,7 @@ import {
   isIanaTimeZone,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /**
  * `specs/182-related-payers/` RP-20 (a) — the time zone the daily limit's "today" starts in: the
@@ -34,7 +34,10 @@ export function createRelatedPayersTimeZoneValidator(): SettingWriteValidator {
     codes: [RELATED_PAYERS_SETTING_CODES.TIME_ZONE],
     validate: async (input) => {
       if (!isIanaTimeZone(input.proposedValue)) {
-        throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The time zone must be an IANA time zone name, such as Europe/Warsaw.');
+        throw localizableError(
+          new HttpError(422, ERROR_CODES.VALIDATION_FAILED, 'The time zone must be an IANA time zone name, such as Europe/Warsaw.'),
+          { moduleId: 'related_payers', key: 'settingRefusals.timeZone' },
+        );
       }
     },
   };

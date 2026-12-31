@@ -4,7 +4,7 @@ import {
   type SettingWriteValidationInput,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { primaryLanguage } from './rating-summary.service.js';
 
 /**
@@ -22,21 +22,48 @@ const LANGUAGE_CODE = /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$/i;
 
 export type VerificationStatement = Readonly<Record<string, string>>;
 
-const refuse = (path: string, issue: string): HttpError =>
-  new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path, issue }]);
+interface StatementProblem {
+  readonly path: string;
+  readonly issue: string;
+  readonly key: string;
+  readonly params?: Record<string, string | number>;
+}
+
+const refuse = ({ path, issue, key, params }: StatementProblem): HttpError =>
+  localizableError(new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path, issue }]), {
+    moduleId: 'product_reviews',
+    key,
+    ...(params ? { params } : {}),
+  });
 
 /** The first problem of `value`, or null. Never quotes a text. */
-function problemOf(value: unknown): { path: string; issue: string } | null {
+function problemOf(value: unknown): StatementProblem | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { path: 'value', issue: 'The verification statement must be an object of language code → text.' };
+    return {
+      path: 'value',
+      issue: 'The verification statement must be an object of language code → text.',
+      key: 'settingRefusals.statement.shape',
+    };
   }
   for (const [language, text] of Object.entries(value)) {
     const path = `value.${language}`;
-    if (!LANGUAGE_CODE.test(language)) return { path, issue: `"${language.slice(0, 40)}" is not a language code.` };
-    if (typeof text !== 'string') return { path, issue: `The statement for ${language} must be a text.` };
-    if (text.trim() === '') return { path, issue: `The statement for ${language} is empty.` };
+    if (!LANGUAGE_CODE.test(language)) {
+      const code = language.slice(0, 40);
+      return { path, issue: `"${code}" is not a language code.`, key: 'settingRefusals.statement.languageCode', params: { code } };
+    }
+    if (typeof text !== 'string') {
+      return { path, issue: `The statement for ${language} must be a text.`, key: 'settingRefusals.statement.text', params: { language } };
+    }
+    if (text.trim() === '') {
+      return { path, issue: `The statement for ${language} is empty.`, key: 'settingRefusals.statement.empty', params: { language } };
+    }
     if (Array.from(text).length > VERIFICATION_STATEMENT_MAX_LENGTH) {
-      return { path, issue: `The statement for ${language} is longer than ${VERIFICATION_STATEMENT_MAX_LENGTH} characters.` };
+      return {
+        path,
+        issue: `The statement for ${language} is longer than ${VERIFICATION_STATEMENT_MAX_LENGTH} characters.`,
+        key: 'settingRefusals.statement.tooLong',
+        params: { language, max: VERIFICATION_STATEMENT_MAX_LENGTH },
+      };
     }
   }
   return null;
@@ -45,7 +72,7 @@ function problemOf(value: unknown): { path: string; issue: string } | null {
 /** Refuses a value that is not texts by language code, each 1 – 1 000 characters. */
 export function assertVerificationStatement(value: unknown): asserts value is VerificationStatement {
   const problem = problemOf(value);
-  if (problem) throw refuse(problem.path, problem.issue);
+  if (problem) throw refuse(problem);
 }
 
 /** The stored value, or no statement when it is not one; a warning names the channel only. */

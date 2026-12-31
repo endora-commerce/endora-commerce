@@ -109,5 +109,7 @@
   "proofs.ending.anonymized": "przy anonimizacji konta",
   "proofs.page.loading": "Wczytywanie…",
   "proofs.search.address": "Adres e-mail",
-  "proofs.search.order": "Numer zamówienia"
+  "proofs.search.order": "Numer zamówienia",
+  "settingRefusals.privacyPolicyAddress": "Podaj pełny adres polityki prywatności, zaczynający się od https:// albo http://.",
+  "settingRefusals.senderName": "Nazwa prawna musi zmieścić się w jednym wierszu i mieć najwyżej {max} znaków."
 }

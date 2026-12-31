@@ -133,16 +133,18 @@ export function authorizedText(
 }
 
 /**
- * Whether the page offers the settlement form: for goods received, and for an
- * off-platform case from its authorization until it is closed, whether or not
- * goods were received (180 D-5).
+ * Whether the page offers the settlement form: for goods received, for a
+ * consumer's withdrawal no goods are expected for once it is authorized
+ * (issue #3824), and for an off-platform case from its authorization until it
+ * is closed, whether or not goods were received (180 D-5).
  */
 function isSettledHere(
-  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType'>,
+  rc: Pick<ReturnCaseDetail, 'statusCode' | 'offPlatform' | 'authorizedAt' | 'resolutionType' | 'settlesWithoutGoods'>,
   terminal: boolean,
 ): boolean {
   return (
     rc.statusCode === 'received' ||
+    rc.settlesWithoutGoods === true ||
     (rc.offPlatform === true && rc.authorizedAt != null && rc.resolutionType == null && !terminal)
   );
 }

@@ -10,7 +10,7 @@ import {
   type SettingsValueChangedPayload,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import type { EventBus } from '@endora-commerce/platform/events';
 import { SettingGroup } from '@endora-commerce/platform/kernel';
 import { Setting } from '@endora-commerce/platform/kernel';
@@ -219,11 +219,18 @@ export class SettingsAdminService {
       );
     }
     if (!editable) {
-      throw new HttpError(
-        400,
-        ERROR_CODES.MODULE_SETTING_READ_ONLY,
-        `Module "${setting.ownerModule}" is switched off, so "${setting.code}" cannot be changed. ` +
-          `Its stored value is preserved and becomes editable again when the module is switched on.`,
+      throw localizableError(
+        new HttpError(
+          400,
+          ERROR_CODES.MODULE_SETTING_READ_ONLY,
+          `Module "${setting.ownerModule}" is switched off, so "${setting.code}" cannot be changed. ` +
+            `Its stored value is preserved and becomes editable again when the module is switched on.`,
+        ),
+        {
+          moduleId: 'settings',
+          key: 'settingRefusals.moduleOff',
+          params: { module: setting.ownerModule, setting: setting.code },
+        },
       );
     }
   }
