@@ -157,7 +157,7 @@ describe('Orders list (#1500)', () => {
     answerOrders([orderRow('o1', 'ORD-1')]);
     render(<OrdersList />);
     const link = await screen.findByRole('link', { name: '#ORD-1' });
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-1' }));
     const bulk = screen.getByRole('button', { name: core['orders.bulk.changeStatus']! });
     expect(resultsCard(bulk)).toBe(resultsCard(link));
   });
@@ -166,7 +166,7 @@ describe('Orders list (#1500)', () => {
     answerOrders([orderRow('o1', 'ORD-1')]);
     render(<OrdersList />);
     await screen.findByRole('link', { name: '#ORD-1' });
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-1' }));
     // The kit's `default` variant is the filled one (`bg-primary`); `outline` draws a border.
     const filled = [...document.querySelectorAll<HTMLElement>('a, button')].filter((el) =>
       el.className.split(/\s+/).includes('bg-primary'),

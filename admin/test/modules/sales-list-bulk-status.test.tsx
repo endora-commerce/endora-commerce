@@ -114,8 +114,8 @@ function answerOrders(): void {
 }
 
 async function changeStatusOfSelection(): Promise<void> {
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-1' }));
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Select order ORD-2' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-1' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Select ORD-2' }));
   await userEvent.click(screen.getByRole('button', { name: core['orders.bulk.changeStatus']! }));
   const dialog = await screen.findByRole('dialog');
   await userEvent.selectOptions(within(dialog).getByRole('combobox'), 'paid');
@@ -149,6 +149,23 @@ describe('Orders list — the bulk result beside the header actions (#1499)', ()
 
     await waitFor(() => expect(region).toHaveTextContent(fill(core['orders.bulk.result']!, { changed: 1, skipped: 1 })));
     expect(region).toHaveAttribute('data-tone', 'warning');
+  });
+
+  // Issue #3869 — each card repeated the whole page's box beside its own.
+  it("on a phone draws one named box per card, and the page's box once, above the cards", async () => {
+    setMobileViewport(true);
+    answerOrders();
+    render(<OrdersList />);
+    const [row] = await screen.findAllByRole('checkbox', { name: /^Select (?!all)/ });
+    const cards = document.querySelectorAll('.b2b-responsive-card');
+    const page = screen.getByRole('checkbox', { name: core['common.rowSelection.selectAll']! });
+    expect(screen.getAllByRole('checkbox')).toHaveLength(cards.length + 1);
+    expect(row!.closest('.b2b-responsive-card')).not.toBeNull();
+    expect(page.closest('.b2b-responsive-card')).toBeNull();
+
+    await userEvent.click(page);
+    expect(row).toBeChecked();
+    expect(screen.getByRole('button', { name: core['orders.bulk.changeStatus']! })).toBeInTheDocument();
   });
 });
 

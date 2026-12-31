@@ -1600,7 +1600,6 @@
   "orders.bulk.error": "Could not change status",
   "orders.bulk.printInvoices": "Print invoices",
   "orders.bulk.result": "{changed} changed, {skipped} skipped",
-  "orders.bulk.selected": "{count} selected",
   "orders.bulk.targetStatus": "Target status",
   "orders.column.billTo": "Bill-to",
   "orders.column.customer": "Customer",

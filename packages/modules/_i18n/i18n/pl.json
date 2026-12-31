@@ -1602,7 +1602,6 @@
   "orders.bulk.error": "Nie udało się zmienić statusu",
   "orders.bulk.printInvoices": "Drukuj faktury",
   "orders.bulk.result": "Zmieniono: {changed}, pominięto: {skipped}",
-  "orders.bulk.selected": "Zaznaczono: {count}",
   "orders.bulk.targetStatus": "Status docelowy",
   "orders.column.billTo": "Nabywca",
   "orders.column.customer": "Klient",
