@@ -61,6 +61,7 @@ import {
   RecordMergeRegistry,
   CommandMiddlewareRegistry,
   ErasureGrantRegistry,
+  erasurePassDeclarationsFrom,
   BuyerSelfServiceGrantRegistry,
   createEntityExtensionReads,
   EntityExtensionLoaderRegistry,
@@ -682,6 +683,8 @@ export async function composeTestServer(
       buyerSelfServiceGrantRegistry,
       // 189 D-296.12 — sealed after the form registry, before the middleware registry.
       erasureGrantRegistry,
+      // Issue #3915 — as `composeApp` passes them.
+      erasurePasses: erasurePassDeclarationsFrom(manifests),
       // 187 B1 — sealed after the middleware registry.
       entityExtensionLoaderRegistry,
       // 193 WP-B — sealed after the loader registry, against the same manifest set.

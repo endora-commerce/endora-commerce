@@ -195,6 +195,15 @@ usuwane po 7 dniach, martwe po 90. Kontrakt dostarczania opisuje
 **Jeśli żaden worker nie obsługuje tej kolejki**, nic nie ginie: wiersze czekają w bazie danych
 i zostaną dostarczone, gdy worker zacznie działać.
 
+### Usuwanie danych w wyłączonych modułach — `platform.erasure-while-off`
+
+Raz dziennie usuwa to, co wyłączone moduły wciąż przechowują o klientach, których konta zanonimizowano.
+Wykonuje tylko usuwanie danych modułów wyłączonych; moduł włączony robi to sam, więc gdy wszystkie
+moduły są włączone, zadanie niczego nie robi. Błąd w jednym module trafia do logu, a pozostałe idą
+dalej; następnego dnia zadanie ponawia próbę.
+
+**Jeśli żaden worker nie obsługuje tej kolejki**, te dane zostają do ponownego włączenia modułu.
+
 ### Wyszukiwanie porzuconych koszyków — `carts.abandonment.sweep`
 
 Oznacza jako porzucone koszyki aktywne, bezczynne dłużej niż `carts.abandonment.inactivity_minutes`

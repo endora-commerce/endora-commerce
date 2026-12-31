@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 
 /**
  * The `forms-maintenance` clock (`specs/170-forms-module/` research R-20, data-model §10,
@@ -26,6 +26,8 @@ export const FORMS_MAINTENANCE_SCHEDULER_ID = FORMS_MAINTENANCE_QUEUE;
 export const FORMS_MAINTENANCE_EVERY_MS = 15 * 60_000;
 
 export const FORMS_RETENTION_SCOPE_REASON = "forms: delete the entries past their form's retention period";
+/** The pass the platform also runs once a day while this module is off (issue #3915). */
+export const FORMS_ERASURE_PASS_ID = 'entries';
 export const FORMS_ERASURE_SCOPE_REASON = 'forms: erase the entries of anonymised customer accounts';
 export const FORMS_COUNTER_REPAIR_SCOPE_REASON = 'forms: recompute the accepted-entry counter of each form';
 
@@ -43,7 +45,8 @@ export interface FormsMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
   readonly retention: FormsMaintenancePass;
-  readonly erasure: FormsMaintenancePass;
+  /** `ctx.erasurePass`' handle: it asks presence, takes the pass's lock and logs what fails. */
+  readonly erasure: ErasurePassHandle;
   readonly counters: FormsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
@@ -80,10 +83,11 @@ export async function runFormsMaintenanceJob(deps: FormsMaintenanceJobDeps, now:
     }
   };
 
-  for (const pass of [deps.retention, deps.erasure, deps.counters]) {
-    if (!deps.isPresent()) return;
-    await run(pass);
-  }
+  if (!deps.isPresent()) return;
+  await run(deps.retention);
+  await deps.erasure.runOnce(now);
+  if (!deps.isPresent()) return;
+  await run(deps.counters);
 }
 
 export function createFormsMaintenanceQueue(redis: Redis): Queue<FormsMaintenanceJobData> {

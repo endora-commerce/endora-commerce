@@ -1,5 +1,6 @@
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, CommandContext, ErasureGrant } from '@endora-commerce/platform/commands';
+import type { ErasurePassRun } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { FormEntry } from '../entities/form-entry.entity.js';
 import { releaseCounters } from './entry-commands.js';
@@ -18,7 +19,8 @@ import { releaseCounters } from './entry-commands.js';
  *   of `form_entries`, {@link RECONCILE_PAGE} at a time, asks `customer_accounts` for them through
  *   its read port, and erases the entries of every account that is anonymised or no longer resolves
  *   ({@link ErasureService.reconcile}). It is state-based, so an anonymisation that happened while
- *   this module was off — its subscriber gated — is caught on the first tick after the return.
+ *   this module was off — its subscriber gated — is caught by the platform's daily run of the same
+ *   pass (`ctx.erasurePass`, issue #3915), or on the first tick after the return.
  *
  * Entries are matched by attribution only, never by e-mail: an anonymous entry that carries the
  * same address is not this account's to the platform (documented for the operator). Audit states
@@ -104,8 +106,11 @@ export class ErasureService {
     return rows[0]?.any === true;
   }
 
-  /** One reconciliation pass, in the system scope the tick entered. Answers how many entries went. */
-  async reconcile(): Promise<number> {
+  /**
+   * One reconciliation pass, in the system scope the run entered. `account` carries each account's
+   * erasure past the failure of another's. Answers how many entries went.
+   */
+  async reconcile(account: ErasurePassRun['account']): Promise<number> {
     let erased = 0;
     let after: string | null = null;
     for (;;) {
@@ -114,7 +119,12 @@ export class ErasureService {
       after = page[page.length - 1]!;
       const known = await this.deps.customerAccounts.findByIds(page);
       const live = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) if (!live.has(id)) erased += await this.#erase(id);
+      for (const id of page) {
+        if (live.has(id)) continue;
+        await account(id, async () => {
+          erased += await this.#erase(id);
+        });
+      }
       if (page.length < RECONCILE_PAGE) break;
     }
     return erased;

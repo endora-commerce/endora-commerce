@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SalesChannel } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
@@ -38,9 +38,10 @@ interface SweepHandle {
  * `customer_account.anonymized.v1` in a bus scope the sweep awaits; `forms` erases the account's
  * attributed entries and their notes within that step. Entries are matched by attribution only —
  * an anonymous entry carrying the same e-mail is **not** touched (documented for the operator).
- * While `forms` is off its subscriber misses the event, so the maintenance tick reconciles: every
- * attributed account that is anonymised, or that no longer resolves, loses its entries on the first
- * tick after the module is back.
+ * While `forms` is off its subscriber misses the event, and the platform's daily run of the module's
+ * erasure pass (issue #3915) does the work: every attributed account that is anonymised, or that no
+ * longer resolves, loses its entries. The module's own tick does nothing until it is back, and is
+ * then the same pass.
  *
  * The sweep is the composed one, driven in the system scope the way a scheduler would run it.
  */
@@ -62,6 +63,10 @@ describe('forms — erasure of an anonymised customer account (FR-047)', () => {
     const deps = h.container.resolve('formsMaintenanceDeps') as FormsMaintenanceJobDeps;
     return runWithoutTenantContext(() => runFormsMaintenanceJob(deps, new Date()));
   };
+
+  /** What the platform's daily job does, whatever is off. */
+  const dailyRun = (): Promise<void> =>
+    runWithoutTenantContext(() => h.container.resolve<{ runWhileOff(): Promise<void> }>('erasurePassRegistry').runWhileOff());
 
   /** A customer account, soft-deleted long enough ago for the sweep to anonymise it when `due`. */
   async function account(label: string, due: boolean): Promise<{ id: string; email: string }> {
@@ -197,6 +202,58 @@ describe('forms — erasure of an anonymised customer account (FR-047)', () => {
       expect(await readEntryRow(h, entry)).toBeUndefined();
     },
   );
+
+  it('with Forms off, the daily run erases the anonymised account’s entries and touches nothing else (#3915)', async () => {
+    const missed = await account('missed-daily', false);
+    const live = await account('live-daily', false);
+    const pending = await account('pending-daily', false);
+    const entry = await entryOf(missed.id, missed.email);
+    const kept = [await entryOf(live.id, live.email), await entryOf(pending.id, pending.email), await entryOf(null, missed.email)];
+    await softDelete(missed.id);
+
+    await withModuleOff('forms', 'deactivated', async () => {
+      await sweep();
+      await h
+        .em()
+        .getConnection()
+        .execute(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [pending.id]);
+      expect(await readEntryRow(h, entry)).toBeDefined();
+      const countBefore = await acceptedEntryCount(h, form.detail.id);
+      await dailyRun();
+      expect(await readEntryRow(h, entry)).toBeUndefined();
+      for (const id of kept) expect(await readEntryRow(h, id)).toBeDefined();
+      expect(await acceptedEntryCount(h, form.detail.id)).toBe(countBefore - 1);
+    });
+    expect(await auditRows(h, { action: 'forms.entries.erase_for_account', objectId: missed.id })).toHaveLength(1);
+  });
+
+  it('with every module on, the daily run leaves the work to the module’s own tick', async () => {
+    const vanished = await entryOf(randomUUID(), `on-${RUN}@forms-erasure.test`);
+    await dailyRun();
+    expect(await readEntryRow(h, vanished)).toBeDefined();
+    await tick();
+    expect(await readEntryRow(h, vanished)).toBeUndefined();
+  });
+
+  it('goes on to the next account when one account’s erasure fails', async () => {
+    const owners = [randomUUID(), randomUUID()].sort();
+    const entries = [await entryOf(owners[0]!, `f1-${RUN}@forms-erasure.test`), await entryOf(owners[1]!, `f2-${RUN}@forms-erasure.test`)];
+    const bus = h.container.resolve<{ run(command: { objectId?: string }): Promise<unknown> }>('commandBus');
+    const run = bus.run.bind(bus);
+    const failing = vi.spyOn(bus, 'run').mockImplementation(async (command) => {
+      if (command.objectId === owners[0]) throw new Error('locked');
+      return run(command);
+    });
+    try {
+      await tick();
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await readEntryRow(h, entries[0]!)).toBeDefined();
+    expect(await readEntryRow(h, entries[1]!)).toBeUndefined();
+    await tick();
+    expect(await readEntryRow(h, entries[0]!)).toBeUndefined();
+  });
 
   it('finishing an earlier scrub (#923) does not erase the subject again: no announcement, no second erasure', async () => {
     // A subject an earlier release anonymised, whose entries that release's

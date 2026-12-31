@@ -220,33 +220,48 @@ rather than counting them:
    deactivated-while-platform-available case specifically.
 
 Switching a module off is **not** uninstalling: it drops no data, configuration, bundles,
-permissions or schema.
+permissions or schema. The one thing that still goes is what the next paragraph says.
 
-**A switched-off module's erasure duty is postponed until it is switched on again** (owner ruling
-for 0.118.0). Its erasure work is gated like everything else it runs: its
-`customer_account.anonymized.v1` subscriber is a `ctx.subscribe` registration, so the event is
-dropped while the module is off, and its erasure sweeps are `ctx.worker` jobs, which wait. So the
-personal data of a customer anonymised meanwhile stays in that module, and its **next erasure pass
-after it is switched on removes it** — the sweep finds what the dropped event did not deliver. That
-is the product's answer, not a gap: do not add an ungated erasure path to close it, since a module
-that is off behaves as if never installed, and do not replay the event on activation, since the
-sweep already catches up. What a module owes is the declaration and its sweep:
+**The erasure of anonymised customers' data goes on while a module is off** (issue #3915,
+Constitution XVII). A module that is off does not hear `customer_account.anonymized.v1`, and its own
+clocks wait. So a module that keeps customers' personal data registers its erasure as a **pass**,
+`ctx.erasurePass({ id, scopeReason, hasWork, run, ports? })`, and gets a handle back:
 
-- a module that keeps customers' personal data while off declares
-  `activation: { settingCode, default, keepsPersonalDataWhileOff: true }` in its manifest, and the
-  switch-off confirmation on `/platform/modules` then says that the data of customers who delete
-  their account stays until the module is on again. The screen reads the declaration from
-  `GET /api/v1/admin/modules`; it holds no list of ids. `defineModuleManifest` refuses the field on
-  a `nonDeactivatable` block. Which modules declare it is not written here (D-100):
-  `grep -ln 'keepsPersonalDataWhileOff: true' packages/modules/*/src/manifest.ts`;
-- its erasure sweep must find every account anonymised while it was off, not only those it was told
-  about, or the postponement becomes a loss;
-- its guide points to the published statement — *Personal data in a switched-off module* in
-  `docs/docs/modules/lifecycle.md`, the `_lifecycle` page — by name, in prose, because a module
-  page does not link another module's page (`module-documentation.md` item 1a), rather than
-  restating the rule.
+- **on**, the module's own clock runs the pass through `handle.runOnce()`;
+- **off** — switched off by the operator, or disabled by the deployment — `_lifecycle`'s daily job
+  runs it. An uninstalled module is left alone, and with every module on the job reads presence from
+  memory and ends.
 
-**That includes the extension columns a module declares on a core table**
+Both take one lock per pass, so a module switched on during the daily run is not erased twice at once.
+The platform asks `hasWork` outside any scope, enters the system scope, and logs a failure without
+stopping the other passes. What the module owes:
+
+- `run` finds **every** anonymised account whose data the module still holds, not only those it was
+  told about, and is safe to repeat. It erases that and nothing else: a retention period, a guest's
+  record or a stale upload stays with the module's own clock and waits until the module is on;
+- it goes through the accounts with the run's `account(id, erase)`. That catches the failure of one
+  account, logs its id and goes on, so one account never keeps the others' data;
+- it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
+- a port of another module that it needs also while **that** module is off is named in `ports` and
+  taken from the run, `port(name)`, never from the container. It is open for that pass and for the
+  length of that run; everywhere else it stays closed. Only a port the manifest declares can be named.
+  `port` answers `undefined` when the owner is not installed: leave that part for a later run;
+- **a port method used this way must be free of side effects outside its owner's data** — no e-mail,
+  no job, no event to others — because its owner is off. The owner decides nothing new by it;
+- the manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }`
+  exactly when the module registers a pass. The composition refuses a pass without the declaration and
+  an undeclared port (`ErasurePassCompositionError`); `backend/test/unit/kernel/erasure-passes.test.ts`
+  holds the other direction, and lists the modules that still wait to be moved;
+- its off-state test runs the daily job with the module off: the anonymised customer's data goes, a
+  live customer's stays, nothing else is written.
+
+The switch-off confirmation on `/platform/modules` reads the declaration from
+`GET /api/v1/admin/modules`; it holds no list of ids. `defineModuleManifest` refuses the field on a
+`nonDeactivatable` block. A module's guide points to *Personal data in a switched-off module* in
+`docs/docs/modules/lifecycle.md` by name, in prose, because a module page does not link another
+module's page (`module-documentation.md` item 1a), rather than restating the rule.
+
+**Off also keeps the extension columns a module declares on a core table**
 (`specs/178-extensible-columns/`). While the declaring module is off its `x_<moduleId>_*` columns
 are **inert and kept**: the platform's accessor fails closed (`ModuleDisabledError`) on every read
 and write, the host's admin reads omit the module from `?extensions=` exactly as if it were not

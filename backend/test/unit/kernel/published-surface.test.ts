@@ -109,6 +109,8 @@ const PUBLISHED_KERNEL_SURFACE: Readonly<Record<string, readonly string[]>> = {
   /** Row 6 — what 66 modules take through the barrel today. */
   'module-context.js': ['ModuleContext'],
   'lazy-port.js': ['lazyPort'],
+  /** Issue #3915 — the argument and the answer of `ctx.erasurePass`, types only. */
+  'erasure-pass.js': ['ErasurePass', 'ErasurePassHandle', 'ErasurePassOutcome', 'ErasurePassRun'],
   /**
    * Row 6's "+4" includes both readers; the error is what
    * `resolvePublicApiBaseUrl` throws in production (issue #218), so a caller
@@ -1089,6 +1091,9 @@ const HOST_COMPOSITION_SURFACE: Readonly<Record<string, readonly string[]>> = {
   // `composeTestServer`, `composeModuleForTest` and `command-middleware`
   // helpers are the consumers.
   'commands/erasure-grant.ts': ['ErasureGrantRegistry'],
+  // Issue #3915 — what a root judges the erasure passes against, and the
+  // registry the test kit's `composeModuleForTest` builds for one module.
+  'kernel/erasure-pass.ts': ['ErasurePassRegistry', 'erasurePassDeclarationsFrom'],
   // `specs/189-command-middleware/` D-296.14 — the buyer-self-service grant
   // registry, beside the erasure-grant registry for its reason; the test kit's
   // `composeTestServer`, `composeModuleForTest` and `sealedBuyerSelfServiceGrants`

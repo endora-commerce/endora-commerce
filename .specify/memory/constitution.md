@@ -1,6 +1,37 @@
 <!--
 SYNC IMPACT REPORT
 ==================
+Version change: 4.9.0 → 4.10.0
+Status: PROPOSED on 2026-12-31 for issue #3915; the owner approves the text
+(Governance step 4) before it merges.
+
+Rationale: MINOR. Principle XVII gains one exception to "off means absent":
+the erasure of anonymised customers' personal data goes on, once a day,
+through a pass the module registers. Everything else about an absent module
+stays as it was, so no compliant work stops complying.
+
+Modified sections:
+  - XVII. Operator-Toggleable Modules: one bullet added after "The single
+    exception: its own activation control". Every other sentence of 4.9.0 is
+    kept verbatim; "single exception" there is about what stays visible, and
+    this one shows nothing.
+
+Added sections:
+  - (none)
+
+Removed sections:
+  - (none)
+
+Templates / artifacts requiring alignment:
+  - ✅ .specify/templates/*: checked with grep. No template restates XVII's
+       list of what stops.
+  - ✅ AGENTS.md: the XVII summary names this second exception.
+  - ✅ specs/conventions/module-activation.md: the operational rules.
+
+--- The 4.9.0 report follows unchanged.
+
+SYNC IMPACT REPORT
+==================
 Version change: 4.8.0 → 4.9.0
 Status: APPROVED by the owner on 2026-12-01 (Governance step 4), merged
 as PR #2097; first recorded as PROPOSED on 2026-11-30. Drafted for `specs/188-policy-points/` FR-020 (T034, WP-A, issue
@@ -1608,6 +1639,15 @@ for every module:
   survives its deactivation. A module that is off but leaves anything else visible — one sidebar link, one palette action,
   one storefront block, one configurable field — violates this principle. In particular, a
   deactivated module's **own configuration surface MUST NOT be editable**; only its activation is.
+- **One duty goes on while a module is off: erasing the personal data of anonymised customers.**
+  When a customer's account is anonymised, the personal data that a module keeps about that customer
+  MUST be erased also while the module is off, whether the operator switched it off or the deployment
+  disabled it. The platform does this once a day, through a pass that the module registers. A module
+  that keeps customers' personal data while it is off MUST register such a pass and declare it in its
+  manifest. The pass erases the data of anonymised accounts and nothing else: a retention period
+  waits until the module is on again. It may use another module's port only if it names that port, and
+  only while it runs. Nothing else of the module runs or becomes visible. An uninstalled module is not
+  touched.
 - **Off is not uninstall: non-destructive and reversible.** Deactivating MUST NOT drop tables,
   delete rows, remove translation bundles, unregister permissions, revert migrations, or discard the
   module's configuration; that is what hard uninstall is for. Reactivating MUST restore the module's
@@ -1969,4 +2009,4 @@ corrective issues for any drift.
 to constitutional weight lives in `README.md` and the generated project
 documentation site.
 
-**Version**: 4.9.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-12-01
+**Version**: 4.10.0 | **Ratified**: 2026-04-23 | **Last Amended**: 2026-12-31
