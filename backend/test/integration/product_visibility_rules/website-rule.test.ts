@@ -20,6 +20,7 @@ import {
   websiteRules,
   websiteRulesFenced,
 } from './website-rule-fixtures.js';
+import type { SearchCradle } from '../../../../packages/modules/search/src/backend/index.js';
 import { createPresenceEpochs } from '../../../../packages/modules/product_visibility_rules/src/backend/workers/website-rule-worker.js';
 
 /**
@@ -71,6 +72,10 @@ describe('website rule (spec 202, T056)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    // Production marks a product for the search index and a queue writes it later. The test server has
+    // no queue: each membership event would rewrite the product in the index of every channel, ever
+    // slower as the cases add channels. Nothing here reads the index, so a mark only returns.
+    vi.spyOn(h.container.cradle['searchIndexSync'] as SearchCradle['searchIndexSync'], 'mark').mockResolvedValue(undefined);
     await clearWebsiteRules(h);
     manager = await roleWith(h, ['product_visibility:read', 'product_visibility:manage'], 'pvr_mgr');
   }, 5 * 60_000);
