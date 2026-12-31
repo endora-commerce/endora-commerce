@@ -859,7 +859,8 @@ pozycje, ceny, statusy i daty zostają.
 - kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
   i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
 - późniejszy tekst w tym samym miejscu, czyli w notatce do zapytania lub do tej samej pozycji, który
-  zawiera cały tekst klienta, bez względu na autora. Tekst napisany innymi słowami zostaje;
+  zawiera cały tekst klienta jako osobne słowa, bez względu na autora. Tekst napisany innymi słowami
+  zostaje, a tekst klienta krótszy niż 5 znaków znika tylko tam, gdzie jest całą notatką;
 - w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
   PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { customerTextsOf, type AuthoredQuote, type AuthoredRevision } from './customer-text-authorship.js';
+import { carries, customerTextsOf, type AuthoredQuote, type AuthoredRevision } from './customer-text-authorship.js';
 
 const ME = 'me';
 /** The first line is product 0, the second product 1, and so on. */
@@ -65,15 +65,15 @@ describe('customerTextsOf (issue #3914)', () => {
 
   it('takes a later text in the same place that contains the whole of the customer’s, and no other', () => {
     const revisions = [
-      rev(1, ME, 'call 600 100 200', 'mine', null),
+      rev(1, ME, 'call 600 100 200', 'my line', null),
       rev(2, null, 'call 600 100 200 (called back)', 'reworded', 'not mine at all'),
       rev(3, 'colleague', 'Done: call 600 100 200 (called back).', 'reworded', 'not mine at all'),
     ];
     const source = quote({ id: 'a', revisions });
-    expect(mine([source])).toEqual(['Done: call 600 100 200 (called back).', 'call 600 100 200', 'call 600 100 200 (called back)', 'mine']);
+    expect(mine([source])).toEqual(['Done: call 600 100 200 (called back).', 'call 600 100 200', 'call 600 100 200 (called back)', 'my line']);
     // On a request made from it as well: the same line, whoever wrote there.
-    const copy = quote({ id: 'b', sourceId: 'a', createdByAdminUserId: 'op', lines: ['still mine', 'another'].map(line) });
-    expect(mine([source, copy], 'b')).toContain('still mine');
+    const copy = quote({ id: 'b', sourceId: 'a', createdByAdminUserId: 'op', lines: ['still my line', 'another'].map(line) });
+    expect(mine([source, copy], 'b')).toContain('still my line');
     expect(mine([source, copy], 'b')).not.toContain('another');
   });
 
@@ -84,5 +84,35 @@ describe('customerTextsOf (issue #3914)', () => {
       quote({ id: 'b', sourceId: 'a', revisions: [] }),
     ];
     expect(mine(cycle)).toEqual(['mine']);
+  });
+});
+
+describe('carries (issue #3914)', () => {
+  it.each([
+    ['call 600 100 200, called back on Monday', '600 100 200'],
+    ['(600 100 200)', '600 100 200'],
+    ['„Proszę dzwonić”: tak', 'Proszę dzwonić'],
+  ])('"%s" carries "%s"', (text, their) => {
+    expect(carries(text, their)).toBe(true);
+  });
+
+  it('looks past an occurrence inside a word', () => {
+    expect(carries('gatesides, gates', 'gates')).toBe(true);
+  });
+
+  it.each([
+    ['kontakt', 'tak'],
+    ['tak, proszę', 'tak'],
+    ['10 sztuk', '1'],
+    ['600 100 2001', '600 100 200'],
+    ['nadmorska', 'morska'],
+    ['Łódźka', 'Łódź'],
+    ['gatesę', 'gates'],
+  ])('"%s" does not carry "%s"', (text, their) => {
+    expect(carries(text, their)).toBe(false);
+  });
+
+  it('takes a short text only where it is the whole text', () => {
+    expect(carries('tak', 'tak')).toBe(true);
   });
 });
