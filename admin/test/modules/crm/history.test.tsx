@@ -571,6 +571,13 @@ describe('the Change history tab, on what an entry carries', () => {
     expect(await within(item(panel, 0)).findByText('on_hold')).toBeInTheDocument();
   });
 
+  it('reads a text removed after an anonymisation as none, never as its marker (#3914)', async () => {
+    only(entry({ id: 'audit-e', before: { title: '[erased]' }, after: { title: 'Typed later' } }));
+    const panel = await openHistory(READER);
+    expect(await within(item(panel, 0)).findByText('Typed later')).toBeInTheDocument();
+    expect(panel).not.toHaveTextContent('[erased]');
+  });
+
   // User Story 18, FR-084 — a description is read as it is on the Overview.
   it('shows the people, Orders and Products a changed description refers to by name, never as tokens', async () => {
     const hidden = '00000000-0000-4000-8000-00000000aa09';
