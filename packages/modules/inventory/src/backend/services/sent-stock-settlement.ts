@@ -1,3 +1,4 @@
+import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   SentStockSettlementAnswer,
@@ -261,6 +262,7 @@ interface LevelRow {
  */
 export async function previewSentStockSettlement(
   em: EntityManager,
+  audit: CountWriteAudit,
   orders: readonly SentStockSettlementOrder[],
 ): Promise<SentStockSettlementAnswer> {
   const lineByItem = new Map<string, { order: SentStockSettlementOrder; productId: string; variantId: string | null; orderItemId: string }>();
@@ -309,7 +311,8 @@ export async function previewSentStockSettlement(
     orders.flatMap((order) => order.syncedSystems),
     open.map(({ allocation }) => allocation.warehouse_id),
   );
-  const history = await readCountHistory(em, productIds, warehouseIds);
+  const since = new Date(Math.min(...open.map(({ line }) => line.order.sentWindow.from.getTime())));
+  const history = await readCountHistory(em, audit, productIds, warehouseIds, since);
 
   // The two rows of an allocation, as `consumeForOrderItems` takes them: `reserved` off the row it
   // was reserved on, else its line's own; `on_hand` off the row the product's stock mode counts.
@@ -384,57 +387,103 @@ interface CountHistory {
   readonly auditFloor: Date | null;
 }
 
+/** What {@link readCountWrites} asks the kernel's audit log: by ids, and one action newest first. */
+export type CountWriteAudit = Pick<AuditPort, 'findByObjectIds' | 'query'>;
+
+/** Ids asked per audit read, so that no statement names an unbounded number of them. */
+const IDS_PER_AUDIT_READ = 500;
+/** Entries read per page of one action, newest first: the most the audit log answers at once. */
+const ENTRIES_PER_AUDIT_PAGE = 500;
+
 /**
- * The latest count write per product and warehouse, the newest completed run per warehouse, and the
- * audit floor: one statement each. `audit_log_entries` is the kernel's table, read here as the
- * shared-variant migration reads it.
+ * The latest count write of each product in each warehouse, as the audit log records it: a hand
+ * count (`stock_level.adjust`, object `<product>:<warehouse>`, so every row of the product there), a
+ * split or share of the product's stock (every row of the product), a stock file (its warehouse) and
+ * a stock import (the warehouses it names; an entry of an older version names none and may have
+ * written every one).
+ *
+ * The log is the kernel's, so it is asked through its port, outside the caller's transaction: what
+ * it holds is committed, and a preview takes no lock. Files and imports are not addressed by product,
+ * so they are read newest first and only back to `since` — a write before the earliest moment any of
+ * the orders could have been sent changes no classification.
+ */
+export async function readCountWrites(
+  audit: CountWriteAudit,
+  productIds: readonly string[],
+  warehouseIds: readonly string[],
+  since: Date,
+): Promise<{ lastWrite(productId: string, warehouseId: string): Date | null }> {
+  const latest = new Map<string, Date>();
+  const note = (key: string, at: Date): void => {
+    const current = latest.get(key);
+    if (current === undefined || at > current) latest.set(key, at);
+  };
+  // An id is recorded as its writer was given it; both cases, so that neither is missed.
+  const bothCases = (ids: Iterable<string>): string[] => [...new Set([...ids].flatMap((id) => [id.toLowerCase(), id.toUpperCase()]))];
+  const byIds = async (action: string, ids: readonly string[], keyOf: (objectId: string) => string): Promise<void> => {
+    for (let start = 0; start < ids.length; start += IDS_PER_AUDIT_READ) {
+      const entries = await audit.findByObjectIds({ action, objectType: 'stock_level', objectIds: ids.slice(start, start + IDS_PER_AUDIT_READ) });
+      for (const entry of entries) note(keyOf(entry.objectId.toLowerCase()), new Date(entry.actedAt));
+    }
+  };
+
+  const pairs = productIds.flatMap((productId) => warehouseIds.map((warehouseId) => `${productId}:${warehouseId}`));
+  await byIds('stock_level.adjust', bothCases(pairs), (objectId) => `row:${objectId}`);
+  for (const action of ['stock_level.split_product_stock', 'stock_level.share_product_stock']) {
+    await byIds(action, bothCases(productIds), (objectId) => `product:${objectId}`);
+  }
+
+  const wanted = new Set(warehouseIds.map((id) => id.toLowerCase()));
+  const filesOf: Record<string, (stateAfter: Record<string, unknown> | null) => Array<string | null>> = {
+    'stock_level.bulk_import': (state) => (typeof state?.['warehouseId'] === 'string' ? [state['warehouseId']] : []),
+    'inventory.stock_levels.import': (state) => {
+      const named = state?.['warehouseIds'];
+      return Array.isArray(named) ? named.filter((id): id is string => typeof id === 'string') : [null];
+    },
+  };
+  for (const [action, warehousesOf] of Object.entries(filesOf)) {
+    let after: { actedAt: Date; id: string } | undefined;
+    for (;;) {
+      const page = await audit.query({ action, limit: ENTRIES_PER_AUDIT_PAGE, ...(after ? { after } : {}) });
+      for (const entry of page) {
+        const at = new Date(entry.actedAt);
+        if (at < since) continue;
+        for (const warehouseId of warehousesOf((entry.stateAfter ?? null) as Record<string, unknown> | null)) {
+          if (warehouseId === null) note('file:*', at);
+          else if (wanted.has(warehouseId.toLowerCase())) note(`file:${warehouseId.toLowerCase()}`, at);
+        }
+      }
+      const last = page[page.length - 1];
+      if (last === undefined || page.length < ENTRIES_PER_AUDIT_PAGE || new Date(last.actedAt) < since) break;
+      after = { actedAt: last.actedAt, id: last.id };
+    }
+  }
+
+  return {
+    lastWrite: (productId, warehouseId) => {
+      const dates = [
+        latest.get(`row:${productId}:${warehouseId}`.toLowerCase()),
+        latest.get(`product:${productId}`.toLowerCase()),
+        latest.get(`file:${warehouseId}`.toLowerCase()),
+        latest.get('file:*'),
+      ];
+      return dates.reduce<Date | null>((max, date) => (date !== undefined && (max === null || date > max) ? date : max), null);
+    },
+  };
+}
+
+/**
+ * The latest count write per product and warehouse ({@link readCountWrites}), the newest completed
+ * run per warehouse and the audit floor.
  */
 async function readCountHistory(
   em: EntityManager,
+  audit: CountWriteAudit,
   productIds: readonly string[],
   warehouseIds: readonly string[],
+  since: Date,
 ): Promise<CountHistory> {
-  const latest = (rows: Array<{ key: string | null; at: Date | string | null }>): Map<string | null, Date> =>
-    new Map(rows.flatMap((row) => (row.at === null ? [] : [[row.key === null ? null : row.key.toLowerCase(), new Date(row.at)] as const])));
-
-  const adjusted = latest(
-    (await em.execute(
-      `select lower(e."object_id") as "key", max(e."acted_at") as "at" from "audit_log_entries" e
-        where e."action" = 'stock_level.adjust'
-          and lower(e."object_id") in (
-            select p.id || ':' || w.id from jsonb_array_elements_text(?::jsonb) p(id), jsonb_array_elements_text(?::jsonb) w(id))
-        group by 1`,
-      [JSON.stringify(productIds), JSON.stringify(warehouseIds)],
-    )) as Array<{ key: string; at: Date }>,
-  );
-  const productWide = latest(
-    (await em.execute(
-      `select lower(e."object_id") as "key", max(e."acted_at") as "at" from "audit_log_entries" e
-        where e."action" in ('stock_level.split_product_stock', 'stock_level.share_product_stock')
-          and lower(e."object_id") in (select jsonb_array_elements_text(?::jsonb))
-        group by 1`,
-      [JSON.stringify(productIds)],
-    )) as Array<{ key: string; at: Date }>,
-  );
-  // A file names one warehouse; an import names its warehouses, or — an entry of an older version —
-  // none, which may have written every one: answered under the key `null`.
-  const files = latest(
-    (await em.execute(
-      `select "key", max("at") as "at" from (
-         select lower(e."state_after"::jsonb->>'warehouseId') as "key", e."acted_at" as "at" from "audit_log_entries" e
-          where e."action" = 'stock_level.bulk_import'
-         union all
-         select lower(w."id") as "key", e."acted_at" as "at" from "audit_log_entries" e
-           left join lateral jsonb_array_elements_text(
-             case when jsonb_typeof(e."state_after"::jsonb->'warehouseIds') = 'array' then e."state_after"::jsonb->'warehouseIds' else '[]'::jsonb end
-           ) as w("id") on true
-          where e."action" = 'inventory.stock_levels.import'
-       ) f
-       where f."key" is null or f."key" in (select jsonb_array_elements_text(?::jsonb))
-       group by 1`,
-      [JSON.stringify(warehouseIds)],
-    )) as Array<{ key: string | null; at: Date }>,
-  );
+  const writes = await readCountWrites(audit, productIds, warehouseIds, since);
   const runs = (await em.execute(
     `select distinct on (s."warehouse_id") lower(s."warehouse_id"::text) as "warehouse", s."snapshot_at", s."completed_at"
        from "stock_syncs" s
@@ -448,16 +497,8 @@ async function readCountHistory(
     [FILES_AUDITED_SINCE],
   )) as Array<{ executed_at: Date | string | null }>;
 
-  const latestOf = (...dates: Array<Date | undefined>): Date | null =>
-    dates.reduce<Date | null>((max, date) => (date !== undefined && (max === null || date > max) ? date : max), null);
   return {
-    lastWrite: (productId, warehouseId) =>
-      latestOf(
-        adjusted.get(`${productId}:${warehouseId}`.toLowerCase()),
-        productWide.get(productId.toLowerCase()),
-        files.get(warehouseId.toLowerCase()),
-        files.get(null),
-      ),
+    lastWrite: writes.lastWrite,
     runs: new Map(
       runs.map((run) => [run.warehouse, { snapshotAt: new Date(run.snapshot_at), completedAt: new Date(run.completed_at) }]),
     ),

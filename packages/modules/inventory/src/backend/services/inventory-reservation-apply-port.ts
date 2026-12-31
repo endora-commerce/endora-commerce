@@ -8,7 +8,7 @@ import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
 import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
-import { previewSentStockSettlement } from './sent-stock-settlement.js';
+import { previewSentStockSettlement, type CountWriteAudit } from './sent-stock-settlement.js';
 import type {
   ConsumedStockChange,
   InventoryReservationApplyPort,
@@ -78,14 +78,19 @@ export class InventoryReservationApplyService implements InventoryReservationApp
   readonly #events: Pick<EventBus, 'emit'> | undefined;
   /** Where {@link announceRelease} tells the waiting buyers (issue #377); absent, it tells nobody. */
   readonly #announceProducts: (productIds: readonly string[]) => Promise<void>;
+  /** The kernel's audit log, which records the count writes a settlement weighs. */
+  readonly #audit: CountWriteAudit | undefined;
 
   constructor(
     deps: {
       eventBus?: Pick<EventBus, 'emit'>;
       announceProducts?: (productIds: readonly string[]) => Promise<void>;
+      /** Where {@link settleSentBeforeUpgrade} reads the count history (issue #3898); absent, it refuses. */
+      audit?: CountWriteAudit;
     } = {},
   ) {
     this.#events = deps.eventBus;
+    this.#audit = deps.audit;
     this.#announceProducts = deps.announceProducts ?? (async () => undefined);
   }
 
@@ -641,6 +646,8 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     input: { mode: 'preview'; orders: readonly SentStockSettlementOrder[] },
   ): Promise<SentStockSettlementAnswer> {
     // Issue #3898 — the preview reads and writes nothing (`sent-stock-settlement.ts`).
-    return previewSentStockSettlement(em, input.orders);
+    // A settlement that could not see the count writes would consume what a hand count already took off.
+    if (!this.#audit) throw new Error('settleSentBeforeUpgrade needs the audit log, which this instance was built without.');
+    return previewSentStockSettlement(em, this.#audit, input.orders);
   }
 }

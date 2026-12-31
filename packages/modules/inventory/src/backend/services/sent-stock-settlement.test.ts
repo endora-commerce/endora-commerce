@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifySentAllocations,
+  readCountWrites,
   settledFigures,
+  type CountWriteAudit,
   type CompletedRun,
   type SettlementFacts,
   type SettlementRow,
@@ -209,5 +211,92 @@ describe('settledFigures (issue #3898)', () => {
     expect(figures).toEqual([
       { productId: 'p1', onHandBefore: 10, onHandAfter: 10, reservedBefore: 4, reservedAfter: 4, orderableBefore: 6, orderableAfter: 6 },
     ]);
+  });
+});
+
+describe('readCountWrites (issue #3898)', () => {
+  interface Entry {
+    id: string;
+    action: string;
+    objectType: string;
+    objectId: string;
+    actedAt: Date;
+    stateAfter: Record<string, unknown> | null;
+  }
+  /** An audit log that answers as the kernel's does: by ids, or one action newest first, paged. */
+  function auditOf(entries: Entry[]): CountWriteAudit & { pages: number } {
+    const log = {
+      pages: 0,
+      async findByObjectIds(input: { action: string; objectType: string; objectIds: readonly string[] }) {
+        return entries
+          .filter((e) => e.action === input.action && e.objectType === input.objectType && input.objectIds.includes(e.objectId))
+          .sort((a, b) => a.actedAt.getTime() - b.actedAt.getTime());
+      },
+      async query(filter: { action?: string; after?: { actedAt: Date; id: string }; limit?: number }) {
+        log.pages += 1;
+        const sorted = entries
+          .filter((e) => e.action === filter.action)
+          .sort((a, b) => b.actedAt.getTime() - a.actedAt.getTime() || b.id.localeCompare(a.id));
+        const after = filter.after;
+        const rest = after
+          ? sorted.filter((e) => e.actedAt < after.actedAt || (e.actedAt.getTime() === after.actedAt.getTime() && e.id < after.id))
+          : sorted;
+        return rest.slice(0, filter.limit ?? 100);
+      },
+    };
+    return log as unknown as CountWriteAudit & { pages: number };
+  }
+  const entry = (id: string, action: string, objectType: string, objectId: string, minute: number, stateAfter: Record<string, unknown> | null = null): Entry => ({
+    id,
+    action,
+    objectType,
+    objectId,
+    actedAt: at(minute),
+    stateAfter,
+  });
+
+  it('takes the latest hand count of a product in a warehouse, and the latest split or share of a product', async () => {
+    const writes = await readCountWrites(
+      auditOf([
+        entry('1', 'stock_level.adjust', 'stock_level', 'p1:w1', 10),
+        entry('2', 'stock_level.adjust', 'stock_level', 'p1:w1', 20),
+        entry('3', 'stock_level.adjust', 'stock_level', 'p1:w2', 40),
+        entry('4', 'stock_level.split_product_stock', 'stock_level', 'p1', 15),
+        entry('5', 'stock_level.share_product_stock', 'stock_level', 'p1', 25),
+      ]),
+      ['p1'],
+      ['w1'],
+      at(0),
+    );
+    expect(writes.lastWrite('p1', 'w1')).toEqual(at(25));
+    expect(writes.lastWrite('p2', 'w1')).toBeNull();
+  });
+
+  it('takes a stock file of its warehouse, an import of the warehouses it names, and an import naming none as every warehouse', async () => {
+    const audit = auditOf([
+      entry('1', 'stock_level.bulk_import', 'bulk_operation', 'b1', 30, { warehouseId: 'w1' }),
+      entry('2', 'stock_level.bulk_import', 'bulk_operation', 'b2', 50, { warehouseId: 'w9' }),
+      entry('3', 'inventory.stock_levels.import', 'stock_level', 'i1', 35, { warehouseIds: ['w2'] }),
+      entry('4', 'inventory.stock_levels.import', 'stock_level', 'i2', 20, { rows: 1 }),
+    ]);
+    const writes = await readCountWrites(audit, ['p1'], ['w1', 'w2', 'w3'], at(0));
+    expect(writes.lastWrite('p1', 'w1')).toEqual(at(30));
+    expect(writes.lastWrite('p1', 'w2')).toEqual(at(35));
+    expect(writes.lastWrite('p1', 'w3')).toEqual(at(20));
+  });
+
+  it('stops reading files at the earliest moment that can matter, a page at a time', async () => {
+    // 1200 stock files, one a second from minute 0: the newest at 19:59 past.
+    const second = (index: number): Date => new Date(at(0).getTime() + index * 1000);
+    const files = Array.from({ length: 1200 }, (_, index) => ({
+      ...entry(String(index).padStart(5, '0'), 'stock_level.bulk_import', 'bulk_operation', `b${index}`, 0, { warehouseId: 'w1' }),
+      actedAt: second(index),
+    }));
+    const audit = auditOf(files);
+    const writes = await readCountWrites(audit, ['p1'], ['w1'], second(900));
+    expect(writes.lastWrite('p1', 'w1')).toEqual(second(1199));
+    // Newest first, 500 a page: the first page reaches back to second 700, past 900, so the files
+    // take one page, and the imports, of which there are none, another.
+    expect(audit.pages).toBe(2);
   });
 });
