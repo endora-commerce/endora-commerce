@@ -537,11 +537,14 @@ card moves to the first stage, then the second. Decline; the card is lost and na
 - A classification of quotes by kind; custom fields cover it.
 - Offering the cancellation event to outbound webhooks.
 
-### Known gap, for a separate decision
+### The comment and an anonymised customer account
 
-- Comments on quotes and in the CRM are not anonymized today when a customer account is. This feature adds
-  one more such text, the change request's comment, and does not close the gap. Nobody has decided yet
-  whether and how to close it.
+Issue #3914 decided it after this spec was written: the anonymisation of an account also removes the
+customer's own texts from quotes. `quote_request.erase_customer_texts` finds the texts of history entries
+by their actor, so the change request's comment is removed with no further code **as long as** the
+`change-requested` entry names the customer in `actor_customer_account_id` and keeps the comment in `note`.
+Any other place that keeps the comment (a column of its own, a copy in another table) has to be added to that
+Command, and `CUSTOMER_TEXT_ERASURE_RULES_VERSION` raised by one.
 
 ## Assumptions
 
