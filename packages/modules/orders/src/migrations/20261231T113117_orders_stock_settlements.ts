@@ -14,6 +14,8 @@ import { Migration } from '@mikro-orm/migrations';
  *    settling does with it and why, where that stands, and the two `stock_levels` rows it takes from
  *    (`counted_level_id` for `on_hand`, `reserved_level_id` for `reserved`). It is both the stored
  *    preview and the progress an interrupted apply resumes from.
+ *  - `order_stock_settlement_products` is what the apply changed per product, added to by each
+ *    batch: pieces taken off on hand, reservations freed, and how much more can be ordered.
  *
  * Platform-wide, as the stock is: the rows name orders of many organizations and carry no tenant of
  * their own. No foreign key leaves this module's tables: the allocation, the product and the
@@ -94,9 +96,28 @@ export class Migration20261231T113117OrdersStockSettlements extends Migration {
       create index if not exists "order_stock_settlement_items_order_id_index"
         on "order_stock_settlement_items" ("order_id");
     `);
+    // The apply's next batch: the orders with items still pending, in order id order.
+    this.addSql(`
+      create index if not exists "order_stock_settlement_items_pending_index"
+        on "order_stock_settlement_items" ("settlement_id", "order_id") where "state" = 'pending';
+    `);
+    this.addSql(`
+      create table if not exists "order_stock_settlement_products" (
+        "settlement_id" uuid not null,
+        "product_id" uuid not null,
+        "on_hand_taken" int not null default 0,
+        "reserved_freed" int not null default 0,
+        "orderable_added" int not null default 0,
+        constraint "order_stock_settlement_products_pkey" primary key ("settlement_id", "product_id"),
+        constraint "order_stock_settlement_products_settlement_id_foreign"
+          foreign key ("settlement_id") references "order_stock_settlements" ("id")
+          on update cascade on delete cascade
+      );
+    `);
   }
 
   override async down(): Promise<void> {
+    this.addSql('drop table if exists "order_stock_settlement_products";');
     this.addSql('drop table if exists "order_stock_settlement_items";');
     this.addSql('drop table if exists "order_stock_settlements";');
   }

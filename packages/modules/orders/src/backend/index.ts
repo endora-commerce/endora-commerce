@@ -135,6 +135,7 @@ import { OrderStockSettlementPreviewService } from './services/order-stock-settl
 import { OrderStockSettlementApplyService } from './services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlement } from './entities/order-stock-settlement.entity.js';
 import { OrderStockSettlementItem } from './entities/order-stock-settlement-item.entity.js';
+import { OrderStockSettlementProduct } from './entities/order-stock-settlement-product.entity.js';
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
@@ -1545,5 +1546,6 @@ export const entities = [
   OrderStatus,
   OrderStockSettlement,
   OrderStockSettlementItem,
+  OrderStockSettlementProduct,
   Order,
 ];

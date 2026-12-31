@@ -5,7 +5,7 @@ import {
   makeApplyStockSettlementBatchCommand,
   makeFinishStockSettlementApplyCommand,
   makeRecordStockSettlementErrorCommand,
-  makeStampStockSettlementDigestCommand,
+  makeAnnounceStockSettlementCommand,
   makeStartStockSettlementApplyCommand,
 } from '../commands/order-stock-settlement.commands.js';
 import {
@@ -15,7 +15,7 @@ import {
   type StockSettlementProductChange,
 } from '../entities/order-stock-settlement.entity.js';
 import { switchRefusal, type StockSettlementRefusal } from './order-stock-settlement-preview-service.js';
-import { describeSettlementOrders, readSettlementOrders, settlementUpperBound } from './stock-settlement-orders.js';
+import { settlementUpperBound } from './stock-settlement-orders.js';
 import type { OrderTransitionHistoryReader } from './order-transition-history.js';
 import type { OrderStockSettings } from './order-stock-settings.js';
 
@@ -40,7 +40,10 @@ import type { OrderStockSettings } from './order-stock-settings.js';
  *
  * **At the finish, one digest**: `inventory` tells which products the settlement took to their
  * low-stock threshold, once — `digest_sent_at` is stamped after it, and its message id is the
- * settlement's, so a run that stopped between the two sends nothing new. No event per product.
+ * settlement's. It is sent under the settlement's lock in the transaction that stamps it, so two runs
+ * at once send it once. No event per product. And
+ * whoever waits for a product the settlement made orderable again is told, once per product, as a
+ * cancellation's release tells them.
  *
  * Callers establish a system scope, as for the preview.
  */
@@ -74,7 +77,7 @@ export interface OrderStockSettlementApplyDeps {
   readonly stockSettings: OrderStockSettings;
   readonly isPresent: (moduleId: string) => boolean;
   /** An accessor, so the gated port is not resolved until presence has answered yes. */
-  readonly reservationApply: () => Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade' | 'announceSettled'>;
+  readonly reservationApply: () => Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade' | 'announceSettled' | 'announceRelease'>;
   /** The size of a batch; {@link ORDERS_PER_BATCH} orders and {@link ALLOCATIONS_PER_BATCH} items unless given. */
   readonly batch?: { readonly orders: number; readonly allocations: number };
 }
@@ -113,11 +116,17 @@ export class OrderStockSettlementApplyService {
         await this.deps.commandBus.run(makeFinishStockSettlementApplyCommand(settlementId));
         continue;
       }
-      const { orders, linesOf } = await readSettlementOrders(em, orderIds);
-      const described = await describeSettlementOrders(this.deps.history, em, orders, linesOf, sentCodes, upperBound);
       try {
+        // The orders are described inside the batch, after their locks.
         await this.deps.commandBus.run(
-          makeApplyStockSettlementBatchCommand({ settlementId, orderIds, orders: described, sentCodes, port: this.deps.reservationApply() }),
+          makeApplyStockSettlementBatchCommand({
+            settlementId,
+            orderIds,
+            sentCodes,
+            upperBound,
+            history: this.deps.history,
+            port: this.deps.reservationApply(),
+          }),
         );
       } catch (error) {
         // The batch rolled back whole; the next run carries on from it.
@@ -154,11 +163,19 @@ export class OrderStockSettlementApplyService {
     const applied = (settlement.totals as OrderStockSettlementTotals).applied!;
     const products = Object.values(applied.products).sort((a, b) => (a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0));
     if (!settlement.digestSentAt && this.deps.isPresent('inventory')) {
-      await this.deps.reservationApply().announceSettled(this.deps.emFactory(), {
-        settlementId,
-        changes: products.map((product) => ({ productId: product.productId, onHandTaken: product.onHandTaken })),
-      });
-      await this.deps.commandBus.run(makeStampStockSettlementDigestCommand(settlementId));
+      const port = this.deps.reservationApply();
+      const orderable = products.filter((product) => product.orderableAdded > 0).map((product) => product.productId);
+      await this.deps.commandBus.run(
+        makeAnnounceStockSettlementCommand(settlementId, async () => {
+          await port.announceSettled(this.deps.emFactory(), {
+            settlementId,
+            changes: products.map((product) => ({ productId: product.productId, onHandTaken: product.onHandTaken })),
+          });
+          // A free raises what can be ordered, as a cancellation's release does: whoever waits for the
+          // product is told, once per product for the whole settlement.
+          if (orderable.length > 0) await port.announceRelease({ productIds: orderable });
+        }),
+      );
       settlement = (await this.read(this.deps.emFactory(), settlementId))!;
     }
     return {

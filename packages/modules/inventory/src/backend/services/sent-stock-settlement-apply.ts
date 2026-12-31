@@ -34,9 +34,9 @@ import { classifyInDetail, settledFigures, type CountWriteAudit, type CountWrite
  * sending does; a free takes `reserved` only. Both end the allocation with `released_at =
  * consumed_at`, which is what a later release, consume or run reads to leave it alone.
  *
- * No event is emitted per product: the settlement announces once, at its end
- * ({@link InventoryReservationApplyPort.announceSettled}). A free emits nothing, as a cancellation's
- * release does not.
+ * Nothing is announced per batch. The settlement announces once, at its end: the low-stock digest
+ * ({@link InventoryReservationApplyPort.announceSettled}), and, for the products a free made orderable
+ * again, {@link InventoryReservationApplyPort.announceRelease}, as a cancellation's release does.
  */
 
 /** What {@link decideSettledItem} weighs for one stored item. */
