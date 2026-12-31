@@ -31,8 +31,6 @@ interface CartTotalsProps {
    *  summary matches the cart lines, PDP, and product cards. Defaults to
    *  `net_only`. */
   displayMode?: DisplayMode;
-  /** Mode `both`: the total leads with the gross, for a label that names the amount to pay. */
-  grossTotalFirst?: boolean;
   strings: {
     subtotalLabel: (itemCount: number) => string;
     /** `gross`: the coupon's gross amount, given where the row itself shows the net. */
@@ -53,7 +51,6 @@ export function CartTotals({
   itemCount,
   locale,
   displayMode = 'net_only',
-  grossTotalFirst = false,
   strings,
 }: CartTotalsProps): ReactNode {
   const suffixFor = (kind: 'net' | 'gross' | null): string =>
@@ -66,13 +63,8 @@ export function CartTotals({
     m: { amount: number; currency: string },
     gross: number | null,
     prefix = '',
-    grossFirst = false,
   ): ReactNode => {
-    const resolved = moneyByModeWithGross(m, gross, displayMode, locale);
-    const priced =
-      grossFirst && resolved.secondary && resolved.secondaryKind === 'gross'
-        ? { primary: resolved.secondary, primaryKind: resolved.secondaryKind, secondary: resolved.primary, secondaryKind: resolved.primaryKind }
-        : resolved;
+    const priced = moneyByModeWithGross(m, gross, displayMode, locale);
     return (
       <>
         {prefix}
@@ -115,7 +107,7 @@ export function CartTotals({
       <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 border-t border-line pt-[14px]">
         <span className="text-[13px] font-semibold text-fg">{strings.grandTotalLabel}</span>
         <span className="ml-auto text-right font-mono text-[22px] font-semibold tracking-[-0.01em] text-fg">
-          {renderAmount(grandTotal, vat?.grandTotalGross ?? null, '', grossTotalFirst)}
+          {renderAmount(grandTotal, vat?.grandTotalGross ?? null)}
         </span>
       </div>
     </>

@@ -246,7 +246,6 @@ export default async function OrganizationCartPage({
             itemCount={cart.items.length}
             locale={locale}
             displayMode="both"
-            grossTotalFirst
             strings={{ ...cartTotalsStrings(t), grandTotalLabel: t('account.orgCart.toPay') }}
           />
           <p className="mb-0 mt-2 text-[12px] text-muted">{t('account.orgCart.toPayNote')}</p>
