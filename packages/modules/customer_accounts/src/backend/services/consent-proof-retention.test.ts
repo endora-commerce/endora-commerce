@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { consentProofDeleteAfter } from './consent-proof-retention.js';
+import { COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS } from '@endora-commerce/contracts';
+import { consentProofDeleteAfter, consentProofRetentionYears } from './consent-proof-retention.js';
 
 /** Issue #3020, owner's decision A: six years from the end of the year the consent ended or was last used in. */
 describe('consentProofDeleteAfter', () => {
@@ -24,5 +25,14 @@ describe('consentProofDeleteAfter', () => {
     const westernmost = -12 * 3_600_000;
     const deleteAfter = Date.parse(at('2026-12-31T09:59:59.999Z'));
     expect(new Date(deleteAfter + westernmost).getUTCFullYear()).toBe(2033);
+  });
+});
+
+/** Issue #3755 — the period the account page and the delete dialog name is the one the dates are counted with. */
+describe('consentProofRetentionYears', () => {
+  it('is the contract’s period, and the one a deletion date is counted with', () => {
+    expect(consentProofRetentionYears()).toBe(COMMUNICATION_CONSENT_PROOF_RETENTION_YEARS);
+    const deleteAfter = consentProofDeleteAfter(new Date('2026-03-05T12:00:00Z'), null);
+    expect(deleteAfter.getUTCFullYear()).toBe(2026 + consentProofRetentionYears() + 1);
   });
 });
