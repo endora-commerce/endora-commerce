@@ -314,5 +314,6 @@
   "proformaOnOrder.missing.tax_id": "the seller's VAT number",
   "proformaOnOrder.missing.company_data": "the seller's company data",
   "proformaOnOrder.missing.bank_account": "the seller's bank account",
-  "detail.shipments.statusHelp": "A shipment's status is the carrier's answer, not the order's status: sending or completing the order does not change it. A delivery method with no carrier behind it never answers, so its shipment stays pending."
+  "detail.shipments.statusHelp": "A shipment's status is the carrier's answer, not the order's status: sending or completing the order does not change it. A delivery method with no carrier behind it never answers, so its shipment stays pending.",
+  "settingRefusals.sentStatus": "A cancelled order is not a sent one: choose the status in which the goods leave the warehouse."
 }

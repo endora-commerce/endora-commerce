@@ -606,5 +606,8 @@
   "lineVariant.dialog.days.lapsed": "Its validity ended on {date}. Left empty, the customer still cannot order.",
   "lineVariant.dialog.days.next": "Valid until {date} once saved.",
   "lineVariant.dialog.days.invalid": "Enter a whole number of days from 1 to {max}.",
-  "lineVariant.dialog.days.notLater": "The date can only be moved later than {date}."
+  "lineVariant.dialog.days.notLater": "The date can only be moved later than {date}.",
+  "settingRefusals.allChannels": "Setting \"{setting}\" applies to all sales channels; it cannot be set per channel.",
+  "settingRefusals.unknownAttribute": "No attribute has the key \"{key}\".",
+  "settingRefusals.kindAttribute": "The kind attribute must be a single-select attribute; \"{key}\" is not one."
 }

@@ -301,6 +301,21 @@ ctx.onBoot(() => {
 });
 ```
 
+A validator's refusal under `VALIDATION_FAILED` is shown in the language of the
+panel when it is marked with a sentence of your bundle: wrap the `HttpError` in
+`localizableError` from `@endora-commerce/platform/http`. Without the mark, or
+when the bundle lacks the sentence, the message you wrote is shown as it is.
+`params` fill the sentence and go to the client, so never put the value of a
+secret setting there. Any other code is answered with the sentence registered
+for that code.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## For platform admins — editing values
 
 Open `Admin → Operations → Settings`. Settings are grouped by their owning

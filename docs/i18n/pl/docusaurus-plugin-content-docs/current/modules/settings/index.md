@@ -295,6 +295,19 @@ ctx.onBoot(() => {
 });
 ```
 
+Odmowa walidatora z kodem `VALIDATION_FAILED` jest pokazywana w języku panelu, gdy wskazuje zdanie z
+Twojego pakietu tłumaczeń: opakuj `HttpError` w `localizableError` z `@endora-commerce/platform/http`.
+Bez tego oznaczenia, albo gdy w pakiecie nie ma zdania, komunikat jest pokazywany tak, jak go
+napisano. Wartości z `params` uzupełniają zdanie i trafiają do klienta, więc nigdy nie umieszczaj tam
+wartości ustawienia typu `secret`. Na każdy inny kod odpowiada zdanie zarejestrowane dla tego kodu.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## Dla administratorów platformy — edycja wartości
 
 Otwórz `Admin → Operations → Settings`. Ustawienia są pogrupowane według sekcji, do której należą.
