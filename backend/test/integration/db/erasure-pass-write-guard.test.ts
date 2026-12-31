@@ -224,6 +224,24 @@ describe('the writes of an erasure pass (#3915)', () => {
     expect(await legalName()).toBe('kept');
   });
 
+  it('ends a transaction the pass began by hand when its commit is refused', async () => {
+    const own = em();
+    const warned = await asPass(async () => {
+      await own.begin();
+      await renameForm('half done', own);
+      await renameOrganization('gone', own).catch(() => undefined);
+      await own.commit();
+    });
+    expect(warned.at(-1)).toMatchObject({ failed: 1 });
+    expect(await formName()).toBe('own');
+    // Its row lock is gone with it.
+    await em().transactional(async (tx) => {
+      await tx.execute(`set local lock_timeout = '1s'`);
+      await renameForm('free', tx as EntityManager);
+    });
+    expect(await formName()).toBe('free');
+  });
+
   it('stays with work the pass started and did not await', async () => {
     let late!: Promise<unknown>;
     await asPass(async () => {
