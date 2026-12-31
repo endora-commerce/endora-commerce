@@ -218,7 +218,7 @@ describe('returns — the return address and who pays for sending the goods back
       expect(res.statusCode, res.body).toBe(422);
       const error = (res.json() as { error: { code: string; message: string; details: Array<{ path: string }> } }).error;
       expect(error.code).toBe('VALIDATION_FAILED');
-      expect(error.message).toContain('countryCode');
+      expect(error.message).toBe('Choose the country of the return address.');
       expect(error.details.map((d) => d.path)).toEqual(['countryCode']);
     });
 

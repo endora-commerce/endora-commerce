@@ -23,6 +23,7 @@ import { seedShippedOrder } from '../../helpers/seed-commerce.js';
 import { ADMIN_COOKIES, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { reencryptSecrets } from '../../../../packages/modules/settings/src/backend/cli/reencrypt-secrets.js';
+import type { ConsentProofArchivePort } from '../../../../packages/modules/customer_accounts/src/ports/index.js';
 
 /**
  * The proof archive (issue #3020, `specs/215-product-reviews/contracts/consent-proofs.md`) over the composed
@@ -265,6 +266,10 @@ describe('the proofs of an anonymised customer’s consents', () => {
       expect(byMail).toMatchObject({ truncated: false, unreadable: 0, withoutAddress: 0 });
       expect(byMail.proofs).toHaveLength(1);
       expect(byMail.proofs[0]).toMatchObject({
+        kind: 'account',
+        consentType: null,
+        textRich: null,
+        confirmedAt: null,
         purposeCode: PURPOSE,
         text: TEXT,
         senderName: TEST_CONSENT_SENDER.name,
@@ -287,7 +292,7 @@ describe('the proofs of an anonymised customer’s consents', () => {
       await lookup({ by: 'address', address: 'audited@example.test', reason: 'authority_request' });
       await lookup({ by: 'order', orderNumber: order.businessId, reason: 'legal_claim' });
       const written = await entries('communication_consent_proof.lookup');
-      const common = { proofIds: [proof!['id']], truncated: false, unreadable: 0 };
+      const common = { proofIds: [proof!['id']], counts: { account: 1, newsletter: 0 }, truncated: false, unreadable: 0 };
       expect(written.map((entry) => entry['state_after'])).toEqual([
         { reason: 'authority_request', searchedBy: 'address', ...common },
         { reason: 'legal_claim', searchedBy: 'order', orderIds: [order.id], ...common },
@@ -296,6 +301,61 @@ describe('the proofs of an anonymised customer’s consents', () => {
       const text = JSON.stringify(written);
       expect(text).not.toContain('audited@example.test');
       expect(text).not.toContain(order.businessId);
+    });
+
+    it('finds a newsletter subscriber’s proof by the address beside an account’s, and never by an order (#3755)', async () => {
+      await archived('both.kinds@example.test', { kind: 'order', id: order.id });
+      const archive = h.container.resolve<ConsentProofArchivePort>('consentProofArchivePort');
+      const newsletterProofId = randomUUID();
+      const at = new Date();
+      const outcome = await inScope(() =>
+        h.em().fork().transactional((em) =>
+          archive.archive(em, [
+            {
+              kind: 'newsletter',
+              proofId: newsletterProofId,
+              consentCode: 'marketing_email',
+              consentType: 'marketing',
+              text: 'SENTINEL newsletter wording',
+              textRich: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'SENTINEL newsletter wording' }] }] },
+              grantedAt: at,
+              confirmedAt: at,
+              source: 'cms-block',
+              language: 'pl-PL',
+              salesChannelId: null,
+              senderName: null,
+              notice: null,
+              privacyPolicyUrl: null,
+              endedAt: at,
+              ending: 'subscriber_deleted',
+              lastEmailAt: null,
+              address: 'Both.Kinds@example.test',
+              // Even when handed one, a newsletter proof is never found by an order.
+              reference: { kind: 'order', id: order.id },
+            },
+          ]),
+        ),
+      );
+      expect(outcome).toMatchObject({ archived: 1, notArchived: 0 });
+      const both = await byAddress('both.kinds@example.test');
+      expect(both.proofs.map((proof) => proof.kind).sort()).toEqual(['account', 'newsletter']);
+      expect(both.proofs.find((proof) => proof.kind === 'newsletter')).toMatchObject({
+        id: newsletterProofId,
+        purposeCode: 'marketing_email',
+        consentType: 'marketing',
+        confirmedAt: at.toISOString(),
+        source: 'cms-block',
+        senderName: null,
+        notice: null,
+        privacyPolicyUrl: null,
+        label: null,
+        addressKept: true,
+      });
+      expect(JSON.stringify(both).toLowerCase()).not.toContain('both.kinds');
+      expect((await found({ by: 'order', orderNumber: order.businessId })).proofs.map((proof) => proof.kind)).toEqual(['account']);
+      const [addressEntry, orderEntry] = await entries('communication_consent_proof.lookup');
+      expect(addressEntry!['state_after']).toMatchObject({ counts: { account: 1, newsletter: 1 } });
+      expect(orderEntry!['state_after']).toMatchObject({ counts: { account: 1, newsletter: 0 } });
     });
 
     it('is never cached, and asks for a session, the permission, an address and a known reason', async () => {

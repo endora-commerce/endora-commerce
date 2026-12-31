@@ -31,8 +31,8 @@
  * argument of the audited-write helpers listed below. Not collected:
  * `recordAuditFromContext` and `auditEmit` records, which are audit rows with
  * no bus run (they carry no `run`). Port methods: every method of a published
- * port under `src/ports/` whose first parameter is an `EntityManager`; this
- * module publishes none there, and the walk says so.
+ * port under `src/ports/` whose first parameter is an `EntityManager`, each
+ * ledgered with a reason (since issue #3755, `consentProofArchivePort.archive`).
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -297,6 +297,13 @@ function portMethodsOnEntityManager(): string[] {
   return out;
 }
 
+/** Published-port methods on the caller's `EntityManager`, none of which writes the field set. */
+const PORT_METHODS_NOT_A_FIELD_SET_WRITE: Record<string, string> = {
+  archive:
+    'Issue #3755 — `consentProofArchivePort.archive` writes `customer_communication_consent_proofs`, another ' +
+    'module’s consents handed over for proof; no field of a customer account.',
+};
+
 const walked = walk(sourcesUnder(BACKEND).map((path) => parse(path, readFileSync(path, 'utf8'))));
 
 // ---------------------------------------------------------------------------
@@ -410,9 +417,10 @@ describe('every Command customer_accounts runs is classified against the custome
     expect(keys.size).toBeGreaterThan(0);
   });
 
-  it('ledgers every port method that writes on the caller’s EntityManager (none here)', () => {
-    // Not "none found": this module publishes no `src/ports/` at all, which is what makes it none.
-    expect(existsSync(PORTS)).toBe(false);
-    expect(portMethodsOnEntityManager()).toEqual([]);
+  it('ledgers every port method that writes on the caller’s EntityManager', () => {
+    expect(existsSync(PORTS)).toBe(true);
+    const found = portMethodsOnEntityManager().map((method) => method.replace(/ \(.*\)$/, ''));
+    expect(found.sort()).toEqual(Object.keys(PORT_METHODS_NOT_A_FIELD_SET_WRITE).sort());
+    for (const [method, reason] of Object.entries(PORT_METHODS_NOT_A_FIELD_SET_WRITE)) expect(reason.trim(), method).not.toBe('');
   });
 });

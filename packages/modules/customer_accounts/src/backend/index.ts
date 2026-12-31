@@ -96,6 +96,8 @@ import {
   type ConsentWithdrawalLinks,
 } from './services/consent-withdrawal-links.js';
 import { ConsentProofAddressCodec } from './services/consent-proof-address-codec.js';
+import { createConsentProofArchivePort } from './services/consent-proof-archive.js';
+import type { ConsentProofArchivePort } from '../ports/index.js';
 import { createConsentProofReencryptionStore } from './services/consent-proof-reencryption.js';
 import { ConsentProofService } from './services/consent-proof-service.js';
 import { EXPIRE_CONSENT_PROOF_ACTION } from './commands/consent-proof.commands.js';
@@ -1012,6 +1014,14 @@ export function registerModule(ctx: ModuleContext): void {
       )
       .singleton(),
   });
+  /**
+   * Issue #3755 — the same archive for another module's consents, on that module's transaction (D-169):
+   * `newsletter` hands over a subscriber's consents when it erases the subscriber. Declared in `./ports`.
+   */
+  ctx.di.providePort<ConsentProofArchivePort>(
+    'consentProofArchivePort',
+    ctx.asFunction(() => createConsentProofArchivePort(proofAddressCodec)).singleton(),
+  );
   ctx.onBoot(() => {
     lazyPort<SecretReencryptionRegistryPort>(ctx, 'secretReencryptionRegistry').register(
       createConsentProofReencryptionStore({

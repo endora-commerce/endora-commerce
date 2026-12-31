@@ -9,7 +9,7 @@ import {
   type ReturnShippingCostSetting,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../manifest.js';
 import { nothingComesBack } from '../domain/reimbursement-deadline.js';
@@ -95,6 +95,20 @@ export function createReturnCostSettingReader(
 }
 
 /**
+ * The sentence for each field of the return address, in the form's order: a refusal names the
+ * first field that is wrong, in the panel's words.
+ */
+const RETURN_ADDRESS_REFUSALS = {
+  name: 'settingRefusals.returnAddress.name',
+  company: 'settingRefusals.returnAddress.company',
+  street: 'settingRefusals.returnAddress.street',
+  postalCode: 'settingRefusals.returnAddress.postalCode',
+  city: 'settingRefusals.returnAddress.city',
+  countryCode: 'settingRefusals.returnAddress.countryCode',
+  phone: 'settingRefusals.returnAddress.phone',
+} as const;
+
+/**
  * Refuses a `returns.return_address` that is no address when it is saved, naming the field
  * (issue #3777). `{}` or `null` clears it.
  */
@@ -108,13 +122,19 @@ export function createReturnAddressValidator(): SettingWriteValidator {
       if (parsed.success) return;
       const issues = parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), issue: issue.message }));
       const named = issues.filter((issue) => issue.path !== '');
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        named.length > 0
-          ? `The return address is not valid: ${named.map((issue) => `${issue.path} (${issue.issue})`).join(', ')}.`
-          : 'The return address must be an object with name, street, postalCode, city and countryCode, or empty.',
-        issues,
+      const field = (Object.keys(RETURN_ADDRESS_REFUSALS) as Array<keyof typeof RETURN_ADDRESS_REFUSALS>).find((key) =>
+        named.some((issue) => issue.path.split('.')[0] === key),
+      );
+      throw localizableError(
+        new HttpError(
+          422,
+          ERROR_CODES.VALIDATION_FAILED,
+          named.length > 0
+            ? `The return address is not valid: ${named.map((issue) => `${issue.path} (${issue.issue})`).join(', ')}.`
+            : 'The return address must be an object with name, street, postalCode, city and countryCode, or empty.',
+          issues,
+        ),
+        { moduleId: 'returns', key: field ? RETURN_ADDRESS_REFUSALS[field] : 'settingRefusals.returnAddress.shape' },
       );
     },
   };
