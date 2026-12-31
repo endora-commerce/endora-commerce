@@ -14,6 +14,7 @@ import {
   Label,
   PageHeader,
 } from '@endora-commerce/admin-kit/ui';
+import { useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { getCapability, searchRecords } from '../api.js';
 
@@ -39,6 +40,8 @@ type Outcome =
  */
 export function GlobalSearchPage(): ReactNode {
   const t = useTranslation('admin_search');
+  // No sidebar row covers this address, so the screen names itself (issue #3882).
+  useBreadcrumbTrail([{ label: t('page.results.title') }]);
   const { language } = useTranslationContext();
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';

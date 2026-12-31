@@ -528,6 +528,18 @@ każdy aktywny kanał sprzedaży ma co najmniej jeden przypisany magazyn i dokł
 
 Obie są eksportowane z `packages/modules/inventory/src/backend/entities/warehouse.entity.ts`.
 
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta prośby o powiadomienie o dostępności, które klient złożył po
+zalogowaniu, są usuwane, niezależnie od tego, czy wiadomość została wysłana. Codzienny przebieg
+(kolejka `inventory.customer-erasure`) robi to samo dla kont zanonimizowanych wcześniej i dla kont,
+które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samą liczbą próśb. Prośba
+gościa, który podał tylko adres e-mail, zostaje.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Prośby o powiadomienie o dostępności złożone przez członków duplikatu przechodzą do organizacji,

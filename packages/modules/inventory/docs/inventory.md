@@ -443,6 +443,18 @@ Languages screen.
 
 Both are exported from `packages/modules/inventory/src/backend/entities/warehouse.entity.ts`.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, the back-in-stock requests that the customer made while signed
+in are deleted, whether or not their message went out. A daily pass (queue
+`inventory.customer-erasure`) does the same for accounts anonymised earlier and for accounts that no
+longer exist. The audit history gets one entry per account, with the number of requests only. A
+request of a guest, who gave only an e-mail address, stays.
+
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 Back-in-stock notification requests of the duplicate's members move to the organization that

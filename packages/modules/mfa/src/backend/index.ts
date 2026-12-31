@@ -43,6 +43,7 @@ import {
   parseEncryptionKeyList,
 } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import type { SettingsReader } from './services/mfa-policy-resolver.js';
 import {
   OpenIdOAuthProvider,
@@ -203,6 +204,8 @@ export interface MfaCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ mfaCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T054 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): MfaMergeParticipantDeps => ctx.cradle<MfaMergeParticipantDeps>();
