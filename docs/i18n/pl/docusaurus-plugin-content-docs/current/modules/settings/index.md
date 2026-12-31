@@ -200,6 +200,31 @@ ile kluczy jest zapisanych i dlaczego lista jest niedostępna — nigdy same
 klucze. Takie ustawienie edytuje się w widoku wszystkich kanałów; w widoku
 kanału sprzedaży jest tylko do odczytu.
 
+### Formularz ustawienia strukturalnego
+
+Ustawienie `json` edytuje się na ekranie ustawień jako tekst JSON, chyba że moduł, który je
+zadeklarował, dostarcza formularz do strefy panelu `settings.setting.editor`, dopasowanej po
+`settingCode` (`match: { settingCode: '<twoje.ustawienie>' }`). Pierwszym jest formularz modułu
+`returns` dla `returns.return_address`. Nie ma tu żadnego pola manifestu: ekran oferuje strefę dla
+każdego ustawienia `json`, a sekret, który jest osobnym typem, nigdy do niej nie trafia.
+
+Formularz dostaje `settingCode`, `ownerModule`, `channelCode` (oglądany kanał sprzedaży albo `null`
+dla całego sklepu; formularz jest edytowalny w obu widokach), `value` (szkic po sparsowaniu: obiekt
+JSON albo `null`, gdy nic nie zapisano), `readOnly`, `describedById` i `errors` — to, co powiedział
+ostatni odrzucony zapis wiersza: każdą ścieżkę `details[].path` odpowiedzi `422 VALIDATION_FAILED`
+twojego walidatora zapisu wraz z jej `issue`, zachowaną, dopóki ustawienie się nie zapisze, jego
+zmiany nie zostaną odrzucone albo nie zmieni się *Edycja dla*. Formularz zgłasza następną wartość
+przez `onChange(next)` i nigdy nie zapisuje: szkic wiersza i jedyny przycisk *Zapisz* strony
+zapisują ją zwykłą ścieżką, z twoim walidatorem zapisu i audytem. Komunikat błędu przy każdym polu
+sformułuj we własnym pakiecie tłumaczeń; `issue` to tekst serwera.
+
+**Pole JSON zostaje** tam, gdzie żaden formularz nie pokaże zapisanej wartości w całości, by nic nie
+zostało nadpisane niepostrzeżenie: gdy nic nie dostarczono (twój moduł jest wyłączony albo brakuje
+uprawnienia wkładu), gdy zapisany tekst nie jest JSON-em albo nie jest obiektem, i gdy formularz
+wywoła `onUnsupportedValue()` dla wartości, której nie może pokazać — klucza, którego nie zna, pola
+złego typu. Wywołuje je, nie renderując niczego, a wiersz pokazuje pole JSON, dopóki zapisana
+wartość się nie zmieni.
+
 ### Kto może odczytać i zmienić ustawienie przez ogólne trasy
 
 Ogólne trasy ustawień — `GET /api/v1/admin/settings`, `GET …/:code`, `PUT …/:code/value` i
