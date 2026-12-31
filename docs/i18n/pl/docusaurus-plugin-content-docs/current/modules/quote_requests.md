@@ -858,6 +858,8 @@ pozycje, ceny, statusy i daty zostają.
 - powód, który klient podał, odrzucając ofertę — w zapytaniu i w jego historii;
 - kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
   i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
+- późniejszy tekst w tym samym miejscu, czyli w notatce do zapytania lub do tej samej pozycji, który
+  zawiera cały tekst klienta, bez względu na autora. Tekst napisany innymi słowami zostaje;
 - w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
   PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
 

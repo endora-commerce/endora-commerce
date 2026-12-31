@@ -8,17 +8,24 @@ export interface AuthoredQuote {
   /** The contact, and whether an operator created the request: who a text of unknown origin is taken to be from. */
   readonly customerAccountId: string;
   readonly createdByAdminUserId: string | null;
-  /** The header note and the line notes the request holds now. */
-  readonly texts: readonly (string | null | undefined)[];
+  /** What the request holds now. */
+  readonly headerNote?: string | null;
+  readonly lines: readonly AuthoredLine[];
   /** In any order. */
   readonly revisions: readonly AuthoredRevision[];
+}
+
+/** A line, known from one revision to the next by its product and variant. */
+export interface AuthoredLine extends Pick<QuoteRequestRevisionLine, 'productId'> {
+  readonly variantId?: string | null;
+  readonly lineNote?: string | null;
 }
 
 export interface AuthoredRevision {
   readonly revisionNumber: number;
   readonly createdByCustomerAccountId?: string | null;
   readonly headerNoteSnapshot?: string | null;
-  readonly itemsSnapshot: readonly Pick<QuoteRequestRevisionLine, 'lineNote'>[];
+  readonly itemsSnapshot: readonly AuthoredLine[];
 }
 
 /**
@@ -31,10 +38,14 @@ export interface AuthoredRevision {
  * author it had there, so a colleague who submits a request again does not become the author of its
  * notes, and the copy goes with the original. A text no revision explains — none recorded, or one
  * missing before it — counts as the contact's when no operator created the request.
+ *
+ * Whoever edits a customer's text without removing it keeps the customer's words in the new one.
+ * So in one place — the header note, or the same line — a later text that contains the whole of a
+ * text that is theirs counts as theirs too.
  */
 export function customerTextsOf(quotes: readonly AuthoredQuote[], customerAccountId: string): Map<string, ReadonlySet<string>> {
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
-  const authors = new Map<string, Map<string, boolean>>();
+  const authors = new Map<string, Known>();
 
   // A loop, not recursion: a chain is as long as its users made it. A cycle cannot be written, and would end here.
   for (const start of quotes) {
@@ -54,35 +65,52 @@ export function customerTextsOf(quotes: readonly AuthoredQuote[], customerAccoun
   }
 
   return new Map(
-    [...authors].map(([id, texts]) => [id, new Set([...texts].filter(([, theirs]) => theirs).map(([text]) => text))]),
+    [...authors].map(([id, { byText }]) => [id, new Set([...byText].filter(([, theirs]) => theirs).map(([text]) => text))]),
   );
 }
 
-/** Each text the request ever held, and whether the customer wrote it. */
+interface Known {
+  /** Each text the request ever held, and whether it is the customer's. */
+  readonly byText: Map<string, boolean>;
+  /** The customer's texts each place held. */
+  readonly theirsAt: Map<string, Set<string>>;
+}
+
+const HEADER = 'header';
+const lineOf = (line: AuthoredLine): string => `${line.productId}:${line.variantId ?? ''}`;
+
+
 function authorsIn(
   quote: AuthoredQuote,
-  source: ReadonlyMap<string, boolean> | undefined,
+  source: Known | undefined,
   customerAccountId: string,
-): Map<string, boolean> {
-  const known = new Map(source);
+): Known {
+  const byText = new Map(source?.byText);
+  const theirsAt = new Map([...(source?.theirsAt ?? [])].map(([place, texts]) => [place, new Set(texts)]));
   const unexplained = quote.createdByAdminUserId === null && quote.customerAccountId === customerAccountId;
-  const learn = (texts: readonly (string | null | undefined)[], theirs: boolean): void => {
-    for (const text of texts) {
+  const learn = (headerNote: string | null | undefined, lines: readonly AuthoredLine[], byThem: boolean): void => {
+    const texts = [[HEADER, headerNote], ...lines.map((line) => [lineOf(line), line.lineNote])] as const;
+    for (const [place, text] of texts) {
       const key = noteText(text);
-      if (key !== '' && !known.has(key)) known.set(key, theirs);
+      if (key === '') continue;
+      const before = theirsAt.get(place!) ?? new Set<string>();
+      const theirs = (byText.get(key) ?? byThem) || [...before].some((their) => key.includes(their));
+      byText.set(key, theirs);
+      if (theirs) theirsAt.set(place!, before.add(key));
     }
   };
   let previous = 0;
   for (const revision of [...quote.revisions].sort((a, b) => a.revisionNumber - b.revisionNumber)) {
     const follows = revision.revisionNumber === previous + 1;
     learn(
-      [revision.headerNoteSnapshot, ...revision.itemsSnapshot.map((line) => line.lineNote)],
+      revision.headerNoteSnapshot,
+      revision.itemsSnapshot,
       follows ? revision.createdByCustomerAccountId === customerAccountId : unexplained,
     );
     previous = revision.revisionNumber;
   }
-  learn(quote.texts, unexplained);
-  return known;
+  learn(quote.headerNote, quote.lines, unexplained);
+  return { byText, theirsAt };
 }
 
 /** The forms trim what they send, so white space around a text is no other text. */
