@@ -2341,8 +2341,8 @@ export interface SettlementChildCommand<TResult> {
  * and the provider's reference stay.
  *
  * `payments` checks for itself and refuses an account that is not anonymised
- * (one without a record counts as anonymised). A key of a refund for another
- * account's order is left alone. No e-mail, no job, no event. Answers how many
+ * (one without a record counts as anonymised). A key of a refund for an order
+ * that neither this account nor its Organization placed is left alone. No e-mail, no job, no event. Answers how many
  * were cleared; a repeat clears none. Run it in the system scope.
  */
 export interface PaymentStatementReasonErasurePort {
@@ -2401,6 +2401,8 @@ export interface PaymentRefundPort {
    * the customers they are about was erased. The outcome, who stated it, when,
    * and the provider's reference stay. Answers how many were cleared; a repeat
    * clears none.
+   *
+   * @deprecated since 0.119.0; use {@link PaymentStatementReasonErasurePort} instead: it checks the account.
    */
   eraseStatementReasons(idempotencyKeys: readonly string[]): Promise<number>;
   /**

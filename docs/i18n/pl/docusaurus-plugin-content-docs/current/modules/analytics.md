@@ -106,9 +106,8 @@ które już nie istnieją. Historia audytu dostaje jeden wpis na partię, z sam�
 Zdarzenia wysłane, zanim klient się zalogował, nie wskazują żadnego konta i pozostają bez zmian,
 podobnie jak dane przekazane już do Google Analytics.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego zdarzenia zachowują te dane do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest czyszczone: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego zdarzenia zachowują te dane do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 

@@ -20,7 +20,11 @@ export class StatementReasonErasure implements PaymentStatementReasonErasurePort
     }
     return this.ledger.eraseStatementReasons(idempotencyKeys, async (orderIds) => {
       const orders = await this.orders.findByIds(orderIds);
-      return new Set(orders.filter((order) => order.customerAccountId === customerAccountId).map((order) => order.id));
+      // A member can file a return for an order a colleague placed.
+      const theirs = orders.filter(
+        (order) => order.placedByCustomerAccountId === customerAccountId || (account !== null && order.organizationId === account.organizationId),
+      );
+      return new Set(theirs.map((order) => order.id));
     });
   }
 }

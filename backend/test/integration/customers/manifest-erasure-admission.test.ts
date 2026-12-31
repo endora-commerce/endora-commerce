@@ -11,9 +11,8 @@ import { COMMAND_MIDDLEWARE_FIXTURE_REFUSE_ALL } from '../../../src/apps/example
 /** What each module's composed erasure service offers its two triggers. */
 interface ErasureTriggers {
   eraseForAccount(customerAccountId: string): Promise<number>;
-  reconcile?(): Promise<number>;
-  /** A service whose reconciliation is an erasure pass (issue #3915): the platform calls this one. */
-  erase?(customerAccountId: string): Promise<number>;
+  /** What the module's erasure pass calls for an anonymised account (issue #3915). */
+  erase(customerAccountId: string): Promise<number>;
 }
 
 /**
@@ -28,9 +27,8 @@ interface ErasureTriggers {
  * (#2161): `command_middleware_fixture`'s `refuse-all-marked` refuses every
  * Command of a request whose id carries its marker. Each module's composed
  * erasure service runs both of its triggers inside a system scope carrying the
- * marker — the event's body (`eraseForAccount`) and the daily reconciliation
- * (`reconcile`, the pass `newsletter.maintenance`, `forms-maintenance` and
- * `returns-maintenance` run) — for an account already anonymised. Each erases
+ * marker — the event's body (`eraseForAccount`) and what the erasure
+ * pass calls (`erase`) — for an account already anonymised. Each erases
  * and writes its one audit entry. That an exact listing still refuses them is
  * the composition's (`compose.forms.test.ts`). Beside them, two erasures with
  * other triggers: `return_case.guest_data.erase` from the retention sweep, and
@@ -111,24 +109,6 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
     )[0]!.n;
 
   const service = (name: string): ErasureTriggers => h.container.resolve(name) as ErasureTriggers;
-
-  /**
-   * The composed service, rebuilt on its own deps — its grant, bus and
-   * entity manager — with an account port that reports only `accountId` as
-   * anonymised and every other account as live, so the reconciliation's walk
-   * over the whole database erases this test's account and nobody else's.
-   */
-  function reconcilingOnly(name: string, accountId: string): ErasureTriggers {
-    const composed = service(name) as ErasureTriggers & { readonly deps: Record<string, unknown> };
-    const Service = composed.constructor as new (deps: Record<string, unknown>) => ErasureTriggers;
-    return new Service({
-      ...composed.deps,
-      customerAccounts: {
-        findByIds: async (ids: readonly string[]) =>
-          ids.map((id) => ({ id, anonymizedAt: id === accountId ? new Date() : null })),
-      },
-    });
-  }
 
   /** The rows of one module an account holds, and how many are left. */
   interface Subject {
@@ -300,14 +280,11 @@ describe('manifest-declared erasures under a catch-all admit (#2189, D-296.13)',
       expect(await auditCount(subject.action, accountId)).toBe(1);
     }, 60_000);
 
-    it("the reconciliation passes a '*' admit that refuses everything: the data goes, one audit entry", async () => {
-      const accountId = await anonymisedAccount(`reconcile-${subject.service}`);
-      await subject.seed(accountId, 'reconcile');
+    it("the erasure pass gets by a '*' admit that refuses everything: the data goes, one audit entry", async () => {
+      const accountId = await anonymisedAccount(`pass-${subject.service}`);
+      await subject.seed(accountId, 'pass');
 
-      await expect(refusingAll(() => {
-          const service = reconcilingOnly(subject.service, accountId);
-          return service.reconcile === undefined ? service.erase!(accountId) : service.reconcile();
-        })).resolves.toBe(1);
+      await expect(refusingAll(() => service(subject.service).erase(accountId))).resolves.toBe(1);
 
       expect(await subject.left(accountId)).toBe(0);
       expect(await auditCount(subject.action, accountId)).toBe(1);

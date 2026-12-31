@@ -8,6 +8,7 @@ import {
   type BackendServerHandle,
 } from '../../helpers/test-server.js';
 import { expectModuleAbsent, withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { OrderItem, Product, ReturnCase, ReturnCaseAttachment } from '../../helpers/package-entities.js';
 import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { cartWritePortOf } from '../../helpers/orders-neighbour-ports.js';
@@ -261,7 +262,7 @@ describe('returns off-state (Constitution XVII)', () => {
       (await h.em().fork().count(ReturnCaseAttachment, { id }, { filters: false })) === 1;
 
     it.each(['deactivated', 'platform-unavailable'] as const)(
-      'erases and sweeps nothing while %s, and catches up in the first pass once restored',
+      'hears nothing and sweeps nothing while %s, and catches up in the first pass once restored',
       async (axis) => {
         const member = await makeMember(h.em(), organizationId, 'member', { label: `Off180${axis}` });
         const cookies = { b2b_session: member.cookie };
@@ -292,6 +293,28 @@ describe('returns off-state (Constitution XVII)', () => {
         expect(await uploadExists(expired)).toBe(false);
       },
     );
+
+    it('while off, the daily job erases the anonymised customer’s cases with their files, and nothing else (#3915)', async () => {
+      const filedBy = async (label: string) => {
+        const member = await makeMember(h.em(), organizationId, 'member', { label });
+        const cookies = { b2b_session: member.cookie };
+        const attached = ((await upload(h, pdf, { cookies })).json() as { data: { uploadId: string } }).data.uploadId;
+        const filed = await file(h, noOrderBody(reasonId, { attachments: [{ uploadId: attached }] }), { cookies, headers: channel });
+        expect(filed.statusCode, filed.body).toBe(201);
+        return { member, attached, caseId: (filed.json() as { data: { id: string } }).data.id };
+      };
+      const [missed, live, restorable] = [await filedBy('Pass3915'), await filedBy('Live3915'), await filedBy('Restorable3915')];
+      const sql = (statement: string, params: unknown[]) => h.em().getConnection().execute(statement, params);
+      await sql(`update "customer_accounts" set "deleted_at" = now(), "anonymized_at" = now() where "id" = ?`, [missed.member.id]);
+      await sql(`update "customer_accounts" set "deleted_at" = now() where "id" = ?`, [restorable.member.id]);
+      await withModuleOff('returns', 'deactivated', () => runErasuresWhileOff(h));
+      expect(await erasedAt(missed.caseId)).toBeInstanceOf(Date);
+      expect(await uploadExists(missed.attached)).toBe(false);
+      for (const kept of [live, restorable]) {
+        expect(await erasedAt(kept.caseId)).toBeNull();
+        expect(await uploadExists(kept.attached)).toBe(true);
+      }
+    });
   });
 
   /**

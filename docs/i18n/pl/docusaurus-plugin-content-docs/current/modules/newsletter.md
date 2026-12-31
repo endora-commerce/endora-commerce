@@ -448,10 +448,9 @@ o co pyta okno: aktywne i oczekujące zapisy należące do konta (`owned`), oraz
 nie należy do nikogo (`sameAddress`). Zapis, którego adres zweryfikowało od tego czasu inne konto, jest w `owned`
 tego konta.
 
-Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Anonimizację, która nastąpiła przy
-wyłączonym newsletterze, opisuje sekcja *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
-modułu*; tutaj tym przebiegiem jest codzienne sprawdzenie, które usuwa też subskrybentów kont, które
-już nie istnieją. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Codzienne sprawdzenie usuwa subskrybentów
+kont, których anonimizację pominął, i kont, które już nie istnieją. Gdy newsletter jest wyłączony,
+raz dziennie robi to platforma; wygasłe zapisy czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 

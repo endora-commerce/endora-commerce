@@ -460,12 +460,12 @@ terminu zwrotu i treść dowodu zgody konsumenta; daty, osoba i to, na co się z
 ze zwrotu oznaczonego jako odstąpienie konsumenta, i
 powód podany w oświadczeniu o niepotwierdzonym zwrocie pieniędzy. Ten ostatni
 przechowuje moduł `payments`: jeśli jest wtedy wyłączony, powód usuwa codzienny przebieg
-`returns-maintenance` po jego ponownym włączeniu; tak samo usuwa powód podany już po usunięciu danych.
+`returns-maintenance`; tak samo usuwa powód podany już po usunięciu danych.
 Dziennik audytu zapisuje to jako `payment.erase_refund_statement_reason`. Wystawiona już nota księgowa zachowuje własną kopię powodu potrącenia: jest
-dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Jeśli
-moduł `returns` był wtedy wyłączony, codzienny przebieg `returns-maintenance` nadrabia to po jego
-ponownym włączeniu (zob. sekcję *Dane osobowe w wyłączonym module* przewodnika *Cykl życia
-modułu*). Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
+dokumentem księgowym. Sprawa pokazuje, kiedy to nastąpiło. Dzieje
+się tak również przy wyłączonym module `returns`: wtedy raz dziennie robi to platforma. Inaczej jest ze
+sprawami gości i z przesłanymi plikami, których nikt nie dołączył do sprawy: te czekają, aż moduł
+zostanie ponownie włączony. Sprawy gości z tym samym adresem e-mail nie należą do konta i nie są
 zmieniane; zob. *Usuwanie danych osobowych gościa*.
 
 Reguła wdrożenia, która na pewien czas odrzuca każdy zapis — przełącznik prac serwisowych, tryb tylko

@@ -7,7 +7,8 @@ import {
 } from '@endora-commerce/contracts';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import {
@@ -27,7 +28,6 @@ import {
   type ProductReviewsMaintenanceJobDeps,
 } from '../../../../packages/modules/product_reviews/src/backend/workers/product-reviews-maintenance.js';
 
-const AXES: readonly OffStateAxis[] = ['deactivated', 'platform-unavailable'];
 const ERASE = 'product_review.erase_personal_data';
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -185,28 +185,25 @@ describe('product_reviews — erasure and maintenance', () => {
     expect(revalidate).not.toHaveBeenCalled();
   });
 
-  it.each(AXES)('with the module off (%s) the name stays; the first maintenance run after its return erases it', async (axis) => {
+  it('with the module off the daily job erases the name the event missed, and a live author’s stays (#3915)', async () => {
     const missed = await account(true);
     const live = await account(false);
-    // Neither the event nor the lookup finds these: an account that no longer resolves says nothing.
-    const unknown = { customerAccountId: randomUUID(), organizationId };
-    const [missedReview, liveReview, unknownReview] = [
+    const vanished = { customerAccountId: randomUUID(), organizationId };
+    const [missedReview, liveReview, vanishedReview] = [
       await insertReview(h, { productId: randomUUID(), author: missed, overrides: { display_name: 'Missed' } }),
       await insertReview(h, { productId: randomUUID(), author: live, overrides: { display_name: 'Live' } }),
-      await insertReview(h, { productId: randomUUID(), author: unknown, overrides: { display_name: 'Unknown' } }),
+      await insertReview(h, { productId: randomUUID(), author: vanished, overrides: { display_name: 'Vanished' } }),
     ];
-    await withModuleOff('product_reviews', axis, async () => {
+    await withModuleOff('product_reviews', 'deactivated', async () => {
       await announce(missed.customerAccountId);
       await maintain();
       expect((await reviewRow(missedReview))['display_name']).toBe('Missed');
+      await runErasuresWhileOff(h);
     });
-    expect((await reviewRow(missedReview))['display_name']).toBe('Missed');
-
-    await maintain();
-
     expect(await reviewRow(missedReview)).toMatchObject({ display_name: null, customer_account_id: null });
     expect((await reviewRow(liveReview))['display_name']).toBe('Live');
-    expect((await reviewRow(unknownReview))['display_name']).toBe('Unknown');
+    // `customer_accounts` answers that this account has no record.
+    expect((await reviewRow(vanishedReview))['display_name']).toBeNull();
   });
 
   it('reconciles an account that left only a report, a rate-limit row or a review request', async () => {

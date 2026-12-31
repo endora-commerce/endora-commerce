@@ -241,7 +241,7 @@ export function installModuleWriteGuard(orm: { readonly em: { getDriver(): unkno
       if (guarded.unit.refusal !== null) throw guarded.unit.refusal;
       return send(guarded, () => original(trx, judged(guarded, broadcaster), ...rest));
     });
-    // What reaches SQL past `execute`; the pool's clients refuseWrite the rest.
+    // What reaches SQL past `execute`; the pool's clients refuse the rest.
     for (const name of ['getClient', 'getNativeClient', 'stream', 'executeDump', 'loadFile']) {
       wrap(name, (_original, guarded) => refuseWrite(guarded, asRaw(guarded, name)));
     }

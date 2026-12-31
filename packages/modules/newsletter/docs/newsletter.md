@@ -508,10 +508,10 @@ what the dialog asks about: the active and pending ones the account owns
 (`owned`), and the one with its address that belongs to nobody (`sameAddress`). A subscription
 whose address another account has verified since is in the `owned` of that account.
 
-The newsletter hears an anonymisation as it happens. For one that happens while
-the newsletter is switched off, see *Personal data in a switched-off module* in
-the *Module lifecycle* guide; here the pass is a daily check, which also deletes
-the subscribers of accounts that no longer exist. **The first daily check after
+The newsletter hears an anonymisation as it happens. A daily check deletes the
+subscribers of accounts whose anonymisation it missed, and of accounts that no
+longer exist. While the newsletter is switched off, the platform does the same
+once a day; expired sign-ups wait until it is on again. **The first daily check after
 upgrading to this version also deletes the subscribers of accounts anonymised
 before it** — they kept their addresses until now. That cannot be undone, and is
 what the GDPR asks for.

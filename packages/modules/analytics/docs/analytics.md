@@ -111,9 +111,8 @@ accounts that no longer exist. The audit history gets one entry per batch, with 
 only. Events sent before the customer signed in name no account and are not changed, and neither is
 what was already forwarded to Google Analytics.
 
-An account that is only deleted can still be restored, so its events keep them until it is anonymised. While
-this module is off nothing is cleared: see *Personal data in a switched-off module* in the *Module
-lifecycle* guide.
+An account that is only deleted can still be restored, so its events keep them until it is anonymised. This
+also happens while the module is switched off: the platform then does it once a day.
 
 ## When organizations are merged {#when-organizations-are-merged}
 

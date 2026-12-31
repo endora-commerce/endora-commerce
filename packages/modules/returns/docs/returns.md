@@ -500,13 +500,13 @@ about a withdrawal (how it was received, why it was taken out of the refund dead
 evidence of the consumer's consent; the dates, who and what was agreed stay), the reason
 of a return marked as a consumer's withdrawal, and the reason given when
 stating what became of an unconfirmed refund. That last one is kept by `payments`: if it
-is switched off at that moment, the daily `returns-maintenance` pass clears the reason
-once it is back on, and does the same for one stated after the erasure. The audit log
+is switched off at that moment, the daily `returns-maintenance` pass clears the reason,
+and does the same for one stated after the erasure. The audit log
 records it as `payment.erase_refund_statement_reason`. A debit note already
 issued keeps its own copy of the reason for a withheld amount: it is an accounting document. A
-case shows when this happened. If `returns` was switched off at that moment, the
-daily `returns-maintenance` pass catches up once it is back on (see *Personal data in a
-switched-off module* in the *Module lifecycle* guide). Guest cases carrying
+case shows when this happened. This
+also happens while `returns` is switched off: the platform then does it once a day.
+Guests' cases and uploads nobody filed are different: they wait until `returns` is on again. Guest cases carrying
 the same e-mail address are not the account's and are not touched; see *Erasing a
 guest's personal data*.
 

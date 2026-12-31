@@ -16,7 +16,7 @@ import {
   runReturnsHousekeepingJob,
   type ReturnsHousekeepingJobDeps,
 } from '../../../../packages/modules/returns/src/backend/workers/returns-housekeeping-worker.js';
-import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
+import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder, eraseCustomer } from './helpers.js';
 import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 
 /**
@@ -143,7 +143,7 @@ describe('905 — the refund account number of an erased account', () => {
     expect(told.statusCode, told.body).toBe(200);
     expect(dataOf(told)).toEqual({ count: 3 });
 
-    expect(await erasure().eraseForAccount(placer.id)).toBe(6);
+    expect(await eraseCustomer(h, placer.id)).toBe(6);
 
     for (const id of [open, waiting, recent]) expect(await numberOf(id), 'kept').toBe(IBAN);
     for (const id of [old, byGateway, cancelled]) expect(await numberOf(id), 'cleared').toBeNull();
@@ -169,7 +169,7 @@ describe('905 — the refund account number of an erased account', () => {
     // what is to be paid, and nobody sends money.
     await settle(id, { payoutDue: false, closedDaysAgo: null });
     await h.em().fork().nativeUpdate(Refund, { returnCaseId: id }, { amountDueLowered: '10.00' });
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await numberOf(id)).toBeNull();
   });
 
@@ -181,7 +181,7 @@ describe('905 — the refund account number of an erased account', () => {
     const placer = await customer('OpenNothingOwed905');
     const id = await withdraw(placer, 'awaiting_payment');
     expect((await stored(id)).nothingOwed).toBe(true);
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await numberOf(id)).toBeNull();
     const entries = await h.em().fork().find(AuditLogEntry, { objectId: placer.id, action: 'return_case.erase_personal_data' });
     expect(entries[0]!.stateAfter).toMatchObject({ caseCount: 1, refundAccountsKept: 0 });
@@ -190,7 +190,7 @@ describe('905 — the refund account number of an erased account', () => {
   it('the hourly pass clears a kept number once the case is marked as owing nothing, and it does not come back', async () => {
     const placer = await customer('LaterNothingOwed905');
     const id = await withdraw(placer);
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await numberOf(id)).toBe(IBAN);
     // The payment is taken back, and the hourly judgement marks the case: nothing is owed.
     const { orderId } = await stored(id);
@@ -219,7 +219,7 @@ describe('905 — the refund account number of an erased account', () => {
     expect(settled.statusCode, settled.body).toBe(200);
     const refund = await h.em().fork().findOneOrFail(Refund, { returnCaseId: id }, { filters: false });
     expect(refund).toMatchObject({ settlementState: 'issued', payoutDue: false });
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     expect(await numberOf(id)).toBeNull();
   });
 
@@ -254,7 +254,7 @@ describe('905 — the refund account number of an erased account', () => {
     await settle(recent, { payoutDue: true, paidDaysAgo: 10 });
     const cleared = await withdraw(placer);
     await cancel(cleared);
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
 
     for (const id of [open, cleared]) {
       const refused = await putNumber(id);
@@ -283,7 +283,7 @@ describe('905 — the refund account number of an erased account', () => {
     await settle(waiting, { payoutDue: true, paidDaysAgo: null });
     const recent = await withdraw(placer);
     await settle(recent, { payoutDue: true, paidDaysAgo: 29, closedDaysAgo: 60 });
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     for (const id of [paidNotClosed, closesWithout, waiting, recent]) expect(await numberOf(id)).toBe(IBAN);
 
     await h.em().fork().nativeUpdate(Refund, { returnCaseId: paidNotClosed }, { paidOutAt: daysAgo(31) });
@@ -302,7 +302,7 @@ describe('905 — the refund account number of an erased account', () => {
     const placer = await customer('Off905');
     const id = await withdraw(placer);
     await settle(id, { payoutDue: true, paidDaysAgo: null });
-    await erasure().eraseForAccount(placer.id);
+    await eraseCustomer(h, placer.id);
     await withModuleOff('returns', 'deactivated', async () => {
       await h.em().fork().nativeUpdate(Refund, { returnCaseId: id }, { paidOutAt: daysAgo(31) });
       await pass();
@@ -378,7 +378,7 @@ describe('905 — the refund account number of an erased account', () => {
         await tx.nativeUpdate(Refund, { returnCaseId: id }, { paidOutAt: null });
       });
       await takeBack.written;
-      const erased = erasure().eraseForAccount(placer.id);
+      const erased = eraseCustomer(h, placer.id);
       expect(await stillWaiting(erased)).toBe('waiting');
       takeBack.release();
       await takeBack.done;
@@ -412,7 +412,7 @@ describe('905 — the refund account number of an erased account', () => {
         await settle(id, { payoutDue, paidDaysAgo: null, closedDaysAgo: 0 }, tx);
       });
       await settlement.written;
-      const erased = erasure().eraseForAccount(placer.id);
+      const erased = eraseCustomer(h, placer.id);
       expect(await stillWaiting(erased)).toBe('waiting');
       settlement.release();
       await settlement.done;

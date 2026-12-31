@@ -536,9 +536,8 @@ zalogowaniu, są usuwane, niezależnie od tego, czy wiadomość została wysłan
 które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samą liczbą próśb. Prośba
 gościa, który podał tylko adres e-mail, zostaje.
 
-Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
-moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
-*Cykl życia modułu*.
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Dzieje
+się tak również przy wyłączonym module: wtedy raz dziennie robi to platforma.
 
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
