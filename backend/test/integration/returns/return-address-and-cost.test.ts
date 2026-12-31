@@ -5,7 +5,7 @@ import { Organization } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
-import { asMember, makeMember, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
+import { asMember, makeMember, releaseMembers, submitCase, type ReturnsFixtureMember } from './organization-fixtures.js';
 import { overrideReturnsSetting } from './notification-jobs.js';
 import { complaintReasonId } from './off-platform-fixtures.js';
 import { allowGuests, fileGuestCase, track } from './guest-fixtures.js';
@@ -18,10 +18,16 @@ const ADDRESS = { name: 'Returns desk', street: 'Magazynowa 1', postalCode: '00-
  * Issues #3777 and #3896 — the customer's case says where the goods go back to, read live, and
  * who pays for sending them, as stated when the case was filed; the withdrawal form says the
  * latter before the consumer sends it. A malformed address is refused when it is saved.
+ *
+ * Both are said only while the customer still has goods to send: not before an ordinary return
+ * or a complaint is authorized (the address), not of goods that never left the shop, and not once
+ * the goods are back or proven on their way (round 2 of #3777 / #3896).
  */
 describe('returns — the return address and who pays for sending the goods back (#3777, #3896)', () => {
   let h: BackendServerHandle;
   let consumer: ReturnsFixtureMember;
+  /** A business's buyer: their return is an ordinary one, never a consumer's withdrawal. */
+  let buyer: ReturnsFixtureMember;
   const undo: Array<() => Promise<void>> = [];
 
   beforeAll(async () => {
@@ -29,19 +35,23 @@ describe('returns — the return address and who pays for sending the goods back
     await resetReturnGraph(h.em());
     const em = h.em();
     const id = randomUUID();
-    em.create(Organization, {
-      id,
-      path: `/${id}/`,
-      name: `3896 Consumer ${id.slice(0, 8)}`,
-      taxId: null,
-      status: 'active',
-      vatStatus: 'vat_payer',
-      isPersonal: true,
-      registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
-    } as never);
+    const businessId = randomUUID();
+    for (const [orgId, isPersonal] of [[id, true], [businessId, false]] as const) {
+      em.create(Organization, {
+        id: orgId,
+        path: `/${orgId}/`,
+        name: `3896 ${isPersonal ? 'Consumer' : 'Business'} ${orgId.slice(0, 8)}`,
+        taxId: isPersonal ? null : `PL${orgId.replace(/\D/g, '').padEnd(10, '7').slice(0, 10)}`,
+        status: 'active',
+        vatStatus: 'vat_payer',
+        isPersonal,
+        registeredAddress: { street: '-', city: '-', postalCode: '-', country: 'PL' },
+      } as never);
+    }
     await em.flush();
-    await bindOrganizationsToFixtureChannelsSql(em, [id]);
+    await bindOrganizationsToFixtureChannelsSql(em, [id, businessId]);
     consumer = await makeMember(em, id, 'administrator', { label: 'Cost3896' });
+    buyer = await makeMember(em, businessId, 'administrator', { label: 'Buyer3777' });
   });
   afterAll(async () => {
     for (const restore of undo.reverse()) await restore();
@@ -64,8 +74,8 @@ describe('returns — the return address and who pays for sending the goods back
     expect(res.statusCode, res.body).toBe(201);
     return (res.json() as { data: SubmitWithdrawalResult }).data.returnCase.id;
   };
-  const asCustomer = async (id: string) => {
-    const res = await asMember(h, consumer, 'GET', `/api/v1/returns/${id}`);
+  const asCustomer = async (id: string, member = consumer) => {
+    const res = await asMember(h, member, 'GET', `/api/v1/returns/${id}`);
     expect(res.statusCode, res.body).toBe(200);
     return (res.json() as { data: ReturnCaseDetail }).data;
   };
@@ -74,6 +84,22 @@ describe('returns — the return address and who pays for sending the goods back
     expect(res.statusCode, res.body).toBe(200);
     return (res.json() as { data: ReturnCaseDetail }).data;
   };
+  const admin = async (method: 'POST' | 'PUT', url: string, payload?: object) => {
+    const res = await h.app.inject({ method, url, cookies: ADMIN_COOKIE, ...(payload ? { payload } : {}) });
+    expect(res.statusCode, `${method} ${url}: ${res.body}`).toBeLessThan(300);
+    return res;
+  };
+  const authorize = (id: string) => admin('POST', `/api/v1/admin/returns/${id}/authorize`);
+  const file = async (kind: 'return' | 'complaint'): Promise<string> => {
+    const seeded = await seedReturnableOrder(h.em(), { organizationId: buyer.organizationId, placedByCustomerAccountId: buyer.id });
+    const res = await submitCase(h, buyer, seeded, { kind });
+    expect(res.statusCode, res.body).toBe(201);
+    return (res.json() as { data: { id: string } }).data.id;
+  };
+  /** An order nothing was done with yet: nothing left the shop, so nothing comes back. */
+  const unsentOrder = async () =>
+    (await seedReturnableOrder(h.em(), { organizationId: consumer.organizationId, placedByCustomerAccountId: consumer.id, status: 'new' }))
+      .orderId;
   const stored = async (id: string) =>
     (
       (await h.em().getConnection().execute(
@@ -128,6 +154,61 @@ describe('returns — the return address and who pays for sending the goods back
     expect(await asCustomer(id)).not.toHaveProperty('returnShipping');
   });
 
+  describe('only while the customer still has goods to send', () => {
+    it('leaves both out once the goods are back, or proven on their way; a parcel without proof keeps them', async () => {
+      await set(COST_CODE, 'customer');
+      await set(ADDRESS_CODE, ADDRESS);
+      const both = { address: ADDRESS, costBearer: 'customer' };
+
+      const sent = await withdraw(await order());
+      await admin('POST', `/api/v1/admin/returns/${sent}/shipments`, { direction: 'inbound' });
+      expect((await asCustomer(sent)).returnShipping, 'a parcel nothing proves is not yet the goods').toEqual(both);
+      await admin('POST', `/api/v1/admin/returns/${sent}/shipments`, { direction: 'inbound', externalReference: 'TRACK-3777' });
+      expect(await asCustomer(sent)).not.toHaveProperty('returnShipping');
+
+      const back = await withdraw(await order());
+      await authorize(back);
+      expect((await asCustomer(back)).returnShipping).toEqual(both);
+      await admin('POST', `/api/v1/admin/returns/${back}/transition`, { to: 'received' });
+      expect(await asCustomer(back)).not.toHaveProperty('returnShipping');
+      expect(await stored(back), 'what was stated stays recorded').toEqual({ stated: 'customer', recorded: 'customer' });
+    });
+
+    it('says nothing of the cost of goods that never left, and says it once they are expected after all', async () => {
+      await set(COST_CODE, 'customer');
+      await set(ADDRESS_CODE, ADDRESS);
+      const orderId = await unsentOrder();
+      const res = await asMember(h, consumer, 'GET', `/api/v1/orders/${orderId}/withdrawal`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect((res.json() as { data: WithdrawalAvailability }).data).not.toHaveProperty('returnCostBearer');
+
+      const id = await withdraw(orderId);
+      expect(await asCustomer(id)).not.toHaveProperty('returnShipping');
+      expect(await stored(id)).toEqual({ stated: 'customer', recorded: 'customer' });
+
+      await admin('PUT', `/api/v1/admin/returns/${id}/goods-not-expected`, { reason: null });
+      expect((await asCustomer(id)).returnShipping).toEqual({ address: ADDRESS, costBearer: 'customer' });
+    });
+
+    it("shows the address of an ordinary return and of a complaint from Authorized on; a withdrawal's at once", async () => {
+      await set(COST_CODE, 'customer');
+      await set(ADDRESS_CODE, ADDRESS);
+      const ret = await file('return');
+      const complaint = await file('complaint');
+      const asBuyer = (id: string) => asCustomer(id, buyer);
+      expect((await asBuyer(ret)).consumerWithdrawal).not.toBe(true);
+      expect((await asBuyer(ret)).returnShipping?.address).toBeUndefined();
+      expect(await asBuyer(complaint)).not.toHaveProperty('returnShipping');
+
+      await authorize(ret);
+      await authorize(complaint);
+      expect((await asBuyer(ret)).returnShipping?.address).toEqual(ADDRESS);
+      expect((await asBuyer(complaint)).returnShipping).toEqual({ address: ADDRESS });
+
+      expect((await asCustomer(await withdraw(await order()))).returnShipping?.address).toEqual(ADDRESS);
+    });
+  });
+
   describe('saving the address', () => {
     const write = (value: unknown) =>
       h.app.inject({ method: 'PUT', url: `/api/v1/admin/settings/${ADDRESS_CODE}/value`, cookies: ADMIN_COOKIE, payload: { scope: 'all', value } });
@@ -149,15 +230,22 @@ describe('returns — the return address and who pays for sending the goods back
   });
 
   describe("a guest's complaint", () => {
-    it('shows the address on the tracking page, and never who pays', async () => {
+    it('shows the address on the tracking page from Authorized until the goods are back, and never who pays', async () => {
       undo.push(await allowGuests(h));
       await set(COST_CODE, 'shop');
       await set(ADDRESS_CODE, ADDRESS);
       const filed = await fileGuestCase(h, await complaintReasonId(h.em()));
-      const res = await track(h, filed.trackingToken);
-      expect(res.statusCode, res.body).toBe(200);
-      expect((res.json() as { data: GuestCaseView }).data.returnShipping).toEqual({ address: ADDRESS });
+      const view = async () => {
+        const res = await track(h, filed.trackingToken);
+        expect(res.statusCode, res.body).toBe(200);
+        return (res.json() as { data: GuestCaseView }).data;
+      };
+      expect(await view(), 'not before the complaint is authorized').not.toHaveProperty('returnShipping');
+      await authorize(filed.caseId);
+      expect((await view()).returnShipping).toEqual({ address: ADDRESS });
       expect((await stored(filed.caseId)).stated).toBeNull();
+      await admin('POST', `/api/v1/admin/returns/${filed.caseId}/transition`, { to: 'received' });
+      expect(await view()).not.toHaveProperty('returnShipping');
     });
   });
 });

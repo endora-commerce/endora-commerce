@@ -199,8 +199,12 @@ describe('a withdrawal', () => {
       expect(await shipping({ address: null, rc: { statedCostBearer: 'shop' } })).toEqual({ returnAddress: '', costByShop: 'yes', costByCustomer: '' });
     });
 
-    it('names no address when no goods are expected back', async () => {
-      expect((await shipping({ statement: { goodsExpected: false } })).returnAddress).toBe('');
+    it('names neither the address nor the cost when no goods are expected back', async () => {
+      expect(await shipping({ statement: { goodsExpected: false }, rc: { statedCostBearer: 'customer' } })).toEqual({
+        returnAddress: '',
+        costByShop: '',
+        costByCustomer: '',
+      });
     });
 
     it('names no address when a return delivery method fetches the goods, and still says who pays', async () => {

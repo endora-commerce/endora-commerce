@@ -86,8 +86,22 @@ describe('return_authorized — how the goods travel back', () => {
     expect(await variablesOf(returnCase({ statedCostBearer: 'shop' }), null)).toMatchObject({ returnAddress: '', costByShop: 'yes' });
   });
 
-  it('names no address when no goods come back', async () => {
-    expect((await variablesOf(returnCase({ goodsNotExpected: true }))).returnAddress).toBe('');
+  it('names neither the address nor the cost when no goods come back', async () => {
+    expect(await variablesOf(returnCase({ goodsNotExpected: true, statedCostBearer: 'customer' }))).toMatchObject({
+      returnAddress: '',
+      costByShop: '',
+      costByCustomer: '',
+    });
+  });
+
+  it('names neither once the goods are back or proven on their way', async () => {
+    for (const over of [{ goodsReceivedAt: new Date() }, { returnProofAt: new Date() }]) {
+      expect(await variablesOf(returnCase({ ...over, statedCostBearer: 'shop' }))).toMatchObject({
+        returnAddress: '',
+        costByShop: '',
+        costByCustomer: '',
+      });
+    }
   });
 
   it('names no address when a return delivery method fetches the goods', async () => {

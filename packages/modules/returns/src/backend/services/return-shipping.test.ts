@@ -148,8 +148,11 @@ describe('createReturnAddressValidator', () => {
   });
 });
 
+/** A consumer's withdrawal just filed, goods still to send: the address is due at once. */
 const CASE: ReturnShippingCase = {
   kind: 'return',
+  consumerWithdrawal: true,
+  authorizedAt: null,
   statedCostBearer: null,
   returnDeliveryMethodId: null,
   goodsNotExpected: false,
@@ -182,10 +185,17 @@ describe('returnShippingVariables', () => {
     });
   });
 
-  it('gives no address when no goods come back', () => {
-    expect(returnShippingVariables({ ...CASE, goodsNotExpected: true }, ADDRESS, 'en-US').returnAddress).toBe('');
-    // Goods that came back after all are sent to the address.
-    expect(returnShippingVariables({ ...CASE, goodsNotExpected: true, returnProofAt: new Date() }, ADDRESS, 'en-US').returnAddress).not.toBe('');
+  it('gives neither the address nor the cost when no goods come back', () => {
+    const none = { returnAddress: '', costByShop: '', costByCustomer: '' };
+    expect(returnShippingVariables({ ...CASE, goodsNotExpected: true, statedCostBearer: 'customer' }, ADDRESS, 'en-US')).toEqual(none);
+    expect(returnShippingVariables({ ...CASE, statedCostBearer: 'shop' }, ADDRESS, 'en-US', false), 'as the caller knows it').toEqual(none);
+  });
+
+  it('gives neither once the goods are back or proven on their way', () => {
+    const none = { returnAddress: '', costByShop: '', costByCustomer: '' };
+    const stated = { ...CASE, statedCostBearer: 'customer' as const };
+    expect(returnShippingVariables({ ...stated, goodsReceivedAt: new Date() }, ADDRESS, 'en-US')).toEqual(none);
+    expect(returnShippingVariables({ ...stated, returnProofAt: new Date() }, ADDRESS, 'en-US', true)).toEqual(none);
   });
 
   it('gives no address when a return delivery method fetches the goods, and still states the cost', () => {
@@ -227,9 +237,27 @@ describe('returnShippingOf, for the page of the case', () => {
     expect(returnShippingOf({ ...CASE, returnDeliveryMethodId: 'm-1', statedCostBearer: 'shop' }, ADDRESS, { closed: false })).toEqual({
       costBearer: 'shop',
     });
-    expect(returnShippingOf({ ...CASE, goodsNotExpected: true }, ADDRESS, { closed: false })).toBeNull();
+    expect(returnShippingOf({ ...CASE, goodsNotExpected: true, statedCostBearer: 'shop' }, ADDRESS, { closed: false })).toBeNull();
     expect(returnShippingOf({ ...CASE, kind: 'complaint', statedCostBearer: 'shop' }, ADDRESS, { closed: false })).toEqual({
       address: ADDRESS,
     });
+  });
+
+  it('is absent once the goods are back or proven on their way', () => {
+    const stated = { ...CASE, statedCostBearer: 'customer' as const };
+    expect(returnShippingOf({ ...stated, goodsReceivedAt: new Date() }, ADDRESS, { closed: false })).toBeNull();
+    expect(returnShippingOf({ ...stated, returnProofAt: new Date() }, ADDRESS, { closed: false })).toBeNull();
+  });
+
+  it('names the address of an ordinary return or a complaint only once it is authorized', () => {
+    const ordinary = { ...CASE, consumerWithdrawal: false, statedCostBearer: 'customer' as const };
+    expect(returnShippingOf(ordinary, ADDRESS, { closed: false })).toEqual({ costBearer: 'customer' });
+    expect(returnShippingOf({ ...ordinary, authorizedAt: new Date() }, ADDRESS, { closed: false })).toEqual({
+      address: ADDRESS,
+      costBearer: 'customer',
+    });
+    const complaint = { ...CASE, kind: 'complaint' as const, consumerWithdrawal: null };
+    expect(returnShippingOf(complaint, ADDRESS, { closed: false })).toBeNull();
+    expect(returnShippingOf({ ...complaint, authorizedAt: new Date() }, ADDRESS, { closed: false })).toEqual({ address: ADDRESS });
   });
 });
