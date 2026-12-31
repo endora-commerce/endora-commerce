@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifySentAllocations,
+  settledFigures,
+  type CompletedRun,
+  type SettlementFacts,
+  type SettlementRow,
+} from './sent-stock-settlement.js';
+
+/**
+ * Issue #3898 — the rules that decide what settling a sent order does with each allocation, and
+ * what the product's figures become. Pure; the reads that feed them are covered by
+ * `backend/test/integration/inventory/sent-stock-settlement.test.ts`.
+ */
+
+const at = (minute: number): Date => new Date(Date.UTC(2026, 11, 1, 12, minute));
+const WAREHOUSE = 'w1';
+
+function facts(overrides: Partial<SettlementFacts> = {}): SettlementFacts {
+  return {
+    allocationId: 'a1',
+    orderId: 'o1',
+    orderItemId: 'i1',
+    productId: 'p1',
+    variantId: null,
+    warehouseId: WAREHOUSE,
+    units: 3,
+    sentFrom: at(30),
+    sentTo: at(30),
+    leftToRun: false,
+    countedKey: 'p1||w1',
+    lastCountWrite: null,
+    ...overrides,
+  };
+}
+
+function classify(
+  list: SettlementFacts[],
+  options: { run?: CompletedRun | null; auditFloor?: Date | null; onHand?: number } = {},
+) {
+  return classifySentAllocations(list, {
+    runOf: () => options.run ?? null,
+    auditFloor: options.auditFloor === undefined ? at(0) : options.auditFloor,
+    countedOnHand: () => options.onHand ?? 100,
+  });
+}
+
+describe('classifySentAllocations (issue #3898)', () => {
+  it('leaves an allocation of an order a synchronising system confirmed to the run, whatever else holds', () => {
+    expect(classify([facts({ leftToRun: true, lastCountWrite: at(40) })])).toEqual([
+      { allocationId: 'a1', outcome: 'left_to_run', reason: 'left_to_stock_run' },
+    ]);
+  });
+
+  it('lists an allocation whose row was counted by hand after it was sent, and after the last run', () => {
+    expect(classify([facts({ lastCountWrite: at(30) })])).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'counted_by_hand_after_sent' },
+    ]);
+    expect(
+      classify([facts({ lastCountWrite: at(50) })], { run: { snapshotAt: at(35), completedAt: at(40) } }),
+    ).toEqual([{ allocationId: 'a1', outcome: 'listed', reason: 'counted_by_hand_after_sent' }]);
+  });
+
+  it('lists a hand count inside the window of an inexact sending', () => {
+    expect(classify([facts({ sentFrom: at(10), sentTo: at(50), lastCountWrite: at(20) })])).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'counted_by_hand_after_sent' },
+    ]);
+  });
+
+  it('frees the reservation only when the run after the sending read the stock after the pieces left', () => {
+    expect(classify([facts()], { run: { snapshotAt: at(31), completedAt: at(32) } })).toEqual([
+      { allocationId: 'a1', outcome: 'free', reason: 'run_snapshot_after_sent' },
+    ]);
+  });
+
+  it('consumes when a run completed after the sending read the stock before the pieces left', () => {
+    expect(classify([facts()], { run: { snapshotAt: at(29), completedAt: at(31) } })).toEqual([
+      { allocationId: 'a1', outcome: 'consume', reason: 'run_snapshot_before_sent' },
+    ]);
+  });
+
+  it('lists a run whose snapshot falls inside the window the order may have been sent in', () => {
+    expect(
+      classify([facts({ sentFrom: at(10), sentTo: at(50) })], { run: { snapshotAt: at(20), completedAt: at(55) } }),
+    ).toEqual([{ allocationId: 'a1', outcome: 'listed', reason: 'run_snapshot_in_sent_window' }]);
+    // The snapshot at the exact moment cannot tell before from after.
+    expect(classify([facts()], { run: { snapshotAt: at(30), completedAt: at(31) } })).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'run_snapshot_in_sent_window' },
+    ]);
+  });
+
+  it('judges a hand count before the last run by the run, the newer write', () => {
+    expect(
+      classify([facts({ lastCountWrite: at(35) })], { run: { snapshotAt: at(36), completedAt: at(37) } }),
+    ).toEqual([{ allocationId: 'a1', outcome: 'free', reason: 'run_snapshot_after_sent' }]);
+  });
+
+  it('consumes when nothing was written since the sending, a run and a count before it included', () => {
+    expect(
+      classify([facts({ lastCountWrite: at(20) })], { run: { snapshotAt: at(10), completedAt: at(11) } }),
+    ).toEqual([{ allocationId: 'a1', outcome: 'consume', reason: 'nothing_since_sent' }]);
+  });
+
+  it('lists an order that may have been sent before stock files were recorded, and one when the floor is unknown', () => {
+    expect(classify([facts({ sentFrom: at(5), sentTo: at(30) })], { auditFloor: at(10) })).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'history_before_audit' },
+    ]);
+    expect(classify([facts()], { auditFloor: null })).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'history_before_audit' },
+    ]);
+  });
+
+  it('lists every consume of a row that holds fewer pieces than they take, and only those', () => {
+    const list = [
+      facts({ allocationId: 'a1', units: 3 }),
+      facts({ allocationId: 'a2', units: 2 }),
+      facts({ allocationId: 'a3', units: 9, countedKey: 'p2||w1', productId: 'p2' }),
+      facts({ allocationId: 'a4', units: 9, leftToRun: true }),
+    ];
+    const answer = classifySentAllocations(list, {
+      runOf: () => null,
+      auditFloor: at(0),
+      countedOnHand: (key) => (key === 'p1||w1' ? 4 : 9),
+    });
+    expect(answer).toEqual([
+      { allocationId: 'a1', outcome: 'listed', reason: 'on_hand_short' },
+      { allocationId: 'a2', outcome: 'listed', reason: 'on_hand_short' },
+      { allocationId: 'a3', outcome: 'consume', reason: 'nothing_since_sent' },
+      { allocationId: 'a4', outcome: 'left_to_run', reason: 'left_to_stock_run' },
+    ]);
+  });
+
+  it('does not count a free towards what a row must hold', () => {
+    const list = [facts({ allocationId: 'a1', units: 5 })];
+    expect(classify(list, { run: { snapshotAt: at(31), completedAt: at(32) }, onHand: 0 })).toEqual([
+      { allocationId: 'a1', outcome: 'free', reason: 'run_snapshot_after_sent' },
+    ]);
+  });
+});
+
+describe('settledFigures (issue #3898)', () => {
+  const row = (overrides: Partial<SettlementRow>): SettlementRow => ({
+    id: 'r1',
+    productId: 'p1',
+    variantId: null,
+    warehouseId: WAREHOUSE,
+    onHand: 10,
+    reserved: 4,
+    retired: false,
+    ...overrides,
+  });
+
+  it('leaves what can be ordered alone for a consume, and raises it by the pieces of a free', () => {
+    const rows = [row({ id: 'r1' })];
+    const consumed = settledFigures(rows, new Set(), [{ outcome: 'consume', units: 3, countedRowId: 'r1', reservedRowId: 'r1' }]);
+    expect(consumed).toEqual([
+      { productId: 'p1', onHandBefore: 10, onHandAfter: 7, reservedBefore: 4, reservedAfter: 1, orderableBefore: 6, orderableAfter: 6 },
+    ]);
+    const freed = settledFigures(rows, new Set(), [{ outcome: 'free', units: 3, countedRowId: 'r1', reservedRowId: 'r1' }]);
+    expect(freed).toEqual([
+      { productId: 'p1', onHandBefore: 10, onHandAfter: 10, reservedBefore: 4, reservedAfter: 1, orderableBefore: 6, orderableAfter: 9 },
+    ]);
+  });
+
+  it('takes on hand off the product row and reserved off the variant row of a product whose variants share stock', () => {
+    const rows = [
+      row({ id: 'own', onHand: 10, reserved: 0 }),
+      row({ id: 'red', variantId: 'v-red', onHand: 0, reserved: 3 }),
+    ];
+    const figures = settledFigures(rows, new Set(), [
+      { outcome: 'consume', units: 3, countedRowId: 'own', reservedRowId: 'red' },
+    ]);
+    expect(figures).toEqual([
+      { productId: 'p1', onHandBefore: 10, onHandAfter: 7, reservedBefore: 3, reservedAfter: 0, orderableBefore: 7, orderableAfter: 7 },
+    ]);
+  });
+
+  it('counts only the variants of a product that counts per variant, and never a retired row', () => {
+    const rows = [
+      row({ id: 'own', onHand: 50, reserved: 0 }),
+      row({ id: 'red', variantId: 'v-red', onHand: 5, reserved: 2 }),
+      row({ id: 'old', variantId: 'v-old', onHand: 9, reserved: 0, retired: true }),
+    ];
+    const figures = settledFigures(rows, new Set(['p1']), [
+      { outcome: 'free', units: 2, countedRowId: 'red', reservedRowId: 'red' },
+    ]);
+    expect(figures).toEqual([
+      { productId: 'p1', onHandBefore: 5, onHandAfter: 5, reservedBefore: 2, reservedAfter: 0, orderableBefore: 3, orderableAfter: 5 },
+    ]);
+  });
+
+  it('clamps at 0 and never lets a warehouse that owes pieces take from another', () => {
+    const rows = [
+      row({ id: 'r1', onHand: 1, reserved: 5 }),
+      row({ id: 'r2', warehouseId: 'w2', onHand: 4, reserved: 0 }),
+    ];
+    const figures = settledFigures(rows, new Set(), [{ outcome: 'free', units: 9, countedRowId: 'r1', reservedRowId: 'r1' }]);
+    expect(figures).toEqual([
+      { productId: 'p1', onHandBefore: 5, onHandAfter: 5, reservedBefore: 5, reservedAfter: 0, orderableBefore: 4, orderableAfter: 5 },
+    ]);
+  });
+
+  it('changes nothing for what is left to the run or listed', () => {
+    const rows = [row({ id: 'r1' })];
+    const figures = settledFigures(rows, new Set(), [
+      { outcome: 'listed', units: 3, countedRowId: 'r1', reservedRowId: 'r1' },
+      { outcome: 'left_to_run', units: 3, countedRowId: 'r1', reservedRowId: 'r1' },
+    ]);
+    expect(figures).toEqual([
+      { productId: 'p1', onHandBefore: 10, onHandAfter: 10, reservedBefore: 4, reservedAfter: 4, orderableBefore: 6, orderableAfter: 6 },
+    ]);
+  });
+});

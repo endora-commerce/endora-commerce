@@ -8,11 +8,14 @@ import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
 import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
+import { previewSentStockSettlement } from './sent-stock-settlement.js';
 import type {
   ConsumedStockChange,
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
   PlacementStockSnapshot,
+  SentStockSettlementAnswer,
+  SentStockSettlementOrder,
   StockConsumeOrder,
   StockConsumeOrderResult,
 } from '../../ports/index.js';
@@ -631,5 +634,13 @@ export class InventoryReservationApplyService implements InventoryReservationApp
 
   async announceRelease({ productIds }: { productIds: readonly string[] }): Promise<void> {
     await this.#announceProducts(productIds);
+  }
+
+  async settleSentBeforeUpgrade(
+    em: EntityManager,
+    input: { mode: 'preview'; orders: readonly SentStockSettlementOrder[] },
+  ): Promise<SentStockSettlementAnswer> {
+    // Issue #3898 — the preview reads and writes nothing (`sent-stock-settlement.ts`).
+    return previewSentStockSettlement(em, input.orders);
   }
 }

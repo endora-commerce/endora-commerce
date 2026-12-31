@@ -1,0 +1,9 @@
+---
+"@endora-commerce/mod-inventory": minor
+---
+
+**Breaking.** `InventoryReservationApplyPort` has a new required method, `settleSentBeforeUpgrade(em, { mode: 'preview', orders })` (#3898). A module that only calls the port is not affected. A class that implements it outside this package, such as an overlay's own `inventoryReservationApplyPort` or a test double, no longer compiles until it adds it. An implementation that keeps no stock answers `{ items: [], products: [], changes: [] }`. Ruled under D-307.
+
+`settleSentBeforeUpgrade` classifies the open allocations of orders sent without their pieces being taken off the stock, by what the stock has been told since each order was sent: left to the stock synchronisation of a system that confirmed the order; listed when a quantity was written by hand, by a stock file or by a stock import after the order could have been sent and after the warehouse's last completed synchronisation; when that synchronisation completed after the sending, freeing the reservation only if it read the stock after the pieces left, consuming if it read it before, and listed otherwise; with nothing written since, consuming, or listed when the order may have been sent before stock files were recorded. Consumes from a row that holds fewer pieces than they take are listed. Each answer carries its outcome and reason (`SentStockSettlementOutcome`, `SentStockSettlementReason`), and per product what on hand, reserved and what can be ordered would become. `mode: 'preview'` writes nothing and takes no lock.
+
+New published types: `SentStockSettlementOrder`, `SentStockSettlementItem`, `SentStockSettlementProduct`, `SentStockSettlementAnswer`, `SentStockSettlementOutcome`, `SentStockSettlementReason` (marked `@extensible`: show an unknown reason as listed) and `SentStockSettlementState`.
