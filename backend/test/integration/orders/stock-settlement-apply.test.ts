@@ -664,7 +664,7 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     const id = await prepare();
     const mine = async () => (await items(id)).filter((item) => item.order_id === orderId);
     expect((await mine()).map((item) => [item.outcome, item.reason])).toEqual([['listed', reason]]);
-    const [{ units }] = await mine();
+    const units = (await mine())[0]!.units;
 
     expect(await confirmListed(id)).toBe(1);
     expect((await mine()).map((item) => [item.outcome, item.reason])).toEqual([['free', 'operator_confirmed']]);
