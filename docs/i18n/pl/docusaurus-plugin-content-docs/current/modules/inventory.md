@@ -211,7 +211,8 @@ Pięć strategii znajduje się w `fulfilment-strategy-resolver.ts`:
 | `defined_order` | Przechodzi skonfigurowaną listę magazynów w podanej kolejności; wygrywa pierwszy wystarczający |
 
 Gdy `backorderEnabled = true` (i `inventory.allow_negative_stock` jest włączone), każda z pięciu strategii pozwala złożyć zamówienie, a brakująca część
-jest oznaczana jako sprzedaż na zamówienie w magazynie pierwszego wyboru.
+jest oznaczana jako sprzedaż na zamówienie w magazynie pierwszego wyboru. Dla `lowest_stock_first` i `highest_stock_first`
+jest nim magazyn z największym `available` (remisy według kodu), który bierze całą pozycję.
 
 Składanie zamówienia zapisuje jeden wiersz `stock_allocations` dla każdej pozycji. Anulowanie
 zamówienia oddaje ten stan: zwolnienie dla każdej alokacji zmniejsza `stock_levels.reserved`
