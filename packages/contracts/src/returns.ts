@@ -560,12 +560,21 @@ export const returnReimbursementSchema = z.object({
   dueAt: isoDateTimeSchema,
   /** The due date passed before the case was reimbursed. */
   pastDue: z.boolean(),
+  /**
+   * Issue #3887 — on a withdrawal settled with nothing paid out (#3757): a payment received later took
+   * more than was left to pay, and this much of the difference is still owed to the consumer. `dueAt`
+   * is then counted from the day that payment was received, and the case is listed until the return
+   * of the difference is recorded on the order (#3765). Absent: no difference is owed.
+   */
+  differenceOwed: z.number().finite().positive().optional(),
 });
 export type ReturnReimbursement = z.infer<typeof returnReimbursementSchema>;
 
 /** The deadline as the case shows it. `state` is `null` when the case ended without a refund or is outside the deadline. */
 export const returnReimbursementDetailSchema = returnReimbursementSchema.extend({
   state: reimbursementStateSchema.nullable(),
+  /** Issue #3887 — with `differenceOwed`: when the payment that left it owed was received, the day `dueAt` counts from. */
+  differencePaidAt: isoDateTimeSchema.optional(),
   /**
    * When the shop received the withdrawal; `receivedNote` says how that is known, when an operator set it.
    * `null` on a case an operator marked whose day was lost: an erasure before issue #3778 took it.

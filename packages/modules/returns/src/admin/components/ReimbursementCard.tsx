@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { ApiError, formatDateTime, formatMoney } from '@endora-commerce/admin-kit/lib';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -44,14 +44,18 @@ export function ReimbursementCard(props: {
   /** An operator marked the case (issue #3722): the day it was received is shown, and changed, with the mark. */
   marked: boolean;
   reimbursement: ReturnReimbursementDetail;
+  /** The case's currency, for a difference a late payment left owed (issue #3887). */
+  currency: string;
   /** The zone the deadline is counted in, named beside every date; absent = the browser's. */
   timeZone?: string | undefined;
   canWrite: boolean;
   /** Reads the case again. */
   onChanged: () => Promise<void>;
 }): ReactNode {
-  const { caseId, submittedAt, marked, reimbursement, timeZone, canWrite, onChanged } = props;
+  const { caseId, submittedAt, marked, reimbursement, currency, timeZone, canWrite, onChanged } = props;
   const { state, dueAt, pastDue, receivedAt, receivedNote, goodsNotExpected, goodsStatement, excluded, nothingOwed } = reimbursement;
+  // Issue #3887 — the days count from a late payment, so the day the withdrawal was received does not move them.
+  const { differenceOwed, differencePaidAt } = reimbursement;
   const tr = useTranslation('returns');
   const tc = useTranslation('core');
   const { language } = useTranslationContext();
@@ -134,6 +138,14 @@ export function ReimbursementCard(props: {
                   {said.reason && <p className="whitespace-pre-line break-words text-muted-foreground">{said.reason}</p>}
                 </>
               )}
+              {differenceOwed !== undefined && (
+                <p>
+                  {tr('reimbursement.difference', {
+                    at: differencePaidAt ? formatDateTime(differencePaidAt, language, timeZone) : '—',
+                    amount: formatMoney(differenceOwed, currency),
+                  })}
+                </p>
+              )}
               {!marked && receivedAt && (
                 <p className="text-muted-foreground">{tr('reimbursement.received', { at: formatDateTime(receivedAt, language, timeZone) })}</p>
               )}
@@ -173,7 +185,7 @@ export function ReimbursementCard(props: {
                     {tr('reimbursement.goodsCome')}
                   </Button>
                 )}
-                {!marked && (
+                {!marked && differenceOwed === undefined && (
                   <Button size="sm" variant="outline" onClick={() => setDialog('received')}>
                     {tr('reimbursement.setReceived')}
                   </Button>

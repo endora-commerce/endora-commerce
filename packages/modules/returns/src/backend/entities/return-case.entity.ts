@@ -77,6 +77,8 @@ export class ReturnCase {
     | 'reimbursementNotifiedState'
     | 'goodsReceivedAt'
     | 'nothingOwed'
+    | 'differenceOwed'
+    | 'differenceDueAt'
     | 'returnProofAt'
     | 'reimbursementExcludedAt'
     | 'reimbursementExcludedReason'
@@ -308,6 +310,18 @@ export class ReturnCase {
    */
   @Property({ type: 'boolean', default: false })
   nothingOwed: boolean = false;
+
+  /**
+   * Issue #3887 — on a withdrawal settled with nothing paid out (#3757): how much of the difference a
+   * payment received later left owed to the consumer, and by when it is to be given back
+   * (`services/late-difference.ts`). Judged every hour; `differenceOwed` is null once nothing is owed,
+   * and `differenceDueAt` stays as the last deadline that ran.
+   */
+  @Property({ type: 'decimal', precision: 14, scale: 2, nullable: true })
+  differenceOwed?: string | null;
+
+  @Property({ type: 'datetime', nullable: true })
+  differenceDueAt?: Date | null;
 
   /** What the admin bell last said about the deadline (`ReimbursementAlert`), so it says each thing once. */
   @Property({ type: 'string', length: 16, nullable: true })

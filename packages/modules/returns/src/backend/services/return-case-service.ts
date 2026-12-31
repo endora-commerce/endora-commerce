@@ -24,6 +24,7 @@ import type {
   OrderReadPort,
   OrderReturnContext,
   OrderAmountDueReadPort,
+  PaymentReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
@@ -69,6 +70,7 @@ import { ReturnRefundReadService } from './return-refund-read-service.js';
 import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
 import { withdrawalMarkOf } from './consumer-withdrawal-mark-service.js';
 import { isPayoutPending, reimbursementDetailOf } from './return-reimbursement-service.js';
+import { lateDifferenceOf, type LateDifference } from './late-difference.js';
 import { isConsumerWithdrawal, withdrawalBasisOf } from './withdrawal-classifier.js';
 import { isWithinStatutoryPeriod, longerShopPeriodEnd, withdrawalPeriodAnchor } from '../domain/withdrawal-period.js';
 import { approvedAmount } from '../domain/refund-math.js';
@@ -150,6 +152,8 @@ export interface ReturnCaseServiceDeps {
   resolveTimeZone: (salesChannelId: string) => Promise<string>;
   /** Issue #3757 — whether the customer paid more than returns left to pay. Absent: the case does not say. */
   orderAmountDue?: OrderAmountDueReadPort;
+  /** Issue #3887 — `payments`' reader of an order's attempts, `null` while it is off. Absent: no late payment is judged. */
+  paymentRecords?: () => Pick<PaymentReadPort, 'listByOrderId'> | null;
   /** Injected for deterministic tests; defaults to `new Date()`. */
   now?: () => Date;
   /** `admin_users`' reader: who authorized the case (180 FR-A41). Absent: no name is resolved. */
@@ -1503,6 +1507,13 @@ export class ReturnCaseService {
     return (await this.deps.awaitingFirstInvoice(rc.orderId)) ? 'awaiting_invoice' : outcome;
   }
 
+  /** Issue #3887 — a difference a late payment left owed on a withdrawal settled with nothing paid out; `null`: none. */
+  private async lateDifference(em: EntityManager, rc: ReturnCase): Promise<LateDifference | null> {
+    const { orderAmountDue, paymentRecords } = this.deps;
+    if (!orderAmountDue || !paymentRecords || rc.consumerWithdrawal !== true || !rc.resolutionType) return null;
+    return lateDifferenceOf(em, rc, { orderAmountDue, payments: paymentRecords, resolveTimeZone: this.deps.resolveTimeZone });
+  }
+
   /** Issue #3757 — the customer paid more than the order's returns left to pay, so the difference is theirs. */
   private async owedAfterPayment(rc: ReturnCase): Promise<Pick<ReturnCaseDetail, 'owedAfterPayment'>> {
     const amountDue = rc.orderId == null ? null : await this.deps.orderAmountDue?.findByOrderId(rc.orderId);
@@ -1545,6 +1556,8 @@ export class ReturnCaseService {
             closed: graph.isTerminal(rc.statusCode),
             now: this.now(),
             nothingOwed,
+            // Issue #3887 — as it is now, as `owedAfterPayment` is: the list and the bell follow within the hour.
+            difference: await this.lateDifference(em, rc),
           },
           this.deps.adminUsers,
         );

@@ -1056,7 +1056,9 @@ zmieniają się.
   kwoty, bo nikt nie zapisał, ile wpłynęło: system liczy je tak, jakby różnicę już oddano, więc jeśli klient
   zapłacił pełną sumę, oddaj mu ją samodzielnie.
 - **Odstąpienie konsumenta** rozliczone w ten sposób kończy termin zwrotu pieniędzy i znika z listy
-  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy.
+  *Zwroty należne konsumentom*, bo konsumentowi nic się nie należy. Gdy płatność otwarta wcześniej
+  pobierze potem pełną sumę, dla należnej różnicy biegnie termin (issue #3887; zob. *Wpłata po rozliczeniu
+  bez wypłaty* w części [Termin zwrotu pieniędzy konsumentowi](#refund-deadline)).
 - **Zanim wyłączysz moduł `returns`.** Gdy jest wyłączony, nic nie wie, o ile zwrot obniżył kwotę:
   nieopłacone zamówienie pokazuje jako kwotę do zapłaty pełną sumę, *Zapłać ponownie* pobiera pełną sumę, a
   faktura ją podaje. Najpierw zakończ nieopłacone zamówienia z obniżoną kwotą: odbierz resztę albo oznacz je
@@ -1181,6 +1183,30 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   rozliczenia nie dokończono. Dopóki sklep może wstrzymać się ze zwrotem, dzwonek tylko raz pyta, dwa dni
   przed terminem, czy towar wróci, chyba że ktoś już zaznaczył to w sprawie. Nie podaje klienta.
   O terminie ustawionym od nowa powiadamia od nowa.
+- **Wpłata po rozliczeniu bez wypłaty.** Odstąpienie konsumenta od nieopłaconego zamówienia rozliczone
+  jako *Nic nie jest wypłacane, a kwota do zapłaty maleje* nie wymaga zwrotu pieniędzy. Gdy płatność
+  otwarta wcześniej mimo to pobierze pełną sumę, zamówienie jest winne konsumentowi różnicę, a sprawa
+  wraca na listę *Zwroty należne konsumentom*, tylko z tą różnicą (issue #3887):
+  - Termin to 14 dni, jak przy każdym odstąpieniu, liczone od dnia otrzymania wpłaty, bo wcześniej nic
+    nie było należne. Dopóki towar ma wrócić, a nie dotarł ani on, ani dowód jego odesłania, zwrot może
+    na niego czekać, jak wyżej.
+  - Kolumna *Termin zwrotu* pokazuje tę datę, a kolumna kwoty to, co jeszcze trzeba oddać, np.
+    *60,00 zł do oddania po późnej wpłacie*. Strona sprawy podaje, kiedy wpłata dotarła. Nie oferuje
+    *Ustaw wcześniejszą datę otrzymania*, bo ten dzień nie przesuwa tego terminu.
+  - Dzwonek mówi o nim jak o każdym zwrocie: raz, gdy termin się zbliża, i raz, gdy minął.
+  - Gdy zapiszesz na zamówieniu, że oddano część różnicy, sprawa zostaje na liście z resztą. Gdy zapiszesz
+    całość, sprawa znika z listy i z dzwonka w ciągu godziny. Jeśli potem wycofasz zapis, sprawa w ciągu
+    godziny wróci na listę, z tym samym terminem.
+  - Sprawa jest oceniana, gdy `payments` zgłosi wpłatę, i co godzinę, dopóki różnica jest należna.
+    Cogodzinne zadanie ocenia też każde takie odstąpienie przez 60 dni od rozliczenia i przez 60 dni od
+    terminu różnicy, więc wpłata, której zgłoszenie przepadło, np. gdy moduł `returns` był wyłączony,
+    zostaje znaleziona w ciągu godziny. Wpłata, która dotrze później, jest oceniana, gdy zostanie
+    zgłoszona. Gdy moduł `payments` jest wyłączony, taki termin nie jest liczony. Nie ma go też zamówienie oznaczone jako opłacone przez
+    operatora, bo nikt nie zapisał, ile wpłynęło.
+  - Zamówienie firmy nie ma takiego terminu, podobnie jak sprawa rozliczona z wypłatą.
+  - Klient, który usunął konto: sprawa rozliczona w ten sposób nie wymagała przelewu, więc numer konta do
+    zwrotu usunięto razem z resztą danych osobowych, a wpłata go nie przywraca. Zapytaj klienta, dokąd
+    wysłać różnicę.
 - **Zwroty zgłoszone przed aktualizacją** i wciąż otwarte dostają termin w cogodzinnym zadaniu
   `returns-housekeeping`, które najpierw ustala, czy zwrot był odstąpieniem konsumenta, tak jak przy
   zgłaszaniu. O tym, co znajdzie, nie powiadamia: sprawa już spóźniona jest widoczna na liście, a dzwonek

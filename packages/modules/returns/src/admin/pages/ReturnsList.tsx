@@ -70,6 +70,9 @@ function RefundCell({ row }: { row: AdminReturnRow }): ReactNode {
   const t = useTranslation('returns');
   // Issue #905 — nothing was paid for the order, so there is nothing to refund yet.
   if (row.nothingOwed) return <span>{t('list.nothingOwed')}</span>;
+  // Issue #3887 — a late payment left a difference owed: that is what is still to be given back.
+  const difference = row.reimbursement?.differenceOwed;
+  if (difference !== undefined) return <span className="tabular-nums">{t('list.differenceOwed', { amount: formatMoney(difference, row.currency) })}</span>;
   const lowered = row.refundLowered;
   if (lowered && lowered.givenBack === 0) {
     return <span>{t(`list.lowered.${lowered.what}`, { amount: formatMoney(lowered.amount, row.currency) })}</span>;

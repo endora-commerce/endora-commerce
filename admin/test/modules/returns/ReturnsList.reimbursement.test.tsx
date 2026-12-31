@@ -199,3 +199,27 @@ describe('ReturnsList — no product is marked as returnable (#905)', () => {
     expect(warning()).toBeNull();
   });
 });
+
+describe('ReturnsList — a difference a late payment left owed (#3887)', () => {
+  it('names the difference as the amount of the row, not what the settlement lowered', async () => {
+    const late = {
+      ...OVERDUE,
+      id: 'cccccccc-0000-4000-8000-000000000003',
+      reference: '#CCCCCCCC',
+      kind: 'return',
+      orderId: '00000000-0000-4000-8000-000000000009',
+      offPlatform: false,
+      guest: false,
+      resolutionType: 'refund',
+      totalRefundAmount: 100,
+      refundLowered: { amount: 100, what: 'amount_due', givenBack: 0 },
+      reimbursement: { state: 'overdue', dueAt: '2026-11-15T22:59:59.999Z', pastDue: true, differenceOwed: 60 },
+    };
+    rows = [ROW, late];
+    await renderList();
+    const row = within(screen.getAllByRole('link', { name: '#CCCCCCCC' })[0]!.closest('tr')!);
+    expect(row.getByText(/^60,00.zł owed after a late payment$/)).toBeInTheDocument();
+    expect(row.queryByText(/Nothing paid out/)).toBeNull();
+    expect(row.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
+  });
+});
