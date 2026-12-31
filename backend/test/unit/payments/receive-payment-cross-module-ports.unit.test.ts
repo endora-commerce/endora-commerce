@@ -79,7 +79,7 @@ function transactionalEm(rows: Rows): FakeEm {
   };
   const tx = {
     // The order has this one payment (issue #3807).
-    count: async () => 0,
+    find: async () => [],
     findOne: async (entity: unknown) => {
       if (!PAYMENTS_TRANSACTIONAL_ENTITIES.has(entity)) refuse(entity);
       return entity === Payment ? rows.payment : rows.order;

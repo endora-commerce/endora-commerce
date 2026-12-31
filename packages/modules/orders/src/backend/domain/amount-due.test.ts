@@ -104,6 +104,18 @@ describe('secondPaymentOf', () => {
     expect(second([paid('300.00', '50.00', 'partially_refunded'), paid('300.00')], { refunds: [paidOut('50.00')] })?.owed).toBe(300);
   });
 
+  it('tells the refund of a return from the return of a double payment', () => {
+    const wholeReturn = { refunds: [paidOut('300.00')] };
+    // The goods went back and their money with them: the second payment is still owed.
+    expect(second([paid('300.00', '300.00', 'refunded'), paid('300.00')], wholeReturn)?.owed).toBe(300);
+    // Both went back.
+    expect(second([paid('300.00', '300.00', 'refunded'), paid('300.00', '300.00', 'refunded')], wholeReturn)).toBeNull();
+    // A return of 50.00 and the double payment, given back through one payment: nothing is owed.
+    expect(second([paid('300.00', '300.00', 'refunded'), paid('300.00', '50.00', 'partially_refunded')], { refunds: [paidOut('50.00')] })).toBeNull();
+    // One payment and a return: never a double payment.
+    expect(second([paid('300.00', '50.00', 'partially_refunded')], { refunds: [paidOut('50.00')] })).toBeNull();
+  });
+
   it('goes away once the return is recorded by hand, and counts the money once', () => {
     expect(second(twice, { returns: [120] })).toMatchObject({ owed: 180, returnedOutside: 120 });
     const all = second(twice, { returns: [120, 180] });

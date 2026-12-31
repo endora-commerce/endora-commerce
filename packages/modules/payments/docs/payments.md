@@ -103,8 +103,9 @@ While more came in from the order's payments than it comes to, the **Payment** a
 to the customer. That goes away in either of two ways:
 
 - You refund the extra payment at the gateway. The order stays paid, because the other
-  payment still holds its money; it becomes refunded, and is held for review, only when
-  no payment holds any.
+  payment still holds its money. Where that is less than the order comes to, the order
+  is left as after a partial refund. It becomes refunded, and is held for review, only
+  when no payment holds any.
 - You return the money another way and record it on the **Overview** tab, under the
   order's status (`orders:write`). An invoice counts a recorded return as money given back.
 

@@ -738,13 +738,19 @@ export class ReceivePaymentHandler {
       // false for every partial one whether the order existed or not, so the
       // read this replaces was doing no work on that path.
       //
-      // Issue #3807 — while another payment of the order still holds its money, only the extra one went
-      // back: the order stays paid and is not held. Read under the order's lock, so of two refunds
-      // reported at once the second sees the first.
+      // Issue #3807 — what the order's other payments still hold decides. All of what the order owes, and it
+      // is paid as before; a part of it, and it is what a partial refund leaves: the order keeps `paid`
+      // and is not held. Only with nothing held is it refunded. Read under the order's lock, so of two
+      // refunds reported at once the second sees the first.
       if (input.fullyRefunded) await this.orderLock?.lockPaymentRecorded(tx, payment.orderId);
-      const stillPaid =
-        input.fullyRefunded &&
-        (await tx.count(Payment, { orderId: payment.orderId, id: { $ne: payment.id }, status: { $in: ['paid', 'partially_refunded'] } })) > 0;
+      const others = input.fullyRefunded
+        ? await tx.find(
+            Payment,
+            { orderId: payment.orderId, id: { $ne: payment.id }, status: { $in: ['paid', 'partially_refunded'] } },
+            { refresh: true },
+          )
+        : [];
+      const stillPaid = others.some((other) => compareDecimals(other.amount, other.refundedAmount) > 0);
       const refunded = input.fullyRefunded && !stillPaid
         ? await this.orderPaymentStatus.applyPaymentStatus(tx, {
             orderId: payment.orderId,

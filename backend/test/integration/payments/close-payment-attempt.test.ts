@@ -204,6 +204,38 @@ describe('closing an open payment attempt', () => {
     expect((await list(orderId)).order.paymentStatus).toBe('refunded');
   });
 
+  /** The two payments of an order as so many parts of its total. */
+  const holding = async (...parts: [number, number]): Promise<{ orderId: string; ids: string[]; amounts: number[]; total: number }> => {
+    const { orderId, ids, total } = await paidTwice();
+    const amounts = parts.map((part) => Number((total * part).toFixed(2)));
+    for (const [i, id] of ids.entries()) await h.em().execute(`update "payments" set "amount" = ? where "id" = ?`, [amounts[i], id]);
+    return { orderId, ids, amounts, total };
+  };
+
+  it('leaves an order two part payments paid as a partial refund does, when one of them goes back', async () => {
+    const { orderId, ids, amounts, total } = await holding(0.5, 0.5);
+    const before = await orderStatus(orderId);
+    expect(amounts[0]! + amounts[1]!).toBeCloseTo(total, 1);
+    await refundInFull(ids[0]!, amounts[0]!);
+    expect((await list(orderId)).order.paymentStatus).toBe('paid');
+    expect(await orderStatus(orderId)).toBe(before);
+    expect(await second(orderId)).toBeUndefined();
+    await refundInFull(ids[1]!, amounts[1]!);
+    expect((await list(orderId)).order.paymentStatus).toBe('refunded');
+    expect(await orderStatus(orderId)).toBe('on_hold');
+  });
+
+  it.each([
+    ['the smaller one goes back', 1],
+    ['the full one goes back', 0],
+  ])('owes only what a smaller second payment brought: %s', async (_name, goesBack) => {
+    const { orderId, ids, amounts, total } = await holding(1, 0.25);
+    expect(await second(orderId)).toEqual({ paid: Number((total + amounts[1]!).toFixed(2)), due: total, owed: amounts[1] });
+    await refundInFull(ids[goesBack]!, amounts[goesBack]!);
+    expect(await second(orderId)).toBeUndefined();
+    expect((await list(orderId)).order.paymentStatus).toBe('paid');
+  });
+
   it('stops saying it once the return by hand is recorded, and says it again when the record is withdrawn', async () => {
     const { orderId, total } = await paidTwice();
     const url = `/api/v1/admin/orders/${orderId}/overpayment-returns`;

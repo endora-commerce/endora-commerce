@@ -97,7 +97,8 @@ Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty 
 mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Znika to na dwa sposoby:
 
 - Zwracasz nadmiarową płatność w bramce. Zamówienie pozostaje opłacone, bo pieniądze z drugiej
-  płatności nadal na nim są. Zwrócone, i wstrzymane do sprawdzenia, staje się dopiero wtedy, gdy nie
+  płatności nadal na nim są. Gdy jest ich mniej, niż zamówienie kosztuje, zostaje ono w takim stanie
+  jak po częściowym zwrocie. Zwrócone, i wstrzymane do sprawdzenia, staje się dopiero wtedy, gdy nie
   zostały na nim żadne pieniądze.
 - Oddajesz pieniądze inaczej i zapisujesz to na karcie **Przegląd**, pod statusem zamówienia
   (`orders:write`). Faktura liczy zapisany zwrot jako oddane pieniądze.
