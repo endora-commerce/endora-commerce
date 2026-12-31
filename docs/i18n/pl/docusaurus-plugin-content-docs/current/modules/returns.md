@@ -1170,7 +1170,8 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
   - Taką sprawę rozlicza się ze statusu *Autoryzowane*, bez *Odebrane*, niezależnie od tego, co między
     nimi dopuszcza przepływ pracy; zwykła zmiana statusu nadal idzie według przepływu. Szczegóły sprawy
     zwracają `settlesWithoutGoods: true`, dopóki jest to możliwe. *Towar wróci* zamyka tę drogę, dopóki
-    towar nie zostanie odebrany. Towar odebrany po rozliczeniu zostaje zapisany, a sprawa zachowuje swój
+    towar nie zostanie odebrany, z wyjątkiem rozliczenia już rozpoczętego i niedokończonego, które nadal
+    kończy się ze statusu *Autoryzowane*. Towar odebrany po rozliczeniu zostaje zapisany, a sprawa zachowuje swój
     status.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest

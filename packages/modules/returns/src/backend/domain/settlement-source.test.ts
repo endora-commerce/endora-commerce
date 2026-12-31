@@ -5,6 +5,7 @@ import { settlementReachesResolved, settlesWithoutReceipt, type SettlementSource
 /** Issue #3824 — a consumer's withdrawal no goods are expected for is settled from *Authorized*. */
 describe('the status a settlement starts from', () => {
   const noGoods: SettlementSourceFacts = {
+    id: '00000000-0000-4000-8000-000000003824',
     statusCode: 'authorized',
     kind: 'return',
     consumerWithdrawal: true,

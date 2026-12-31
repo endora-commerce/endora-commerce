@@ -1299,7 +1299,8 @@ that they were sent back, arrive (art. 13(3)).
   - Such a case is settled from *Authorized*, without *Received*, whatever the workflow allows between
     them; a plain status change still follows the workflow. The detail answers
     `settlesWithoutGoods: true` while it can be. *Goods are coming back* closes that way until the goods
-    are received. Goods received after the settlement are recorded, and the case keeps its status.
+    are received, except for a settlement already started and not finished, which is still finished
+    from *Authorized*. Goods received after the settlement are recorded, and the case keeps its status.
 - **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
   asks for the date and how the withdrawal was received, and counts the deadline again. The date
   is never later than the filing (`422`, `details.code: 'received_after_submission'`).
