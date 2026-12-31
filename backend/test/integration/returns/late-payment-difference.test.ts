@@ -1,7 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AdminReturnRow, OrderAmountDue, ReturnCaseDetail, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { TransactionContext } from '@mikro-orm/core';
+import type {
+  AdminReturnRow,
+  OrderAmountDue,
+  OrderAmountDueReadPort,
+  OrderReturnContextPort,
+  PaymentReadPort,
+  ReturnCaseDetail,
+  SubmitWithdrawalResult,
+} from '@endora-commerce/contracts';
 import type { EventBus } from '@endora-commerce/platform/events';
+import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
@@ -53,6 +63,7 @@ describe('returns — the deadline for a difference a late payment left owed (#3
     business = await makeMember(em, await makeOrganization(em, '3887 Late payment company'), 'administrator', { label: 'Business3887' });
     reader = await seedCrmAdmin(h.em(), 'returns_reader_3887', ['returns:read']);
   });
+  afterEach(() => vi.restoreAllMocks());
   afterAll(async () => {
     reader.undo();
     await resetReturnGraph(h.em());
@@ -123,7 +134,7 @@ describe('returns — the deadline for a difference a late payment left owed (#3
    * A payment opened before the settlement takes the full total `daysAgo` days ago, pays the order, and
    * is announced as `payments` announces it once committed; the judgement it starts is waited for.
    */
-  const latePayment = async (orderId: string, daysAgo: number, amount = '300.00') => {
+  const latePayment = async (orderId: string, daysAgo: number, amount = '300.00', announced = true) => {
     const paidAt = new Date(Date.now() - daysAgo * DAY);
     const paymentId = await withSystemScope('test: a late payment', async () => {
       const em = h.em().fork();
@@ -132,6 +143,8 @@ describe('returns — the deadline for a difference a late payment left owed (#3
       return (payment as { id: string }).id;
     });
     await h.em().getConnection().execute('update "orders" set "payment_status" = \'paid\' where "id" = ?', [orderId]);
+    // Lost: the process restarted, or `returns` was off when it was announced.
+    if (!announced) return paidAt;
     const bus = h.container.resolve<EventBus>('eventBus');
     // Handlers run one after the other: one subscribed now runs once those before it have settled.
     const judged = new Promise<void>((resolve) => {
@@ -147,6 +160,27 @@ describe('returns — the deadline for a difference a late payment left owed (#3
   const giveBack = async (orderId: string, amount: number) => {
     const res = await admin('POST', `/api/v1/admin/orders/${orderId}/overpayment-returns`, { amount, returnedOn: new Date().toISOString().slice(0, 10) });
     expect(res.statusCode, res.body).toBe(200);
+  };
+  /** The return records of the order, oldest first. */
+  const recordsOf = async (orderId: string) => (await amountDue(orderId))?.overpaymentReturns ?? [];
+  const withdrawRecord = async (orderId: string, recordId: string) => {
+    const res = await admin('DELETE' as never, `/api/v1/admin/orders/${orderId}/overpayment-returns/${recordId}`);
+    expect(res.statusCode, res.body).toBe(200);
+  };
+  /** Moves the settlement of a case, and the deadline of its difference, `days` days into the past. */
+  const settledDaysAgo = (id: string, days: number) =>
+    h.em().getConnection().execute(
+      `update "return_cases" set "resolved_at" = ?, "difference_due_at" = case when "difference_due_at" is null then null else ? end where "id" = ?`,
+      [new Date(Date.now() - days * DAY), new Date(Date.now() - days * DAY), id],
+    );
+  /** What a pass may write on a case: the row as stored, and its audit entries. */
+  const footprint = async (id: string) => {
+    const [row] = await h.em().getConnection().execute<Array<Record<string, unknown>>>(
+      `select "updated_at", "reimbursement_notified_state", "difference_owed", "difference_due_at", "nothing_owed" from "return_cases" where "id" = ?`,
+      [id],
+    );
+    const audit = await withSystemScope('test: read the audit log', () => h.em().fork().count(AuditLogEntry, { objectId: id }));
+    return { row, audit };
   };
   /** Days from `from` to the deadline: 14 to the end of the day, plus a weekend at most. */
   const daysTo = (dueAt: string, from: Date) => (Date.parse(dueAt) - from.getTime()) / DAY;
@@ -291,5 +325,84 @@ describe('returns — the deadline for a difference a late payment left owed (#3
     expect((await listed([id]))[0]?.reimbursement).toMatchObject({ state: 'overdue', differenceOwed: 100 });
     expect(await numberOf()).toBeNull();
     expect((await detail(id)).refundAccountWritable).toBe(false);
+  });
+  describe('the hourly pass, whatever became of the announcement (#3887)', () => {
+    it('lists a payment that was never announced at the next pass', async () => {
+      const { id, orderId } = await settledUnpaid();
+      await latePayment(orderId, 20, '300.00', false);
+      expect(await listed([id])).toEqual([]);
+      expect(await hasWork()).toBe(true);
+      await tick();
+      expect((await listed([id]))[0]?.reimbursement).toMatchObject({ state: 'overdue', differenceOwed: 100 });
+      expect(await rung(id)).toEqual(['overdue']);
+    });
+
+    it('lists the difference again when the record of its return is withdrawn', async () => {
+      const { id, orderId } = await settledUnpaid();
+      await latePayment(orderId, 20);
+      await giveBack(orderId, 100);
+      await tick();
+      expect(await listed([id])).toEqual([]);
+      await withdrawRecord(orderId, (await recordsOf(orderId))[0]!.id);
+      await tick();
+      expect((await listed([id]))[0]?.reimbursement).toMatchObject({ state: 'overdue', differenceOwed: 100 });
+    });
+
+    it('does not read a case settled more than 60 days ago, nor a difference due more than 60 days ago', async () => {
+      // Settled long ago, and paid without an announcement since.
+      const old = await settledUnpaid();
+      await settledDaysAgo(old.id, 61);
+      await latePayment(old.orderId, 1, '300.00', false);
+      // Its difference was due long ago and returned; the record is withdrawn without anything else.
+      const returned = await settledUnpaid();
+      await latePayment(returned.orderId, 90);
+      await giveBack(returned.orderId, 100);
+      await tick();
+      await settledDaysAgo(returned.id, 91);
+      await h.em().getConnection().execute(`update "return_cases" set "difference_due_at" = ? where "id" = ?`, [new Date(Date.now() - 61 * DAY), returned.id]);
+      await withdrawRecord(returned.orderId, (await recordsOf(returned.orderId))[0]!.id);
+      // A case inside the window is read, so the pass did run.
+      const recent = await settledUnpaid();
+      await latePayment(recent.orderId, 1, '300.00', false);
+
+      const read = vi.spyOn(h.container.resolve<OrderAmountDueReadPort>('orderAmountDueReadPort'), 'findByOrderId');
+      await tick();
+      const orders = read.mock.calls.map(([orderId]) => orderId);
+      expect(orders).toContain(recent.orderId);
+      expect(orders).not.toContain(old.orderId);
+      expect(orders).not.toContain(returned.orderId);
+      expect(await listed([old.id, returned.id])).toEqual([]);
+    });
+
+    it('writes nothing when a pass finds nothing new', async () => {
+      const owed = await settledUnpaid();
+      await latePayment(owed.orderId, 20);
+      const unpaid = await settledUnpaid();
+      await tick();
+      const before = [await footprint(owed.id), await footprint(unpaid.id)];
+      expect(before[0]!.row).toMatchObject({ reimbursement_notified_state: 'overdue', difference_owed: '100.00' });
+      await tick();
+      expect([await footprint(owed.id), await footprint(unpaid.id)]).toEqual(before);
+    });
+
+    it('reads the order, its payments and the settings before it takes the row lock', async () => {
+      const { id, orderId } = await settledUnpaid();
+      await latePayment(orderId, 20, '300.00', false);
+      const inTransaction: Array<[string, boolean]> = [];
+      const record = <T extends object>(name: string, port: T, method: keyof T & string) => {
+        const original = (port[method] as (...args: unknown[]) => unknown).bind(port);
+        vi.spyOn(port, method as never).mockImplementation(((...args: unknown[]) => {
+          if (args[0] === orderId) inTransaction.push([name, TransactionContext.getEntityManager()?.isInTransaction() ?? false]);
+          return original(...args);
+        }) as never);
+      };
+      record('amountDue', h.container.resolve<OrderAmountDueReadPort>('orderAmountDueReadPort'), 'findByOrderId');
+      record('payments', h.container.resolve<PaymentReadPort>('paymentReadPort'), 'listByOrderId');
+      record('order', h.container.resolve<OrderReturnContextPort>('orderReturnContextPort'), 'getReturnContext');
+      await tick();
+      expect((await listed([id]))[0]?.reimbursement).toMatchObject({ differenceOwed: 100 });
+      expect(new Set(inTransaction.map(([name]) => name))).toEqual(new Set(['amountDue', 'payments', 'order']));
+      expect(inTransaction.filter(([, inside]) => inside)).toEqual([]);
+    });
   });
 });

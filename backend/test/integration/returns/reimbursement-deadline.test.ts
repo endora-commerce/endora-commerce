@@ -344,6 +344,9 @@ describe('returns — the deadline to reimburse a consumer withdrawal (#905)', (
     for (const row of await shown()) {
       expect(row).toMatchObject({ refundLowered: { amount: after.totalRefundAmount, what: 'amount_due', givenBack: 0 } });
     }
+    // Issue #3887 — for 60 days the hourly pass looks for a payment that took the full total after all;
+    // moved out of that window, so the passes below are judged on what they are about.
+    await h.em().getConnection().execute('update "return_cases" set "resolved_at" = ? where "id" = ?', [new Date(Date.now() - 61 * DAY), id]);
   });
 
   it('says of a settled case that its order still holds the goods, until it is cancelled or they are known to have been out (#3864)', async () => {
