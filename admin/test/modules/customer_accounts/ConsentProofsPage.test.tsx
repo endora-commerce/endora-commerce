@@ -133,24 +133,18 @@ describe('Proofs of e-mail consents', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Proofs found: 2');
   });
 
-  it('says "not recorded" for a sender, a notice or a policy link the proof does not have', async () => {
-    lookup.mockResolvedValue(found({ proofs: [NEWSLETTER_PROOF] }));
+  it('says "not recorded" for a sender, a notice or a policy link the proof does not have, missing or empty', async () => {
+    lookup.mockResolvedValue(found({ proofs: [NEWSLETTER_PROOF, { ...PROOF, senderName: '', notice: '', privacyPolicyUrl: '' }] }));
     await search();
-    const item = await screen.findByRole('listitem');
-    for (const field of ['proofs.field.sender', 'proofs.field.notice', 'proofs.field.privacyPolicy'] as const) {
-      expect(within(item).getByText(en[field])).toBeInTheDocument();
+    const items = await screen.findAllByRole('listitem');
+    for (const item of items) {
+      for (const field of ['proofs.field.sender', 'proofs.field.notice', 'proofs.field.privacyPolicy'] as const) {
+        expect(within(item).getByText(en[field])).toBeInTheDocument();
+      }
     }
-    // The sender, the notice, the policy link and, here, the sales channel too.
-    expect(within(item).getAllByText(en['proofs.field.notRecorded'])).toHaveLength(4);
-    expect(within(item).queryByText(en['proofs.field.noneShown'])).toBeNull();
-  });
-
-  it('says "none shown" for an account’s notice or policy link that was empty when the consent was given', async () => {
-    lookup.mockResolvedValue(found({ proofs: [{ ...PROOF, notice: '', privacyPolicyUrl: '' }] }));
-    await search();
-    const item = await screen.findByRole('listitem');
-    expect(within(item).getAllByText(en['proofs.field.noneShown'])).toHaveLength(2);
-    expect(within(item).queryByText(en['proofs.field.notRecorded'])).toBeNull();
+    // The newsletter consent's sales channel was not recorded either.
+    expect(items.map((item) => within(item).getAllByText(en['proofs.field.notRecorded']).length)).toEqual([4, 3]);
+    expect(Object.keys(en)).not.toContain('proofs.field.noneShown');
   });
 
   it('finds by the order number, and drops what was typed for the other search', async () => {
