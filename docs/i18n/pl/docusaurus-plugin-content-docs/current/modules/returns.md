@@ -1298,11 +1298,22 @@ zmienne:
 | `costByShop` | `yes`, gdy koszt pokrywa sklep, w przeciwnym razie pusta |
 | `costByCustomer` | `yes`, gdy koszt pokrywa klient, w przeciwnym razie pusta |
 
-**Kiedy adres nie jest podawany.** Nie jest ustawiony albo zapisana wartość nie jest poprawnym
-adresem (to trafia do logu); żaden towar nie wraca (odstąpienie od towaru, który nie opuścił
-sklepu); w sprawie wybrano metodę dostawy zwrotu, bo towar odbiera kurier lub automat paczkowy;
-albo, na stronie sprawy, sprawa jest zamknięta lub rozliczona. Zdanie o koszcie nie zależy od
-metody dostawy. Widok sprawy dla operatora nie zawiera żadnego z nich.
+**Kiedy są pokazywane.** Tylko dopóki klient ma jeszcze towar do odesłania:
+
+- **Od kiedy.** Odstąpienie konsumenta od umowy pokazuje oba od razu. Zwykły zwrot i reklamacja
+  pokazują adres na stronie sprawy od statusu *Authorized*, gdy sklep zgodził się przyjąć
+  towar; koszt zwykłego zwrotu jest pokazywany od złożenia sprawy.
+- **Do kiedy.** Oba znikają, gdy towar zostanie przyjęty albo gdy przesyłka z numerem do śledzenia
+  potwierdzi, że jest w drodze. Przesyłka zapisana bez numeru do śledzenia niczego nie potwierdza
+  i oba zostają. Sprawa zapisuje towar jako całość, nie pozycja po pozycji, więc pierwsze przyjęcie
+  lub potwierdzenie kończy oba dla całej sprawy.
+- **Towar, który nie opuścił sklepu.** Odstąpienie od zamówienia, z którego nic nie wysłano, nie
+  pokazuje żadnego z nich, a jego formularz nie podaje, kto pokrywa koszt. Sprawa nadal zapisuje
+  to, co podała, więc zdanie pojawi się, gdy operator zaznaczy, że towar jednak wraca.
+- **Sam adres** nie jest podawany, dopóki nie jest ustawiony albo zapisana wartość nie jest
+  poprawnym adresem (to trafia do logu), ani gdy w sprawie wybrano metodę dostawy zwrotu, bo towar
+  odbiera kurier lub automat paczkowy. Zdanie o koszcie nie zależy od metody dostawy.
+- **Nigdy** w sprawie zamkniętej lub rozliczonej i nigdy w widoku sprawy dla operatora.
 
 **Zapisany w sprawie ponoszący koszt** (`returnCostBearer`, obok kosztu wybranej metody dostawy)
 wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przeczy drugiemu. Jest

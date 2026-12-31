@@ -1430,11 +1430,23 @@ templates carry three new variables:
 | `costByShop` | `yes` when the shop pays, otherwise empty |
 | `costByCustomer` | `yes` when the customer pays, otherwise empty |
 
-**When the address is not shown.** It is not set, or its stored value is no valid address (that
-is logged); no goods come back (a withdrawal from goods that never left the shop); a return
-delivery method was chosen on the case, because a courier or a locker fetches the goods; or, on
-the page of the case, the case is closed or settled. The sentence about the cost does not depend
-on the delivery method. The operator's view of a case carries neither.
+**When they are shown.** Only while the customer still has goods to send:
+
+- **From when.** A consumer's withdrawal shows both at once. An ordinary return or a complaint
+  shows the address on its page from *Authorized* on, when the shop has agreed to take the goods
+  back; the cost of an ordinary return shows from filing.
+- **Until when.** Both disappear once the goods are received, or once a parcel with a tracking
+  reference proves they are on their way. A parcel recorded without a tracking reference proves
+  nothing and keeps them. The case records its goods as a whole, not line by line, so the first
+  receipt or proof ends both for the whole case.
+- **Goods that never left the shop.** A withdrawal from an order nothing was sent of shows
+  neither, and its form does not say who pays. The case still records what it stated, so the
+  sentence appears once the operator marks the goods as coming back after all.
+- **The address alone** is not shown while it is not set, or while its stored value is no valid
+  address (that is logged), and not when a return delivery method was chosen on the case,
+  because a courier or a locker fetches the goods. The sentence about the cost does not depend
+  on the delivery method.
+- **Never** on a closed or settled case, and never in the operator's view of a case.
 
 **The case's recorded bearer** (`returnCostBearer`, beside the cost of a chosen delivery method)
 follows the same rule as what the customer is told, so the two never disagree. It is written when
