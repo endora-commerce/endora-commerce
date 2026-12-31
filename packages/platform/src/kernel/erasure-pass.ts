@@ -267,7 +267,7 @@ export class ErasurePassRegistry {
     let failed = 0;
     let release: (() => Promise<void>) | null = null;
     try {
-      release = await this.#lockOf().acquire(`erasure-pass:${moduleId}:${pass.id}`);
+      release = await this.#lockOf().acquire(`b2b:erasure-pass:${moduleId}:${pass.id}`);
       if (release === null) return 'busy';
       await enterSystemScope(
         pass.scopeReason,

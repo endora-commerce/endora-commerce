@@ -211,6 +211,9 @@ export const PLATFORM_OWNED_NAMES: ReadonlySet<string> = new Set([
   // owns either name.
   'recordMergeService',
   'recordMergeRuntime',
+  // Issue #3915 — the erasure passes, built and registered by `composeModules`
+  // itself; `_lifecycle` runs those of the modules that are off.
+  'erasurePassRegistry',
   'settingsReadPort',
   // The same kernel object as `settingsReadPort`, seen from the writing side:
   // `composeSettingsKernel` builds one `SettingsCache` and a root contributes
