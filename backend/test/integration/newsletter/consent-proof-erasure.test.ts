@@ -61,8 +61,8 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     readonly status?: 'pending' | 'active' | 'unsubscribed' | 'deactivated';
     readonly confirmedAt?: Date | null;
     readonly language?: string | null;
-    /** One consent each; `withdrawnAt` set ends it as an unsubscribe. */
-    readonly consents?: ReadonlyArray<{ readonly withdrawnAt?: Date | null; readonly code?: string }>;
+    /** One consent each, of the one seeded definition; `withdrawnAt` set ends it as an unsubscribe. */
+    readonly consents?: ReadonlyArray<{ readonly withdrawnAt?: Date | null }>;
   }
 
   /** A subscriber with its consent records; answers its id and its consents' ids. */
@@ -90,7 +90,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
          values (gen_random_uuid(), ?, ?, 'marketing', ?::jsonb, 'pl-PL', ?, ?, 'cms-block', ?, now()) returning id`,
         [
           row!.id,
-          consent.code ?? 'newsletter_marketing',
+          'newsletter_marketing',
           JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `${S} Wysyłajcie mi newsletter.` }] }] }),
           channelId,
           new Date('2026-03-01T10:00:00Z'),
@@ -121,7 +121,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
   const deliveriesTo = (email: string): Promise<Row[]> =>
     sql(`select * from email_deliveries where lower(recipient) = lower(?) and kind = ?`, [email, NOTICE]);
   const auditOf = (action: string, objectId: string): Promise<Array<{ state_after: Record<string, unknown> | null }>> =>
-    sql(`select state_after from audit_log_entries where action = ? and object_id = ? order by created_at`, [action, objectId]);
+    sql(`select state_after from audit_log_entries where action = ? and object_id = ? order by acted_at`, [action, objectId]);
 
   const operatorDelete = (subscriberId: string) =>
     h.app.inject({ method: 'DELETE', url: `/api/v1/admin/newsletter/subscribers/${subscriberId}`, cookies: ADMIN });
@@ -183,7 +183,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
   it('an operator’s delete keeps one proof per consent, with how it ended, the last e-mail and the confirmation', async () => {
     const email = address('operator');
     const withdrawnAt = new Date('2026-06-01T00:00:00Z');
-    const { id, consents } = await subscriber({ email, consents: [{}, { code: 'b_terms', withdrawnAt }] });
+    const { id, consents } = await subscriber({ email, consents: [{}, { withdrawnAt }] });
     await sendRecord(id, 'sent', new Date('2026-11-02T08:00:00Z'));
     await sendRecord(id, 'sent', new Date('2026-11-20T08:00:00Z'));
     await sendRecord(id, 'failed', new Date('2026-12-01T08:00:00Z'));
@@ -198,7 +198,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     const running = kept.find((proof) => proof['id'] === consents[0])!;
     const withdrawn = kept.find((proof) => proof['id'] === consents[1])!;
     expect(running).toMatchObject({ kind: 'newsletter', purpose_code: 'newsletter_marketing', ending: 'subscriber_deleted', consent_type: 'marketing', source: 'cms-block', language: 'pl-PL' });
-    expect(withdrawn).toMatchObject({ purpose_code: 'b_terms', ending: 'unsubscribed' });
+    expect(withdrawn).toMatchObject({ purpose_code: 'newsletter_marketing', ending: 'unsubscribed' });
     expect(new Date(withdrawn['ended_at'] as string)).toEqual(withdrawnAt);
     for (const proof of kept) {
       expect(new Date(proof['last_email_at'] as string)).toEqual(new Date('2026-11-20T08:00:00Z'));
@@ -225,7 +225,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     const first = address('account-first');
     const second = address('account-second');
     const a = await subscriber({ email: first, owner: account });
-    const b = await subscriber({ email: second, owner: account, language: 'en-US', consents: [{}, { code: 'b_terms' }] });
+    const b = await subscriber({ email: second, owner: account, language: 'en-US', consents: [{}, {}] });
 
     expect(await eraseForAccount(account)).toBe(2);
 
@@ -301,7 +301,7 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     ] as const) {
       vi.stubEnv(KEY, key);
       const email = address(label);
-      const { id, consents } = await subscriber({ email, consents: [{}, { code: 'b_terms' }] });
+      const { id, consents } = await subscriber({ email, consents: [{}, {}] });
 
       const res = await operatorDelete(id);
       expect(res.statusCode, res.body).toBe(204);
