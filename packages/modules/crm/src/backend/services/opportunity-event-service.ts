@@ -1,4 +1,4 @@
-import type { EntityManager } from '@mikro-orm/postgresql';
+import { LockMode, type EntityManager } from '@mikro-orm/postgresql';
 import {
   CALENDAR_EVENTS_MAX_RESULTS,
   ERROR_CODES,
@@ -120,10 +120,11 @@ export function foldReminder(
  * not see answers 404 before anything about an Event is said.
  *
  * Every write is a Command recorded against the Opportunity, which is what
- * puts it in the Opportunity's change history. **It takes no lock on the
- * Opportunity and does not bump its `version`**: adding an Event must not make
- * a colleague's open edit form fail with 409. No event is emitted — nobody
- * subscribes.
+ * puts it in the Opportunity's change history. **It holds the Opportunity's row**,
+ * taken before the Event's, so an erasure of the texts (issue #3914) either
+ * waits for the write or is waited for. **It does not bump the Opportunity's
+ * `version`**: adding an Event must not make a colleague's open edit form fail
+ * with 409. No event is emitted — nobody subscribes.
  */
 export class OpportunityEventService {
   readonly #now: () => Date;
@@ -165,7 +166,7 @@ export class OpportunityEventService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
-        const opportunity = await loadOpportunity(em, opportunityId);
+        const opportunity = await loadOpportunity(em, opportunityId, { lockMode: LockMode.PESSIMISTIC_WRITE });
         const event = em.create(CrmOpportunityEvent, {
           id: randomUUID(),
           opportunityId: opportunity.id,
@@ -194,6 +195,7 @@ export class OpportunityEventService {
    * would be after the change**; a reminder time equal to the stored one is
    * not judged against the clock, so an Event whose reminder already went out
    * can still have its name corrected, and a different one arms it again.
+   * With `expectedUpdatedAt` an Event that changed since is refused (409).
    */
   async update(
     opportunityId: string,
@@ -205,8 +207,11 @@ export class OpportunityEventService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
-        const opportunity = await loadOpportunity(em, opportunityId);
+        const opportunity = await loadOpportunity(em, opportunityId, { lockMode: LockMode.PESSIMISTIC_WRITE });
         const event = await this.#load(em, opportunity.id, eventId);
+        if (patch.expectedUpdatedAt !== undefined && Date.parse(patch.expectedUpdatedAt) !== event.updatedAt.getTime()) {
+          throw new HttpError(409, ERROR_CODES.VERSION_CONFLICT, 'The event was changed in the meantime.');
+        }
         const before = eventAuditState(event);
         const descriptionBefore = event.description ?? null;
         const nameBefore = event.name;
@@ -253,7 +258,7 @@ export class OpportunityEventService {
       objectType: 'crm_opportunity',
       objectId: opportunityId,
       run: async ({ em }) => {
-        const opportunity = await loadOpportunity(em, opportunityId);
+        const opportunity = await loadOpportunity(em, opportunityId, { lockMode: LockMode.PESSIMISTIC_WRITE });
         const event = await this.#load(em, opportunity.id, eventId);
         const values = recordValueChange(em, opportunity.id, { before: { eventName: event.name }, after: null });
         const before = { ...eventAuditState(event), ...values };

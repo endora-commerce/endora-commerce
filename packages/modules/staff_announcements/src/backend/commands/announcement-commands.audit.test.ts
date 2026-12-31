@@ -121,6 +121,7 @@ function harness() {
     bell: {
       recordWithin: (_em: unknown, input: unknown) => bell.push(input),
       removeBySubjectWithin: async () => 1,
+      rewordBySubjectWithin: async () => 0,
     },
   } as unknown as StaffAnnouncementsPorts;
   const asAuthor = <T>(fn: () => Promise<T>) => withSystemScopeActingFor(AUTHOR, 'staff announcement sentinel test', fn);
