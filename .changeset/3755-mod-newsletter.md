@@ -13,8 +13,12 @@ authorised staff. It goes out although the address is suppressed for newsletters
 hard-bounced address, not for an unconfirmed sign-up, and not when no proof was kept. Once it is sent
 or given up, its address is removed from the new `newsletter_erasure_notices` table and from its
 delivery records. Without a usable `SETTINGS_SECRET_ENCRYPTION_KEY` the subscriber is still deleted,
-nothing is kept, and the audit entry says how many consents were not kept and why; the delete dialog
-says beforehand which applies (`GET /api/v1/admin/newsletter/subscribers/deletion-proof`). The audit
+nothing is kept, and the audit entry says how many consents were not kept and why. The delete dialog
+says beforehand, for the subscriber, whether anything is kept and whether the address gets the e-mail
+(`GET /api/v1/admin/newsletter/subscribers/:id/deletion-proof`). A notice goes out at most once: it is
+claimed before it is handed to the mail server, and one whose attempt stopped after that is not sent
+again. The daily erasure pass goes on past an account it cannot erase, and tries it again the next day.
+The audit
 entries `newsletter_subscriber.delete` and `newsletter_subscriber.erase_for_account` gain `archived`,
 `alreadyArchived`, `notArchived`, `reason` and `notices`. The manifest declares a `refuses-without` edge
 on `customer_accounts`' `consentProofArchivePort`, and `@endora-commerce/mod-customer-accounts` is a new peer
