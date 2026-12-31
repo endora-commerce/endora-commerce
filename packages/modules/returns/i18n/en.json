@@ -852,5 +852,13 @@
   "customerDelete.refundAccountPart": "The bank account number of a refund still owed",
   "customerDelete.refundAccountFound": "A refund is still owed to this customer. Tell them that its bank account number is kept until 30 days after it is paid out, then confirm again.",
   "customerDelete.refundAccountReadFailed": "Could not check whether a refund is still owed to this customer. If you delete the account now, check the customer's cases under Returns: the bank account number of a refund still owed is kept until 30 days after it is paid out.",
-  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw, or empty."
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw, or empty.",
+  "settingRefusals.returnAddress.name": "Enter the name on the return address.",
+  "settingRefusals.returnAddress.company": "The company on the return address can be at most 200 characters long.",
+  "settingRefusals.returnAddress.street": "Enter the street of the return address.",
+  "settingRefusals.returnAddress.postalCode": "Enter the postal code of the return address.",
+  "settingRefusals.returnAddress.city": "Enter the city of the return address.",
+  "settingRefusals.returnAddress.countryCode": "Choose the country of the return address.",
+  "settingRefusals.returnAddress.phone": "The telephone number of the return address can be at most 40 characters long.",
+  "settingRefusals.returnAddress.shape": "The return address must name the recipient, street, postal code, city and country, or be left empty."
 }

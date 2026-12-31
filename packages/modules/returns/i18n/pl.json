@@ -854,5 +854,13 @@
   "customerDelete.refundAccountPart": "Numer rachunku do należnego zwrotu",
   "customerDelete.refundAccountFound": "Temu klientowi należy się jeszcze zwrot. Powiedz mu, że numer rachunku bankowego do niego przechowujemy do 30 dni po wypłacie, i potwierdź ponownie.",
   "customerDelete.refundAccountReadFailed": "Nie udało się sprawdzić, czy temu klientowi należy się jeszcze zwrot. Jeśli usuniesz konto teraz, sprawdź jego sprawy w module Zwroty: numer rachunku do należnego zwrotu przechowujemy do 30 dni po wypłacie.",
-  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw, albo zostaw pole puste."
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw, albo zostaw pole puste.",
+  "settingRefusals.returnAddress.name": "Podaj nazwę odbiorcy w adresie do zwrotów.",
+  "settingRefusals.returnAddress.company": "Nazwa firmy w adresie do zwrotów może mieć najwyżej 200 znaków.",
+  "settingRefusals.returnAddress.street": "Podaj ulicę w adresie do zwrotów.",
+  "settingRefusals.returnAddress.postalCode": "Podaj kod pocztowy w adresie do zwrotów.",
+  "settingRefusals.returnAddress.city": "Podaj miejscowość w adresie do zwrotów.",
+  "settingRefusals.returnAddress.countryCode": "Wybierz kraj w adresie do zwrotów.",
+  "settingRefusals.returnAddress.phone": "Numer telefonu w adresie do zwrotów może mieć najwyżej 40 znaków.",
+  "settingRefusals.returnAddress.shape": "Adres do zwrotów musi zawierać odbiorcę, ulicę, kod pocztowy, miejscowość i kraj albo pozostać pusty."
 }
