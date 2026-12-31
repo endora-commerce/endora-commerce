@@ -49,6 +49,7 @@ function harness(
     comment?: { id: string; returnCaseId: string; body: string; isCustomerVisible: boolean; notifyCustomer: boolean } | null;
     now?: () => Date;
     claimed?: boolean;
+    returnAddress?: DispatchDeps['returnAddress'];
   } = {},
 ) {
   const sent: TransactionalEmailSendInput[] = [];
@@ -117,6 +118,7 @@ function harness(
     adminBaseUrl: opts.adminBaseUrl === undefined ? 'https://admin.example' : opts.adminBaseUrl,
     log,
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.returnAddress ? { returnAddress: opts.returnAddress } : {}),
   };
   return { dispatch: new ReturnsNotificationDispatch(deps), sent, send, log, bell, deps };
 }
@@ -162,6 +164,58 @@ describe('a withdrawal', () => {
       await dispatch.acknowledge(CASE_ID);
       expect(sent[0]!.variables['goodsExpected']).toBe(variable);
     }
+  });
+
+  /** Issues #3777 and #3896 — where the goods go back to, and who pays for sending them. */
+  describe('says how the goods travel back', () => {
+    const ADDRESS = { name: 'Returns desk', street: 'Magazynowa 1', postalCode: '00-001', city: 'Warszawa', countryCode: 'PL' };
+    const shipping = async (over: { rc?: Partial<NotificationCase>; statement?: Partial<NotificationStatement>; address?: typeof ADDRESS | null }) => {
+      const address = over.address === undefined ? ADDRESS : over.address;
+      const h = harness({
+        rc: baseCase({ kind: 'return', ...over.rc }),
+        statement: statement(over.statement),
+        returnAddress: vi.fn(async () => address),
+      });
+      await h.dispatch.acknowledge(CASE_ID);
+      const variables = h.sent[0]!.variables;
+      return { returnAddress: variables['returnAddress'], costByShop: variables['costByShop'], costByCustomer: variables['costByCustomer'] };
+    };
+
+    it('names the address on one line, and what the case stated at filing', async () => {
+      expect(await shipping({ rc: { statedCostBearer: 'shop' } })).toEqual({
+        returnAddress: 'Returns desk, Magazynowa 1, 00-001 Warszawa, Polska',
+        costByShop: 'yes',
+        costByCustomer: '',
+      });
+      expect(await shipping({ rc: { statedCostBearer: 'customer' } })).toMatchObject({ costByShop: '', costByCustomer: 'yes' });
+    });
+
+    it('says nothing of the cost when nothing was stated, as on a case filed before', async () => {
+      expect(await shipping({ rc: { statedCostBearer: null } })).toMatchObject({ costByShop: '', costByCustomer: '' });
+      expect(await shipping({ rc: {} })).toMatchObject({ costByShop: '', costByCustomer: '' });
+    });
+
+    it('names no address while none is set', async () => {
+      expect(await shipping({ address: null, rc: { statedCostBearer: 'shop' } })).toEqual({ returnAddress: '', costByShop: 'yes', costByCustomer: '' });
+    });
+
+    it('names no address when no goods are expected back', async () => {
+      expect((await shipping({ statement: { goodsExpected: false } })).returnAddress).toBe('');
+    });
+
+    it('names no address when a return delivery method fetches the goods, and still says who pays', async () => {
+      expect(await shipping({ rc: { returnDeliveryMethodId: 'method-1', statedCostBearer: 'customer' } })).toEqual({
+        returnAddress: '',
+        costByShop: '',
+        costByCustomer: 'yes',
+      });
+    });
+
+    it('carries the three variables empty without a reader of the address', async () => {
+      const { dispatch, sent } = harness({ rc, statement: statement() });
+      await dispatch.acknowledge(CASE_ID);
+      expect(sent[0]!.variables).toMatchObject({ returnAddress: '', costByShop: '', costByCustomer: '' });
+    });
   });
 
   it('goes to the account’s address too when another one was stated, whatever its letter case', async () => {
