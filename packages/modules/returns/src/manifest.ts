@@ -337,6 +337,18 @@ export const manifest = defineModuleManifest({
         'referenced.',
     },
     {
+      moduleId: 'payments',
+      name: 'paymentReadPort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'a consumer’s withdrawal settled with nothing paid out is not listed again when a later payment ' +
+        'leaves a difference owed; the order still says what is owed',
+      reason:
+        'Issue #3887 — the deadline for such a difference runs from the day the payment was received, which ' +
+        "this owner knows. Asked only while `effectiveState.isPresent('payments')`, by the case page and the " +
+        'hourly `returns-housekeeping` pass. A `lazyPort` forward; no table of that owner is referenced.',
+    },
+    {
       moduleId: 'invoices',
       name: 'issuedCorrectionReadPort',
       kind: 'degrades-without',

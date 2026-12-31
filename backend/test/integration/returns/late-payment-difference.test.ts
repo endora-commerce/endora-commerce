@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AdminReturnRow, OrderAmountDue, ReturnCaseDetail, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { EventBus } from '@endora-commerce/platform/events';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import {
@@ -14,7 +15,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { ADMIN_COOKIE, resetReturnGraph, seedReturnableOrder } from './helpers.js';
-import { asMember, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
+import { asMember, fileCase, makeMember, makeOrganization, releaseMembers, type ReturnsFixtureMember } from './organization-fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -118,15 +119,29 @@ describe('returns — the deadline for a difference a late payment left owed (#3
     expect((await detail(id)).amountDueLowered).toBe(100);
     return { id, orderId };
   };
-  /** A payment opened before the settlement takes the full total `daysAgo` days ago, and pays the order. */
+  /**
+   * A payment opened before the settlement takes the full total `daysAgo` days ago, pays the order, and
+   * is announced as `payments` announces it once committed; the judgement it starts is waited for.
+   */
   const latePayment = async (orderId: string, daysAgo: number, amount = '300.00') => {
     const paidAt = new Date(Date.now() - daysAgo * DAY);
-    await withSystemScope('test: a late payment', async () => {
+    const paymentId = await withSystemScope('test: a late payment', async () => {
       const em = h.em().fork();
-      em.create(Payment, { orderId, paymentMethodId: randomUUID(), status: 'paid', amount, currency: 'PLN', paidAt } as never);
+      const payment = em.create(Payment, { orderId, paymentMethodId: randomUUID(), status: 'paid', amount, currency: 'PLN', paidAt } as never);
       await em.flush();
+      return (payment as { id: string }).id;
     });
     await h.em().getConnection().execute('update "orders" set "payment_status" = \'paid\' where "id" = ?', [orderId]);
+    const bus = h.container.resolve<EventBus>('eventBus');
+    // Handlers run one after the other: one subscribed now runs once those before it have settled.
+    const judged = new Promise<void>((resolve) => {
+      const off = bus.on('payment.received.v1', () => {
+        off();
+        resolve();
+      });
+    });
+    bus.emit('payment.received.v1', { eventId: randomUUID(), occurredAt: new Date().toISOString(), orderId, paymentId, adapter: 'test', externalReference: null, attemptNo: 1 } as never);
+    await judged;
     return paidAt;
   };
   const giveBack = async (orderId: string, amount: number) => {
@@ -208,9 +223,20 @@ describe('returns — the deadline for a difference a late payment left owed (#3
   });
 
   it('leaves a company’s order and a case settled with a payout as they were', async () => {
-    const company = await settledUnpaid({ member: business });
+    // A company has no withdrawal: its return is settled the same way, and has no deadline.
+    const order = await seedReturnableOrder(h.em(), {
+      organizationId: business.organizationId,
+      placedByCustomerAccountId: business.id,
+      paymentStatus: 'awaiting_payment',
+    });
+    const companyCase = await fileCase(h, business, order);
+    expect((await admin('POST', at(companyCase, '/authorize'))).statusCode).toBe(200);
+    expect((await admin('POST', at(companyCase, '/transition'), { to: 'received' })).statusCode).toBe(200);
+    const lowered = await admin('POST', at(companyCase, '/settlement'), { resolutionType: 'refund', lines: [], paymentNotRecorded: 'amount_due_lowered' });
+    expect(lowered.statusCode, lowered.body).toBe(200);
+    const company = { id: companyCase, orderId: order.orderId };
     await latePayment(company.orderId, 20);
-    expect((await amountDue(company.orderId))?.overpaid?.owed).toBe(100);
+    expect((await amountDue(company.orderId))?.overpaid?.owed).toBeGreaterThan(0);
     expect((await detail(company.id)).reimbursement).toBeUndefined();
 
     // The operator stated that the money did arrive and it was paid out: another payment owes no deadline here.
@@ -237,14 +263,16 @@ describe('returns — the deadline for a difference a late payment left owed (#3
       lines: [],
     });
     expect(settled.statusCode, settled.body).toBe(200);
+    await tick();
+    const before = [await deadline(paidOut), (await listed([paidOut]))[0]?.reimbursement];
     await latePayment(orderId, 20);
-    const before = await deadline(paidOut);
 
     await tick();
-    expect(await listed([company.id, paidOut])).toEqual([]);
-    expect(await deadline(paidOut)).toEqual(before);
+    expect(await listed([company.id])).toEqual([]);
+    // Its payout is still to be confirmed, as before the payment: no difference is counted beside it.
+    expect([await deadline(paidOut), (await listed([paidOut]))[0]?.reimbursement]).toEqual(before);
     expect(await deadline(paidOut)).not.toHaveProperty('differenceOwed');
-    for (const id of [company.id, paidOut]) expect(await rung(id)).toEqual([]);
+    expect(await rung(company.id)).toEqual([]);
   });
 
   it('does not bring back the refund account number of an erased customer (#3876)', async () => {

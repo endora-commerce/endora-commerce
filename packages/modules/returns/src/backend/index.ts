@@ -52,6 +52,7 @@ import type {
   OrderEmailLanguagePort,
   OrderReadPort,
   OrderAmountDueReadPort,
+  PaymentReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -73,7 +74,9 @@ import {
   deferRequireAdmin,
   messageLanguageOf,
   createStorefrontAddressResolver,
+  rethrowIfModuleDisabled,
 } from '@endora-commerce/platform/kernel';
+import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { returnsModule, type ReturnsModuleOptions } from './plugin.js';
 import { ReturnEmailNotifier } from './services/return-email-notifier.js';
@@ -254,6 +257,8 @@ export interface ReturnsCradle {
   readonly returnsMaintenanceDeps: ReturnsMaintenanceJobDeps;
   /** Issue #905 — the hourly passes a consumer's withdrawal needs. */
   readonly returnsHousekeepingDeps: ReturnsHousekeepingJobDeps;
+  /** Issue #905 — the refund deadlines of earlier withdrawals; issue #3887, a late payment's difference. */
+  readonly returnsReimbursementDeadlines: ReimbursementDeadlines;
   // --- Guest complaints (`specs/181-guest-complaints/`) ---
   /**
    * The platform's purpose-bound seal (`cursorSeal`, owner ruling of 2026-11-16, research
@@ -359,6 +364,8 @@ export function registerModule(ctx: ModuleContext): void {
           },
           orderPaymentLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
           orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
+          // Issue #3887 — the day a late payment was received, while `payments` is present.
+          paymentRecords: () => (effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null),
           // `specs/170-organization-roles/` OR-11 (research R-41). `orders`'
           // customer-scoped reader judges the order a return is started from,
           // and `organizations`' permission port the two `returns` codes. Both
@@ -674,8 +681,25 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     // Issue #905 — the hourly passes: acknowledgements that did not go out, then the refund deadlines of
     // consumers who withdrew: earlier cases first, then the bell.
+    returnsReimbursementDeadlines: ctx
+      .asFunction(({ emFactory, commandBus }: ReturnsCradle) => {
+        const settings = lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort');
+        return new ReimbursementDeadlines({
+          emFactory,
+          commandBus,
+          graph: new ReturnStatusGraphService(emFactory, commandBus),
+          resolveTimeZone: createReturnsTimeZoneResolver(settings),
+          orderContext: lazyPort<OrderReturnContextPort>(ctx, 'orderReturnContextPort'),
+          log: ctx.log,
+          organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+          resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
+          orderAmountDue: lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
+          payments: () => (effectiveState.isPresent('payments') ? lazyPort<PaymentReadPort>(ctx, 'paymentReadPort') : null),
+        });
+      })
+      .singleton(),
     returnsHousekeepingDeps: ctx
-      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
+      .asFunction(({ emFactory, commandBus, returnsAdminBell, returnsNotificationDispatch, returnsReimbursementDeadlines: deadlines }: ReturnsCradle): ReturnsHousekeepingJobDeps => {
         const acknowledgements = new WithdrawalAcknowledgementService({
           emFactory,
           acknowledge: (returnCaseId) => returnsNotificationDispatch.sendAcknowledgementNow(returnCaseId),
@@ -691,12 +715,6 @@ export function registerModule(ctx: ModuleContext): void {
           log: ctx.log,
         };
         const refundAccounts = new ReturnRefundAccountService({ emFactory, commandBus, graphService: shared.graph, bell: returnsAdminBell });
-        const deadlines = new ReimbursementDeadlines({
-          ...shared,
-          commandBus,
-          organizationDetails: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-          resolveFreeReturnDays: createFreeReturnDaysResolver(settings),
-        });
         const bell = new ReimbursementBell({
           ...shared,
           isPresent: () => effectiveState.isPresent('admin_notifications'),
@@ -724,6 +742,24 @@ export function registerModule(ctx: ModuleContext): void {
         };
       })
       .singleton(),
+  });
+
+  // Issue #3887 — a payment received after a withdrawal was settled with nothing paid out (#3757) may
+  // leave a difference owed: its deadline runs from that day, so it is judged at once, and then every
+  // hour until its return is recorded. `payments` announces it after the payment committed; a failure
+  // is logged and goes no further, and the case page judges the difference as it is now.
+  ctx.subscribe('payment.received.v1', async (payload) => {
+    const { orderId } = payload as { orderId?: unknown };
+    if (typeof orderId !== 'string') return;
+    try {
+      await withSystemScope(REIMBURSEMENT_DEADLINES_SCOPE_REASON, () => ctx.cradle<ReturnsCradle>().returnsReimbursementDeadlines.judgeOrder(orderId));
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      ctx.log.warn(
+        { orderId, error: error instanceof Error ? error.message : String(error) },
+        'returns: a late payment could not be judged for a difference owed to a consumer',
+      );
+    }
   });
 
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {

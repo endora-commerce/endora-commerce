@@ -52,6 +52,7 @@ import { Migration20261229T105542ReturnsWithdrawalAcknowledgementRetries } from 
 import { Migration20261229T111505ReturnsRefundAccountClearFailureNotified } from './20261229T111505_returns_refund_account_clear_failure_notified.js';
 import { Migration20261229T131500ReturnsNothingOwed } from './20261229T131500_returns_nothing_owed.js';
 import { Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim } from './20261229T135132_returns_withdrawal_acknowledgement_claim.js';
+import { Migration20261231T022006ReturnsLatePaymentDifference } from './20261231T022006_returns_late_payment_difference.js';
 
 export const migrations = [
   Migration20260625T144227ReturnsInit,
@@ -84,6 +85,7 @@ export const migrations = [
   Migration20261229T111505ReturnsRefundAccountClearFailureNotified,
   Migration20261229T131500ReturnsNothingOwed,
   Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim,
+  Migration20261231T022006ReturnsLatePaymentDifference,
 ];
 
 export {
@@ -117,4 +119,5 @@ export {
   Migration20261229T111505ReturnsRefundAccountClearFailureNotified,
   Migration20261229T131500ReturnsNothingOwed,
   Migration20261229T135132ReturnsWithdrawalAcknowledgementClaim,
+  Migration20261231T022006ReturnsLatePaymentDifference,
 };

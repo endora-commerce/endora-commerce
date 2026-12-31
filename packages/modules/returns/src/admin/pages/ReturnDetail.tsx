@@ -689,6 +689,7 @@ export function ReturnDetail(): ReactNode {
           submittedAt={rc.submittedAt}
           marked={rc.withdrawalMark !== undefined}
           reimbursement={rc.reimbursement}
+          currency={rc.currency}
           timeZone={rc.timeZone}
           canWrite={canWrite}
           onChanged={refresh}

@@ -13,6 +13,7 @@ import type {
   CreditTopupPort,
   OrderReadPort,
   OrderAmountDueReadPort,
+  PaymentReadPort,
   OrderReturnContextPort,
   OrganizationDetailsPort,
   OrganizationPermissionPort,
@@ -92,6 +93,8 @@ export interface ReturnsModuleOptions {
   orderPaymentLock: OrderPaymentStatusLockPort;
   /** Issue #3757 — what the order's returns left to pay, and what was paid above it. */
   orderAmountDue: OrderAmountDueReadPort;
+  /** Issue #3887 — `payments`' reader of an order's attempts, `null` while it is off: the day a late payment was received. */
+  paymentRecords?: () => Pick<PaymentReadPort, 'listByOrderId'> | null;
   /**
    * `orders`' customer-scoped order reader: the order a buyer starts a return
    * from must be one they may read (`specs/170-organization-roles/` FR-054).
@@ -293,6 +296,7 @@ export function returnsModule(
   const caseService = new ReturnCaseService({
     emFactory,
     orderAmountDue: options.orderAmountDue,
+    ...(options.paymentRecords ? { paymentRecords: options.paymentRecords } : {}),
     graphService,
     transitions,
     orderContext,

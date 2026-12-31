@@ -218,7 +218,7 @@ describe('ReturnsList — a difference a late payment left owed (#3887)', () => 
     rows = [ROW, late];
     await renderList();
     const row = within(screen.getAllByRole('link', { name: '#CCCCCCCC' })[0]!.closest('tr')!);
-    expect(row.getByText(/^PLN.60\.00 owed after a late payment$/)).toBeInTheDocument();
+    expect(row.getByText(/^60,00.zł owed after a late payment$/)).toBeInTheDocument();
     expect(row.queryByText(/Nothing paid out/)).toBeNull();
     expect(row.getByText(returnsEn['reimbursement.state.overdue'])).toBeInTheDocument();
   });

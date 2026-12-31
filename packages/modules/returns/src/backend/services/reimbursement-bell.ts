@@ -5,6 +5,7 @@ import { caseReference } from '../domain/case-reference.js';
 import { dueSoonUntil, goodsUnknownUntil, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
 import { ReturnCase } from '../entities/return-case.entity.js';
 import { judgeOwed } from './money-owed.js';
+import { runningDueAt } from './return-reimbursement-service.js';
 import { bellRecipients, type AdminBellDeps } from './notifications/admin-bell.js';
 import { forEachCase, OPEN_CASE, reimbursementAlertOf, type CaseSweepLog } from './reimbursement-sweep.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
@@ -50,8 +51,12 @@ export class ReimbursementBell {
    */
   #rows(now: Date): WorkRows {
     const unsettled = `c."resolution_type" is null and c."settlement_decided_at" is null and not c."nothing_owed" and ${OPEN_CASE}`;
+    // Issue #3887 — settled with nothing paid out, and a late payment left a difference owed: a refund still to make, by its own date.
+    const owed = `c."resolution_type" is not null and c."difference_owed" is not null and c."difference_due_at" is not null`;
+    const toMake = `((${unsettled}) or (${owed}))`;
+    const due = `(case when ${owed} then c."difference_due_at" else c."reimbursement_due_at" end)`;
     const goodsIn = `(c."goods_received_at" is not null or c."return_proof_at" is not null or c."goods_not_expected")`;
-    const waits = `${unsettled} and ${goodsIn}`;
+    const waits = `${toMake} and ${goodsIn}`;
     const unfinished = `c."resolution_type" is null and c."settlement_decided_at" is not null`;
     const payout =
       `c."resolution_type" is not null and exists (select 1 from "refunds" r` +
@@ -59,11 +64,11 @@ export class ReimbursementBell {
     return {
       from:
         `from "return_cases" c where c."consumer_withdrawal" and c."reimbursement_excluded_at" is null and (` +
-        `(c."reimbursement_due_at" < ? and c."reimbursement_notified_state" is distinct from 'overdue'` +
+        `(${due} < ? and c."reimbursement_notified_state" is distinct from 'overdue'` +
         ` and ((${waits}) or (${unfinished}) or (${payout})))` +
-        ` or (c."reimbursement_due_at" >= ? and c."reimbursement_due_at" <= ? and coalesce(c."reimbursement_notified_state", 'goods_unknown') = 'goods_unknown' and ${waits})` +
-        ` or (c."reimbursement_due_at" <= ? and c."reimbursement_notified_state" is null and c."goods_stated_at" is null` +
-        ` and ${unsettled} and not ${goodsIn}))`,
+        ` or (${due} >= ? and ${due} <= ? and coalesce(c."reimbursement_notified_state", 'goods_unknown') = 'goods_unknown' and ${waits})` +
+        ` or (${due} <= ? and c."reimbursement_notified_state" is null and c."goods_stated_at" is null` +
+        ` and ${toMake} and not ${goodsIn}))`,
       params: [now, now, dueSoonUntil(now), goodsUnknownUntil(now)],
     };
   }
@@ -85,7 +90,7 @@ export class ReimbursementBell {
       if (!rc || !alert || alert === rc.reimbursementNotifiedState) return false;
       // Asked at most once, and before anything else was said.
       if (alert === 'goods_unknown' && rc.reimbursementNotifiedState) return false;
-      const date = dayIn(rc.reimbursementDueAt!, await this.deps.resolveTimeZone(rc.salesChannelId));
+      const date = dayIn(runningDueAt(rc)!, await this.deps.resolveTimeZone(rc.salesChannelId));
       for (const adminUserId of recipients) this.deps.notifications.recordWithin(em, bellEntry(rc, alert, date, adminUserId));
       // command-coverage-ignore: what the bell last said, bookkeeping of the entries written beside it
       rc.reimbursementNotifiedState = alert;

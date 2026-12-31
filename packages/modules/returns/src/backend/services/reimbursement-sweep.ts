@@ -2,7 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { goodsUnknownUntil, reimbursementAlert, type ReimbursementAlert } from '../domain/reimbursement-deadline.js';
 import type { ReturnCase } from '../entities/return-case.entity.js';
-import { payoutsPending, reimbursementOf } from './return-reimbursement-service.js';
+import { payoutsPending, reimbursementOf, runningDueAt } from './return-reimbursement-service.js';
 import type { WorkRows } from './scheduled-work-probe.js';
 
 /** What the hourly passes about the refund deadline share (issue #905). */
@@ -60,6 +60,6 @@ export async function reimbursementAlertOf(
   });
   return reimbursementAlert(shown?.state ?? null, {
     pastDue: shown?.pastDue ?? false,
-    goodsAskable: !rc.goodsStatedAt && !!rc.reimbursementDueAt && rc.reimbursementDueAt <= goodsUnknownUntil(now),
+    goodsAskable: !rc.goodsStatedAt && (runningDueAt(rc)?.getTime() ?? Infinity) <= goodsUnknownUntil(now).getTime(),
   });
 }

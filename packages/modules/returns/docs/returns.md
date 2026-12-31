@@ -1186,7 +1186,9 @@ changed.
   how much arrived: it counts as if the difference had already been given back, so return it yourself if the
   customer paid the full total.
 - **A consumer's withdrawal** settled this way ends its deadline to reimburse and leaves *Refunds due
-  to consumers*, as nothing is owed to the consumer.
+  to consumers*, as nothing is owed to the consumer. When a payment opened before takes the full total
+  afterwards, a deadline runs for the difference owed (issue #3887; see *A payment after nothing was paid out* in
+  [The deadline to refund a consumer](#refund-deadline)).
 - **Before you switch `returns` off.** While it is off, nothing knows what a return lowered: an unpaid order
   shows its full total as the amount to pay, *Pay again* takes the full total, and an invoice states it. Finish
   the unpaid orders with a lowered amount first: collect the rest, or mark them as paid.
@@ -1310,6 +1312,27 @@ that they were sent back, arrive (art. 13(3)).
   settlement is not finished. While the refund may be withheld it only asks, once, two days before
   the date, whether goods are coming back, unless somebody has said so on the case. It names no
   customer. A date set anew is told anew.
+- **A payment after nothing was paid out.** A consumer's withdrawal from an
+  unpaid order settled with *Nothing is paid out, and the amount to pay goes down* has no refund to make.
+  When a payment opened before still takes the full total, the order owes the consumer the difference,
+  and the case is back under *Refunds due to consumers* for that difference only (issue #3887):
+  - The deadline is 14 days, as for any withdrawal, counted from the day the payment was received,
+    because nothing was owed before. While goods are expected and neither they nor the proof of sending
+    arrived, the refund may wait for them, as above.
+  - The column *Refund due* shows that date, and the amount column what is still owed, for example
+    *60,00 zł owed after a late payment*. The case page says when the payment was received. It does not
+    offer *Set an earlier date received*, because that day does not move this deadline.
+  - The bell rings for it as for any refund: once when it is due soon, once when it is late.
+  - When you record on the order that you returned a part of the difference, the case stays listed for
+    the rest. Once all of it is recorded, the case leaves the list and the bell within an hour. If a
+    record is withdrawn after that, the case page shows the difference again, but the list does not.
+  - The case is judged when `payments` reports the payment, and then every hour. While `payments` is
+    off, no such deadline is counted. An order that an operator marked as paid has none either, because
+    nobody recorded how much arrived.
+  - A company's order has no such deadline, and neither has a case that was settled with a payout.
+  - A customer who deleted their account: a case settled this way had no transfer to make, so its
+    refund account number was cleared with the rest of the personal data, and the payment does not
+    bring it back. Ask the customer where to send the difference.
 - **Returns filed before the upgrade** that are still open get their deadline from the hourly
   `returns-housekeeping` job, which first works out whether the return was a consumer's
   withdrawal, as filing one does. What it finds is not announced: a case that is late already
