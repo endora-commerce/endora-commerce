@@ -101,6 +101,11 @@ const STARTED = {
       lastName: CUSTOMER.lastName,
       organizationRole: { id: 'r1', key: 'buyer', name: 'Buyer' },
     },
+    // Issue #3912 — the link that opens the session on the storefront's own host.
+    storefrontHandoff: {
+      url: `https://shop.split-host.test/auth/impersonation/complete?code=${'C'.repeat(43)}`,
+      expiresAt: '2027-01-01T12:02:00.000Z',
+    },
   },
 };
 
@@ -171,7 +176,8 @@ describe('CustomerDetail — impersonation (#1328)', () => {
     expect(status.getAttribute('role')).toBe('status');
     expect(status.textContent).toContain(T('detail.impersonate.startedHelp'));
     const link = within(status).getByRole('link', { name: new RegExp(T('detail.impersonate.openStorefront')) });
-    expect(link.getAttribute('href')).toMatch(/\/account$/);
+    // Issue #3912 — the start's own hand-off link, not the API host's cookie and a bare `/account`.
+    expect(link.getAttribute('href')).toBe(STARTED.data.storefrontHandoff.url);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
     // The entry that opened the dialog is disabled now, so focus lands on the next step.

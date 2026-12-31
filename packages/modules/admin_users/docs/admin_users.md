@@ -33,8 +33,9 @@ administrator picker, such as the audit log's administrator filter — and nothi
 | `GET /api/v1/admin/me/preferences` | The signed-in administrator's own Admin UI preferences; no permission code is needed (see *Admin UI preferences*) |
 | `PATCH /api/v1/admin/me/preferences` | Change one or more of them; an invalid body is refused with 400 `VALIDATION_FAILED` and nothing is written |
 | `POST /api/v1/admin/me/preferences/legacy-import` | The one-time carry-over of the browser's page sizes; never overwrites a stored value |
-| `POST /api/v1/admin/organizations/:id/impersonate` | Begin impersonation (`customers:impersonate`); writes `impersonation.start` audit row before issuing the cookie |
-| `POST /api/v1/admin/impersonation/end` | Restore the original admin session |
+| `POST /api/v1/admin/organizations/:id/impersonate` | Begin impersonation (`customers:impersonate`); writes `impersonation.start` audit row before issuing the cookie, and answers `storefrontHandoff` — the link that opens the session on the storefront (see *Impersonation model*) |
+| `POST /api/v1/admin/impersonation/end` | End the support session. With `admin_shadow_session` (the Admin UI, on the API host) the original admin session is restored (`restored: true`); with the support session's cookie alone (the storefront) the session ends and nothing is restored (`restored: false`) |
+| `POST /api/v1/auth/impersonation/exchange` | The storefront's server-to-server redemption of a `storefrontHandoff` code; no session needed. Answers the support session's cookie, or `400 IMPERSONATION_HANDOFF_INVALID` |
 
 ## What `admin_users:manage` reaches
 
@@ -503,6 +504,21 @@ transaction before the session is minted: a start that fails at either write
 leaves neither and signs nobody in. When the customer account is anonymised,
 its reasons are erased (`impersonation.reasons_erase`, recording how many). No
 screen shows a stored reason yet.
+
+**The storefront on another host.** A start sets the session's cookie on the API's host. A storefront
+served from another host (`api.example.com` and `shop.example.com`) never reads it, so both starts,
+this module's and the `customers` module's, also answer `storefrontHandoff`: a link to
+`/auth/impersonation/complete?code=…` on the storefront of the sales channel the start was made on.
+That is the channel's *Storefront URL* setting (`sales_channels.storefront_url`), else
+`STOREFRONT_BASE_URL`; nothing the request carries chooses it. The storefront redeems the code at
+`POST /api/v1/auth/impersonation/exchange` and sets the same session's cookie on its own host. The code
+works once and for two minutes. Only that channel's storefront can redeem it, and only while the
+administrator still holds `customers:impersonate`, is not restricted in product visibility, and the
+session has not been ended. Any other attempt answers `400 IMPERSONATION_HANDOFF_INVALID`, and the
+storefront's sign-in page says that the link expired. Only the code's SHA-256 is stored, and the
+session is sealed with a key derived from the code. The code is never logged. Ending the session from
+the storefront's banner or from the Admin UI ends this one session either way. On one host nothing
+changes: the start's cookie already reaches the storefront.
 
 **Restricted product visibility.** With the `product_visibility_rules` module on, an
 administrator whose role has limited product visibility cannot start an impersonation: the start

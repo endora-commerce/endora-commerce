@@ -6,6 +6,7 @@ import {
   ENTITY_EXTENSIONS_INPUT_KEY,
   ERROR_CODES,
   type CustomFieldDefinitionDto,
+  type ImpersonationStartResponse,
 } from '@endora-commerce/contracts';
 import {
   ApiError,
@@ -13,7 +14,6 @@ import {
   apiClient,
   formatDateTime,
   refusedFieldPath,
-  storefrontBaseUrl,
   useAuth,
   useDetailResource,
   useModulePresence,
@@ -108,7 +108,15 @@ function EmailLanguage({ tag, adminLanguage }: { tag: string; adminLanguage: str
  * Issue #1328 — what the operator's last impersonation step left: nothing yet, a
  * session this screen started (so it offers no second start), or one it ended.
  */
-type ImpersonationState = { phase: 'idle' } | { phase: 'active' } | { phase: 'ended' };
+type ImpersonationState =
+  | { phase: 'idle' }
+  /**
+   * Issue #3912 — `storefrontUrl` is the start's single-use hand-off link to the
+   * channel's storefront, which sets the session on its own host. The cookie the
+   * start set belongs to the API host, which a storefront on another host never reads.
+   */
+  | { phase: 'active'; storefrontUrl: string }
+  | { phase: 'ended' };
 
 /**
  * Issue #1471 — the account actions that take something away from the
@@ -554,8 +562,11 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
     try {
       // The customer route takes the reason and stores it outside the audit log (#1317),
       // and serves org-less customers too — the organization route needs an organization.
-      await apiClient.post(`/api/v1/admin/customers/${id}/impersonate`, reason === '' ? {} : { reason });
-      setImpersonation({ phase: 'active' });
+      const started = await apiClient.post<{ data: ImpersonationStartResponse }>(
+        `/api/v1/admin/customers/${id}/impersonate`,
+        reason === '' ? {} : { reason },
+      );
+      setImpersonation({ phase: 'active', storefrontUrl: started.data.storefrontHandoff.url });
       setImpersonateOpen(false);
       setImpersonateReason('');
     } catch (err) {
@@ -774,7 +785,7 @@ function CustomerDetailScreen({ id }: { id: string }): ReactNode {
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button asChild>
-                  <a ref={storefrontLinkRef} href={`${storefrontBaseUrl.replace(/\/+$/, '')}/account`} target="_blank" rel="noopener noreferrer">
+                  <a ref={storefrontLinkRef} href={impersonation.storefrontUrl} target="_blank" rel="noopener noreferrer">
                     {t('detail.impersonate.openStorefront')}
                     <span className="sr-only"> {t('detail.impersonate.newTab')}</span>
                   </a>

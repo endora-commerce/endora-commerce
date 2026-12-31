@@ -33,8 +33,9 @@ potrzeby selektora administratora, np. filtra administratora w dzienniku audytu 
 | `GET /api/v1/admin/me/preferences` | Własne preferencje panelu administracyjnego zalogowanego administratora; kod uprawnienia nie jest potrzebny (zob. *Preferencje panelu administracyjnego*) |
 | `PATCH /api/v1/admin/me/preferences` | Zmiana jednej lub kilku z nich; niepoprawne żądanie jest odrzucane z 400 `VALIDATION_FAILED` i nic nie zostaje zapisane |
 | `POST /api/v1/admin/me/preferences/legacy-import` | Jednorazowe przeniesienie rozmiarów stron z przeglądarki; nigdy nie nadpisuje wartości zapisanej na serwerze |
-| `POST /api/v1/admin/organizations/:id/impersonate` | Rozpoczęcie logowania jako klient (`customers:impersonate`); przed wydaniem ciasteczka zapisuje wpis audytu `impersonation.start` |
-| `POST /api/v1/admin/impersonation/end` | Powrót do pierwotnej sesji administratora |
+| `POST /api/v1/admin/organizations/:id/impersonate` | Rozpoczęcie logowania jako klient (`customers:impersonate`); przed wydaniem ciasteczka zapisuje wpis audytu `impersonation.start` i zwraca `storefrontHandoff` — link, który otwiera sesję w sklepie (zob. *Logowanie jako klient*) |
+| `POST /api/v1/admin/impersonation/end` | Zakończenie sesji wsparcia. Z `admin_shadow_session` (panel administracyjny, na hoście API) przywraca pierwotną sesję administratora (`restored: true`); z samym ciasteczkiem sesji wsparcia (sklep) kończy sesję i niczego nie przywraca (`restored: false`) |
+| `POST /api/v1/auth/impersonation/exchange` | Wymiana kodu `storefrontHandoff` przez sklep, serwer–serwer; nie wymaga sesji. Zwraca ciasteczko sesji wsparcia albo `400 IMPERSONATION_HANDOFF_INVALID` |
 
 ## Zasięg uprawnienia `admin_users:manage`
 
@@ -513,6 +514,20 @@ zanim powstanie sesja: rozpoczęcie, które nie powiedzie się przy którymkolwi
 zostawia żadnego z nich i nikogo nie loguje. Gdy konto klienta zostaje zanonimizowane, jego powody
 są usuwane (`impersonation.reasons_erase`, z liczbą usuniętych). Żaden ekran nie pokazuje jeszcze
 zapisanego powodu.
+
+**Sklep na innym hoście.** Rozpoczęcie ustawia ciasteczko sesji na hoście API. Sklep działający na
+innym hoście (`api.example.com` i `shop.example.com`) go nie widzi, dlatego oba rozpoczęcia, tego
+modułu i modułu `customers`, zwracają też `storefrontHandoff`: link do
+`/auth/impersonation/complete?code=…` w sklepie kanału sprzedaży, w którym rozpoczęto sesję. Jest to
+ustawienie kanału *Adres sklepu* (`sales_channels.storefront_url`), a bez niego `STOREFRONT_BASE_URL`;
+nic, co niesie żądanie, go nie wybiera. Sklep wymienia kod w `POST /api/v1/auth/impersonation/exchange`
+i ustawia ciasteczko tej samej sesji na własnym hoście. Kod działa raz i przez dwie minuty. Wymienić
+go może tylko sklep tego kanału i tylko wtedy, gdy administrator nadal ma `customers:impersonate`,
+nie ma ograniczonej widoczności produktów, a sesja nie została zakończona. Każda inna próba
+odpowiada `400 IMPERSONATION_HANDOFF_INVALID`, a strona logowania sklepu informuje, że link wygasł.
+Przechowywany jest tylko skrót SHA-256 kodu, a sesja jest zaszyfrowana kluczem wyprowadzonym z kodu.
+Kod nigdy nie trafia do logów. Zakończenie sesji z paska w sklepie albo z panelu kończy tę jedną
+sesję. Na jednym hoście nic się nie zmienia: ciasteczko rozpoczęcia i tak trafia do sklepu.
 
 **Ograniczona widoczność produktów.** Gdy moduł `product_visibility_rules` jest włączony,
 administrator, którego rola ma ograniczoną widoczność produktów, nie może rozpocząć logowania jako
