@@ -465,11 +465,16 @@ segments. None of those knows a record's name, and the last one shows its id.
 4. **Nothing to clean up.** The crumbs go when the screen unmounts, and the shell ignores a trail
    set on another path, so a screen that stays mounted from one record to the next never shows
    the previous name. Outside the shell (a screen rendered alone in a test) the hook does nothing.
-5. **"Page not found" has its own trail.** A route whose module is off, or whose permission the
+5. **A screen no sidebar row covers names itself**, with its own title:
+   `useBreadcrumbTrail([{ label: t('…page.title') }])`. Without it the operator reads the words of
+   the address, in every language (issue #3882). A parent crumb is the screen the operator comes
+   from, by its menu title; where there is none, leave it out. The routes are held to this by
+   `admin/test/components/AppShell.breadcrumb-coverage.test.ts`.
+6. **"Page not found" has its own trail.** A route whose module is off, or whose permission the
    administrator lacks, still has the nav entry a trail is derived from. The shell's not-found page
    reports its path and the shell shows one crumb in place of the derived trail
    (`admin/test/components/App.not-found-breadcrumb.test.tsx`); a module does nothing for it.
-6. **Tests.** The shell's rendering is held by
+7. **Tests.** The shell's rendering is held by
    `admin/test/components/AppShell.breadcrumb-trail.test.tsx`. A screen's own test provides
    `BreadcrumbTrailContext` with a recording setter and asserts the crumbs it sets, as
    `admin/test/modules/organizations/organization-detail-breadcrumb.test.tsx` does.
