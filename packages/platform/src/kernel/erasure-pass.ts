@@ -268,16 +268,19 @@ export class ErasurePassRegistry {
 
   async #run(entry: Registered, now: Date): Promise<ErasurePassOutcome> {
     const { moduleId, pass, log } = entry;
-    let refused = false;
-    // Hears a refusal the pass swallowed as well.
-    const onRefusal = (refusal: ModuleWriteRefusedError): void => {
-      refused = true;
-      log.warn(
-        { pass: pass.id, writer: refusal.moduleId, table: refusal.table, verb: refusal.verb },
-        "erasure: a write to another module's data was refused",
+    const judged = <T>(work: () => Promise<T>, refused: () => void = () => undefined): Promise<T> =>
+      runAsGuardedWriter(
+        moduleId,
+        // Hears a refusal the pass swallowed as well.
+        (refusal: ModuleWriteRefusedError) => {
+          refused();
+          log.warn(
+            { pass: pass.id, writer: refusal.moduleId, table: refusal.table, verb: refusal.verb },
+            "erasure: a write to another module's data was refused",
+          );
+        },
+        work,
       );
-    };
-    const judged = <T>(work: () => Promise<T>): Promise<T> => runAsGuardedWriter(moduleId, onRefusal, work);
 
     let hasWork = true;
     try {
@@ -304,13 +307,18 @@ export class ErasurePassRegistry {
             unanswered += verdict.unanswered;
             for (const customerAccountId of verdict.ids) {
               const open = { value: true };
-              refused = false;
+              // This account's own: what an earlier one left running does not mark it.
+              let refused = false;
               try {
-                await judged(() =>
-                  pass.erase(customerAccountId, {
-                    now,
-                    port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open),
-                  }),
+                await judged(
+                  () =>
+                    pass.erase(customerAccountId, {
+                      now,
+                      port: <T extends object>(name: string) => this.#portFor<T>(entry, name, open),
+                    }),
+                  () => {
+                    refused = true;
+                  },
                 );
                 // The refusal is logged; code that swallowed it is not a success.
                 if (refused) failed += 1;

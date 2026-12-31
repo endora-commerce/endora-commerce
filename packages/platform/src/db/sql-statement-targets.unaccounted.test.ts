@@ -37,3 +37,27 @@ it('the write guard refuses a truncate, a new table and a merge by a module that
   expect(refusalFor('widgets', 'merge into "orders" using "x" on true when matched then do nothing')).toMatchObject({ table: 'orders' });
   expect(refusalFor('widgets', 'select 1')).toBeNull();
 });
+
+describe('the write guard reads one statement, without its literals and comments', () => {
+  it.each([
+    "select 1; select 2",
+    "select '--'; delete from \"orders\"",
+    "select $$'$$; delete from \"orders\"; select $$'$$",
+    "select E'\\''; delete from \"orders\"; select ''",
+  ])('refuses %s', (sql) => expect(refusalFor('widgets', sql)).toMatchObject({ table: '(not readable)', verb: 'more than one statement' }));
+
+  it.each([
+    "with \"x\" as (select '--'), \"y\" as (delete from \"orders\" returning 1) select 1",
+    "with \"x\" as (select 1 as \"--\"), \"y\" as (delete from \"orders\" returning 1) select 1",
+    "with \"x\" as (select $$'$$), \"y\" as (delete from \"orders\" returning 1) select $$'$$",
+    "with \"x\" as (select E'\\''), \"y\" as (delete from \"orders\" returning 1) select ''",
+    "with \"x\" as (select '/*'), \"y\" as (delete from \"orders\" returning 1) select '*/'",
+  ])('finds the write in %s', (sql) => expect(refusalFor('widgets', sql)).toMatchObject({ table: 'orders', verb: 'delete' }));
+
+  it.each(["select string_agg(\"a\", '; ') from \"t\";", "select 'execute $$delete from x$$' -- ; delete from \"orders\"", "select 1 as \"a;b\""])(
+    'lets %s pass',
+    (sql) => expect(refusalFor('widgets', sql)).toBeNull(),
+  );
+
+  it.each(["execute 'x'", 'do $$ begin perform 1; end $$'])('refuses %s', (sql) => expect(refusalFor('widgets', sql)).not.toBeNull());
+});

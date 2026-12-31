@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SalesChannel } from '@endora-commerce/platform/kernel';
+import { effectiveState, SalesChannel } from '@endora-commerce/platform/kernel';
+import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff, type OffStateAxis } from '../../helpers/off-state.js';
 import { CustomerAccount, Organization } from '../../helpers/package-entities.js';
@@ -225,6 +226,36 @@ describe('forms — erasure of an anonymised customer account (FR-047)', () => {
       expect(await acceptedEntryCount(h, form.detail.id)).toBe(countBefore - 1);
     });
     expect(await auditRows(h, { action: 'forms.entries.erase_for_account', objectId: missed.id })).toHaveLength(1);
+  });
+
+  it('the daily run erases with Forms disabled by the deployment too, read from its registration', async () => {
+    const baseline = registryCache.enabledIds();
+    const deactivated = baseline.filter((id) => registryCache.activationValue(id) === false);
+    const sql = (statement: string, params: unknown[] = []): Promise<unknown> => h.em().getConnection().execute(statement, params);
+    const before = (await sql(`select "module_id", "state" from "module_registrations"`)) as Array<{ module_id: string; state: string }>;
+    const seeded = baseline.filter((id) => !before.some((row) => row.module_id === id));
+    const vanished = await entryOf(randomUUID(), `disabled-${RUN}@forms-erasure.test`);
+    const live = await account('live-disabled', false);
+    const kept = await entryOf(live.id, live.email);
+    try {
+      for (const id of seeded) {
+        await sql(
+          `insert into "module_registrations" ("module_id", "state", "version", "installed_at", "last_state_change_at") values (?, 'installed', '1.0.0', now(), now())`,
+          [id],
+        );
+      }
+      await sql(`update "module_registrations" set "state" = 'disabled' where "module_id" = 'forms'`);
+      await runWithoutTenantContext(() => registryCache.refreshFromDb(() => h.em().fork()));
+      expect(effectiveState.isPresent('forms')).toBe(false);
+      await dailyRun();
+      expect(await readEntryRow(h, vanished)).toBeUndefined();
+      expect(await readEntryRow(h, kept)).toBeDefined();
+    } finally {
+      const state = before.find((row) => row.module_id === 'forms')?.state;
+      if (state !== undefined) await sql(`update "module_registrations" set "state" = ? where "module_id" = 'forms'`, [state]);
+      for (const id of seeded) await sql(`delete from "module_registrations" where "module_id" = ?`, [id]);
+      registryCache.__setEnabledForTesting(baseline, { deactivated });
+    }
   });
 
   it('with every module on, the daily run leaves the work to the module’s own tick', async () => {

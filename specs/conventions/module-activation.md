@@ -251,16 +251,20 @@ failure of one account or one pass is logged and the others go on. What the modu
 **A pass writes only its own module's tables**, on or off. The platform judges every statement at the
 database connection, whichever entity manager or Command sent it (`module-write-guard.ts` in the
 platform's `db/`): a row change on a table no entity of the module maps is refused, but for the
-module's own `x_<module>_*` columns, the audit log and the command outbox; so are every schema change,
-a statement the classifier cannot read, and the raw client. A refusal rolls back the Command or
-transaction it happened in, is logged with the module and the table, and counts the account as failed
-even when the pass swallowed the error. Three things it does not do:
+module's own `x_<module>_*` columns and new rows in the audit log and the command outbox; so are every
+schema change, a statement the classifier cannot read, a second statement in one call, and the raw
+client and Kysely, inside a transaction too. Values are left out of the judgement, so pass them as
+parameters. Once a statement was refused, no transaction of that account's run commits any more, even
+when the pass swallowed the error; the refusal is logged with the module and the table, and the account
+counts as failed. Four things it does not do:
 
 - **it stops mistakes and undeclared reach, not a hostile package**: an installed module runs in the
   server's process;
 - it does not see what a foreign key does. A row whose delete cascades into another module's table, or
   empties a column there, is named in the pull request that adds the pass; nor does it see what a
   database function called from a `select` writes;
+- it holds statements only: an event, an outbox row and a queue job a pass creates go out like any
+  other, so that a pass sends nothing and queues nothing is the module's to keep;
 - **an event is not an authorisation.** A subscriber of another module runs as that module's own code,
   outside the guard. Never publish an event so that another module deletes something: use a marked port.
 
