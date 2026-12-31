@@ -43,11 +43,12 @@ describe('PageHeader — heading', () => {
     expect(screen.getByRole('button', { name: 'Import CSV' }).parentElement).toHaveClass('min-w-0', 'flex-wrap');
   });
 
-  it('clamps the description to one line', () => {
+  it('clamps the description to one line on a desktop and lets it wrap on a phone (issue #3869)', () => {
     renderWithI18n(inRouter(<PageHeader title="Orders" description="Placed in the last 30 days" />), EN);
     const description = screen.getByText('Placed in the last 30 days');
     expect(description.tagName).toBe('P');
     expect(description.className).toContain('line-clamp-1');
+    expect(description.className).toContain('max-lg:line-clamp-none');
   });
 
   it('keeps title actions (an Edit, a status badge) beside the heading, out of its name', () => {

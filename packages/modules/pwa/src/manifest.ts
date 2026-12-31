@@ -239,7 +239,12 @@ export const manifest = defineModuleManifest({
     { code: PWA_PERMISSIONS.WRITE, label: 'Configure PWA' },
     { code: PWA_PERMISSIONS.SEND_PUSH, label: 'Send push notifications' },
   ],
-  activation: { settingCode: 'pwa.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'pwa.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3935 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['pwa.erase_for_account'],
   // Principle XVI — the PWA screen under ⌘K (`specs/149-pwa-order-status-push/`
   // R-16). `pwa:read` is the code every `GET /api/v1/admin/pwa/*` the screen
   // calls on mount enforces, and the one its route and sidebar entry carry.

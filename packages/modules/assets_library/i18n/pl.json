@@ -204,5 +204,6 @@
   "detail.openings.coverage.front_address": "Pliki mają własny adres. CDN pod nim może odpowiadać z pominięciem systemu.",
   "detail.openings.coverage.permalink_only": "Liczony jest tylko stały link, adres w magazynie plików nie.",
   "detail.openings.coverage.none": "Link bezpośredni prowadzi prosto do magazynu plików.",
-  "assetReferences.administrator": "Administrator „{name}”"
+  "assetReferences.administrator": "Administrator „{name}”",
+  "settingRefusals.retentionDays": "Okres przechowywania usuniętych plików musi być liczbą całkowitą dni od {min} do {max}."
 }

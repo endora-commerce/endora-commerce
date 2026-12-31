@@ -868,5 +868,6 @@
   "forms.section.fulfilment": "Fulfilment strategy",
   "forms.section.identity": "Identity",
   "forms.section.notifications": "Contact & notifications",
-  "forms.section.parent": "Parent"
+  "forms.section.parent": "Parent",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw."
 }

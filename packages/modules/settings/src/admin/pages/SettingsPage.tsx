@@ -382,35 +382,45 @@ export function SettingsPage(): ReactNode {
     const newConflicts: Record<string, string> = {};
     const savedCodes = new Set<string>();
 
-    for (const s of allDirtySettings) {
-      const draft = drafts[s.code];
-      if (!draft) continue;
-      try {
-        const value = parseDraft(s, draft.text);
-        const expectedVersion = computeVersion(s);
-        if (channelContext === null) {
-          await settingsClient.setValue(s.code, {
-            scope: 'all',
-            value,
-            expectedVersion,
-          });
-        } else {
-          await settingsClient.setValue(s.code, {
-            scope: 'subset',
-            salesChannelCodes: [channelContext],
-            value,
-            expectedVersion,
-          });
-        }
-        savedCodes.add(s.code);
-      } catch (err) {
-        if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
-          newConflicts[s.code] = err.envelope.error.message;
-        } else {
-          newConflicts[s.code] =
-            err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
+    // A setting judged with another one of the same Save (issue #3920: a strategy and its list of
+    // warehouses) is tried once more after the rest is saved.
+    let pending = allDirtySettings;
+    for (let attempt = 0; attempt < 2 && pending.length > 0; attempt += 1) {
+      const refused: SettingDto[] = [];
+      const savedBefore = savedCodes.size;
+      for (const s of pending) {
+        const draft = drafts[s.code];
+        if (!draft) continue;
+        try {
+          const value = parseDraft(s, draft.text);
+          const expectedVersion = computeVersion(s);
+          if (channelContext === null) {
+            await settingsClient.setValue(s.code, {
+              scope: 'all',
+              value,
+              expectedVersion,
+            });
+          } else {
+            await settingsClient.setValue(s.code, {
+              scope: 'subset',
+              salesChannelCodes: [channelContext],
+              value,
+              expectedVersion,
+            });
+          }
+          savedCodes.add(s.code);
+          delete newConflicts[s.code];
+        } catch (err) {
+          if (err instanceof ApiError && err.envelope.error.code === 'VERSION_CONFLICT') {
+            newConflicts[s.code] = err.envelope.error.message;
+          } else {
+            if (err instanceof ApiError) refused.push(s);
+            newConflicts[s.code] =
+              err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
+          }
         }
       }
+      pending = savedCodes.size > savedBefore ? refused : [];
     }
 
     if (savedCodes.size > 0) {

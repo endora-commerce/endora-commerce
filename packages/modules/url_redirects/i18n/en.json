@@ -180,10 +180,6 @@
   "list.empty.filtered": "No redirect matches these filters.",
   "list.scan.notice": "No match in the redirects searched so far. More remain to search.",
   "list.scan.further": "Search further",
-  "bulk.selected": "Selected: {count}",
-  "bulk.selectPage": "Select every redirect on this page",
-  "bulk.selectRow": "Select the redirect from {source}",
-  "bulk.clear": "Clear the selection",
   "bulk.enable": "Turn on",
   "bulk.disable": "Turn off",
   "bulk.delete": "Delete",
@@ -427,5 +423,9 @@
   "tester.error.network": "The storefront could not be reached.",
   "tester.error.invalid_location": "The redirect named an address that is not valid.",
   "tester.error.request_limit": "The run reached its limit of 50 000 requests.",
-  "tester.error.not_an_address": "The line is not an address: it starts with neither / nor https://."
+  "tester.error.not_an_address": "The line is not an address: it starts with neither / nor https://.",
+  "settingRefusals.notFoundRetention": "The not-found log retention must be a whole number of days from {min} to {max}.",
+  "settingRefusals.host.wildcard": "\"{host}\" is a wildcard; list each host exactly.",
+  "settingRefusals.host.ip": "\"{host}\" is an IP address; list host names only.",
+  "settingRefusals.host.notAHost": "\"{host}\" is not a host name; write only the host, without scheme, path or port."
 }

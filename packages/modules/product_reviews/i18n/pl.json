@@ -276,5 +276,12 @@
   "import.refusals.invalid_external_id": "Brakuje wartości external_id albo ma więcej niż 128 znaków.",
   "import.refusals.reply_too_long": "Odpowiedź ma więcej niż 2000 znaków.",
   "import.refusals.invalid_reply_at": "Data odpowiedzi „{value}” nie jest datą z przeszłości w postaci 2024-05-31 lub 2024-05-31T14:30:00Z.",
-  "import.refusals.unknown_sku": "Żaden produkt nie ma SKU „{value}”."
+  "import.refusals.unknown_sku": "Żaden produkt nie ma SKU „{value}”.",
+  "settingRefusals.pageSize": "Liczba opinii na stronie musi być liczbą całkowitą od {min} do {max}.",
+  "settingRefusals.requestDelay": "Opóźnienie musi być liczbą całkowitą dni od 0 do {max}.",
+  "settingRefusals.statement.shape": "Informacja o weryfikacji opinii musi być obiektem: kod języka → tekst.",
+  "settingRefusals.statement.languageCode": "„{code}” nie jest kodem języka.",
+  "settingRefusals.statement.text": "Informacja dla języka {language} musi być tekstem.",
+  "settingRefusals.statement.empty": "Informacja dla języka {language} jest pusta.",
+  "settingRefusals.statement.tooLong": "Informacja dla języka {language} jest dłuższa niż {max} znaków."
 }

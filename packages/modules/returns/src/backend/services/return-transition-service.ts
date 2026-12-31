@@ -17,6 +17,7 @@ import {
 } from '../domain/return-status-graph.js';
 import { nothingComesBack } from '../domain/reimbursement-deadline.js';
 import { hasUnfinishedSettlement, settlementUnfinished } from '../domain/settlement-decision.js';
+import { settlesWithoutReceipt } from '../domain/settlement-source.js';
 import { customerOutsideOrganization } from './return-case-scope.js';
 import type { ReturnStatusGraphService } from './return-status-graph-service.js';
 import type { RmaNumberGenerator } from './rma-number-generator.js';
@@ -94,7 +95,9 @@ export interface ReturnTransitionOptions {
   viaOutsideSettlement?: boolean;
   /**
    * Issue #2903 — this is the transition of the settlement itself. Any other is
-   * refused while the case's settlement is started and not finished.
+   * refused while the case's settlement is started and not finished. Issue #3824 —
+   * it also takes a withdrawal no goods are expected for from `authorized` to
+   * `resolved`, which no plain transition does.
    */
   finishesSettlement?: boolean;
 }
@@ -233,6 +236,9 @@ export class ReturnTransitionService {
         if (!target) throw caseNotFound();
         if (opts?.finishesSettlement !== true && hasUnfinishedSettlement(target)) throw settlementUnfinished(target);
         if (target.statusCode !== from) throw cannotTransition(target.statusCode, to);
+        // Issue #3824 — judged again on the locked case: *Goods are coming back* may have closed the way meanwhile.
+        const refusedNow = refusalOf(target, to, graph, opts);
+        if (refusedNow) throw refusedNow;
         if (opts?.mutate) await opts.mutate(target, tx);
         await this.enter(target, to, actor, tx, reason);
         target.statusCode = to;
@@ -383,7 +389,9 @@ function refusalOf(rc: ReturnCase, to: string, graph: ReturnStatusGraph, opts?: 
   if (!graph.has(to)) return new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Unknown return status "${to}".`);
   const from = rc.statusCode;
   const outside = opts?.viaOutsideSettlement === true && to === RETURN_STATUS_RESOLVED && !graph.isTerminal(from);
-  return !outside && !graph.canTransition(from, to) ? cannotTransition(from, to) : null;
+  // Issue #3824 — nothing is to be received, so the settlement does not pass through `received`.
+  const withoutReceipt = opts?.finishesSettlement === true && to === RETURN_STATUS_RESOLVED && settlesWithoutReceipt(rc, graph);
+  return !outside && !withoutReceipt && !graph.canTransition(from, to) ? cannotTransition(from, to) : null;
 }
 
 function caseNotFound(): HttpError {

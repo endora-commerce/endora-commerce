@@ -193,5 +193,6 @@
   "transactionalEmails.related_payer_request_expired.description": "Sent to the member who sent a payer request or invitation when it expires without a decision (RP-20). A withdrawn request sends nothing.",
   "transactionalEmails.related_payer_link_revoked.name": "Payer link revoked",
   "transactionalEmails.related_payer_link_revoked.description": "Sent to the other side when a payer link is revoked: to the buyer`s payer managers when the payer revoked it, to the payer`s approvers when the buyer did, and to both when an operator or an integration did (FR-050).",
-  "module.description": "Lets a buyer organization place orders paid and invoiced by another organization of the store: payer links, their approval workflow and the payer choice at checkout."
+  "module.description": "Lets a buyer organization place orders paid and invoiced by another organization of the store: payer links, their approval workflow and the payer choice at checkout.",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw."
 }

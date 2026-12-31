@@ -50,6 +50,9 @@ const ACTION_KEYS: Readonly<Record<string, string>> = {
   'audit.redacted': 'history.action.redacted',
   'newsletter_subscriber.erase_for_account': 'history.action.redacted',
   'forms.entries.erase_for_account': 'history.action.redacted',
+  'availability_notification.erase_for_account': 'history.action.redacted',
+  'mfa.erase_for_account': 'history.action.redacted',
+  'pwa.erase_for_account': 'history.action.redacted',
   'quote_request_policy.customer_account.set': 'history.action.negotiationPolicy',
 };
 

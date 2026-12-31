@@ -43,6 +43,7 @@ import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { Refund } from '../entities/refund.entity.js';
 import { RETURN_STATUS_RESOLVED, type ReturnStatusGraph } from '../domain/return-status-graph.js';
 import { ReturnStatusTransition } from '../entities/return-status-transition.entity.js';
+import { settlementReachesResolved, settlesWithoutReceipt } from '../domain/settlement-source.js';
 import { approvedAmount, returnedLineDiscount, settlementApproved, sumApproved } from '../domain/refund-math.js';
 import { replacementAudit } from '../commands/return-case-corrective-invoice-record.command.js';
 import { buildCorrectionInput, isoDay } from './correction-input.js';
@@ -828,7 +829,7 @@ export class ReturnSettlementService {
 
     // Fail fast if the case cannot reach `resolved` before mutating anything.
     const graph = await this.deps.graphService.loadGraph();
-    if (!graph.canTransition(rc.statusCode, RETURN_STATUS_RESOLVED)) {
+    if (!settlementReachesResolved(rc, graph)) {
       throw new HttpError(
         409,
         ERROR_CODES.INVALID_TRANSITION,
@@ -1506,7 +1507,8 @@ export class ReturnSettlementService {
           fromStatusCode: rc.statusCode,
           toStatusCode: RETURN_STATUS_RESOLVED,
         });
-        if (toResolved === 0) {
+        // Issue #3824 — a withdrawal no goods are expected for needs no edge.
+        if (toResolved === 0 && !(target && settlesWithoutReceipt(target, await this.deps.graphService.loadGraph()))) {
           throw new HttpError(409, ERROR_CODES.INVALID_TRANSITION, `Cannot settle a case in status "${rc.statusCode}".`);
         }
         if (

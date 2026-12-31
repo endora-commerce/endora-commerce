@@ -156,6 +156,31 @@ describe('resolveAllocations (T024) — five strategies + tie-break', () => {
       if (r.ok) expect(r.allocations[0]?.warehouseId).toBe('w-c');
     });
 
+    it.each([[[]], [undefined]])('takes stock as `default_first` with the list %j (#3920)', (warehouseOrder) => {
+      const candidateWarehouses = [W('w-a', 'default', 3), W('w-b', 'pl-krk', 10, true)];
+      const allocate = (quantity: number, strategy: 'defined_order' | 'default_first', backorderEnabled = false) =>
+        resolveAllocations({ quantity, strategy, candidateWarehouses, backorderEnabled, ...(warehouseOrder ? { warehouseOrder } : {}) });
+      expect(allocate(12, 'defined_order')).toEqual({
+        ok: true,
+        allocations: [
+          { warehouseId: 'w-b', quantity: 10, isBackorder: false },
+          { warehouseId: 'w-a', quantity: 2, isBackorder: false },
+        ],
+      });
+      for (const backorder of [false, true]) expect(allocate(20, 'defined_order', backorder)).toEqual(allocate(20, 'default_first', backorder));
+    });
+
+    it('refuses the line when none of the listed warehouses is a candidate', () => {
+      const r = resolveAllocations({
+        quantity: 1,
+        strategy: 'defined_order',
+        warehouseOrder: ['w-x'],
+        candidateWarehouses: [W('w-a', 'default', 10, true)],
+        backorderEnabled: true,
+      });
+      expect(r).toEqual({ ok: false, reason: 'insufficient_stock' });
+    });
+
     it('skips warehouses that are not in the candidate list', () => {
       const r = resolveAllocations({
         quantity: 5,

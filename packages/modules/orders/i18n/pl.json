@@ -10,8 +10,6 @@
   "list.search.placeholder": "Szukaj po numerze zamówienia, kliencie, organizacji",
   "list.bulk.changeStatus": "Zmień status",
   "list.bulk.printInvoices": "Drukuj faktury",
-  "list.selection.selectAll": "Zaznacz wszystkie zamówienia na tej stronie",
-  "list.selection.selectRow": "Zaznacz zamówienie {number}",
   "statusConfig.column.actions": "Akcje",
   "statusConfig.action.edit": "Edytuj status {name}",
   "statusConfig.action.delete": "Usuń status {name}",
@@ -320,5 +318,6 @@
   "proformaOnOrder.missing.tax_id": "NIP sprzedawcy",
   "proformaOnOrder.missing.company_data": "dane firmy sprzedawcy",
   "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy",
-  "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje."
+  "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje.",
+  "settingRefusals.sentStatus": "Anulowane zamówienie nie jest wysłane: wybierz status, w którym towar opuszcza magazyn."
 }

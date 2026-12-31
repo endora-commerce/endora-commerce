@@ -1,5 +1,5 @@
 import { ERROR_CODES, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { RETENTION_DAYS_BOUNDS } from './retention-sweeper.js';
 
 /**
@@ -21,11 +21,14 @@ export function createRetentionDaysValidator(): SettingWriteValidator {
       ) {
         return;
       }
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        `Notification retention must be a whole number of days from ${min} to ${max}.`,
-        [{ path: 'value', issue: `Expected an integer from ${min} to ${max}` }],
+      throw localizableError(
+        new HttpError(
+          422,
+          ERROR_CODES.VALIDATION_FAILED,
+          `Notification retention must be a whole number of days from ${min} to ${max}.`,
+          [{ path: 'value', issue: `Expected an integer from ${min} to ${max}` }],
+        ),
+        { moduleId: 'customer_notifications', key: 'settingRefusals.retentionDays', params: { min, max } },
       );
     },
   };
