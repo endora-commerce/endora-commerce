@@ -5,20 +5,23 @@ import { Button, Checkbox, Label } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
 /**
- * Issue #3898, part 3 — the question before applying: how many pieces of how many products it
- * writes, that each line is checked again first, and that it cannot be undone. **Apply** stays
+ * Issue #3898, part 3 — the question before applying: how many pieces on hand loses, how many
+ * reserved loses, across how many products, that each line is checked again first, and that it
+ * cannot be undone. **Apply** stays
  * refused until the operator ticks that they have read the preview; the dialog opens on **Keep the
  * preview**, the safe choice.
  */
 export function ApplyDialog({
-  pieces,
+  consume,
+  reserved,
   products,
   busy,
   error,
   onConfirm,
   onCancel,
 }: {
-  pieces: number;
+  consume: number;
+  reserved: number;
   products: number;
   busy: boolean;
   error: string | null;
@@ -64,7 +67,7 @@ export function ApplyDialog({
     >
       <div className="space-y-3 text-sm">
         <div id={messageId} className="space-y-2">
-          <p>{t('stockSettlement.apply.message', { pieces, products })}</p>
+          <p>{t('stockSettlement.apply.message', { consume, reserved, products })}</p>
           <p>{t('stockSettlement.apply.recheck')}</p>
           <p className="font-medium">{t('stockSettlement.apply.irreversible')}</p>
         </div>

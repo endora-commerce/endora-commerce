@@ -304,6 +304,7 @@ export function SettlementItems({
                           type="button"
                           variant="ghost"
                           size="icon"
+                          className="pointer-coarse:size-11"
                           aria-label={t('stockSettlement.listed.confirmOne', { product })}
                           aria-disabled={busy || undefined}
                           onClick={(): void => {

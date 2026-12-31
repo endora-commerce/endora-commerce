@@ -60,15 +60,19 @@ export const stockSettlementApi = {
   },
 };
 
-/** Pieces and distinct products a settlement's preview would write: consumes and frees. */
-export function writeScope(settlement: StockSettlement): { pieces: number; products: number } {
+/**
+ * What a settlement's preview would write: the pieces on hand loses (the consumes), the pieces
+ * reserved loses (the consumes and the frees together), and the distinct products either changes.
+ */
+export function writeScope(settlement: StockSettlement): { consume: number; reserved: number; products: number } {
   const totals = settlement.totals;
-  if (!totals) return { pieces: 0, products: 0 };
-  const pieces = totals.byOutcome.consume.units + totals.byOutcome.free.units;
+  if (!totals) return { consume: 0, reserved: 0, products: 0 };
+  const consume = totals.byOutcome.consume.units;
+  const reserved = consume + totals.byOutcome.free.units;
   const products = totals.products.filter(
     (product) => product.onHandBefore !== product.onHandAfter || product.reservedBefore !== product.reservedAfter,
   ).length;
-  return { pieces, products };
+  return { consume, reserved, products };
 }
 
 /** How far an apply has got, out of the items it has to look at. */

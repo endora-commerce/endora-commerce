@@ -3,6 +3,8 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StockSettlement, StockSettlementItem } from '@endora-commerce/contracts';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 import { shippedCoreBundle } from '../../helpers/core-bundle';
@@ -126,15 +128,25 @@ function serve(): void {
   });
 }
 
-function renderPage(language: 'en' | 'pl' = 'en'): void {
+let trail: PageCrumbTrail | null = null;
+const setTrail = (update: (now: PageCrumbTrail | null) => PageCrumbTrail | null): void => {
+  trail = update(trail);
+};
+
+function renderPage(language: 'en' | 'pl' = 'en', roleCode?: string): void {
   renderWithI18n(
     withSession(
       <MemoryRouter initialEntries={['/orders/stock-settlement']}>
-        <Routes>
-          <Route path="/orders/stock-settlement" element={<StockSettlementPage />} />
-        </Routes>
+        <BreadcrumbTrailContext.Provider value={setTrail}>
+          <Routes>
+            <Route path="/orders/stock-settlement" element={<StockSettlementPage />} />
+          </Routes>
+        </BreadcrumbTrailContext.Provider>
       </MemoryRouter>,
-      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'inventory'] }) },
+      {
+        session: adminSession({ permissions: ['*'], ...(roleCode ? { roleCode } : {}) }),
+        presence: modulePresence({ present: ['orders', 'inventory'] }),
+      },
     ),
     { ...shippedCoreBundle(language), orders: (language === 'pl' ? pl : en) as Record<string, string> },
     { language },
@@ -145,8 +157,11 @@ beforeEach(() => {
   getSpy.mockReset();
   postSpy.mockReset();
   current = settlement();
+  trail = null;
   serve();
 });
+
+const refusal = (status: number, code: string, message: string) => new ApiError(status, { error: { code, message } } as never);
 afterEach(() => cleanup());
 
 describe('the stock settlement screen (issue #3898)', () => {
@@ -203,7 +218,10 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(screen.getByText(fill('stockSettlement.orderHidden'))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'ORD-1' }).getAttribute('href')).toBe('/orders/00000000-0000-4000-8000-00000000a001');
 
-    await userEvent.click(await screen.findByRole('button', { name: fill('stockSettlement.listed.confirmOne', { product: 'Saw' }) }));
+    const rowConfirm = await screen.findByRole('button', { name: fill('stockSettlement.listed.confirmOne', { product: 'Saw' }) });
+    // A 44 px target where the pointer is a finger.
+    expect(rowConfirm.className).toContain('pointer-coarse:size-11');
+    await userEvent.click(rowConfirm);
     expect(postSpy).toHaveBeenLastCalledWith(`${BASE}/${ID}/confirm`, { itemIds: [LISTED_A] });
   });
 
@@ -212,8 +230,8 @@ describe('the stock settlement screen (issue #3898)', () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: fill('stockSettlement.action.apply') }));
     const dialog = screen.getByRole('dialog', { name: fill('stockSettlement.apply.title') });
-    // Pieces: the consume's 2 and the free's 4; products: both rows change.
-    expect(within(dialog).getByText(fill('stockSettlement.apply.message', { pieces: 6, products: 2 }))).toBeInTheDocument();
+    // On hand loses the consume's 2; reserved loses the consume's 2 and the free's 4; both rows change.
+    expect(within(dialog).getByText(fill('stockSettlement.apply.message', { consume: 2, reserved: 6, products: 2 }))).toBeInTheDocument();
     expect(within(dialog).getByText(fill('stockSettlement.apply.irreversible'))).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: fill('stockSettlement.apply.keep') })).toHaveFocus();
     const apply = within(dialog).getByRole('button', { name: fill('stockSettlement.apply.confirm') });
@@ -225,6 +243,83 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/apply`);
   });
 
+  it('says on hand drops, apart from reserved, and that unconfirmed and ERP lines keep their reservation', () => {
+    expect(bundle['stockSettlement.apply.message']).toBe(
+      'On hand: −{consume} pcs. Reserved: −{reserved} pcs. Products: {products}. Listed lines you did not confirm, and lines left to the ERP, keep their reservation.',
+    );
+    expect((pl as Record<string, string>)['stockSettlement.apply.message']).toBe(
+      'Na stanie: −{consume} szt. W rezerwacji: −{reserved} szt. Produkty: {products}. Niepotwierdzone pozycje do decyzji i pozycje zostawione ERP zachowują rezerwację.',
+    );
+  });
+
+  it('says nothing is to be settled, and offers no apply, when no line would be written', async () => {
+    current = settlement({
+      totals: { orders: 0, allocations: 0, byOutcome: { consume: count(0, 0), free: count(0, 0), left_to_run: count(0, 0), listed: count(0, 0) }, products: [] },
+      progress: { items: 0, pending: 0, done: 0, changedSincePreview: 0, skipped: 0 },
+      reasons: [],
+    });
+    renderPage();
+    expect(await screen.findByText(fill('stockSettlement.nothing.none'))).toBeInTheDocument();
+    expect(bundle['stockSettlement.nothing.none']).toBe('Nothing to settle: no order sent before the upgrade still holds pieces.');
+    expect((pl as Record<string, string>)['stockSettlement.nothing.none']).toBe(
+      'Nie ma czego rozliczać: żadne zamówienie wysłane przed aktualizacją nie trzyma już sztuk.',
+    );
+    expect(screen.queryByRole('button', { name: fill('stockSettlement.action.apply') })).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
+  });
+
+  it('says only listed lines are left, and keeps them to confirm, with no apply', async () => {
+    current = settlement({
+      totals: { orders: 1, allocations: 1, byOutcome: { consume: count(0, 0), free: count(0, 0), left_to_run: count(0, 0), listed: count(1, 3) }, products: [] },
+      progress: { items: 1, pending: 1, done: 0, changedSincePreview: 0, skipped: 0 },
+    });
+    renderPage();
+    expect(await screen.findByText(fill('stockSettlement.nothing.listedOnly'))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: fill('stockSettlement.action.apply') })).toBeNull();
+    expect(screen.getByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) })).toBeInTheDocument();
+  });
+
+  it('names itself in the breadcrumb trail', async () => {
+    renderPage();
+    await screen.findByText(fill('stockSettlement.returns'));
+    expect(trail?.crumbs.map((crumb) => crumb.label)).toEqual([fill('stockSettlement.title')]);
+  });
+
+  it('refuses in words an administrator who sees only some customers, with nothing to retry', async () => {
+    const message = 'The stock settlement covers the orders of every customer, so only an administrator who sees every customer can open it.';
+    getSpy.mockRejectedValue(refusal(403, 'STOCK_SETTLEMENT_SCOPE_REFUSED', message));
+    renderPage('en', 'sales_representative');
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it('offers no retry while inventory is off', async () => {
+    getSpy.mockRejectedValue(refusal(503, 'MODULE_DISABLED', 'inventory is off'));
+    renderPage();
+    expect(await screen.findByText('inventory is off')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it('offers a new preview under More while a preview is shown', async () => {
+    postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'previewing' } });
+    renderPage();
+    await screen.findByText(fill('stockSettlement.returns'));
+    await userEvent.click(screen.getByRole('button', { name: /^More$/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: fill('stockSettlement.action.prepareAgain') }));
+    // The open preview is closed first, then a new one is prepared.
+    const dialog = await screen.findByRole('dialog', { name: fill('stockSettlement.action.prepareAgain') });
+    await userEvent.click(within(dialog).getByRole('button', { name: fill('stockSettlement.action.prepareAgain') }));
+    await waitFor(() => expect(postSpy).toHaveBeenLastCalledWith(BASE));
+    expect(postSpy).toHaveBeenNthCalledWith(1, `${BASE}/${ID}/abandon`);
+  });
+
+  it('does not announce every poll: the counts are not live regions', async () => {
+    current = settlement({ status: 'previewing', totals: null, progress: { items: 7, pending: 7, done: 0, changedSincePreview: 0, skipped: 0 } });
+    renderPage();
+    const counted = await screen.findByText(fill('stockSettlement.preparing.count', { count: 7 }));
+    expect(counted.closest('[aria-live]')).toBeNull();
+  });
+
   it('shows how far an apply has got, and offers to continue after a failed batch', async () => {
     current = settlement({ status: 'applying', lastError: 'deadlock detected', progress: { items: 4, pending: 1, done: 2, changedSincePreview: 1, skipped: 0 } });
     postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'applying' } });
@@ -233,7 +328,9 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(bar).toHaveAttribute('value', '3');
     expect(bar).toHaveAttribute('max', '4');
     expect(screen.getByText(fill('stockSettlement.applying.count', { done: 3, total: 4 }))).toBeInTheDocument();
-    expect(screen.getByText(fill('stockSettlement.lastError.body', { error: 'deadlock detected' }))).toBeInTheDocument();
+    // The error itself is in a collapsed block: the title says what happened, the detail is one click away.
+    const detail = screen.getByText(fill('stockSettlement.lastError.body', { error: 'deadlock detected' }));
+    expect(detail.closest('details')).not.toHaveAttribute('open');
     await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continue') }));
     expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/apply`);
   });
@@ -259,6 +356,9 @@ describe('the stock settlement screen (issue #3898)', () => {
     expect(screen.getByText(fill('stockSettlement.result.onHandTaken', { count: 2 }))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(fill('stockSettlement.result.digestSent', { date: 'X' }).split('X')[0]!))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: fill('stockSettlement.action.apply') })).toBeNull();
+    // The page no longer says that orders still hold their pieces.
+    expect(screen.getByText(fill('stockSettlement.descriptionFinished'))).toBeInTheDocument();
+    expect(screen.queryByText(fill('stockSettlement.description'))).toBeNull();
   });
 
   it('ships every string of the screen in Polish too, with the same placeholders', () => {
@@ -272,5 +372,21 @@ describe('the stock settlement screen (issue #3898)', () => {
       expect(holes(polish[key]!), key).toEqual(holes(english[key]!));
     }
     expect(polish['stockSettlement.returns']).toBe('Towar, który wrócił i nie został przyjęty na stan, trzeba przyjąć ręcznie po rozliczeniu.');
+    // The ERP's run is its synchronisation, in Polish as in the inventory guide.
+    for (const key of keys) expect(polish[key], key).not.toMatch(/przebieg/i);
+    expect(polish['stockSettlement.outcome.left_to_run']).toBe('Zostawione najbliższej synchronizacji z ERP');
+    expect(english['stockSettlement.outcome.help.left_to_run']).toBe('Your ERP confirmed the order: its next stock synchronisation settles it.');
+    expect(polish['stockSettlement.help']).toContain('albo zostawić do Twojej decyzji');
+    expect(polish['stockSettlement.apply.acknowledge']).toBe('Potwierdzam, że podgląd jest sprawdzony.');
+    expect(polish['stockSettlement.state.skipped']).toBe('Nieaktualne');
+    expect(polish['stockSettlement.lastError.title']).toBe('Partia nie została zapisana');
+    expect(english['stockSettlement.listed.description']).toBe(
+      'Confirm a line only after counting the shelf, when on hand already leaves these pieces out. If on hand still counts them, they can be sold twice.',
+    );
+    expect(polish['stockSettlement.listed.description']).toBe(
+      'Potwierdź pozycję dopiero po policzeniu półki, gdy stan nie obejmuje już tych sztuk. Jeśli wciąż je obejmuje, mogą zostać sprzedane dwa razy.',
+    );
+    expect(english['stockSettlement.listed.confirm']).toBe('Free the reservation (on hand matches the shelf)');
+    expect(polish['stockSettlement.listed.confirm']).toBe('Zwolnij rezerwację (stan zgodny z półką)');
   });
 });
