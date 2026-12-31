@@ -41,7 +41,7 @@ export interface AuthoredRevision {
  *
  * Whoever edits a customer's text without removing it keeps the customer's words in the new one.
  * So in one place — the header note, or the same line — a later text that contains the whole of a
- * text that is theirs counts as theirs too.
+ * text that is theirs counts as theirs too ({@link carries}).
  */
 export function customerTextsOf(quotes: readonly AuthoredQuote[], customerAccountId: string): Map<string, ReadonlySet<string>> {
   const byId = new Map(quotes.map((quote) => [quote.id, quote]));
@@ -94,7 +94,7 @@ function authorsIn(
       const key = noteText(text);
       if (key === '') continue;
       const before = theirsAt.get(place!) ?? new Set<string>();
-      const theirs = (byText.get(key) ?? byThem) || [...before].some((their) => key.includes(their));
+      const theirs = (byText.get(key) ?? byThem) || [...before].some((their) => carries(key, their));
       byText.set(key, theirs);
       if (theirs) theirsAt.set(place!, before.add(key));
     }
@@ -111,6 +111,25 @@ function authorsIn(
   }
   learn(quote.headerNote, quote.lines, unexplained);
   return { byText, theirsAt };
+}
+
+/** A shorter text is found by chance: "tak" says nothing about who wrote the rest. */
+const CARRIED_TEXT_MIN_LENGTH = 5;
+const PART_OF_A_WORD = /[\p{L}\p{N}]/u;
+
+/** Whether `text` holds the whole of `their`, as words of its own: no letter or digit on either side. */
+export function carries(noteTextNow: string, theirText: string): boolean {
+  // Composed, so an accent stored apart from its letter is not taken for the end of a word.
+  const text = noteTextNow.normalize('NFC');
+  const their = theirText.normalize('NFC');
+  if ([...their].length < CARRIED_TEXT_MIN_LENGTH) return text === their;
+  for (let at = text.indexOf(their); at !== -1; at = text.indexOf(their, at + 1)) {
+    // Whole code points on both sides, so a letter outside the basic plane counts as one.
+    const before = [...text.slice(Math.max(0, at - 2), at)].at(-1) ?? '';
+    const after = [...text.slice(at + their.length, at + their.length + 2)][0] ?? '';
+    if (!PART_OF_A_WORD.test(before) && !PART_OF_A_WORD.test(after)) return true;
+  }
+  return false;
 }
 
 /** The forms trim what they send, so white space around a text is no other text. */
