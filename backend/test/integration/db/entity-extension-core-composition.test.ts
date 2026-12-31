@@ -41,7 +41,7 @@ afterAll(async () => {
 });
 
 describe('the core composition’s side tables', () => {
-  it('declares exactly quote_requests’ two side tables', () => {
+  it('declares exactly quote_requests’ three side tables', () => {
     expect(
       activeEntityExtensionContext().extensions.map(
         (extension) => `${extension.origin}:${extension.moduleId}:${extension.declaration.entity}:${extension.declaration.table}`,
@@ -49,14 +49,16 @@ describe('the core composition’s side tables', () => {
     ).toEqual([
       'core:quote_requests:organizations.Organization:quote_request_org_policies',
       'core:quote_requests:customer_accounts.CustomerAccount:quote_request_account_policies',
+      'core:quote_requests:customer_accounts.CustomerAccount:quote_request_customer_erasures',
     ]);
   });
 
-  it('verifies both, with zero violations and zero undeclared or unowned findings (FR-032)', () => {
+  it('verifies them, with zero violations and zero undeclared or unowned findings (FR-032)', () => {
     expect(report.findings).toEqual([]);
     expect(warnings).toEqual([]);
     expect(report.rows.map((row) => `${row.moduleId}:${row.table}:${row.status}`)).toEqual([
       'quote_requests:quote_request_account_policies:verified',
+      'quote_requests:quote_request_customer_erasures:verified',
       'quote_requests:quote_request_org_policies:verified',
     ]);
     expect(report.queries).toBe(1);

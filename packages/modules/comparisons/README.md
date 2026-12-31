@@ -40,7 +40,9 @@ Everything below is a **peer** dependency, so the application resolves exactly o
 - `@mikro-orm/postgresql` ^7.2.11
 - `@puckeditor/core` ^0 — *optional*
 - `@types/pdfmake` ^0
+- `bullmq` ^6
 - `fastify` ^5.11.0
+- `ioredis` ^6
 - `lucide-react` ^1 — *optional*
 - `pdfmake` ^0
 - `react` ^19 — *optional*
