@@ -343,7 +343,7 @@ describe('Returns list (#1500)', () => {
     const link = await screen.findByRole('link', { name: '#RMA-1' });
     expect(screen.getByRole('search', { name: returns['list.toolbar.label']! }).closest('[data-slot="card"]')).toBeNull();
     expect(screen.getByText(fill(returns['list.count']!, { count: 1 }))).toHaveAttribute('role', 'status');
-    await userEvent.click(screen.getByRole('checkbox', { name: fill(returns['list.selection.selectRow']!, { number: '#RMA-1' }) }));
+    await userEvent.click(screen.getByRole('checkbox', { name: fill(core['common.rowSelection.selectRow']!, { label: '#RMA-1' }) }));
     expect(resultsCard(screen.getByRole('button', { name: fill(core['returns.bulk.authorize']!, { count: 1 }) }))).toBe(resultsCard(link));
   });
 

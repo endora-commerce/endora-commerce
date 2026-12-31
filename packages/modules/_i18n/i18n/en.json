@@ -2094,7 +2094,6 @@
   "returns.action.exportCsv": "Export CSV",
   "returns.bulk.authorize": "Authorize {count} selected",
   "returns.bulk.result": "{authorized} authorized, {skipped} skipped",
-  "returns.bulk.selected": "{count} selected",
   "returns.col.customer": "Customer",
   "returns.col.kind": "Kind",
   "returns.col.org": "Organization",

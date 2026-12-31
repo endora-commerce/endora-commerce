@@ -2096,7 +2096,6 @@
   "returns.action.exportCsv": "Eksport CSV",
   "returns.bulk.authorize": "Autoryzuj zaznaczone ({count})",
   "returns.bulk.result": "Autoryzowano: {authorized}, pominięto: {skipped}",
-  "returns.bulk.selected": "Zaznaczono: {count}",
   "returns.col.customer": "Klient",
   "returns.col.kind": "Typ",
   "returns.col.org": "Organizacja",
