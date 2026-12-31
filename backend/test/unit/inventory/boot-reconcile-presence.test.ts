@@ -61,6 +61,7 @@ interface Composed {
   runBootHooks: () => Promise<void>;
   registeredEmailDefaults: string[];
   registeredPromptTools: string[];
+  registeredSettingValidators: string[];
   countryReferences: CountryReferenceRegistry;
   auditReferences: AuditReferenceRegistry;
 }
@@ -69,6 +70,7 @@ async function composeInventory(): Promise<Composed> {
   const container = createRootContainer();
   const registeredEmailDefaults: string[] = [];
   const registeredPromptTools: string[] = [];
+  const registeredSettingValidators: string[] = [];
   const countryReferences = new CountryReferenceRegistry();
   // Presence-blind on purpose: this fixture asks whether the *contribution* ran,
   // and the registry's own skip policy is pinned in
@@ -83,6 +85,10 @@ async function composeInventory(): Promise<Composed> {
     },
     promptActionToolRegistry: {
       register: (tool: { name?: string }) => registeredPromptTools.push(tool.name ?? '?'),
+    },
+    // `settings` owns this one and is not composed here either (issue #3920).
+    settingWriteValidatorRegistry: {
+      register: (validator: { codes: readonly string[] }) => registeredSettingValidators.push(...validator.codes),
     },
     // `dictionaries` owns `countryReferenceRegistry` and is not composed here.
     // Its contribution belongs with the two above: a deactivated `inventory`
@@ -104,6 +110,7 @@ async function composeInventory(): Promise<Composed> {
     runBootHooks: () => composed.runBootHooks(),
     registeredEmailDefaults,
     registeredPromptTools,
+    registeredSettingValidators,
     countryReferences,
     auditReferences,
   };
@@ -141,6 +148,7 @@ describe('inventory boot reconcile is gated on effective presence', () => {
       runBootHooks,
       registeredEmailDefaults,
       registeredPromptTools,
+      registeredSettingValidators,
       countryReferences,
       auditReferences,
     } = await composeInventory();
@@ -152,6 +160,7 @@ describe('inventory boot reconcile is gated on effective presence', () => {
         'contribute nothing until the next restart',
     ).toEqual(['low_stock_alert', 'low_stock_digest', 'stock_sync_variants', 'availability_back_in_stock']);
     expect(registeredPromptTools.length).toBeGreaterThan(0);
+    expect(registeredSettingValidators).toContain('inventory.fulfilment_strategy');
     expect(
       countryReferences.owners(),
       'the warehouse country scanner was probed too, so an operator can now delete a ' +
