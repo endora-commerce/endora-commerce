@@ -25,7 +25,12 @@ import {
   RETENTION_DAYS_DEFAULT,
 } from './services/retention-sweeper.js';
 import { MikroRetentionStore } from './services/retention-store.js';
-import { runRetentionSweepTick, startRetentionSweep, type RetentionSweepDeps } from './workers/retention-sweep-worker.js';
+import {
+  CUSTOMER_NOTIFICATIONS_ERASURE_SCOPE_REASON,
+  runRetentionSweepTick,
+  startRetentionSweep,
+  type RetentionSweepDeps,
+} from './workers/retention-sweep-worker.js';
 import { CustomerNotificationOrganizationMergeParticipant, type CustomerNotificationMergeParticipantDeps } from './merge/organization-merge-participant.js';
 
 /**
@@ -98,6 +103,16 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   // --- Retention (research R-16) ---------------------------------------------
+  // Issue #3915 — the entries of anonymised accounts go also while this module is off: the platform
+  // runs this pass then, the daily tick below while it is on.
+  const retentionStore = (): MikroRetentionStore => new MikroRetentionStore(ctx.cradle<CustomerNotificationsCradle>().emFactory);
+  const erasurePass = ctx.erasurePass({
+    id: 'entries',
+    scopeReason: CUSTOMER_NOTIFICATIONS_ERASURE_SCOPE_REASON,
+    hasWork: () => retentionStore().hasWork(),
+    accounts: ({ after, limit }) => retentionStore().accountIdsAfter(after, limit),
+    erase: (customerAccountId) => retentionStore().deleteForAccounts([customerAccountId]),
+  });
   ctx.di.register({
     customerNotificationsRetentionDeps: ctx
       .asFunction(
@@ -113,6 +128,7 @@ export function registerModule(ctx: ModuleContext): void {
               ),
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
           }),
+          erasure: erasurePass,
           log: ctx.log,
         }),
       )

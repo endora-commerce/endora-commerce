@@ -1,12 +1,12 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 
 /**
  * The `returns-maintenance` clock (`specs/180-off-platform-complaints/` research R-15,
  * Constitution X; `forms`' `forms-maintenance-worker.ts` is the model): once a day it
- * deletes the pending uploads nobody filed, and erases the cases of accounts anonymised
- * while `returns` was off. `specs/181-guest-complaints/` (research R-9) adds two steps:
+ * deletes the pending uploads nobody filed, and runs the erasure pass over the cases of
+ * anonymised accounts. `specs/181-guest-complaints/` (research R-9) adds two steps:
  * erasing the personal data of guest cases closed longer ago than the retention period,
  * then deleting guest verification rows older than 7 days (FR-026). Presence first —
  * a step that falls due while the module is off runs at the first tick after it is back —
@@ -20,7 +20,6 @@ export const RETURNS_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 
 export const RETURNS_UPLOAD_SWEEP_SCOPE_REASON = 'returns: delete the pending uploads nobody filed';
 export const RETURNS_ERASURE_SCOPE_REASON = 'returns: erase the cases of anonymised customer accounts';
-export const RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON = 'returns: clear the reasons of refund statements of erased cases';
 
 export type ReturnsMaintenanceJobData = Record<string, never>;
 
@@ -33,11 +32,10 @@ export interface ReturnsMaintenancePass {
 export interface ReturnsMaintenanceJobDeps {
   readonly isPresent: () => boolean;
   readonly uploads: ReturnsMaintenancePass;
-  readonly erasure: ReturnsMaintenancePass;
+  /** `ctx.erasurePass`' handle: the cases of anonymised accounts. The platform runs it while `returns` is off. */
+  readonly erasure: ErasurePassHandle;
   /** 181 — `return_case.guest_data.erase` (trigger `retention`) for every due guest case. */
   readonly guestRetention: ReturnsMaintenancePass;
-  /** Issue #3419 — the reasons of refund statements `payments` keeps for erased cases; after their erasure. */
-  readonly refundStatements: ReturnsMaintenancePass;
   /** 181 FR-026 — verification rows older than 7 days. */
   readonly guestVerifications: ReturnsMaintenancePass;
   readonly log: { warn(context: Record<string, unknown>, message: string): void };
@@ -46,11 +44,16 @@ export interface ReturnsMaintenanceJobDeps {
 /** The passes of a tick in order: each asks whether it has work, then runs in a system scope of its own. */
 export async function runReturnsPasses(
   deps: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>,
-  passes: readonly ReturnsMaintenancePass[],
+  passes: ReadonlyArray<ReturnsMaintenancePass | ErasurePassHandle>,
   now: Date,
 ): Promise<void> {
   for (const pass of passes) {
     if (!deps.isPresent()) return;
+    if ('runOnce' in pass) {
+      // It asks for work, takes its lock, enters its scope and logs what fails.
+      await pass.runOnce(now);
+      continue;
+    }
     let hasWork = true;
     try {
       hasWork = await pass.hasWork(now);
@@ -71,8 +74,8 @@ export async function runReturnsPasses(
   }
 }
 
-function maintenancePasses(deps: ReturnsMaintenanceJobDeps): readonly ReturnsMaintenancePass[] {
-  return [deps.uploads, deps.erasure, deps.refundStatements, deps.guestRetention, deps.guestVerifications];
+function maintenancePasses(deps: ReturnsMaintenanceJobDeps): ReadonlyArray<ReturnsMaintenancePass | ErasurePassHandle> {
+  return [deps.uploads, deps.erasure, deps.guestRetention, deps.guestVerifications];
 }
 
 export function runReturnsMaintenanceJob(deps: ReturnsMaintenanceJobDeps, now: Date = new Date()): Promise<void> {
@@ -103,7 +106,7 @@ export async function startReturnsClock(
     readonly queue: string;
     readonly everyMs: number;
     readonly job: Pick<ReturnsMaintenanceJobDeps, 'isPresent' | 'log'>;
-    readonly passes: readonly ReturnsMaintenancePass[];
+    readonly passes: ReadonlyArray<ReturnsMaintenancePass | ErasurePassHandle>;
   },
 ): Promise<boolean> {
   const { processRunsWorkers, moduleQueueRedis } = input;

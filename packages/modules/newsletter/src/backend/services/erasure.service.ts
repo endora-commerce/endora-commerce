@@ -1,20 +1,15 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 
-/** How many distinct account ids one reconciliation read pages over. */
-export const NEWSLETTER_RECONCILE_PAGE = 500;
-
 export const NEWSLETTER_ERASE_FOR_ACCOUNT_REASON = 'newsletter: erase the subscribers of an anonymised customer account';
 
 export interface NewsletterErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: CommandBus;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
   readonly links: Pick<NewsletterAccountLinkService, 'releaseHeldByAnother'>;
   /**
    * The erasure grant of `newsletter_subscriber.erase_for_account`
@@ -35,13 +30,11 @@ export interface NewsletterErasureServiceDeps {
  *   step that anonymised the account ({@link eraseForAccount}, in the system
  *   scope: the subscribers belong to the account's organisation, whoever runs
  *   the sweep);
- * - **the reconciliation** — the daily maintenance tick pages through the
- *   distinct owning account ids of `newsletter_subscribers`, asks
- *   `customer_accounts` for them through its read port, and erases the
- *   subscribers of every account that is anonymised or no longer resolves
- *   ({@link reconcile}). It is state-based, so an anonymisation that happened
- *   while the newsletter was off is caught on the first tick after its return —
- *   and, on upgrade, so are the accounts anonymised before this feature.
+ * - **the pass** — once a day the platform asks for the distinct owning
+ *   account ids of `newsletter_subscribers` ({@link accounts}) and hands back
+ *   those that are anonymised or have no record ({@link erase}), also while the
+ *   newsletter is off (`ctx.erasurePass`, issue #3915). It is state-based, so an
+ *   anonymisation whose event nobody heard here is caught.
  *
  * Subscribers are matched by owner only, never by address: an anonymous
  * subscriber with the same address is not the account's. One whose address
@@ -53,11 +46,11 @@ export class NewsletterErasureService {
 
   /** The event subscriber's body. Answers how many subscribers went. */
   async eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(NEWSLETTER_ERASE_FOR_ACCOUNT_REASON, () => this.#erase(customerAccountId));
+    return withSystemScope(NEWSLETTER_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
   }
 
   /**
-   * Whether the reconciliation could find anything — one yes-or-no read,
+   * Whether the pass could find anything — one yes-or-no read,
    * outside any scope: does any subscriber have an owning account. The ids
    * themselves are tenant data and are read only inside the scope.
    */
@@ -71,23 +64,8 @@ export class NewsletterErasureService {
     return rows[0]?.any === true;
   }
 
-  /** One reconciliation pass, in the system scope the tick entered. Answers how many subscribers went. */
-  async reconcile(): Promise<number> {
-    let erased = 0;
-    let after: string | null = null;
-    for (;;) {
-      const page = await this.#owningAccounts(after);
-      if (page.length === 0) break;
-      after = page[page.length - 1]!;
-      const known = await this.deps.customerAccounts.findByIds(page);
-      const live = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) if (!live.has(id)) erased += await this.#erase(id);
-      if (page.length < NEWSLETTER_RECONCILE_PAGE) break;
-    }
-    return erased;
-  }
-
-  async #erase(customerAccountId: string): Promise<number> {
+  /** One account's subscribers, in the scope the caller is in. Answers how many went. */
+  async erase(customerAccountId: string): Promise<number> {
     const keep = await this.deps.links.releaseHeldByAnother(customerAccountId);
     const result = await this.deps.commandBus.run(
       makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure }),
@@ -96,7 +74,7 @@ export class NewsletterErasureService {
   }
 
   /** The next page of distinct owning account ids after `after`, in id order (keyset paging). */
-  async #owningAccounts(after: string | null): Promise<string[]> {
+  async accounts({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
     // unfiltered-query-builder: the erasure sweep goes through the accounts of every
     // Organization, to erase the subscriptions of those that were deleted or anonymised.
     const rows = (await this.deps
@@ -107,7 +85,7 @@ export class NewsletterErasureService {
         after === null ? { customerAccountId: { $ne: null } } : { customerAccountId: { $ne: null, $gt: after } },
       )
       .orderBy({ customerAccountId: 'asc' })
-      .limit(NEWSLETTER_RECONCILE_PAGE)
+      .limit(limit)
       .execute('all')) as Array<{ customerAccountId: string }>;
     return rows.map((row) => row.customerAccountId);
   }

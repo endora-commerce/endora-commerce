@@ -128,6 +128,23 @@ export interface EmailDeliveryAnonymizationPort {
   anonymizeForRecipient(recipient: string): Promise<number>;
 }
 
+/**
+ * Container name: `emailDeliveryErasurePort`. Owner: `email`.
+ *
+ * Issue #3915 — what a module's erasure pass asks of `email`: forget an address
+ * that an anonymised customer gave the module besides their account's own, for
+ * example in a withdrawal statement. The records are cleared as
+ * {@link EmailDeliveryAnonymizationPort} clears them.
+ *
+ * `email` checks for itself and refuses an account that is not anonymised (one
+ * without a record counts as anonymised). An address that another live account
+ * has stays: its records are that person's, and the answer is 0. No e-mail, no
+ * job, no event; idempotent. Run it in the system scope.
+ */
+export interface EmailDeliveryErasurePort {
+  anonymizeForAccount(customerAccountId: string, recipient: string): Promise<number>;
+}
+
 // --- ports -------------------------------------------------------------------
 //
 // Plain TypeScript rather than Zod from here down: these describe in-process

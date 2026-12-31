@@ -6,6 +6,7 @@ import {
   NEWSLETTER_MAINTENANCE_EVERY_MS,
   NEWSLETTER_MAINTENANCE_QUEUE,
   NEWSLETTER_MAINTENANCE_SCHEDULER_ID,
+  NEWSLETTER_SEND_CLEANUP_SCOPE_REASON,
   runNewsletterMaintenanceJob,
   startNewsletterMaintenance,
   type NewsletterMaintenanceJobDeps,
@@ -14,8 +15,7 @@ import {
 /**
  * `specs/196-newsletter-consents/` T090 — the `newsletter.maintenance` clock
  * (research R-10, Constitution X), the `forms-maintenance` shape: BullMQ is the
- * clock, a tick carries no data, and the erasure reconciliation reads what is
- * due from the tables on every tick.
+ * clock, a tick carries no data, and the erasure is the pass the module registers.
  */
 
 const bull = vi.hoisted(() => ({
@@ -42,7 +42,7 @@ vi.mock('bullmq', () => ({
   },
 }));
 
-function erasure(hasWork: () => Promise<boolean> = async () => true) {
+function cleaning(hasWork: () => Promise<boolean> = async () => true) {
   const runScopes: Array<{ kind: string | undefined; mode: string | undefined }> = [];
   const probeScopes: Array<string | undefined> = [];
   const reconcile = vi.fn(async () => {
@@ -57,10 +57,13 @@ function erasure(hasWork: () => Promise<boolean> = async () => true) {
   return { value: { hasWork: probe, reconcile }, reconcile, probe, runScopes, probeScopes };
 }
 
+/** The pass's handle: presence, lock, scope and log are the platform's (`erasure-pass.test.ts` there). */
+const erasure = () => ({ runOnce: vi.fn(async () => 'done' as const) });
+
 const links = (next: string | null = null) => ({ linkAll: vi.fn(async () => ({ next })) });
 
 function deps(overrides: Partial<NewsletterMaintenanceJobDeps> = {}): NewsletterMaintenanceJobDeps {
-  return { isPresent: () => true, erasure: erasure().value, cleanup: erasure().value, links: links(), log: { warn: vi.fn() }, ...overrides };
+  return { isPresent: () => true, erasure: erasure(), cleanup: cleaning().value, links: links(), log: { warn: vi.fn() }, ...overrides };
 }
 
 describe('the newsletter.maintenance worker (R-10)', () => {
@@ -74,12 +77,11 @@ describe('the newsletter.maintenance worker (R-10)', () => {
 
   it('asks nothing and runs nothing while the newsletter is off', async () => {
     const pass = erasure();
-    const cleanup = erasure();
+    const cleanup = cleaning();
     const linking = links();
-    await runNewsletterMaintenanceJob(deps({ isPresent: () => false, erasure: pass.value, cleanup: cleanup.value, links: linking }));
+    await runNewsletterMaintenanceJob(deps({ isPresent: () => false, erasure: pass, cleanup: cleanup.value, links: linking }));
     expect(linking.linkAll).not.toHaveBeenCalled();
-    expect(pass.probe).not.toHaveBeenCalled();
-    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(pass.runOnce).not.toHaveBeenCalled();
     expect(cleanup.probe).not.toHaveBeenCalled();
     expect(cleanup.reconcile).not.toHaveBeenCalled();
   });
@@ -95,15 +97,15 @@ describe('the newsletter.maintenance worker (R-10)', () => {
       finishReconcile = resolve;
     });
     const pass = erasure();
-    pass.reconcile.mockImplementation(async () => {
+    pass.runOnce.mockImplementation(async () => {
       signalReconcileStarted();
       await reconcileGate;
-      return 0;
+      return 'done';
     });
-    const cleanup = erasure();
+    const cleanup = cleaning();
     const linking = links();
     const job = runNewsletterMaintenanceJob(
-      deps({ isPresent: () => present, erasure: pass.value, cleanup: cleanup.value, links: linking }),
+      deps({ isPresent: () => present, erasure: pass, cleanup: cleanup.value, links: linking }),
     );
 
     await reconcileStarted;
@@ -111,73 +113,62 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     finishReconcile();
     await job;
 
-    expect(pass.probe).toHaveBeenCalledOnce();
-    expect(pass.reconcile).toHaveBeenCalledOnce();
+    expect(pass.runOnce).toHaveBeenCalledOnce();
     expect(cleanup.probe).not.toHaveBeenCalled();
     expect(cleanup.reconcile).not.toHaveBeenCalled();
     expect(linking.linkAll).not.toHaveBeenCalled();
   });
 
-  it('runs send-time cleanup in system scope even when erasure has no work', async () => {
-    const pass = erasure(async () => false);
-    const cleanup = erasure(async () => true);
-    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass.value }), cleanup: cleanup.value });
-    expect(pass.probeScopes).toEqual([undefined]);
+  it('runs send-time cleanup in system scope', async () => {
+    const pass = erasure();
+    const cleanup = cleaning(async () => true);
+    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass }), cleanup: cleanup.value });
     expect(cleanup.probeScopes).toEqual([undefined]);
-    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(pass.runOnce).not.toHaveBeenCalled();
     expect(cleanup.runScopes).toEqual([{ kind: 'system', mode: 'system' }]);
   });
 
-  it('enters no erasure or cleanup scope when neither has work', async () => {
-    const pass = erasure(async () => false);
-    const cleanup = erasure(async () => false);
-    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass.value }), cleanup: cleanup.value });
-    expect(pass.probeScopes).toEqual([undefined]);
+  it('enters no cleanup scope without work', async () => {
+    const pass = erasure();
+    const cleanup = cleaning(async () => false);
+    await runNewsletterMaintenanceJob({ ...deps({ erasure: pass }), cleanup: cleanup.value });
     expect(cleanup.probeScopes).toEqual([undefined]);
-    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(pass.runOnce).not.toHaveBeenCalled();
     expect(cleanup.reconcile).not.toHaveBeenCalled();
   });
 
   it('probes neither pass while the newsletter is off', async () => {
     const pass = erasure();
-    const cleanup = erasure();
+    const cleanup = cleaning();
     const linking = links();
-    await runNewsletterMaintenanceJob({ ...deps({ isPresent: () => false, erasure: pass.value, links: linking }), cleanup: cleanup.value });
-    expect(pass.probe).not.toHaveBeenCalled();
+    await runNewsletterMaintenanceJob({ ...deps({ isPresent: () => false, erasure: pass, links: linking }), cleanup: cleanup.value });
     expect(cleanup.probe).not.toHaveBeenCalled();
-    expect(pass.reconcile).not.toHaveBeenCalled();
+    expect(pass.runOnce).not.toHaveBeenCalled();
     expect(cleanup.reconcile).not.toHaveBeenCalled();
     expect(linking.linkAll).not.toHaveBeenCalled();
   });
 
-  it('reconciles inside the system scope when there is work, and counts an unanswerable probe as work', async () => {
-    const pass = erasure();
-    await runNewsletterMaintenanceJob(deps({ erasure: pass.value }));
-    expect(pass.runScopes).toEqual([{ kind: 'system', mode: 'system' }]);
-
-    const failing = erasure(async () => {
+  it('counts an unanswerable probe of the cleanup as work', async () => {
+    const failing = cleaning(async () => {
       throw new Error('no database');
     });
-    await runNewsletterMaintenanceJob(deps({ erasure: failing.value }));
-    expect(failing.reconcile).toHaveBeenCalledTimes(1);
+    await runNewsletterMaintenanceJob(deps({ cleanup: failing.value }));
+    expect(failing.runScopes).toEqual([{ kind: 'system', mode: 'system' }]);
   });
 
-  it('logs a failed pass — the next tick is the retry — but never absorbs a module switched off', async () => {
-    const pass = erasure();
-    pass.reconcile.mockRejectedValueOnce(new Error('boom'));
-    const log = { warn: vi.fn() };
-    await runNewsletterMaintenanceJob(deps({ erasure: pass.value, log }));
-    expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn.mock.calls[0]![0]).toMatchObject({ pass: NEWSLETTER_ERASURE_SCOPE_REASON, error: 'boom' });
-
-    // One pass that failed does not keep the other from running.
+  it('logs a failed cleanup and goes on, but never absorbs a module switched off', async () => {
+    const cleanup = cleaning();
     const linking = links();
-    pass.reconcile.mockRejectedValueOnce(new Error('boom'));
-    await runNewsletterMaintenanceJob(deps({ erasure: pass.value, links: linking, log }));
+    cleanup.reconcile.mockRejectedValueOnce(new Error('boom'));
+    const log = { warn: vi.fn() };
+    await runNewsletterMaintenanceJob(deps({ cleanup: cleanup.value, links: linking, log }));
+    expect(log.warn.mock.calls.map(([context]) => context)).toEqual([{ pass: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON, error: 'boom' }]);
     expect(linking.linkAll).toHaveBeenCalledTimes(1);
 
-    pass.reconcile.mockRejectedValueOnce(new ModuleDisabledError('customer_accounts'));
-    await expect(runNewsletterMaintenanceJob(deps({ erasure: pass.value }))).rejects.toBeInstanceOf(ModuleDisabledError);
+    cleanup.reconcile.mockRejectedValueOnce(new ModuleDisabledError('customer_accounts'));
+    await expect(runNewsletterMaintenanceJob(deps({ cleanup: cleanup.value }))).rejects.toBeInstanceOf(ModuleDisabledError);
+    const off = { runOnce: vi.fn(() => Promise.reject(new ModuleDisabledError('customer_accounts'))) };
+    await expect(runNewsletterMaintenanceJob(deps({ erasure: off }))).rejects.toBeInstanceOf(ModuleDisabledError);
   });
 
   it.each([
@@ -197,10 +188,10 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const attach = vi.fn();
     const closers: Array<() => Promise<void>> = [];
     const pass = erasure();
-    const cleanup = erasure();
+    const cleanup = cleaning();
     const linking = links('sub-9');
     const started = await startNewsletterMaintenance({
-      deps: deps({ erasure: pass.value, cleanup: cleanup.value, links: linking }),
+      deps: deps({ erasure: pass, cleanup: cleanup.value, links: linking }),
       processRunsWorkers: true,
       moduleQueueRedis: {} as never,
       attach,
@@ -220,14 +211,13 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     );
 
     await bull.workers[0]!.processor({ data: {} });
-    expect(pass.reconcile).toHaveBeenCalledTimes(1);
+    expect(pass.runOnce).toHaveBeenCalledTimes(1);
     expect(cleanup.reconcile).toHaveBeenCalledTimes(1);
     expect(linking.linkAll).toHaveBeenLastCalledWith(null, expect.any(Function));
     // A bounded run leaves the rest to a job of its own, which erases nothing again.
     expect(bull.queues[0]!.add).toHaveBeenCalledWith('links', { linkAfter: 'sub-9' });
     await bull.workers[0]!.processor({ data: { linkAfter: 'sub-9' } });
-    expect(pass.reconcile).toHaveBeenCalledTimes(1);
-    expect(pass.probe).toHaveBeenCalledTimes(1);
+    expect(pass.runOnce).toHaveBeenCalledTimes(1);
     expect(cleanup.reconcile).toHaveBeenCalledTimes(1);
     expect(cleanup.probe).toHaveBeenCalledTimes(1);
     expect(linking.linkAll).toHaveBeenLastCalledWith('sub-9', expect.any(Function));

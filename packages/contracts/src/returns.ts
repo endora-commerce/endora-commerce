@@ -2333,6 +2333,23 @@ export interface SettlementChildCommand<TResult> {
 }
 
 /**
+ * Container name: `paymentStatementReasonErasurePort`. Owner: `payments`.
+ *
+ * Issue #3915 — what the erasure of an anonymised customer's returns asks of
+ * `payments`: clear the reasons operators stated about the refunds under these
+ * keys ({@link PaymentRefundPort.stateMade}). The outcome, who stated it, when,
+ * and the provider's reference stay.
+ *
+ * `payments` checks for itself and refuses an account that is not anonymised
+ * (one without a record counts as anonymised). A key of a refund for another
+ * account's order is left alone. No e-mail, no job, no event. Answers how many
+ * were cleared; a repeat clears none. Run it in the system scope.
+ */
+export interface PaymentStatementReasonErasurePort {
+  eraseForAccount(customerAccountId: string, idempotencyKeys: readonly string[]): Promise<number>;
+}
+
+/**
  * Container name: `paymentRefundPort`. Owner: `payments`.
  *
  * The interface through which `returns` asks the payments domain to return

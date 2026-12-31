@@ -303,6 +303,8 @@ export const manifest = defineModuleManifest({
   // erasure, so it passes a catch-all `admit` as the scrub does.
   // `communication_consent_proof.expired` (issue #3020) deletes a proof whose time has passed.
   erasureActions: ['customer_account.history_redaction_recorded', 'communication_consent_proof.expired'],
+  // Issue #3915 — reads only: the erasure passes of other modules may ask whose an address is.
+  erasurePorts: { grants: ['customerAccountReadPort'] },
   // No `ruleCheckActions` since D-300.96 (issue #2023): the two registrations
   // write the account through their child `customer_account.create`, a
   // hookable writer of the field set, and are no writers themselves.

@@ -1,7 +1,9 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ANONYMIZED_EMAIL_RECIPIENT,
+  type CustomerAccountReadPort,
   type EmailDeliveryAnonymizationPort,
+  type EmailDeliveryErasurePort,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 
@@ -64,5 +66,27 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
       await em.flush();
       return changed.length;
     });
+  }
+}
+
+/**
+ * Issue #3915 — `emailDeliveryErasurePort`, which the erasure passes of other
+ * modules use; the contract is {@link EmailDeliveryErasurePort}'s.
+ */
+export class EmailDeliveryErasure implements EmailDeliveryErasurePort {
+  constructor(
+    private readonly accounts: Pick<CustomerAccountReadPort, 'findById' | 'findByEmail'>,
+    private readonly deliveries: EmailDeliveryAnonymizationPort,
+  ) {}
+
+  async anonymizeForAccount(customerAccountId: string, recipient: string): Promise<number> {
+    const account = await this.accounts.findById(customerAccountId);
+    if (account !== null && account.anonymizedAt === null) {
+      throw new Error(`[email] the account ${customerAccountId} is not anonymised; its e-mail records stay.`);
+    }
+    const address = recipient.trim().toLowerCase();
+    const holder = await this.accounts.findByEmail(address);
+    const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
+    return another ? 0 : this.deliveries.anonymizeForRecipient(address);
   }
 }

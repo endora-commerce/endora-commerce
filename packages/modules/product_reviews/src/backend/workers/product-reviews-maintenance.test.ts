@@ -3,7 +3,6 @@ import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { getTenantContext } from '@endora-commerce/platform/tenancy';
 import {
   PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
-  PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
   PRODUCT_REVIEWS_MAINTENANCE_EVERY_MS,
   PRODUCT_REVIEWS_MAINTENANCE_QUEUE,
   PRODUCT_REVIEWS_MAINTENANCE_SCHEDULER_ID,
@@ -51,11 +50,11 @@ vi.mock('bullmq', () => ({
 const ORDER = 'a0000000-0000-4000-8000-000000000010';
 const NOW = new Date('2032-01-01T08:00:00Z');
 /** The settings check last: it drops the storefront's cache, which the others may have changed. */
-const PASSES = ['erasure', 'drift', 'retention', 'reverification', 'settingsFingerprint'] as const;
+const PASSES = ['drift', 'retention', 'reverification', 'settingsFingerprint'] as const;
 type PassName = (typeof PASSES)[number];
 
 /** The passes, writing down what each was asked and in which scope. */
-function harness(options: { hasWork?: (pass: PassName) => Promise<boolean>; run?: (pass: PassName) => Promise<void>; report?: { checked: number; changed: number; skipped: number } } = {}) {
+function harness(options: { erasure?: () => Promise<void>; hasWork?: (pass: PassName) => Promise<boolean>; run?: (pass: PassName) => Promise<void>; report?: { checked: number; changed: number; skipped: number } } = {}) {
   const calls: string[] = [];
   const warn = vi.fn();
   let present = true;
@@ -81,7 +80,15 @@ function harness(options: { hasWork?: (pass: PassName) => Promise<boolean>; run?
       calls.push(`presence in ${scope()}`);
       return present;
     },
-    erasure: pass('erasure', PRODUCT_REVIEWS_ERASURE_SCOPE_REASON),
+    // The pass's handle: presence, lock, scope and log are the platform's.
+    erasure: {
+      runOnce: async (now) => {
+        expect(now).toBe(NOW);
+        calls.push(`erasure in ${scope()}`);
+        await options.erasure?.();
+        return 'done';
+      },
+    },
     drift: pass('drift', PRODUCT_REVIEWS_DRIFT_SCOPE_REASON),
     retention: pass('retention', PRODUCT_REVIEWS_RETENTION_SCOPE_REASON),
     reverification: {
@@ -102,7 +109,11 @@ describe('the product-reviews-maintenance run', () => {
     const h = harness();
     await runProductReviewsMaintenanceJob(h.deps, NOW);
     expect(h.calls).toEqual(
-      PASSES.flatMap((pass) => ['presence in none', `probe ${pass} in none`, `run ${pass} in system/system`]),
+      [
+        'presence in none',
+        'erasure in none',
+        ...PASSES.flatMap((pass) => ['presence in none', `probe ${pass} in none`, `run ${pass} in system/system`]),
+      ],
     );
     expect(h.warn).not.toHaveBeenCalled();
   });
@@ -115,9 +126,12 @@ describe('the product-reviews-maintenance run', () => {
   });
 
   it('stops between passes when the module is switched off during the run', async () => {
+    const early = harness({ erasure: async () => early.switchOff() });
+    await runProductReviewsMaintenanceJob(early.deps, NOW);
+    expect(early.calls).toEqual(['presence in none', 'erasure in none', 'presence in none']);
     const h = harness({ run: async () => void h.switchOff() });
     await runProductReviewsMaintenanceJob(h.deps, NOW);
-    expect(h.calls).toEqual(['presence in none', 'probe erasure in none', 'run erasure in system/system', 'presence in none']);
+    expect(h.calls.slice(2)).toEqual(['presence in none', 'probe drift in none', 'run drift in system/system', 'presence in none']);
   });
 
   it('opens no scope for a pass without work', async () => {
@@ -135,13 +149,13 @@ describe('the product-reviews-maintenance run', () => {
   it('logs a failed pass and goes on with the next one', async () => {
     const h = harness({
       run: async (pass) => {
-        if (pass === 'erasure') throw new Error('the database went away');
+        if (pass === 'drift') throw new Error('the database went away');
       },
     });
     await runProductReviewsMaintenanceJob(h.deps, NOW);
     expect(h.warn).toHaveBeenCalledTimes(1);
     expect(h.warn.mock.calls[0]![0]).toEqual({
-      pass: PRODUCT_REVIEWS_ERASURE_SCOPE_REASON,
+      pass: PRODUCT_REVIEWS_DRIFT_SCOPE_REASON,
       error: 'the database went away',
     });
     expect(h.calls).toContain('run retention in system/system');

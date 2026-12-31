@@ -1,7 +1,8 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { CustomerAccountReadPort, EmailDeliveryAnonymizationPort, ObjectStoragePort } from '@endora-commerce/contracts';
+import type { EmailDeliveryErasurePort, ObjectStoragePort, PaymentStatementReasonErasurePort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { keepsRefundAccountOnErasure } from '../domain/erased-refund-account.js';
 import { withoutDeductionReasons } from '../domain/settlement-decision.js';
@@ -10,7 +11,6 @@ import { ReturnCaseAttachment } from '../entities/return-case-attachment.entity.
 import { ReturnCaseComment } from '../entities/return-case-comment.entity.js';
 import { ReturnCaseItem } from '../entities/return-case-item.entity.js';
 import { ReturnWithdrawalStatement } from '../entities/return-withdrawal-statement.entity.js';
-import type { RefundStatementErasure } from './refund-statement-erasure.js';
 import { lockLastRefunds } from './return-refund-account-service.js';
 
 /** What the erasure of an account clears on its cases, as its audit entry names it. */
@@ -45,8 +45,9 @@ export const ERASED_FIELDS = [
  * `personal_data_erased_at` stamped, and every file of those cases
  * and every pending upload of the account goes, bytes first, then the row. Lines,
  * purchase data and the other comments stay, so the case remains workable. One audited Command per
- * account run, names and counts only. The event erases at once; the maintenance sweep
- * reconciles what was missed while the module was off.
+ * account run, names and counts only. The event erases at once; the pass this
+ * module registers (`ctx.erasurePass`, issue #3915) erases what that missed, once a day, also while
+ * the module is off.
  *
  * **Two erasures of one account may run at once** — the event's subscriber and the daily
  * sweep, or two sweeps. Each run therefore takes a transaction-scoped advisory lock keyed by
@@ -57,16 +58,29 @@ export const ERASED_FIELDS = [
  */
 
 export const RETURNS_ERASE_FOR_ACCOUNT_REASON = 'returns: erase the personal data of an anonymised customer account';
-export const RECONCILE_PAGE = 500;
+
+/**
+ * What the erasure asks of other modules. The event resolves them as usual; the pass takes them from
+ * its run, where they are open also while their owner is off.
+ */
+export interface ReturnErasurePorts {
+  /** `email`'s log of what was sent, which names the address a withdrawal statement gave (issue #905). */
+  readonly emailDeliveries: EmailDeliveryErasurePort;
+  /** `assets_library`'s object store, where the files' bytes are (research R-12). */
+  readonly storage: Pick<ObjectStoragePort, 'getForBackend'>;
+  /**
+   * Why an operator stated the outcome of a case's refund is free text about the customer, and
+   * `payments` keeps it on the refund's record (issue #3419). `null` while `payments` cannot answer:
+   * the next pass clears it.
+   */
+  readonly refundReasons: PaymentStatementReasonErasurePort | null;
+}
 
 export interface ReturnErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds' | 'findByEmail'>;
-  /** `email`'s log of what was sent, which names the address a withdrawal statement gave (issue #905). */
-  readonly emailDeliveries: EmailDeliveryAnonymizationPort;
-  /** `assets_library`'s object store, where the files' bytes are (research R-12). */
-  readonly storage: Pick<ObjectStoragePort, 'getForBackend'>;
+  /** {@link ReturnErasurePorts}, for the event and for the expired uploads. */
+  readonly ports: () => ReturnErasurePorts;
   readonly now?: () => Date;
   /**
    * The erasure grant of `return_case.erase_personal_data` (`specs/189-command-middleware/`
@@ -74,8 +88,7 @@ export interface ReturnErasureServiceDeps {
    * triggers' Command carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
-  /** Issue #3419 — the reasons `payments` keeps. The daily pass clears what {@link ReturnErasureService.reconcile} erases. */
-  readonly refundStatements: Pick<RefundStatementErasure, 'clear'>;
+  readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 export class ReturnErasureService {
@@ -84,63 +97,75 @@ export class ReturnErasureService {
   /** The event's body: erase in the system scope — there is no request behind it. */
   eraseForAccount(customerAccountId: string): Promise<number> {
     return withSystemScope(RETURNS_ERASE_FOR_ACCOUNT_REASON, async () => {
-      const erased = await this.erase(customerAccountId);
-      await this.deps.refundStatements.clear(customerAccountId);
+      const ports = this.deps.ports();
+      const erased = await this.#eraseCases(customerAccountId, ports);
+      try {
+        await this.#eraseRefundReasons(customerAccountId, ports);
+      } catch (error) {
+        // The erasure of the cases stands; the pass finds what is left.
+        rethrowIfModuleDisabled(error);
+        this.deps.log.warn(
+          { error: error instanceof Error ? error.message : String(error) },
+          'returns: the reason of a refund statement was not cleared; the daily erasure retries',
+        );
+      }
       return erased;
     });
   }
 
   /** Erase one account's data; answers the number of cases stamped. Runs inside a system scope. */
-  async erase(customerAccountId: string): Promise<number> {
-    // A cheap look first, so the sweep does not open a transaction per account for nothing.
+  async erase(customerAccountId: string, ports: ReturnErasurePorts = this.deps.ports()): Promise<number> {
+    const erased = await this.#eraseCases(customerAccountId, ports);
+    await this.#eraseRefundReasons(customerAccountId, ports);
+    return erased;
+  }
+
+  async #eraseCases(customerAccountId: string, ports: ReturnErasurePorts): Promise<number> {
+    // A cheap look first, so the pass does not open a transaction per account for nothing.
     const em = this.deps.emFactory();
     const pending =
       (await em.count(ReturnCase, { customerAccountId, personalDataErasedAt: null })) +
       (await em.count(ReturnCaseAttachment, { customerAccountId }));
     if (pending === 0) return 0;
-    await this.forgetStatedAddresses(customerAccountId);
+    await this.#forgetStatedAddresses(customerAccountId, ports.emailDeliveries);
     return this.deps.commandBus.run(
-      eraseReturnPersonalDataCommand(customerAccountId, this.now(), (row) => this.deleteObject(row), this.deps.erasure),
+      eraseReturnPersonalDataCommand(
+        customerAccountId,
+        this.now(),
+        (row) => this.deleteObject(row, ports.storage),
+        this.deps.erasure,
+      ),
     );
   }
 
   /**
    * The addresses the account's withdrawal statements gave leave `email`'s delivery log too, before
-   * the statements forget them (issue #905). `customers` does it for the account's own. An address
-   * another live account uses stays: its log is that person's.
+   * the statements forget them (issue #905). `customers` does it for the account's own.
    */
-  private async forgetStatedAddresses(customerAccountId: string): Promise<void> {
+  async #forgetStatedAddresses(customerAccountId: string, emailDeliveries: EmailDeliveryErasurePort): Promise<void> {
     const statements = await this.deps
       .emFactory()
       .find(ReturnWithdrawalStatement, { customerAccountId, confirmationEmail: { $ne: null } }, { fields: ['id', 'confirmationEmail'] });
     for (const address of new Set(statements.map((s) => s.confirmationEmail!.trim().toLowerCase()))) {
-      const holder = await this.deps.customerAccounts.findByEmail(address);
-      const another = holder !== null && holder.id !== customerAccountId && holder.deletedAt === null && holder.anonymizedAt === null;
-      if (!another) await this.deps.emailDeliveries.anonymizeForRecipient(address);
+      await emailDeliveries.anonymizeForAccount(customerAccountId, address);
     }
   }
 
-  /** Accounts anonymised while `returns` was off whose cases still hold their data. */
-  async reconcile(): Promise<number> {
-    let erased = 0;
-    let after: string | null = null;
-    for (;;) {
-      const page = await this.filers(after);
-      if (page.length === 0) break;
-      after = page[page.length - 1]!;
-      const known = await this.deps.customerAccounts.findByIds(page);
-      const anonymised = new Set(known.filter((a) => a.anonymizedAt != null).map((a) => a.id));
-      for (const id of page) if (anonymised.has(id)) erased += await this.erase(id);
-      if (page.length < RECONCILE_PAGE) break;
-    }
-    return erased;
+  /** Of every erased case, so a reason stated after its erasure goes too. */
+  async #eraseRefundReasons(customerAccountId: string, { refundReasons }: ReturnErasurePorts): Promise<void> {
+    if (refundReasons === null) return;
+    const cases = await this.deps
+      .emFactory()
+      .find(ReturnCase, { customerAccountId, personalDataErasedAt: { $ne: null }, orderId: { $ne: null } }, { fields: ['id'] });
+    if (cases.length > 0) await refundReasons.eraseForAccount(customerAccountId, cases.map((c) => c.id));
   }
 
+  /** Whether any case names an account: yes or no, outside any scope. */
   async hasWork(): Promise<boolean> {
     const rows = (await this.deps
       .emFactory()
       .getConnection()
-      .execute(`select exists (select 1 from "return_cases" where "personal_data_erased_at" is null) as "any"`)) as Array<{
+      .execute(`select exists (select 1 from "return_cases" where "customer_account_id" is not null) as "any"`)) as Array<{
       any: boolean;
     }>;
     return rows[0]?.any === true;
@@ -151,7 +176,7 @@ export class ReturnErasureService {
     const em = this.deps.emFactory();
     const expired = await em.find(ReturnCaseAttachment, { returnCaseId: null, expiresAt: { $lt: now } }, { limit: 500 });
     for (const row of expired) {
-      await this.deleteObject(row);
+      await this.deleteObject(row, this.deps.ports().storage);
       // command-coverage-ignore: an unclaimed upload past its 24-hour life is a staging
       // row nobody filed; deleting it is housekeeping, not a domain change (research R-11).
       await em.nativeDelete(ReturnCaseAttachment, { id: row.id });
@@ -159,9 +184,12 @@ export class ReturnErasureService {
     return expired.length;
   }
 
-  private async deleteObject(row: Pick<ReturnCaseAttachment, 'storageBackend' | 'storageLocator'>): Promise<void> {
+  private async deleteObject(
+    row: Pick<ReturnCaseAttachment, 'storageBackend' | 'storageLocator'>,
+    storage: Pick<ObjectStoragePort, 'getForBackend'>,
+  ): Promise<void> {
     if (!row.storageBackend || !row.storageLocator) return;
-    const store = await this.deps.storage.getForBackend(row.storageBackend as never);
+    const store = await storage.getForBackend(row.storageBackend as never);
     try {
       await store.delete({ locator: row.storageLocator });
     } catch (error) {
@@ -174,22 +202,25 @@ export class ReturnErasureService {
     return this.deps.now ? this.deps.now() : new Date();
   }
 
-  private async filers(after: string | null): Promise<string[]> {
-    // unfiltered-query-builder: the erasure sweep goes through the accounts of every
+  /**
+   * The next page of accounts whose cases still hold their data, or whose erased cases may have a
+   * refund with a stated reason ({@link ReturnErasurePorts.refundReasons}).
+   */
+  async accounts({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+    // unfiltered-query-builder: the erasure pass goes through the accounts of every
     // Organization, to erase the personal data in the returns of those that were anonymised.
     const rows = (await this.deps
       .emFactory()
       .createQueryBuilder(ReturnCase, 'c')
       .select('c.customerAccountId', true)
       // A guest case has no account to anonymise (`specs/181-guest-complaints/` FR-075):
-      // it is never a filer here, and a null would end the page cursor.
-      .where(
-        after === null
-          ? { personalDataErasedAt: null, customerAccountId: { $ne: null } }
-          : { personalDataErasedAt: null, customerAccountId: { $gt: after } },
-      )
+      // it is never offered here, and a null would end the page cursor.
+      .where({
+        $or: [{ personalDataErasedAt: null }, { orderId: { $ne: null } }],
+        customerAccountId: after === null ? { $ne: null } : { $gt: after },
+      })
       .orderBy({ customerAccountId: 'asc' })
-      .limit(RECONCILE_PAGE)
+      .limit(limit)
       .execute()) as Array<{ customerAccountId: string }>;
     return rows.map((r) => r.customerAccountId);
   }

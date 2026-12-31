@@ -15,6 +15,7 @@ import type {
   PaymentReadPort,
   PaymentReferencePort,
   PaymentRefundPort,
+  PaymentStatementReasonErasurePort,
   PaymentRefundRecordReadPort,
   PaymentRefundRouteReadPort,
   ReceivePaymentPort,
@@ -46,6 +47,7 @@ import { PaymentPlacementApplyService } from './services/payment-placement-apply
 import type { PaymentPlacementApplyPort } from '@endora-commerce/mod-orders/ports';
 import { PaymentRefundProvider } from './services/payment-refund.js';
 import { PAYMENT_ERASE_STATEMENT_REASON_ACTION, PaymentRefundLedger } from './services/payment-refund-ledger.js';
+import { StatementReasonErasure } from './services/statement-reason-erasure.js';
 import { gatewayRefundRegistry } from './services/registry-singleton.js';
 import { PaymentEmailNotifier } from './services/payment-email-notifier.js';
 import { resolvePaymentEmailRenderer } from './services/payment-email-renderer.js';
@@ -242,6 +244,21 @@ export function registerModule(ctx: ModuleContext): void {
           new PaymentRefundProvider(
             lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
+            new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
+          ),
+      )
+      .singleton(),
+  );
+
+  // Issue #3915 — the one thing another module's erasure pass may ask here, marked in `erasurePorts.grants`.
+  ctx.di.providePort<PaymentStatementReasonErasurePort>(
+    'paymentStatementReasonErasurePort',
+    ctx
+      .asFunction(
+        ({ emFactory }: PaymentsCradle) =>
+          new StatementReasonErasure(
+            lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
             new PaymentRefundLedger(emFactory, () => ctx.cradle<PaymentsCradle>().commandBus, statementReasonErasure),
           ),
       )

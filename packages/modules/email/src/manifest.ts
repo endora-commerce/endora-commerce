@@ -179,6 +179,18 @@ export const manifest = defineModuleManifest({
     },
   ],
   dependencies: [],
+  acknowledgedDependencies: [
+    {
+      moduleId: 'customer_accounts',
+      port: 'customerAccountReadPort',
+      reason:
+        'Before `emailDeliveryErasurePort` clears records for an erasure pass it checks that the account is ' +
+        'anonymised and that no other account uses the address (issue #3915). `customer_accounts` reaches this ' +
+        'module through the mail it sends, so declaring it back closes a cycle. It cannot be switched off.',
+    },
+  ],
+  // Issue #3915 — the erasure passes of other modules may use it.
+  erasurePorts: { grants: ['emailDeliveryErasurePort'] },
   // Feature 074 (Constitution XVII), test C3 — platform primitive. This module
   // had no activation declaration at all, which resolved as "always activated"
   // and read as an omission. It is the outbound transport every message leaves

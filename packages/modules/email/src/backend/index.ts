@@ -1,18 +1,20 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  CustomerAccountReadPort,
   EmailBlockRendererRegistryPort,
   EmailDeliveryAnonymizationPort,
+  EmailDeliveryErasurePort,
   EmailDeliveryRecorder,
   EmailMailerPort,
 } from '@endora-commerce/contracts';
-import { effectiveState, type AuditPort, type ModuleContext } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort, type AuditPort, type ModuleContext } from '@endora-commerce/platform/kernel';
 
 import { assertProductionMailTransport } from './production-transport.js';
 import { resolveSmtpUrlFromEnv } from './resolve-smtp-url.js';
 import { EmailBlockRendererRegistry } from './services/email-block-renderer-registry.js';
 import { ConsoleMailer } from './services/mailer.js';
 import { PersistentEmailDeliveryRecorder } from './services/email-delivery-recorder.js';
-import { EmailDeliveryAnonymizationService } from './services/email-delivery-anonymization-service.js';
+import { EmailDeliveryAnonymizationService, EmailDeliveryErasure } from './services/email-delivery-anonymization-service.js';
 import { RecordingMailer } from './services/recording-mailer.js';
 import { SmtpMailer } from './services/smtp-mailer.js';
 import { EmailDelivery } from './entities/email-delivery.entity.js';
@@ -59,6 +61,7 @@ export interface EmailCradle {
    * about the person.
    */
   readonly emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
+  readonly emailDeliveryErasurePort: EmailDeliveryErasurePort;
   /**
    * The platform's transactional mailer. Consumed by every sending module,
    * against the `EmailMailerPort` contract since feature 075's Phase P.
@@ -114,6 +117,14 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(
         ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryAnonymizationPort =>
           new EmailDeliveryAnonymizationService(emFactory, auditLogService),
+      )
+      .singleton(),
+
+    // Issue #3915 — what other modules' erasure passes may ask, marked in `erasurePorts.grants`.
+    emailDeliveryErasurePort: ctx
+      .asFunction(
+        ({ emailDeliveryAnonymizationPort }: EmailCradle): EmailDeliveryErasurePort =>
+          new EmailDeliveryErasure(lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'), emailDeliveryAnonymizationPort),
       )
       .singleton(),
 

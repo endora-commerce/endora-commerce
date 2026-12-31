@@ -17,12 +17,12 @@ describe('newsletter maintenance composition', () => {
     const cradle = {
       emFactory,
       commandBus,
-      newsletterErasureService: { hasWork: vi.fn(), reconcile: vi.fn() },
       newsletterStorefrontRevalidator: { setLogger: vi.fn() },
       newsletter: vi.fn(),
       processRunsWorkers: false,
       moduleQueueRedis: undefined,
     } as unknown as NewsletterCradle;
+    const pass = { runOnce: vi.fn() };
     const noop = (): void => undefined;
     const ctx = {
       asFunction: (factory: (cradle: NewsletterCradle) => unknown) => ({ singleton: () => factory }),
@@ -32,6 +32,7 @@ describe('newsletter maintenance composition', () => {
       },
       merge: { participate: noop },
       erasureGrant: noop,
+      erasurePass: () => pass,
       subscribe: noop,
       onBoot: noop,
       routes: (route: (app: unknown) => unknown) => routes.push(route),
@@ -48,7 +49,7 @@ describe('newsletter maintenance composition', () => {
     for (const route of routes) await route({ log: {}, addHook: noop });
 
     expect(startNewsletterMaintenance).toHaveBeenCalledWith(
-      expect.objectContaining({ deps: expect.objectContaining({ cleanup, erasure: cradle.newsletterErasureService }) }),
+      expect.objectContaining({ deps: expect.objectContaining({ cleanup, erasure: pass }) }),
     );
   });
 });

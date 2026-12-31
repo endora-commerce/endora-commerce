@@ -164,6 +164,8 @@ export const manifest = defineModuleManifest({
   // the administrator's language, from the bundle of the module that owns the
   // record (issue #2730). It is non-deactivatable as well.
   dependencies: ['auth', 'admin_users', 'admin_roles', '_i18n'],
+  // Issue #3915 — an erasure pass deletes the files its own module stored.
+  erasurePorts: { grants: ['objectStoragePort'] },
   /**
    * Issue #332 — the retention setting's write rule is pushed into the
    * `settings` module's write-validator registry at boot. `settings` declares

@@ -8,11 +8,9 @@ import {
   RETURN_CASE_CREATED_EVENT,
   type CustomerAccountAnonymizedEventV1,
 } from '@endora-commerce/contracts';
-import { RefundStatementErasure } from './services/refund-statement-erasure.js';
 import { RETURNS_ERASE_PERSONAL_DATA_ACTION, ReturnErasureService } from './services/return-erasure-service.js';
 import {
   RETURNS_ERASURE_SCOPE_REASON,
-  RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
   RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
   startReturnsMaintenance,
   type ReturnsClockInput,
@@ -47,7 +45,8 @@ import type {
   InvoiceReadPort,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
-  EmailDeliveryAnonymizationPort,
+  EmailDeliveryErasurePort,
+  PaymentStatementReasonErasurePort,
   EmailMailerPort,
   OrderEmailLanguagePort,
   OrderReadPort,
@@ -270,7 +269,6 @@ export interface ReturnsCradle {
   readonly returnsGuestAvailability: GuestAvailability;
   readonly returnsGuestVerificationService: GuestVerificationService;
   readonly returnsGuestDataErasure: GuestDataErasure;
-  readonly returnsRefundStatementErasure: RefundStatementErasure;
 }
 
 /**
@@ -616,59 +614,58 @@ export function registerModule(ctx: ModuleContext): void {
   // manifest lists in `erasureActions`, closed over by the erasure service below and never
   // registered in the container: the bus runs `return_case.erase_personal_data` only with it.
   const erasure = ctx.erasureGrant(RETURNS_ERASE_PERSONAL_DATA_ACTION);
+  // Issue #3915 — the daily tick runs it while the module is on, the platform's daily job while it is off.
+  const erasurePass = ctx.erasurePass({
+    id: 'cases',
+    scopeReason: RETURNS_ERASURE_SCOPE_REASON,
+    ports: ['emailDeliveryErasurePort', 'objectStoragePort', 'paymentStatementReasonErasurePort'],
+    hasWork: () => ctx.cradle<ReturnsCradle>().returnsErasureService.hasWork(),
+    accounts: (page) => ctx.cradle<ReturnsCradle>().returnsErasureService.accounts(page),
+    erase: (customerAccountId, run) =>
+      ctx.cradle<ReturnsCradle>().returnsErasureService.erase(customerAccountId, {
+        // Neither owner can be uninstalled under this module: it depends on both.
+        emailDeliveries: run.port<EmailDeliveryErasurePort>('emailDeliveryErasurePort')!,
+        storage: run.port<ObjectStoragePort>('objectStoragePort')!,
+        refundReasons: run.port<PaymentStatementReasonErasurePort>('paymentStatementReasonErasurePort') ?? null,
+      }),
+  });
   // The same for the guest-data erasure (FR-070 – FR-073), closed over by `returnsGuestDataErasure`.
   const guestDataErasure = ctx.erasureGrant(RETURNS_GUEST_DATA_ERASE_ACTION);
   ctx.di.register({
     // Issue #3419 — why an operator stated the outcome of a refund, kept by `payments`.
-    returnsRefundStatementErasure: ctx
-      .asFunction(
-        ({ emFactory }: ReturnsCradle) =>
-          new RefundStatementErasure({
-            emFactory,
-            paymentsPresent: () => effectiveState.isPresent('payments'),
-            paymentRefund: lazyPort<PaymentRefundPort>(ctx, 'paymentRefundPort'),
-            log: ctx.log,
-          }),
-      )
-      .singleton(),
     returnsErasureService: ctx
       .asFunction(
         ({ emFactory, commandBus }: ReturnsCradle) =>
           new ReturnErasureService({
             emFactory,
             commandBus,
-            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
             erasure,
-            refundStatements: ctx.cradle<ReturnsCradle>().returnsRefundStatementErasure,
-            emailDeliveries: lazyPort<EmailDeliveryAnonymizationPort>(ctx, 'emailDeliveryAnonymizationPort'),
+            log: ctx.log,
+            ports: () => ({
+              emailDeliveries: lazyPort<EmailDeliveryErasurePort>(ctx, 'emailDeliveryErasurePort'),
+              storage: lazyPort<ObjectStoragePort>(ctx, 'objectStoragePort'),
+              refundReasons: effectiveState.isPresent('payments')
+                ? lazyPort<PaymentStatementReasonErasurePort>(ctx, 'paymentStatementReasonErasurePort')
+                : null,
+            }),
           }),
       )
       .singleton(),
     returnsMaintenanceDeps: ctx
       .asFunction(
-        ({ returnsErasureService, returnsGuestDataErasure, returnsRefundStatementErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
+        ({ returnsErasureService, returnsGuestDataErasure }: ReturnsCradle): ReturnsMaintenanceJobDeps => ({
           isPresent: () => effectiveState.isPresent('returns'),
           uploads: {
             scopeReason: RETURNS_UPLOAD_SWEEP_SCOPE_REASON,
             hasWork: async () => true,
             run: (now) => returnsErasureService.sweepExpiredUploads(now),
           },
-          erasure: {
-            scopeReason: RETURNS_ERASURE_SCOPE_REASON,
-            hasWork: () => returnsErasureService.hasWork(),
-            run: () => returnsErasureService.reconcile(),
-          },
+          erasure: erasurePass,
           // `specs/181-guest-complaints/` research R-9 — after the account erasures.
           guestRetention: {
             scopeReason: RETURNS_GUEST_RETENTION_SCOPE_REASON,
             hasWork: () => returnsGuestDataErasure.hasDueCases(),
             run: (now) => returnsGuestDataErasure.sweep(now),
-          },
-          refundStatements: {
-            scopeReason: RETURNS_REFUND_STATEMENT_ERASURE_SCOPE_REASON,
-            hasWork: () => returnsRefundStatementErasure.hasWork(),
-            run: () => returnsRefundStatementErasure.reconcile(),
           },
           guestVerifications: {
             scopeReason: RETURNS_GUEST_VERIFICATION_PURGE_SCOPE_REASON,

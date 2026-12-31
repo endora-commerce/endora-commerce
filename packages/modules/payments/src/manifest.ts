@@ -216,6 +216,8 @@ export const manifest = defineModuleManifest({
   i18n: { bundlesDir: 'i18n' },
   /** Issue #3419 — why an operator stated the outcome of a refund, cleared with the customer's data. */
   erasureActions: ['payment.erase_refund_statement_reason'],
+  // Issue #3915 — the erasure passes of other modules may use it, also while this module is off.
+  erasurePorts: { grants: ['paymentStatementReasonErasurePort'] },
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional email owned by this module.
   transactionalEmails: [

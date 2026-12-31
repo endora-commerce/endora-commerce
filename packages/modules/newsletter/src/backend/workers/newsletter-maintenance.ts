@@ -1,6 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import type { Redis } from 'ioredis';
-import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
+import { enterSystemScope, rethrowIfModuleDisabled, type ErasurePassHandle } from '@endora-commerce/platform/kernel';
 
 /**
  * The `newsletter.maintenance` clock (`specs/196-newsletter-consents/`
@@ -12,9 +12,9 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  * passes are idempotent, so two worker processes ticking at once cost a little
  * work and change nothing:
  *
- * - the **erasure reconciliation**: the subscribers of customer accounts that
- *   were anonymised — or no longer resolve — while the event subscriber could
- *   not hear it, because the newsletter was off (FR-029);
+ * - the **erasure pass** (`ctx.erasurePass`): the subscribers of customer
+ *   accounts that are anonymised, or have no record, and whose event nobody
+ *   heard here (FR-029). The platform runs it while the newsletter is off;
  * - **confirmation-send cleanup**: timestamps older than the send window and
  *   signup proposals past their recorded confirmation-link expiry;
  * - the **account links**: the subscribers whose address an account has
@@ -49,7 +49,8 @@ interface NewsletterMaintenancePass {
 export interface NewsletterMaintenanceJobDeps {
   /** Whether this module is present — the platform's one answer, on both axes. */
   readonly isPresent: () => boolean;
-  readonly erasure: NewsletterMaintenancePass;
+  /** `ctx.erasurePass`' handle: it asks presence, takes the pass's lock and logs what fails. */
+  readonly erasure: ErasurePassHandle;
   readonly cleanup: NewsletterMaintenancePass;
   readonly links: {
     /** One bounded run from the subscriber after `after`; `next` is where the rest begins. */
@@ -73,17 +74,14 @@ export async function runNewsletterMaintenanceJob(
 ): Promise<void> {
   if (!deps.isPresent()) return;
   if (data.linkAfter === undefined) {
-    for (const { service, reason } of [
-      { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
-      { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
-    ]) {
-      if (!deps.isPresent()) return;
-      const hasWork = await mayHaveWork(service);
-      if (!deps.isPresent()) return;
-      if (hasWork) {
-        await runPass(deps, reason, () => enterSystemScope(reason, () => service.reconcile()));
-        if (!deps.isPresent()) return;
-      }
+    await deps.erasure.runOnce();
+    if (!deps.isPresent()) return;
+    const hasWork = await mayHaveWork(deps.cleanup);
+    if (!deps.isPresent()) return;
+    if (hasWork) {
+      await runPass(deps, NEWSLETTER_SEND_CLEANUP_SCOPE_REASON, () =>
+        enterSystemScope(NEWSLETTER_SEND_CLEANUP_SCOPE_REASON, () => deps.cleanup.reconcile()),
+      );
     }
   }
   if (!deps.isPresent()) return;
