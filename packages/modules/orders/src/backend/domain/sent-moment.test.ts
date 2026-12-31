@@ -9,7 +9,7 @@ const at = (day: number): Date => new Date(Date.UTC(2026, 10, day));
 const SENT = new Set(['shipment_sent', 'completed']);
 
 describe('sentWindowOf (issue #3898)', () => {
-  const order = { placedAt: at(2), createdAt: at(2), completedAt: null };
+  const order = { placedAt: at(2), createdAt: at(2), completedAt: null, sentAt: null };
 
   it('is the earliest entry into a sent status, exactly', () => {
     const window = sentWindowOf(
@@ -55,10 +55,26 @@ describe('sentWindowOf (issue #3898)', () => {
 
   it('starts at the earlier of the placement and the row, and never ends before it starts', () => {
     expect(
-      sentWindowOf({ placedAt: at(4), createdAt: at(3), completedAt: null, transitions: [], placements: [] }, SENT, at(20)),
+      sentWindowOf({ placedAt: at(4), createdAt: at(3), completedAt: null, sentAt: null, transitions: [], placements: [] }, SENT, at(20)),
     ).toEqual({ from: at(3), to: at(20), exact: false });
     expect(
-      sentWindowOf({ placedAt: at(22), createdAt: at(22), completedAt: null, transitions: [], placements: [] }, SENT, at(20)),
+      sentWindowOf({ placedAt: at(22), createdAt: at(22), completedAt: null, sentAt: null, transitions: [], placements: [] }, SENT, at(20)),
     ).toEqual({ from: at(22), to: at(22), exact: false });
+  });
+
+  it('is sent_at when the order has one, over any entry: the goods left then, whatever the switch said', () => {
+    expect(
+      sentWindowOf(
+        { ...order, sentAt: at(7), transitions: [{ actedAt: at(4), status: 'shipment_sent' }], placements: [] },
+        SENT,
+        at(20),
+      ),
+    ).toEqual({ from: at(7), to: at(7), exact: true });
+    // Also after the upper bound: an order sent after the upgrade with the switch off.
+    expect(sentWindowOf({ ...order, sentAt: at(25), transitions: [], placements: [] }, SENT, at(20))).toEqual({
+      from: at(25),
+      to: at(25),
+      exact: true,
+    });
   });
 });

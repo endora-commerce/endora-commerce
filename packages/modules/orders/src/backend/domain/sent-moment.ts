@@ -2,8 +2,10 @@
  * Issue #3898 — when the pieces of an order sent without being taken off the stock left the
  * warehouse (design §1, §3).
  *
- * `orders.sent_at` is null for such an order: the 0.118.0 migration did not fill it. What says when
- * it was sent is the audit log: the earliest `order.status_transition` entry into a sent status, or
+ * **`orders.sent_at`, when the order has one, is the moment**, over anything the history says: it is
+ * stamped at the first entry into a sent status, also while `orders.stock.consume_on_sent` is off —
+ * the goods did leave then. It is null for an order sent before the 0.118.0 upgrade, which the
+ * migration did not fill. What says when such an order was sent is the audit log: the earliest `order.status_transition` entry into a sent status, or
  * — for an order placed straight into one — its `order.place` / `order.place_on_behalf` entry. Both
  * record the status they wrote, and payment-driven moves record their transitions too.
  *
@@ -23,6 +25,8 @@ export interface SentMomentInput {
   readonly placedAt: Date;
   readonly createdAt: Date;
   readonly completedAt: Date | null;
+  /** `orders.sent_at`: when set, the exact moment. */
+  readonly sentAt: Date | null;
   /** The order's `order.status_transition` entries. */
   readonly transitions: readonly SentMomentEntry[];
   /** Its placement entries, which record the status it was placed in. */
@@ -37,6 +41,7 @@ export interface SentWindow {
 }
 
 export function sentWindowOf(input: SentMomentInput, sentCodes: ReadonlySet<string>, upperBound: Date): SentWindow {
+  if (input.sentAt !== null) return { from: input.sentAt, to: input.sentAt, exact: true };
   const sendings = [...input.transitions, ...input.placements].filter(
     (entry) => entry.status !== null && sentCodes.has(entry.status),
   );

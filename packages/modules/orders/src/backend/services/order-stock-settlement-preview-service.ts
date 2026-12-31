@@ -29,9 +29,14 @@ import type { OrderStockSettings } from './order-stock-settings.js';
  * their pieces being taken off, and abandoning it. **The operator starts it**: nothing here runs at
  * start-up or when a setting changes.
  *
- * **`orders` drives, `inventory` classifies** (design §2). This module owns the selection — open
- * allocations of orders with `sent_at is null` in a sent status, in allocation id order — and when
- * each was sent (`domain/sent-moment.ts`), read from its own tables and the audit log. The count
+ * **`orders` drives, `inventory` classifies** (design §2). This module owns the selection and when
+ * each order was sent (`domain/sent-moment.ts`: `sent_at` when it is set, else the audit log). The
+ * selection is **per allocation**: every open allocation of an order in a sent status, in allocation
+ * id order. An allocation a completed `stock.consume` took is no longer open, so a partly consumed
+ * order is selected for its open lines only and a consumed one not at all; that is `inventory`'s
+ * read, as the allocations are its rows. An order sent while the switch was off has `sent_at` and
+ * still holds its pieces: it is selected, at that moment. An order whose `stock.consume` is still
+ * owed is left out: the follow-up is in charge of it. The count
  * history and the stock rows are `inventory`'s, so the classification is its port's, in preview mode,
  * on this Command's transaction.
  *
@@ -88,6 +93,7 @@ export interface OrderStockSettlementPreviewDeps {
 interface SelectedOrder {
   id: string;
   business_id: string;
+  sent_at: Date | string | null;
   placed_at: Date | string;
   created_at: Date | string;
   completed_at: Date | string | null;
@@ -197,9 +203,12 @@ export class OrderStockSettlementPreviewService {
     let after = '00000000-0000-0000-0000-000000000000';
     for (;;) {
       const page = await em.execute<SelectedOrder[]>(
-        `select "id", "business_id", "placed_at", "created_at", "completed_at" from "orders"
-          where "sent_at" is null and "status" in (select jsonb_array_elements_text(?::jsonb)) and "id" > ?
-          order by "id" limit ?`,
+        `select o."id", o."business_id", o."sent_at", o."placed_at", o."created_at", o."completed_at" from "orders" o
+          where o."status" in (select jsonb_array_elements_text(?::jsonb)) and o."id" > ?
+            and not exists (
+              select 1 from "order_transition_effects" e
+               where e."order_id" = o."id" and e."effect" = 'stock.consume' and e."completed_at" is null)
+          order by o."id" limit ?`,
         [JSON.stringify([...sentCodes]), after, ORDERS_PER_READ],
       );
       if (page.length === 0) break;
@@ -228,7 +237,8 @@ export class OrderStockSettlementPreviewService {
         where "order_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid) and "state" = 'synced'`,
       [ids],
     );
-    const orderIds = page.map((order) => order.id);
+    // The history is read only for the orders it dates: `sent_at`, where set, is the moment.
+    const orderIds = page.filter((order) => order.sent_at === null).map((order) => order.id);
     const [transitions, placements] = await Promise.all([
       this.entriesOf([ORDER_STATUS_TRANSITION_ACTION], orderIds),
       this.entriesOf([ORDER_PLACE_AUDIT_ACTIONS.storefront, ORDER_PLACE_AUDIT_ACTIONS.on_behalf], orderIds),
@@ -253,6 +263,7 @@ export class OrderStockSettlementPreviewService {
           placedAt: new Date(order.placed_at),
           createdAt: new Date(order.created_at),
           completedAt: order.completed_at === null ? null : new Date(order.completed_at),
+          sentAt: order.sent_at === null ? null : new Date(order.sent_at),
           transitions: transitions.get(order.id.toLowerCase()) ?? [],
           placements: placements.get(order.id.toLowerCase()) ?? [],
         },

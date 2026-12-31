@@ -3,6 +3,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { enterSystemScope } from '../../../src/kernel/scope.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { sentStockFixture, type SentStockFixture } from '../../helpers/sent-stock-settlement-fixture.js';
 import { stockSettlement } from '../../../../packages/modules/orders/dist/backend/cli/stock-settlement.js';
 
@@ -11,14 +12,18 @@ import { stockSettlement } from '../../../../packages/modules/orders/dist/backen
  * orders sent without their pieces being taken off: which orders it selects, when it takes each to
  * have been sent, what it stores, and that it writes no stock (design §2, §3; §5 C2, C3, off states).
  *
- * The orders are made as an older version left them: placed through the storefront, so that they
- * hold their allocations, then moved to a sent status by writing the row, with `sent_at` unset. An
- * audited sending is the `order.status_transition` entry such a version recorded.
+ * The selection is per allocation: an open allocation of an order in a sent status, which no
+ * completed `stock.consume` took. Most orders here are made as an older version left them: placed
+ * through the storefront, so that they hold their allocations, then moved to a sent status by
+ * writing the row, with `sent_at` unset. An audited sending is the `order.status_transition` entry
+ * such a version recorded. The others are sent through the admin route, and their follow-up run by
+ * a sweep, as this version sends them.
  *
  * The command body is driven as the host drives it: with a `ModuleContext` whose cradle is the
  * composed container's, inside the system scope the host's dispatcher opens around every command.
  */
 const MINUTE = 60_000;
+const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
 
 interface SettlementRow {
   id: string;
@@ -57,11 +62,10 @@ describe('orders stock-settlement: the stored preview (issue #3898) [integration
   beforeEach(async () => {
     await setSetting('orders.stock.consume_on_sent', true);
     await setSetting('orders.stock.sent_status', 'shipment_sent');
-    // Each case prepares its own preview from the orders it makes: the earlier cases' orders are
-    // stamped out of the selection, as an applied settlement leaves them, and their settlements
-    // are closed.
+    // Each case prepares its own preview from the orders it makes: the earlier cases' orders leave
+    // the selection by leaving the sent statuses, and their settlements are closed.
     if (made.length > 0) {
-      await f.sql(`update "orders" set "sent_at" = now() where "id" = any(?::uuid[]) and "sent_at" is null`, [`{${made.join(',')}}`]);
+      await f.sql(`update "orders" set "status" = 'on_hold' where "id" = any(?::uuid[])`, [`{${made.join(',')}}`]);
     }
     await f.sql(`update "order_stock_settlements" set "status" = 'abandoned' where "status" in ('previewing', 'previewed', 'applying')`);
     earlier = (await f.sql<{ id: string }>(`select "id" from "order_stock_settlements"`)).map((row) => row.id);
@@ -99,6 +103,19 @@ describe('orders stock-settlement: the stored preview (issue #3898) [integration
     return orderId;
   }
 
+  /** Sends an order through the admin route, as this version does, and runs its follow-up. */
+  async function sendNow(orderId: string): Promise<void> {
+    for (const to of ['on_hold', 'shipment_sent']) {
+      const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/status`, payload: { to }, ...ADMIN });
+      expect(res.statusCode, res.body).toBe(200);
+    }
+    await withSystemScope('issue 3898 test — one sweep pass', () =>
+      (h.container.resolve('orderTransitionEffectService') as { sweep(now: Date): Promise<unknown> }).sweep(
+        new Date(Date.now() + 2 * 60 * 60 * 1000),
+      ),
+    );
+  }
+
   /** The settlements this case made, oldest first. */
   const settlements = async () =>
     (await f.sql<SettlementRow>(`select "id", "status", "as_of", "totals" from "order_stock_settlements" order by "created_at"`)).filter(
@@ -132,10 +149,8 @@ describe('orders stock-settlement: the stored preview (issue #3898) [integration
     await f.setOnHand(p1.id, null, w1, 10);
     const consumed = await sentOrder({ warehouseId: w1, productId: p1.id, quantity: 3, sentAt: hourAgo });
     const completed = await sentOrder({ warehouseId: w1, productId: p1.id, quantity: 1, status: 'completed', sentAt: hourAgo });
-    // Neither sent, nor one whose pieces were taken off already: both left out.
+    // Not sent: left out.
     const notSent = await place(p1.id, 1);
-    const alreadyStamped = await sentOrder({ warehouseId: w1, productId: p1.id, quantity: 1, sentAt: hourAgo });
-    await f.sql(`update "orders" set "sent_at" = now() where "id" = ?`, [alreadyStamped]);
 
     // A free: the ERP counted the shelf after the parcel left.
     const w2 = await f.warehouse();
@@ -153,7 +168,7 @@ describe('orders stock-settlement: the stored preview (issue #3898) [integration
     await f.audit({ action: 'stock_level.adjust', objectType: 'stock_level', objectId: `${p3.id}:${w3}`, stateAfter: { onHand: 8 }, actedAt: new Date(hourAgo.getTime() + 5 * MINUTE) });
 
     const stockBefore = await stockOf([p1.id, p2.id, p3.id]);
-    const all = [consumed, completed, notSent, alreadyStamped, freed, listed];
+    const all = [consumed, completed, notSent, freed, listed];
     const openBefore = await openAllocations(all);
 
     const { exit, out } = await cli();
@@ -237,6 +252,68 @@ describe('orders stock-settlement: the stored preview (issue #3898) [integration
     expect(outcomeOf(twice)).toEqual([['free', 'run_snapshot_after_sent']]);
     expect(outcomeOf(placedSent)).toEqual([['free', 'run_snapshot_after_sent']]);
     expect(outcomeOf(unrecorded)).toEqual([['listed', 'history_before_audit']]);
+  });
+
+  it('selects per allocation: sent with the switch off at its sent_at, a partly consumed order for its open line, neither a consumed one nor one whose consume is owed', async () => {
+    const warehouseId = await f.warehouse();
+    const simple = await f.product();
+    await f.setOnHand(simple.id, null, warehouseId, 20);
+    const shared = await f.product(2);
+    const [first, second] = shared.variants as [string, string];
+    await f.setOnHand(shared.id, null, warehouseId, 20);
+
+    // Sent after the upgrade while the switch was off: the sending stamped sent_at and took nothing.
+    const offSent = await place(simple.id, 2);
+    await setSetting('orders.stock.consume_on_sent', false);
+    await sendNow(offSent);
+    await setSetting('orders.stock.consume_on_sent', true);
+    const [{ sent_at: stamped } = { sent_at: null }] = await f.sql<{ sent_at: Date | null }>(`select "sent_at" from "orders" where "id" = ?`, [offSent]);
+    expect(stamped).not.toBeNull();
+    // A history that says otherwise: an entry two hours ago, and a run that read the shelf after it.
+    // Taken from the history, the sending would be before the run's snapshot, and the outcome a free.
+    await f.audit({ action: 'order.status_transition', objectType: 'order', objectId: offSent, stateAfter: { status: 'shipment_sent' }, actedAt: new Date(Date.now() - 120 * MINUTE) });
+    await f.run(warehouseId, { snapshotAt: new Date(Date.now() - 60 * MINUTE), completedAt: new Date(Date.now() - 59 * MINUTE) });
+
+    // Sent after the upgrade with the switch on: the consume took it all.
+    const consumedAfter = await place(simple.id, 1);
+    await sendNow(consumedAfter);
+    expect(await openAllocations([consumedAfter])).toBe(0);
+
+    // Two lines, the consume took the first only: the second's allocation is kept out of it by
+    // ending it for the moment of the sending, and put back, its reservation untouched.
+    const partly = await f.place(shared.id, [
+      { variantId: first, quantity: 1 },
+      { variantId: second, quantity: 2 },
+    ]);
+    made.push(partly);
+    const lines = await f.items(partly);
+    const secondLine = lines.find((line) => line.variantId === second)!.orderItemId;
+    await f.sql(`update "stock_allocations" set "released_at" = now() where "order_item_id" = ? and "released_at" is null`, [secondLine]);
+    await sendNow(partly);
+    await f.sql(`update "stock_allocations" set "released_at" = null where "order_item_id" = ? and "consumed_at" is null`, [secondLine]);
+    expect(await openAllocations([partly])).toBe(1);
+
+    // A sending whose consume is still owed: the follow-up is in charge of it, so it is left out.
+    const owed = await sentOrder({ warehouseId, productId: simple.id, quantity: 1 });
+    await f.sql(
+      `insert into "order_transition_effects" ("id", "organization_id", "order_id", "effect", "reason", "origin", "created_at", "updated_at")
+       select gen_random_uuid(), "organization_id", "id", 'stock.consume', 'order_sent', 'transition', now(), now() from "orders" where "id" = ?`,
+      [owed],
+    );
+
+    const { exit, out } = await cli();
+    expect(exit, out.join('\n')).toBe(0);
+    // The owed follow-up is not this case's to run: closed, so that no later sweep takes it.
+    await f.sql(`update "order_transition_effects" set "completed_at" = now() where "order_id" = ? and "completed_at" is null`, [owed]);
+
+    const [settlement] = await settlements();
+    const stored = await items(settlement!.id);
+    expect(new Set(stored.map((item) => item.order_id))).toEqual(new Set([offSent, partly]));
+    const outcomeOf = (orderId: string) => stored.filter((item) => item.order_id === orderId).map((item) => [item.outcome, item.reason, item.units]);
+    // At sent_at, after the run completed: nothing written since, so a consume.
+    expect(outcomeOf(offSent)).toEqual([['consume', 'nothing_since_sent', 2]]);
+    expect(outcomeOf(partly)).toEqual([['consume', 'nothing_since_sent', 2]]);
+    expect(settlement!.totals).toMatchObject({ orders: 2, allocations: 2 });
   });
 
   it('refuses a second preview while one is open, and prepares a new one once it is abandoned', async () => {
