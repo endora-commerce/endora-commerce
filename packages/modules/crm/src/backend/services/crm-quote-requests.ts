@@ -27,6 +27,8 @@ export interface CrmQuoteRequests {
    * precondition as {@link CrmQuoteRequests.load}.
    */
   findRecord(id: string): Promise<QuoteRequestRecord | null>;
+  /** {@link CrmQuoteRequests.findRecord} for several; the ones not found have no entry. */
+  findRecords(ids: readonly string[]): Promise<QuoteRequestRecord[]>;
 }
 
 /**
@@ -52,6 +54,7 @@ export function createCrmQuoteRequests(port: QuoteRequestReadPort): CrmQuoteRequ
   return {
     isPresent: () => effectiveState.isPresent('quote_requests'),
     findRecord: (id: string) => port.findById(id),
+    findRecords: (ids: readonly string[]) => port.findByIds(ids),
     async load(id: string): Promise<CrmQuoteRequestDocument | null> {
       const record = await port.findById(id);
       if (!record) return null;
