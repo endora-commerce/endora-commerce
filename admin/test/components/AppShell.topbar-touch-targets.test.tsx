@@ -124,7 +124,7 @@ function renderShell(mobile: boolean): HTMLElement {
  */
 function controls(topbar: HTMLElement): HTMLElement[] {
   return [...topbar.querySelectorAll<HTMLElement>('button, a[href], [role="button"], [tabindex]')].filter(
-    (el) => !el.closest('.b2b-topbar__crumbs, .b2b-topbar__crumbs-inner'),
+    (el) => !el.closest('.b2b-topbar__crumbs'),
   );
 }
 
@@ -162,6 +162,23 @@ describe('AppShell top bar — 44 px touch targets on a coarse pointer (#1784)',
   it('keeps the 34 px desktop density for a fine pointer', () => {
     const base = rulesIn(themeCss).find((rule) => rule.selector === '.b2b-topbar__icon-btn');
     expect(base?.body).toMatch(/width:\s*34px;\s*height:\s*34px/);
+  });
+
+  // Issue #3882 — an arrow alone says nothing about languages; the code does.
+  it('shows the language code on a phone, and names the switch', () => {
+    const topbar = renderShell(true);
+    const button = topbar.querySelector<HTMLElement>('.b2b-lang-picker__chevron')!.closest('button')!;
+    expect(button).toHaveTextContent('EN');
+    expect(button).toHaveAccessibleName(/\S{3}/);
+    const hidden = rulesIn(themeCss).filter((rule) => /display:\s*none/.test(rule.body)).map((rule) => rule.selector).join(',');
+    expect(hidden).toContain('.b2b-lang-picker__chevron');
+  });
+
+  // Issue #3882 — the CMS screens drew the trail in another class: larger, and wrapped over the actions.
+  it('draws the trail in one class on every screen', () => {
+    expect(readFileSync(resolve(repoRoot, 'packages/admin-shell/src/components/AppShell.tsx'), 'utf8').match(/b2b-topbar__crumbs[\w-]*/g)).toEqual([
+      'b2b-topbar__crumbs',
+    ]);
   });
 
   it('keeps the profile avatar a 28 px circle inside its 44 px target', () => {

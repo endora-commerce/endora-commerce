@@ -819,14 +819,7 @@ body,
   font-size: 13px; color: var(--fg-muted);
   flex: 1; min-width: 0;
 }
-.b2b-topbar__crumbs-inner {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-}
+.b2b-topbar__crumbs .crumb { display: inline-flex; align-items: center; gap: 6px; }
 .b2b-topbar__crumbs .crumb-sep { color: var(--fg-disabled); }
 .b2b-topbar__crumbs .crumb-cur { color: var(--fg); font-weight: 500; }
 .b2b-topbar__crumbs .crumb-link {
@@ -1489,10 +1482,30 @@ body,
     padding: 0 12px;
     gap: 8px;
   }
-  .b2b-topbar__crumbs {
+  /* Issue #3882 — the current screen's name has to be readable. A phone shows
+     it with its nearest parent only, and that one only where it is a link; the
+     parent gives way first, down to a tappable stub with "…", and the name takes
+     a second line before it is cut. */
+  .b2b-topbar__crumbs .crumb:nth-last-child(n + 3),
+  .b2b-topbar__crumbs .crumb:not(:last-child):not(:has(.crumb-link)),
+  .b2b-topbar__crumbs .crumb:nth-last-child(2):not(:has(.crumb-link)) + .crumb .crumb-sep,
+  .b2b-topbar__crumbs .crumb:nth-last-child(2) .crumb-sep { display: none; }
+  .b2b-topbar__crumbs .crumb-sep { flex-shrink: 0; }
+  .b2b-topbar__crumbs, .b2b-topbar__crumbs .crumb { gap: 4px; }
+  .b2b-topbar__crumbs .crumb { min-width: 24px; flex-shrink: 1000; white-space: nowrap; }
+  .b2b-topbar__crumbs .crumb:last-child { flex-shrink: 1; white-space: normal; }
+  .b2b-topbar__crumbs :is(.crumb-link, .crumb-cur) {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .b2b-topbar__crumbs .crumb:last-child :is(.crumb-link, .crumb-cur) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.25;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
   .b2b-main {
     padding: 16px 16px 48px;
@@ -1517,7 +1530,9 @@ body,
     flex-shrink: 0;
     gap: 4px;
   }
-  .b2b-lang-picker__label {
+  /* On a phone the code alone stands for the menu: the chevron gives its room
+     to the trail, and an arrow alone says nothing about languages (#3882). */
+  .b2b-lang-picker__chevron {
     display: none;
   }
   .b2b-main button[type="submit"] {

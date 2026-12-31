@@ -172,7 +172,7 @@ export function LanguagePicker(): ReactNode {
   );
 
   return (
-    <div ref={wrapperRef} className="relative mx-1.5">
+    <div ref={wrapperRef} className="relative lg:mx-1.5">
       <DropdownMenu open={open} onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
@@ -194,8 +194,8 @@ export function LanguagePicker(): ReactNode {
               open && 'bg-[var(--surface-sunken)]',
             )}
           >
-            <span className="b2b-lang-picker__label">{language.toUpperCase()}</span>
-            <ChevronDown size={14} aria-hidden="true" />
+            <span>{language.toUpperCase()}</span>
+            <ChevronDown className="b2b-lang-picker__chevron" size={14} aria-hidden="true" />
           </button>
         </DropdownMenuTrigger>
         {/* Radix names the menu by its trigger: "UI language". */}

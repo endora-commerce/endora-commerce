@@ -1252,7 +1252,6 @@ export function AppShell(): ReactNode {
         : buildCrumbs(location.pathname, composedNav, pageTrail),
     [location.pathname, composedNav, pageTrail, notFoundPath],
   );
-  const isCmsRoute = location.pathname.startsWith('/cms');
 
   return (
     <div
@@ -1560,9 +1559,9 @@ export function AppShell(): ReactNode {
               <Menu size={20} />
             </button>
           ) : null}
-          <div className={isCmsRoute ? 'b2b-topbar__crumbs-inner b2b-page b2b-page--wide' : 'b2b-topbar__crumbs'}>
+          <div className="b2b-topbar__crumbs">
             {crumbs.map((c, i) => (
-              <span key={i} className="inline-flex items-center gap-1.5">
+              <span key={i} className="crumb">
                 {i > 0 ? <ChevronRight size={12} className="crumb-sep" /> : null}
                 {c.href ? (
                   <NavLink
@@ -1606,7 +1605,7 @@ export function AppShell(): ReactNode {
               control (Jakob's Law, Similarity); it returns once there is a
               help destination to point it at.
             */}
-            <Separator orientation="vertical" className="mx-1 h-5.5" />
+            <Separator orientation="vertical" className="mx-1 h-5.5 max-lg:hidden" />
             {/*
               Feature 019 / FR-017 — language picker. Same backend round-trip
               as ProfilePage's language section, exposed inline so the user
