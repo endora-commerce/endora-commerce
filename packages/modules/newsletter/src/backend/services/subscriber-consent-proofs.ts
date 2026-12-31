@@ -81,7 +81,12 @@ export function erasureNoticeDue(input: {
   readonly bounced: boolean;
   readonly outcome: Pick<CommunicationConsentProofArchiveOutcome, 'archived' | 'alreadyArchived' | 'notArchived' | 'latestDeleteAfter'>;
 }): boolean {
-  return input.outcome.archived > 0 && input.outcome.latestDeleteAfter !== null && input.status !== 'pending' && !input.bounced;
+  return input.outcome.archived > 0 && input.outcome.latestDeleteAfter !== null && erasureNoticeReaches(input);
+}
+
+/** Whether an erasure that kept a proof would tell the address: not a sign-up nobody confirmed, not a bounce. */
+export function erasureNoticeReaches(input: { readonly status: NewsletterSubscriber['status']; readonly bounced: boolean }): boolean {
+  return input.status !== 'pending' && !input.bounced;
 }
 
 /** What one erasure's subscribers' consents came to, for its audit entry and its notices. */
@@ -186,17 +191,20 @@ async function lastEmailAtOf(em: EntityManager, subscriberIds: readonly string[]
 
 /**
  * One notice for the address, queued in `newsletter_erasure_notices` on the erasure's transaction, so that a
- * rollback queues none. At most one waits per address: a second erasure of it meanwhile adds none. Answers
- * the notice's id, or `null` when one was already waiting.
+ * rollback queues none. At most one waits per address: a second erasure of it meanwhile adds none, and the
+ * waiting one then says the later of the two dates, so the person is never told a shorter period than the
+ * real one. One already claimed or finished is on its way, and is left as it is. Answers the id of a notice
+ * this call queued, or `null` when one was already waiting.
  */
 async function queueNotice(em: EntityManager, subscriber: NewsletterSubscriber, keptUntil: Date): Promise<string | null> {
   const id = randomUUID();
-  const inserted = (await em.execute(
-    `insert into "newsletter_erasure_notices" ("id", "email", "sales_channel_id", "language", "kept_until", "created_at")
+  const rows = (await em.execute(
+    `insert into "newsletter_erasure_notices" as "n" ("id", "email", "sales_channel_id", "language", "kept_until", "created_at")
      values (?, ?, ?, ?, ?, now())
-     on conflict ("email") do nothing
+     on conflict ("email") do update set "kept_until" = greatest("n"."kept_until", excluded."kept_until")
+       where "n"."claimed_at" is null and "n"."finished_at" is null
      returning "id"`,
     [id, subscriber.email, subscriber.salesChannelId ?? null, subscriber.language ?? null, keptUntil],
   )) as Array<{ id: string }>;
-  return inserted[0]?.id ?? null;
+  return rows[0]?.id === id ? id : null;
 }

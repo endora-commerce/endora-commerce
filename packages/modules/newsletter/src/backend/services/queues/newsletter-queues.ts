@@ -325,6 +325,11 @@ export function createConfirmationWorker(
 export function createErasureNoticeWorker(
   redis: Redis,
   notices: { deliver(noticeId: string): Promise<unknown>; giveUp(noticeId: string): Promise<void> },
+  /**
+   * Per-second throughput cap, the send worker's: one erasure pass may queue thousands, and a provider that
+   * asks to slow down must not use up their attempts.
+   */
+  ratePerSecond: number,
   overrides?: Partial<WorkerOptions>,
 ): Worker<ErasureNoticeJobData> {
   const worker = new Worker<ErasureNoticeJobData>(ERASURE_NOTICE_QUEUE, (job) => enterSystemScope('newsletter erasure-notice', async () => {
@@ -337,6 +342,7 @@ export function createErasureNoticeWorker(
   }), {
     connection: redis,
     concurrency: 4,
+    limiter: { max: Math.max(1, ratePerSecond), duration: 1_000 },
     ...overrides,
   });
   afterLastAttempt(worker, 'newsletter erasure-notice', ({ noticeId }) => notices.giveUp(noticeId));

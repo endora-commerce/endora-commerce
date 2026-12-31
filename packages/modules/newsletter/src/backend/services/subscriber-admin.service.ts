@@ -24,7 +24,8 @@ import { makeDeleteSubscriberCommand } from '../commands/delete-subscriber.comma
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
 import type { NewsletterErasureNotices } from './erasure-notice.service.js';
-import type { SubscriberErasureArchive } from './subscriber-consent-proofs.js';
+import { erasureNoticeReaches, type SubscriberErasureArchive } from './subscriber-consent-proofs.js';
+import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -185,9 +186,20 @@ export class NewsletterSubscriberAdminService {
     await this.erasure.notices.dispatch(noticeIds);
   }
 
-  /** Issue #3755 — whether a delete now keeps a proof of the consents, for the dialog that asks first. */
-  deletionProof(): SubscriberDeletionProof {
-    return { proofKept: this.erasure?.proofKept() ?? false };
+  /**
+   * Issue #3755 — what deleting this subscriber now keeps of their consents, and whether the address is told,
+   * for the dialog that asks first. The same rules as the delete's: no record, nothing to keep; no usable key,
+   * nothing kept; a sign-up nobody confirmed or a hard-bounced address, kept and not told.
+   */
+  async deletionProof(id: string): Promise<SubscriberDeletionProof> {
+    const em = this.emFactory();
+    if (!isUuidShape(id)) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
+    const sub = await em.findOne(NewsletterSubscriber, { id });
+    if (!sub) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Subscriber not found.');
+    if ((await em.count(NewsletterSubscriberConsent, { subscriberId: sub.id })) === 0) return { proof: 'none' };
+    if (!(this.erasure?.proofKept() ?? false)) return { proof: 'not_kept' };
+    const bounced = (await em.count(NewsletterSuppression, { email: sub.email, reason: 'bounce' })) > 0;
+    return { proof: erasureNoticeReaches({ status: sub.status, bounced }) ? 'kept' : 'kept_without_email' };
   }
 
   async exportCsv(query: SubscriberFilter): Promise<string> {

@@ -484,15 +484,21 @@ e-mailowych* w module Konta klientów).
   dziennika audytu. Z dowodu nigdy nic nie jest wysyłane.
 - **Bez klucza:** adres jest szyfrowany kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Gdy klucz nie jest
   ustawiony albo nie da się go użyć, żaden dowód subskrybenta nie zostaje zachowany: subskrybent i tak
-  jest usuwany, a wpis w dzienniku audytu podaje, ilu zgód nie zachowano i dlaczego. Okno usuwania mówi
-  wcześniej, który z tych dwóch przypadków zachodzi.
+  jest usuwany, a wpis w dzienniku audytu podaje, ilu zgód nie zachowano i dlaczego.
+- **Okno usuwania mówi to wcześniej**, dla usuwanego subskrybenta: że dowód zostanie zachowany, a na
+  adres trafi jeden e-mail; że dowód zostanie zachowany, a e-mail nie zostanie wysłany (zapis, którego
+  nikt nie potwierdził, albo adres, z którego e-maile trwale wracają); że dowodu nie zachowano z braku
+  klucza i e-mail nie zostanie wysłany; albo że subskrybent nie ma żadnych zapisów zgód, więc nic nie
+  zostanie zachowane i e-mail nie zostanie wysłany.
 - **Adres dostaje jedną wiadomość.** Po usunięciu na adres trafia jeden e-mail, *Usunięcie subskrybenta
   newslettera*: adresu nie ma już na liście, kolejne e-maile marketingowe nie przyjdą, a zapis zgody
   jest przechowywany w osobnym archiwum do daty zapisanej w archiwum, z wglądem tylko dla upoważnionych
   pracowników. Wychodzi z kanału sprzedaży subskrybenta, w jego języku. Jest wysyłany, choć adres jest na
   liście blokad newslettera, ale nie na adres, z którego e-maile trwale wracają, nie dla zapisu, którego
   nikt nie potwierdził, i nie wtedy, gdy nie zachowano dowodu. Adres, którego subskrybent zostaje usunięty
-  dwa razy naraz — przez operatora w trakcie codziennego sprawdzenia — dostaje go raz. Treść zmienisz w
+  dwa razy naraz — przez operatora w trakcie codziennego sprawdzenia — dostaje go raz, i nigdy nie jest
+  wysyłany dwukrotnie: wiadomość, której wysyłkę przerwano, nie zostaje wysłana ponownie. Gdy na adres
+  czeka już wiadomość, nowa nie jest dodawana; ta, która czeka, podaje późniejszą datę. Treść zmienisz w
   *E-mailach transakcyjnych*; wyłączyć go nie można.
 - **Wiadomość nie zostawia adresu.** Czeka w kolejce wiadomości newslettera tylko do wysłania albo do
   rezygnacji z wysyłki; potem znika stamtąd, a jej wpisy w dzienniku dostarczeń e-maili nie zachowują

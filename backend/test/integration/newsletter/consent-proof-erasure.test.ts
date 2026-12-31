@@ -404,19 +404,170 @@ describe('newsletter — the proof of a deleted subscriber’s consents (#3755)'
     expect(record).toMatchObject({ status: 'failed', reason: 'transport_error' });
   });
 
-  it('the delete dialog is told beforehand whether a proof will be kept', async () => {
-    const ask = async () => {
-      const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/newsletter/subscribers/deletion-proof', cookies: ADMIN });
+  it('the delete dialog is told beforehand, for the subscriber, what is kept and whether an e-mail goes out', async () => {
+    const ask = async (subscriberId: string) => {
+      const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/newsletter/subscribers/${subscriberId}/deletion-proof`, cookies: ADMIN });
       expect(res.statusCode, res.body).toBe(200);
-      return subscriberDeletionProofSchema.parse(res.json().data);
+      return subscriberDeletionProofSchema.parse(res.json().data).proof;
     };
-    expect(await ask()).toEqual({ proofKept: true });
-    vi.stubEnv(KEY, '');
-    expect(await ask()).toEqual({ proofKept: false });
-    vi.stubEnv(KEY, 'not-a-key');
-    expect(await ask()).toEqual({ proofKept: false });
+    const none = await subscriber({ email: address('dialog-none'), consents: [] });
+    const kept = await subscriber({ email: address('dialog-kept') });
+    const pending = await subscriber({ email: address('dialog-pending'), status: 'pending', confirmedAt: null });
+    const bouncedEmail = address('dialog-bounced');
+    const bounced = await subscriber({ email: bouncedEmail, status: 'deactivated' });
+    await sql(`insert into newsletter_suppressions (id, email, reason, created_at) values (gen_random_uuid(), ?, 'bounce', now())`, [bouncedEmail]);
 
-    const anonymous = await h.app.inject({ method: 'GET', url: '/api/v1/admin/newsletter/subscribers/deletion-proof' });
+    expect(await ask(none.id)).toBe('none');
+    expect(await ask(kept.id)).toBe('kept');
+    expect(await ask(pending.id)).toBe('kept_without_email');
+    expect(await ask(bounced.id)).toBe('kept_without_email');
+    for (const key of ['', 'not-a-key']) {
+      vi.stubEnv(KEY, key);
+      expect(await ask(kept.id)).toBe('not_kept');
+      expect(await ask(pending.id)).toBe('not_kept');
+      expect(await ask(none.id)).toBe('none');
+    }
+
+    const unknown = await h.app.inject({ method: 'GET', url: `/api/v1/admin/newsletter/subscribers/${randomUUID()}/deletion-proof`, cookies: ADMIN });
+    expect(unknown.statusCode).toBe(404);
+    const anonymous = await h.app.inject({ method: 'GET', url: `/api/v1/admin/newsletter/subscribers/${kept.id}/deletion-proof` });
     expect([401, 403]).toContain(anonymous.statusCode);
+  });
+
+  describe('the queue of notices', () => {
+    interface NoticeRows {
+      readonly id: string;
+      readonly email: string;
+    }
+    const notices = () =>
+      h.container.resolve('newsletterErasureNotices') as {
+        reconcile(): Promise<{ handled: number; failed: number }>;
+        deliver(noticeId: string): Promise<string>;
+      };
+    const deliveryErasure = () =>
+      h.container.resolve('emailDeliveryMessageErasurePort') as { anonymizeForMessage(messageId: string): Promise<number> };
+    const messageOf = (noticeId: string): string => `newsletter-erasure-notice-${noticeId}`;
+    const HOURS_AGO = (hours: number): Date => new Date(Date.now() - hours * 60 * 60_000);
+
+    /** A notice as an earlier erasure left it. */
+    async function waiting(
+      label: string,
+      at: { createdAt?: Date; claimedAt?: Date | null; finishedAt?: Date | null; keptUntil?: Date } = {},
+    ): Promise<NoticeRows> {
+      const email = address(label);
+      const [row] = await sql<Array<{ id: string }>>(
+        `insert into newsletter_erasure_notices (id, email, sales_channel_id, language, kept_until, claimed_at, finished_at, created_at)
+         values (gen_random_uuid(), ?, ?, 'pl-PL', ?, ?, ?, ?) returning id`,
+        [email, channelId, at.keptUntil ?? new Date('2033-01-01T00:00:00Z'), at.claimedAt ?? null, at.finishedAt ?? null, at.createdAt ?? new Date()],
+      );
+      return { id: row!.id, email };
+    }
+    const recorder = () => h.container.resolve<EmailDeliveryRecorder>('emailDeliveryRecorder');
+    const recordSent = (messageId: string, email: string, kind = NOTICE) =>
+      recorder().record({ messageId, recipient: email, kind, status: 'sent', subject: `${S} subject` });
+
+    it('finishes a claimed or finished notice without sending it, sends one whose job was lost, and leaves one being sent alone', async () => {
+      const finished = await waiting('pass-finished', { createdAt: HOURS_AGO(3), finishedAt: HOURS_AGO(2) });
+      const claimed = await waiting('pass-claimed', { createdAt: HOURS_AGO(3), claimedAt: HOURS_AGO(2) });
+      const lost = await waiting('pass-lost', { createdAt: HOURS_AGO(3) });
+      const sending = await waiting('pass-sending', { createdAt: HOURS_AGO(3), claimedAt: new Date() });
+      const fresh = await waiting('pass-fresh');
+      // The claimed one went out before its attempt stopped: its record still names the address.
+      await recordSent(messageOf(claimed.id), claimed.email);
+
+      await expect(notices().reconcile()).resolves.toEqual({ handled: 3, failed: 0 });
+
+      expect(noticesTo(finished.email)).toEqual([]);
+      expect(noticesTo(claimed.email)).toEqual([]);
+      expect(noticesTo(lost.email)).toHaveLength(1);
+      expect(noticesTo(sending.email)).toEqual([]);
+      expect(noticesTo(fresh.email)).toEqual([]);
+      for (const done of [finished, claimed, lost]) expect(await queued(done.email)).toEqual([]);
+      await expectAddressGone(claimed.email, [messageOf(claimed.id)]);
+      await expectAddressGone(lost.email, [messageOf(lost.id)]);
+      expect(await queued(sending.email)).toHaveLength(1);
+      expect(await queued(fresh.email)).toHaveLength(1);
+
+      // Its own job taken again does not send a claimed notice either.
+      await expect(notices().deliver(sending.id)).resolves.toBe('gone');
+      expect(noticesTo(sending.email)).toEqual([]);
+      expect(await queued(sending.email)).toHaveLength(1);
+    });
+
+    it('goes on past a notice whose clean-up fails, and finishes it on the next pass', async () => {
+      const failing = await waiting('pass-failing', { createdAt: HOURS_AGO(3), finishedAt: HOURS_AGO(2) });
+      const next = await waiting('pass-next', { createdAt: HOURS_AGO(3) });
+      const port = deliveryErasure();
+      const scrub = port.anonymizeForMessage.bind(port);
+      const spy = vi.spyOn(port, 'anonymizeForMessage').mockImplementation(async (messageId) => {
+        if (messageId === messageOf(failing.id)) throw Object.assign(new Error('connection terminated'), { code: '57P01' });
+        return scrub(messageId);
+      });
+
+      await expect(notices().reconcile()).resolves.toEqual({ handled: 2, failed: 1 });
+      expect(noticesTo(next.email)).toHaveLength(1);
+      expect(await queued(next.email)).toEqual([]);
+      expect(await queued(failing.email)).toHaveLength(1);
+
+      spy.mockRestore();
+      await notices().reconcile();
+      expect(await queued(failing.email)).toEqual([]);
+      expect(noticesTo(failing.email)).toEqual([]);
+    });
+
+    it('a clean-up that fails after the send does not fail the delete, and the notice is not sent again', async () => {
+      const email = address('dispatch-fails');
+      const { id } = await subscriber({ email });
+      const port = deliveryErasure();
+      const spy = vi.spyOn(port, 'anonymizeForMessage').mockRejectedValue(Object.assign(new Error('connection terminated'), { code: '57P01' }));
+
+      const res = await operatorDelete(id);
+      expect(res.statusCode, res.body).toBe(204);
+      expect(await exists(id)).toBe(false);
+      expect(noticesTo(email)).toHaveLength(1);
+      const [row] = await queued(email);
+      expect(row).toMatchObject({ email });
+      expect(row!['claimed_at'] ?? row!['finished_at']).not.toBeNull();
+
+      spy.mockRestore();
+      // Overdue now: as the next day's pass finds it.
+      await sql(`update newsletter_erasure_notices set created_at = ?, claimed_at = coalesce(claimed_at, ?) where email = ?`, [HOURS_AGO(3), HOURS_AGO(2), email]);
+      await notices().reconcile();
+      expect(noticesTo(email)).toHaveLength(1);
+      await expectAddressGone(email, noticesTo(email).map((notice) => notice.messageId));
+    });
+
+    it('takes the address out of its own message’s delivery records only', async () => {
+      const email = address('other-message');
+      const other = `${S}-other-message-${RUN}`;
+      await recordSent(other, email, 'order_confirmation');
+      const { id } = await subscriber({ email });
+
+      expect((await operatorDelete(id)).statusCode).toBe(204);
+
+      await expectAddressGone(email, noticesTo(email).map((notice) => notice.messageId));
+      const [kept] = await deliveriesOf([other]);
+      expect(kept).toMatchObject({ recipient: email, subject: `${S} subject`, kind: 'order_confirmation' });
+    });
+
+    it('a notice already waiting for the address keeps the later of the two dates, and no second one is queued', async () => {
+      const earlier = await waiting('kept-until-earlier', { keptUntil: new Date('2027-01-01T00:00:00Z') });
+      const a = await subscriber({ email: earlier.email });
+      expect((await operatorDelete(a.id)).statusCode).toBe(204);
+      const stored = latestDeleteAfter(await proofs(a.consents));
+      expect(stored.getTime()).toBeGreaterThan(new Date('2027-01-01T00:00:00Z').getTime());
+      const [row] = await queued(earlier.email);
+      expect(row).toMatchObject({ id: earlier.id });
+      expect(new Date(row!['kept_until'] as string).getTime()).toBe(stored.getTime());
+      const [entry] = await auditOf('newsletter_subscriber.delete', a.id);
+      expect(entry!.state_after).toMatchObject({ archived: 1, notices: 0 });
+      expect(noticesTo(earlier.email)).toEqual([]);
+
+      const later = await waiting('kept-until-later', { keptUntil: new Date('2099-01-01T00:00:00Z') });
+      const b = await subscriber({ email: later.email });
+      expect((await operatorDelete(b.id)).statusCode).toBe(204);
+      const [kept] = await queued(later.email);
+      expect(new Date(kept!['kept_until'] as string).toISOString()).toBe('2099-01-01T00:00:00.000Z');
+    });
   });
 });

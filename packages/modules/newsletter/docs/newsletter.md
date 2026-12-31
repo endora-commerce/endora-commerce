@@ -547,7 +547,12 @@ customer accounts (see *Proofs of e-mail consents* in the Customer accounts modu
 - **Without the key:** the address is encrypted with `SETTINGS_SECRET_ENCRYPTION_KEY`.
   When that key is not set, or cannot be used, no proof of a subscriber is kept: the
   subscriber is still deleted, and the audit entry says how many consents were not kept
-  and why. The delete dialog says beforehand which of the two applies.
+  and why.
+- **The delete dialog says it beforehand**, for the subscriber you are deleting: that a
+  proof is kept and the address gets one e-mail; that a proof is kept and no e-mail is
+  sent (a sign-up nobody confirmed, or an address that hard-bounced); that no proof is
+  kept, for want of the key, and no e-mail is sent; or that the subscriber has no consent
+  records, so nothing is kept and no e-mail is sent.
 - **The address is told once.** After the deletion, the address gets one e-mail,
   *Newsletter subscriber deleted*: it is off the list, no more marketing e-mail follows,
   and a record of the consent is kept in a separate archive until the date the archive
@@ -555,7 +560,9 @@ customer accounts (see *Proofs of e-mail consents* in the Customer accounts modu
   in their language. It is sent although the address is on the suppression list for
   newsletters, but not to an address that hard-bounced, not for a sign-up nobody
   confirmed, and not when no proof was kept. An address whose subscriber is deleted twice
-  at once — by an operator while the daily check runs — gets it once. Reword it under
+  at once — by an operator while the daily check runs — gets it once, and it is never sent
+  twice: a message whose sending was interrupted is not sent again. When a notice for the
+  address is still waiting, it is not added again; the waiting one gives the later date. Reword it under
   *Transactional e-mails*; it cannot be switched off.
 - **The notice leaves no address behind.** It waits in the newsletter's queue of notices
   only until it is sent or given up; then it is removed from there, and its entries in the

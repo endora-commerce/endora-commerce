@@ -1,11 +1,12 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
-import type { NewsletterErasureNotices } from './erasure-notice.service.js';
+import { erasureFailureReason, type NewsletterErasureNotices } from './erasure-notice.service.js';
 import type { SubscriberErasureArchive } from './subscriber-consent-proofs.js';
 
 /** How many distinct account ids one reconciliation read pages over. */
@@ -29,6 +30,8 @@ export interface NewsletterErasureServiceDeps {
   readonly proofs: SubscriberErasureArchive;
   /** Issue #3755 — the notices the erasure queued, sent after its commit. */
   readonly notices: Pick<NewsletterErasureNotices, 'dispatch'>;
+  /** Where an account the reconciliation could not erase is logged, by its id and a reason code. */
+  readonly log?: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /**
@@ -81,9 +84,16 @@ export class NewsletterErasureService {
     return rows[0]?.any === true;
   }
 
-  /** One reconciliation pass, in the system scope the tick entered. Answers how many subscribers went. */
+  /**
+   * One reconciliation pass, in the system scope the tick entered. An account whose erasure fails is logged
+   * by its id and a reason code, never an address, and the pass goes on to the next: one that fails every
+   * day would otherwise stop every account after it, every day. It is tried again on the next pass. Answers
+   * how many subscribers went, as every module's erasure pass does; how many accounts failed is logged once
+   * at the end of a pass that had any.
+   */
   async reconcile(): Promise<number> {
     let erased = 0;
+    let failed = 0;
     let after: string | null = null;
     for (;;) {
       const page = await this.#owningAccounts(after);
@@ -91,9 +101,19 @@ export class NewsletterErasureService {
       after = page[page.length - 1]!;
       const known = await this.deps.customerAccounts.findByIds(page);
       const live = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) if (!live.has(id)) erased += await this.#erase(id);
+      for (const id of page) {
+        if (live.has(id)) continue;
+        try {
+          erased += await this.#erase(id);
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          failed += 1;
+          this.deps.log?.warn({ customerAccountId: id, reason: erasureFailureReason(error) }, 'newsletter: the subscribers of an anonymised account were not erased; the next pass tries again');
+        }
+      }
       if (page.length < NEWSLETTER_RECONCILE_PAGE) break;
     }
+    if (failed > 0) this.deps.log?.warn({ failed, erased }, 'newsletter: the erasure pass left accounts for the next pass');
     return erased;
   }
 
