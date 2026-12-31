@@ -1282,7 +1282,7 @@ i, na kanale sprzedaży, dla samego tego kanału.
 - **Kto pokrywa koszt odesłania towaru** (`returns.return_shipping_cost_bearer`) — *Nie podawaj*
   (domyślnie), *Klient* albo *Sklep*. Przy odstąpieniu konsumenta od umowy decyduje to ustawienie.
   Przy zwykłym zwrocie koszt zwrotu złożonego w okresie bezpłatnego zwrotu pokrywa sklep, a poza nim
-  decyduje ustawienie. Reklamacja nigdy nie podaje, kto pokrywa koszt. To, co podaje sprawa, jest
+  decyduje ustawienie. Dopóki ustawienie ma wartość *Nie podawaj*, żadna sprawa nic o tym nie mówi. Reklamacja nigdy nie podaje, kto pokrywa koszt. To, co podaje sprawa, jest
   ustalane w chwili jej złożenia: późniejsza zmiana ustawienia nie zmienia żadnej sprawy, a sprawa
   złożona przed tym wydaniem nie podaje nic.
 

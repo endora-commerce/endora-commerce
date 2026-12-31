@@ -1414,7 +1414,7 @@ shop and, on a sales channel, for that channel alone.
 - **Who pays for sending the goods back** (`returns.return_shipping_cost_bearer`) — *Not stated*
   (the default), *The customer* or *The shop*. For a consumer's withdrawal this setting decides.
   For an ordinary return, a return filed inside the free-return window is the shop's to pay, and
-  outside it the setting decides. A complaint never says who pays. What a case says is fixed
+  outside it the setting decides. While the setting is *Not stated*, nothing is said on any case. A complaint never says who pays. What a case says is fixed
   when it is filed: changing the setting later changes no case, and a case filed before this
   release says nothing.
 

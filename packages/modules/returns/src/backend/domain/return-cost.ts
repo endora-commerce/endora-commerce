@@ -26,7 +26,7 @@ export interface ReturnCost {
  *   case records what it recorded before the setting existed: the shop within the free-return
  *   window, the customer outside it.
  * - The shop's own **ordinary return**: the free-return window keeps its meaning, so a return filed
- *   inside it is the shop's to pay; outside it, the setting decides as above.
+ *   inside it is the shop's to pay, said only once the setting is filled in; outside it, the setting decides as above.
  * - A **complaint** never says it — what a complaint costs the customer is not the shop's to
  *   promise in a sentence — and records the ordinary return's rule.
  */
@@ -36,8 +36,10 @@ export function returnShippingCost(facts: ReturnCostFacts): ReturnCost {
   if (facts.kind === 'return' && facts.consumerWithdrawal) {
     return { stated: bySetting, recorded: bySetting ?? byWindow };
   }
+  // Nothing is said while the setting is `unstated`, even inside the free window: without the
+  // setting the customer reads what they read before it existed (coordinator ruling, issue #3896).
   const ordinary: ReturnCost = facts.freeReturnEligible
-    ? { stated: 'shop', recorded: 'shop' }
+    ? { stated: bySetting === null ? null : 'shop', recorded: 'shop' }
     : { stated: bySetting, recorded: bySetting ?? 'customer' };
   return facts.kind === 'complaint' ? { stated: null, recorded: ordinary.recorded } : ordinary;
 }

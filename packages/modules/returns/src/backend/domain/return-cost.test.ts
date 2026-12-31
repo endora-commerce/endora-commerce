@@ -30,10 +30,10 @@ describe('returnShippingCost', () => {
     });
   });
 
-  describe("the shop's own return: the free window gives the shop, otherwise the setting", () => {
+  describe("the shop's own return: the free window gives the shop, otherwise the setting; nothing is said while the setting is unstated", () => {
     it.each([
       ['unstated', false, null, 'customer'],
-      ['unstated', true, 'shop', 'shop'],
+      ['unstated', true, null, 'shop'],
       ['customer', false, 'customer', 'customer'],
       ['customer', true, 'shop', 'shop'],
       ['shop', false, 'shop', 'shop'],
