@@ -6,6 +6,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { setMobileViewport } from '../../setup';
 import { RFQ_ID, rfqPayload } from './rfq-reference-fixtures';
 
 const getSpy = vi.fn();
@@ -129,6 +130,22 @@ describe.each<Language>(['en', 'pl'])('RfqDetail — below-minimum warning (%s)'
     renderDetail(language);
     const row = await overviewRow();
     expect(within(row).getByText(pieces())).toBeInTheDocument();
+  });
+
+  it('puts a line\'s other figures under its product on a phone, the warning included (issue #3882)', async () => {
+    setMobileViewport(true);
+    installDetail(payloadWith({ kind: 'pieces', minimum: 10 }));
+    renderDetail(language);
+    const row = await overviewRow();
+    const cells = within(row).getAllByRole('cell');
+    expect(cells).toHaveLength(2);
+    expect(within(cells[0]!).getAllByRole('term').map((term) => term.textContent)).toEqual(
+      ['column.qty', 'reference.column.reference', 'reference.column.proposed', 'reference.column.difference', 'column.agreed'].map(
+        (key) => tr(language, `rfq.detail.${key}`),
+      ),
+    );
+    expect(within(cells[0]!).getByText(pieces())).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader', { name: tr(language, 'rfq.detail.column.lineTotal') })).toHaveLength(1);
   });
 
   it('shows the packaging-unit variant with the unit name on the Overview line', async () => {
