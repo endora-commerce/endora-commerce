@@ -31,6 +31,10 @@ export interface ReturnShippingCase {
   readonly goodsNotExpected?: boolean;
   readonly goodsReceivedAt?: Date | null;
   readonly returnProofAt?: Date | null;
+  /** A consumer's withdrawal: its goods are the consumer's to send at once, so its address is due at once. */
+  readonly consumerWithdrawal?: boolean | null;
+  /** When an ordinary return or a complaint was authorized: its address is due from then on. */
+  readonly authorizedAt?: Date | null;
 }
 
 export type ReturnAddressLog = (message: string, context: Record<string, unknown>) => void;
@@ -137,9 +141,18 @@ function countryName(code: string, language: string): string {
   }
 }
 
+/**
+ * Whether the customer still has goods to send: some are expected, and none is back or proven on
+ * its way. The case knows its goods as a whole (`goodsReceivedAt`, `returnProofAt`), not line by
+ * line, so the first receipt or proof ends it for the whole case.
+ */
+export function goodsStillToSend(rc: ReturnShippingCase): boolean {
+  return !nothingComesBack(rc) && !rc.goodsReceivedAt && !rc.returnProofAt;
+}
+
 /** Whether the address is to be named: goods are to be sent, and nothing fetches them. */
-function addressShown(rc: ReturnShippingCase, goodsExpected: boolean): boolean {
-  return goodsExpected && !rc.returnDeliveryMethodId;
+function addressShown(rc: ReturnShippingCase, goodsToSend: boolean): boolean {
+  return goodsToSend && !rc.returnDeliveryMethodId;
 }
 
 /** What a complaint never states; anything else states what it stated at filing. */
@@ -149,8 +162,9 @@ function statedOf(rc: ReturnShippingCase): ReturnCostBearer | null {
 
 /**
  * The three variables of `return_withdrawal_acknowledgement` and `return_authorized`: the address
- * on one line, or `''`, and `costByShop` / `costByCustomer` as `'yes'` or `''`. `goodsExpected`
- * defaults to the case's own facts (`nothingComesBack`).
+ * on one line, or `''`, and `costByShop` / `costByCustomer` as `'yes'` or `''`. Both only while
+ * goods are still to be sent: `goodsExpected` is what the caller knows of that (the statement's
+ * own reading), and defaults to the case's facts; goods back or proven on their way end it either way.
  */
 export function returnShippingVariables(
   rc: ReturnShippingCase,
@@ -158,25 +172,29 @@ export function returnShippingVariables(
   language: string,
   goodsExpected: boolean = !nothingComesBack(rc),
 ): { returnAddress: string; costByShop: string; costByCustomer: string } {
-  const stated = statedOf(rc);
+  const toSend = goodsExpected && goodsStillToSend(rc);
+  const stated = toSend ? statedOf(rc) : null;
   return {
-    returnAddress: address && addressShown(rc, goodsExpected) ? formatReturnAddress(address, language) : '',
+    returnAddress: address && addressShown(rc, toSend) ? formatReturnAddress(address, language) : '',
     costByShop: stated === 'shop' ? 'yes' : '',
     costByCustomer: stated === 'customer' ? 'yes' : '',
   };
 }
 
 /**
- * The case page's `returnShipping`: absent on a closed or settled case, and when there is nothing
- * to say; each key left out on its own.
+ * The case page's `returnShipping`: absent on a closed or settled case, once no goods are still to
+ * be sent, and when there is nothing to say; each key left out on its own. The address of an
+ * ordinary return or a complaint waits for its authorization — before it, the shop has not yet
+ * agreed to take the goods back — while a consumer's withdrawal names it at once.
  */
 export function returnShippingOf(
   rc: ReturnShippingCase,
   address: ReturnAddressSnapshot | null,
   opts: { closed: boolean },
 ): ReturnShipping | null {
-  if (opts.closed) return null;
-  const shownAddress = address && addressShown(rc, !nothingComesBack(rc)) ? address : null;
+  if (opts.closed || !goodsStillToSend(rc)) return null;
+  const addressDue = rc.consumerWithdrawal === true || rc.authorizedAt != null;
+  const shownAddress = address && addressDue && addressShown(rc, true) ? address : null;
   const stated = statedOf(rc);
   if (!shownAddress && !stated) return null;
   return { ...(shownAddress ? { address: shownAddress } : {}), ...(stated ? { costBearer: stated } : {}) };
