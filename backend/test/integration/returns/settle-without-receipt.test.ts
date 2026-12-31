@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AdminReturnRow, ReturnCaseDetail, SubmitWithdrawalResult } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
-import { Organization } from '../../helpers/package-entities.js';
+import { Organization, Refund, ReturnCase } from '../../helpers/package-entities.js';
 import { bindOrganizationsToFixtureChannelsSql } from '../../helpers/sales-channel-access.js';
 import { SEED_PAYMENT_METHOD_ID } from '../../helpers/seed-commerce.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -55,6 +56,7 @@ describe('returns — a withdrawal no goods are expected for is settled without 
     business = await makeMember(em, await makeOrganization(em, '3824 Company'), 'administrator', { label: 'Business3824' });
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     await resetReturnGraph(h.em());
   });
   afterAll(async () => {
@@ -121,6 +123,105 @@ describe('returns — a withdrawal no goods are expected for is settled without 
     const { id: shipmentId } = (parcel.json() as { data: { id: string } }).data;
     return admin('POST', at(id, `/shipments/${shipmentId}/receive`));
   };
+
+  /** The next `return.settled` Command fails, as an attempt interrupted after its decision and its money. */
+  const interruptNextSettlement = () => {
+    const bus = h.container.resolve<CommandBus>('commandBus');
+    const run = bus.run.bind(bus);
+    let failed = false;
+    vi.spyOn(bus, 'run').mockImplementation(async (command) => {
+      if (command.action === 'return.settled' && !failed) {
+        failed = true;
+        throw new Error('test: the settlement was interrupted');
+      }
+      return run(command);
+    });
+  };
+  const stored = (id: string) =>
+    withSystemScope('test: read the case and its refunds', async () => {
+      const em = h.em().fork();
+      const rc = await em.findOneOrFail(ReturnCase, { id });
+      return {
+        statusCode: rc.statusCode,
+        decided: rc.settlementDecidedAt != null,
+        goodsNotExpected: rc.goodsNotExpected,
+        goodsReceivedAt: rc.goodsReceivedAt ?? null,
+        returnProofAt: rc.returnProofAt ?? null,
+        refunds: await em.count(Refund, { returnCaseId: id }),
+      };
+    });
+  const goodsComingBack = async (id: string) => {
+    expect((await admin('PUT', at(id, '/goods-not-expected'), { reason: null })).statusCode).toBe(200);
+  };
+  const proofRecorded = async (id: string) => {
+    const res = await admin('POST', at(id, '/shipments'), { direction: 'inbound', externalReference: `TRACK-3824-${id.slice(0, 8)}` });
+    expect(res.statusCode, res.body).toBe(201);
+  };
+  const parcelReceived = async (id: string) => {
+    const res = await receiveParcel(id);
+    // As before: the receipt is kept, and the case does not move while its settlement is unfinished.
+    expect(res.statusCode, res.body).toBe(409);
+    expect((res.json() as { error: { code: string } }).error.code).toBe('RETURN_SETTLEMENT_UNFINISHED');
+  };
+  const goodsOnRecord = {
+    'goods are coming back': (s: Awaited<ReturnType<typeof stored>>) => expect(s.goodsNotExpected).toBe(false),
+    'the sending is proven': (s: Awaited<ReturnType<typeof stored>>) => expect(s.returnProofAt).not.toBeNull(),
+    'a parcel is received': (s: Awaited<ReturnType<typeof stored>>) => expect(s.goodsReceivedAt).not.toBeNull(),
+  };
+  const actions = [
+    ['goods are coming back', goodsComingBack],
+    ['the sending is proven', proofRecorded],
+    ['a parcel is received', parcelReceived],
+  ] as const;
+
+  it.each(actions)('finishes a settlement decided on Authorized after %s meanwhile, with one refund', async (what, act) => {
+    const id = await withdraw();
+    await authorize(id);
+    interruptNextSettlement();
+    expect((await settle(id)).statusCode).toBe(500);
+    vi.restoreAllMocks();
+    expect(await stored(id)).toMatchObject({ statusCode: 'authorized', decided: true, refunds: 0 });
+
+    await act(id);
+    // The page still offers to finish it.
+    expect(await detail(id)).toMatchObject({ statusCode: 'authorized', settlesWithoutGoods: true });
+    // Nor does it hold the workflow, which has no edge from Authorized to Resolved.
+    const workflow = await admin('PUT', '/api/v1/admin/returns/transitions', {
+      transitions: [
+        ['new', 'authorized'],
+        ['authorized', 'received'],
+        ['authorized', 'cancelled'],
+        ['received', 'resolved'],
+        ['resolved', 'closed'],
+      ].map(([fromStatusCode, toStatusCode]) => ({ fromStatusCode, toStatusCode })),
+    });
+    expect(workflow.statusCode, workflow.body).toBe(200);
+
+    const finished = await settle(id);
+    expect(finished.statusCode, finished.body).toBe(200);
+    const after = await stored(id);
+    expect(after).toMatchObject({ statusCode: 'resolved', decided: false, refunds: 1 });
+    goodsOnRecord[what](after);
+    expect(await statusesOf(id)).toEqual([
+      ['new', 'authorized'],
+      ['authorized', 'resolved'],
+    ]);
+  });
+
+  it.each(actions)('closes the way of a fresh settlement when %s', async (what, act) => {
+    const id = await withdraw();
+    await authorize(id);
+    if (what === 'a parcel is received') {
+      // Nothing unfinished: the parcel takes the case to Received, and it is settled from there.
+      expect((await receiveParcel(id)).statusCode).toBe(200);
+      expect((await detail(id)).statusCode).toBe('received');
+      return;
+    }
+    await act(id);
+    expect(await detail(id)).not.toHaveProperty('settlesWithoutGoods');
+    refusedAsToday(await settle(id));
+    expect(await stored(id)).toMatchObject({ statusCode: 'authorized', decided: false, refunds: 0 });
+  });
 
   it('settles a no-goods withdrawal from Authorized, and its list, history and e-mails never say Received', async () => {
     const id = await withdraw();

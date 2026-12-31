@@ -34,6 +34,20 @@ describe('the status a settlement starts from', () => {
     expect(settlementReachesResolved(facts, graph)).toBe(graph.canTransition(facts.statusCode, 'resolved'));
   });
 
+  it.each<[string, Partial<SettlementSourceFacts>]>([
+    ['goods are coming back', { goodsNotExpected: false }],
+    ['goods were received', { goodsReceivedAt: new Date() }],
+    ['their sending is proven', { returnProofAt: new Date() }],
+  ])('keeps the way of a settlement decided and not finished when %s meanwhile', (_what, over) => {
+    const decided = { ...noGoods, ...over, settlementDecision: {}, settlementDecidedAt: new Date() };
+    expect(settlesWithoutReceipt(decided, graph)).toBe(true);
+    expect(settlesWithoutReceipt({ ...decided, settlementDecision: null, settlementDecidedAt: null }, graph)).toBe(false);
+    // Only a consumer's withdrawal on Authorized.
+    expect(settlesWithoutReceipt({ ...decided, consumerWithdrawal: false }, graph)).toBe(false);
+    expect(settlesWithoutReceipt({ ...decided, kind: 'complaint' }, graph)).toBe(false);
+    expect(settlesWithoutReceipt({ ...decided, statusCode: 'new' }, graph)).toBe(false);
+  });
+
   it('still settles a case in received by the edge the graph has', () => {
     expect(settlementReachesResolved({ ...noGoods, statusCode: 'received', goodsNotExpected: false }, graph)).toBe(true);
   });
