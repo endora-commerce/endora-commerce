@@ -60,7 +60,7 @@
   "actions.openConsentProofs.description": "Znajdź dowód zgody zanonimizowanego klienta lub usuniętego subskrybenta newslettera",
   "actions.openConsentProofs.keywords": "zgoda, dowód, rodo, e-mail, newsletter",
   "proofs.page.title": "Dowody zgód na e-maile",
-  "proofs.page.description": "Zgody klientów, których konta zostały zanonimizowane, i usuniętych subskrybentów newslettera. Każde wyszukanie jest zapisywane.",
+  "proofs.page.description": "Zgody zanonimizowanych klientów i usuniętych subskrybentów. Wyszukania są zapisywane.",
   "proofs.search.by": "Szukaj według",
   "proofs.search.byAddress": "Adres e-mail",
   "proofs.search.byOrder": "Numer zamówienia",

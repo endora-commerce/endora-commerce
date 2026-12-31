@@ -221,7 +221,7 @@ export class ConsentProofService {
 
   private async toView(proof: CustomerCommunicationConsentProof, language: string): Promise<CommunicationConsentProof> {
     const names =
-      proof.kind === 'account' && proof.salesChannelId !== null
+      proof.kind === 'account' && proof.salesChannelId != null
         ? await this.deps.namesOf({ purposeCode: proof.purposeCode, salesChannelId: proof.salesChannelId }, language)
         : { shopName: null, label: null };
     return {

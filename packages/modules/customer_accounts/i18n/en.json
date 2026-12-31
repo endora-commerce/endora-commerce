@@ -60,7 +60,7 @@
   "actions.openConsentProofs.description": "Find the proof of a consent given by an anonymised customer or a deleted newsletter subscriber",
   "actions.openConsentProofs.keywords": "consent, proof, e-mail, newsletter",
   "proofs.page.title": "Proofs of e-mail consents",
-  "proofs.page.description": "Consents of customers whose accounts are anonymised and of deleted newsletter subscribers. Every search is recorded.",
+  "proofs.page.description": "Consents of anonymised customers and deleted subscribers. Searches are logged.",
   "proofs.search.by": "Search by",
   "proofs.search.byAddress": "E-mail address",
   "proofs.search.byOrder": "Order number",

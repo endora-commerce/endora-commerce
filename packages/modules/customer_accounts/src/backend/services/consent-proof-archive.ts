@@ -90,8 +90,8 @@ export function createConsentProofArchivePort(
     canArchiveNewsletterProofs: () => codecOrReason().codec !== null,
 
     async archive(em, records): Promise<CommunicationConsentProofArchiveOutcome> {
-      // command-coverage-ignore: runs inside the caller's Command, on its transaction; that Command's audit
-      // entry records what this answered.
+      // Runs inside the caller's Command, on its transaction; that Command's audit entry records what this
+      // answered.
       if (records.length === 0) return { ...NOTHING, notArchived: 0, reason: null };
       const { codec, reason, error } = codecOrReason();
       const kept: CommunicationConsentProofRecord[] = [];
