@@ -27,7 +27,11 @@ const { ConsentProofsPage } = await import(
 
 const PROOF: CommunicationConsentProof = {
   id: '00000000-0000-4000-8000-000000000001',
+  kind: 'account',
   purposeCode: 'product_reviews.review_invitation',
+  consentType: null,
+  textRich: null,
+  confirmedAt: null,
   shopName: 'Shop',
   label: 'Review requests',
   grantedAt: '2026-02-01T10:00:00.000Z',
@@ -46,6 +50,27 @@ const PROOF: CommunicationConsentProof = {
   archivedAt: '2026-12-01T10:00:00.000Z',
   deleteAfter: '2033-01-01T12:00:00.000Z',
   addressKept: true,
+};
+/** Issue #3755 — a newsletter subscriber's consent, which records no sender, notice or policy link. */
+const NEWSLETTER_PROOF: CommunicationConsentProof = {
+  ...PROOF,
+  id: '00000000-0000-4000-8000-000000000004',
+  kind: 'newsletter',
+  purposeCode: 'marketing_email',
+  consentType: 'marketing',
+  label: null,
+  shopName: null,
+  salesChannelId: null,
+  source: 'cms-block',
+  text: 'Chcę dostawać newsletter',
+  textRich: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Chcę dostawać newsletter' }] }] },
+  confirmedAt: '2026-02-01T10:05:00.000Z',
+  senderName: null,
+  notice: null,
+  privacyPolicyUrl: null,
+  ending: 'subscriber_deleted',
+  provenanceKind: null,
+  provenanceId: null,
 };
 const found = (own: Partial<CommunicationConsentProofLookupResult> = {}): CommunicationConsentProofLookupResult => ({
   proofs: [PROOF],
@@ -91,6 +116,36 @@ describe('Proofs of e-mail consents', () => {
     expect(item).toHaveTextContent(en['proofs.ending.anonymized']);
     expect(screen.getByRole('status')).toHaveTextContent('Proofs found: 1');
     expect(window.location.href).not.toContain('ada');
+  });
+
+  it('says which kind a proof is, and shows a newsletter consent with its type and confirmation', async () => {
+    lookup.mockResolvedValue(found({ proofs: [PROOF, NEWSLETTER_PROOF] }));
+    await search();
+    const [account, newsletter] = await screen.findAllByRole('listitem');
+    expect(account).toHaveTextContent(en['proofs.kind.account']);
+    expect(account).not.toHaveTextContent(en['proofs.field.confirmed']);
+    expect(within(newsletter!).getByRole('heading', { name: 'marketing_email' })).toBeInTheDocument();
+    expect(newsletter).toHaveTextContent(en['proofs.kind.newsletter']);
+    expect(newsletter).toHaveTextContent(en['proofs.type.marketing']);
+    expect(newsletter).toHaveTextContent(en['proofs.field.confirmed']);
+    expect(newsletter).toHaveTextContent(en['proofs.source.cmsBlock']);
+    expect(newsletter).toHaveTextContent(en['proofs.ending.subscriberDeleted']);
+    expect(within(newsletter!).getByText(NEWSLETTER_PROOF.text)).toHaveAttribute('lang', 'pl-PL');
+    expect(screen.getByRole('status')).toHaveTextContent('Proofs found: 2');
+  });
+
+  it('says "not recorded" for a sender, a notice or a policy link the proof does not have, missing or empty', async () => {
+    lookup.mockResolvedValue(found({ proofs: [NEWSLETTER_PROOF, { ...PROOF, senderName: '', notice: '', privacyPolicyUrl: '' }] }));
+    await search();
+    const items = await screen.findAllByRole('listitem');
+    for (const item of items) {
+      for (const field of ['proofs.field.sender', 'proofs.field.notice', 'proofs.field.privacyPolicy'] as const) {
+        expect(within(item).getByText(en[field])).toBeInTheDocument();
+      }
+    }
+    // The newsletter consent's sales channel was not recorded either.
+    expect(items.map((item) => within(item).getAllByText(en['proofs.field.notRecorded']).length)).toEqual([4, 3]);
+    expect(Object.keys(en)).not.toContain('proofs.field.noneShown');
   });
 
   it('finds by the order number, and drops what was typed for the other search', async () => {
