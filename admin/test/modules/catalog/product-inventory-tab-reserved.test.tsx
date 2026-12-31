@@ -99,7 +99,7 @@ describe('the reserved pieces of sent orders (issue #3841)', () => {
     expect(warsaw.slice(2, 6)).toEqual(['5', '1', '2', '2']);
     const berlin = within(row(table, 'Berlin')).getAllByRole('cell');
     // A backorder: more reserved than on hand.
-    expect(berlin[5]).toHaveTextContent('-2');
+    expect(berlin[5]).toHaveTextContent('−2');
     expect(berlin[5]!.className).toContain('text-destructive');
     expect(
       screen.getByText(fill('inventoryTab.summary.lineReserved', { onHand: '6', reserved: '6', available: '0', warehouses: '2' })),

@@ -179,7 +179,7 @@ describe('RfqCreatePage — groups (T032)', () => {
       expect(screen.getByRole('textbox', { name: 'rfqCreate.field.agreedUnitPrice Sprocket' })).toHaveValue('10.00'),
     );
     // The section summary: two lines, 20.00 net, in the channel's currency (issue #2001).
-    expect(rowgroup('Hall A')).toHaveTextContent('2 items · Net 20.00 PLN');
+    expect(rowgroup('Hall A')).toHaveTextContent('2 items · Net PLN 20.00');
 
     const submit = screen.getByText('rfqCreate.submit');
     await waitFor(() => expect(submit).not.toBeDisabled());

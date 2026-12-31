@@ -6,7 +6,7 @@ import type {
   StockLevelRow,
   Warehouse,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { FulfilmentStrategyPicker, ImmediateBadge } from '@endora-commerce/admin-kit/components';
 import type { FulfilmentStrategyValue } from '@endora-commerce/admin-kit/components';
 import {
@@ -24,7 +24,7 @@ import {
   TableRow,
   useInlineStatus,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { useProductEditor, withoutStockDrafts, withStockDraft } from './editor/editor-context.js';
 import { ProductVariantStockSection, stockOutdated } from './ProductVariantStockSection.js';
 import { RowApplyButton } from './RowApplyButton.js';
@@ -108,6 +108,7 @@ function sameValue(left: unknown, right: unknown): boolean {
  * failure is an `Alert`. Stock tracking is a positive "Track stock" switch.
  */
 export function ProductInventoryTab({ productId, editable = true }: { productId: string; editable?: boolean }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('catalog');
   const editor = useProductEditor();
   const saved = editor.state.data?.product ?? null;
@@ -400,9 +401,9 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
           </>
         }
         description={t('inventoryTab.summary.lineReserved', {
-          onHand: totalOnHand.toLocaleString(),
-          reserved: totalReserved.toLocaleString(),
-          available: (totalOnHand - totalReserved).toLocaleString(),
+          onHand: formatNumber(totalOnHand, language),
+          reserved: formatNumber(totalReserved, language),
+          available: formatNumber(totalOnHand - totalReserved, language),
           warehouses: String(warehouses.length),
         })}
         // Mounted before it has text, so the result of a row's Apply is announced (WCAG 4.1.3).
@@ -447,11 +448,11 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                 <TableRow key={w.id}>
                   <TableCell>{w.name}</TableCell>
                   <TableCell className="font-mono text-xs">{w.code}</TableCell>
-                  <TableCell className="text-right tabular-nums">{current.toLocaleString()}</TableCell>
-                  <TableCell className="text-right tabular-nums">{held.notSent.toLocaleString()}</TableCell>
-                  <TableCell className="text-right tabular-nums">{held.sent.toLocaleString()}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(current, language)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(held.notSent, language)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatNumber(held.sent, language)}</TableCell>
                   <TableCell className={`text-right tabular-nums${available < 0 ? ' text-destructive' : ''}`}>
-                    {available.toLocaleString()}
+                    {formatNumber(available, language)}
                   </TableCell>
                   <TableCell className="text-right">
                     <Input
@@ -468,7 +469,7 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
                     />
                     {hintId ? (
                       <p id={hintId} className="ml-auto mt-1 max-w-56 text-xs text-muted-foreground">
-                        {t('inventoryTab.hint.shelfPlusSent', { count: held.sent.toLocaleString() })}
+                        {t('inventoryTab.hint.shelfPlusSent', { count: formatNumber(held.sent, language) })}
                       </p>
                     ) : null}
                   </TableCell>

@@ -1,39 +1,30 @@
 import { useMemo } from 'react';
 import { unitPriceFractionDigits } from '@endora-commerce/contracts';
 import { useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { formatMoney } from '@endora-commerce/admin-kit/lib';
 
 /**
  * Feature 146, review fix round 1 (part B, N3) — the one money and percent
  * formatting of the admin quote request screens: two decimals in the **admin
- * language's** conventions (`120.00` in English, `120,00` in Polish), the
- * currency code appended by the caller as a separate word.
- *
- * Not `formatMoney` from the admin kit: that derives its locale from the
- * currency (PLN always renders Polish) and renders a currency symbol, where
- * these screens put the amount in the operator's language beside the line's
- * ISO code — the shape every translated History sentence already interpolates.
+ * language's** conventions (`120.00` in English, `120,00` in Polish). An amount
+ * with its currency is the kit's `formatMoney`, as everywhere in the panel
+ * (issue #3882); what is here beside it is an amount without a currency, for a
+ * column or a sentence that names it, and a difference with its sign.
  */
-
-/** The BCP-47 locale each admin language formats numbers in. */
-const LOCALES: Record<string, string> = { en: 'en-GB', pl: 'pl-PL' };
-
-export function adminNumberLocale(language: string): string {
-  return LOCALES[language] ?? language;
-}
 
 const MINUS = '−';
 
 export interface RfqNumberFormat {
   /** `1,234.50` / `1 234,50`. */
   amount: (n: number) => string;
-  /** `1,234.50 PLN`. */
+  /** `PLN 1,234.50` / `1234,50 zł`. */
   money: (n: number, currency: string) => string;
   /**
    * A unit price: its significant places, up to four, at least two (owner
    * ruling of 2026-10-25) — `0.0125`, `1.50`, `1.505`.
    */
   unitAmount: (n: number) => string;
-  /** {@link unitAmount} with the currency code: `0.0125 PLN`. */
+  /** {@link unitAmount} with the currency: `PLN 0.0125`. */
   unitMoney: (n: number, currency: string) => string;
   /** `−20.00`, `+12.00`, `0.00` — the sign spelled out, never carried by colour alone. */
   signedAmount: (n: number) => string;
@@ -42,12 +33,14 @@ export interface RfqNumberFormat {
    * places, up to four, at least two — `−0.0001`, `+12.00` (issue #430).
    */
   signedUnitAmount: (n: number) => string;
+  /** {@link signedUnitAmount} with the currency: `−PLN 20.00`, `+PLN 12.00`. */
+  signedUnitMoney: (n: number, currency: string) => string;
   /** `−16.67 %`, `+10.00 %`, `0.00 %`. */
   signedPercent: (n: number) => string;
 }
 
-export function rfqNumberFormat(locale: string): RfqNumberFormat {
-  const numbers = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function rfqNumberFormat(language: string): RfqNumberFormat {
+  const numbers = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const amount = (n: number): string => numbers.format(n);
   const withSign = (n: number, magnitude: string): string => {
     if (n > 0) return `+${magnitude}`;
@@ -62,18 +55,19 @@ export function rfqNumberFormat(locale: string): RfqNumberFormat {
     const places = Number.isFinite(n) ? unitPriceFractionDigits(n) : 2;
     let formatter = unitFormatters.get(places);
     if (!formatter) {
-      formatter = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: places });
+      formatter = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: places });
       unitFormatters.set(places, formatter);
     }
     return formatter.format(n);
   };
   return {
     amount,
-    money: (n, currency) => `${amount(n)} ${currency}`,
+    money: (n, currency) => formatMoney(n, currency, language),
     unitAmount,
-    unitMoney: (n, currency) => `${unitAmount(n)} ${currency}`,
+    unitMoney: (n, currency) => formatMoney(n, currency, language, { unitPrice: true }),
     signedAmount: signed,
     signedUnitAmount: (n) => withSign(n, unitAmount(Math.abs(n))),
+    signedUnitMoney: (n, currency) => `${n > 0 ? '+' : ''}${formatMoney(n, currency, language, { unitPrice: true })}`,
     signedPercent: (n) => `${signed(n)} %`,
   };
 }
@@ -81,5 +75,5 @@ export function rfqNumberFormat(locale: string): RfqNumberFormat {
 /** {@link rfqNumberFormat} in the admin's current language, built once per language. */
 export function useRfqNumberFormat(): RfqNumberFormat {
   const { language } = useTranslationContext();
-  return useMemo(() => rfqNumberFormat(adminNumberLocale(language)), [language]);
+  return useMemo(() => rfqNumberFormat(language), [language]);
 }

@@ -14,7 +14,7 @@ import { Alert, AlertDescription, Badge, Button, type BadgeProps } from '@endora
 import { resolveCustomFieldLabel } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { LINK_MARK, LinkedSentence } from '../components/linked-sentence.js';
-import { adminNumberLocale, rfqNumberFormat } from '../number-format.js';
+import { rfqNumberFormat } from '../number-format.js';
 import { validityDeadlineDays } from '../validity.js';
 import { historyPartyLabels } from '../lib/labels.js';
 
@@ -84,9 +84,8 @@ function useFormatters(): Formatters {
   const q = useTranslation('quote_requests');
   const { language, tPlural } = useTranslationContext();
   return useMemo(() => {
-    const locale = adminNumberLocale(language);
-    const numbers = rfqNumberFormat(locale);
-    const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    const numbers = rfqNumberFormat(language);
+    const dates = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : language, { dateStyle: 'medium', timeStyle: 'short' });
     const h: T = (key, params) => t(`rfq.detail.history.${key}`, params);
     return {
       t: h,

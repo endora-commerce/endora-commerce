@@ -407,7 +407,7 @@ export function OpportunitiesList(props: OpportunitiesListProps = {}): ReactNode
       id: 'value',
       header: t('opportunity.list.col.value'),
       className: 'text-right tabular-nums',
-      render: (row) => moneyLabel(row.value, row.currency),
+      render: (row) => moneyLabel(row.value, row.currency, language),
     },
     {
       id: 'expectedClose',

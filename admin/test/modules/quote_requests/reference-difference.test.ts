@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { referenceDifference } from '../../../../packages/modules/quote_requests/src/admin/reference-difference';
 import {
-  adminNumberLocale,
   rfqNumberFormat,
 } from '../../../../packages/modules/quote_requests/src/admin/number-format';
 
@@ -85,16 +84,15 @@ describe('signed formatting', () => {
 /** Review fix round 1 (part B, N3) — one formatting, in the admin's language. */
 describe('rfqNumberFormat', () => {
   it('formats in the admin language’s conventions', () => {
-    expect(adminNumberLocale('en')).toBe('en-GB');
-    expect(adminNumberLocale('pl')).toBe('pl-PL');
-    const en = rfqNumberFormat(adminNumberLocale('en'));
-    expect(en.money(1234.5, 'PLN')).toBe('1,234.50 PLN');
-    const pl = rfqNumberFormat(adminNumberLocale('pl'));
+    const en = rfqNumberFormat('en');
+    expect(en.money(1234.5, 'PLN')).toBe('PLN\u00a01,234.50');
+    const pl = rfqNumberFormat('pl');
     expect(pl.amount(120)).toBe('120,00');
     expect(pl.signedAmount(-20)).toBe('−20,00');
     expect(pl.signedPercent(-16.67)).toBe('−16,67 %');
-    expect(pl.money(1234.5, 'PLN')).toBe(
-      `${new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2 }).format(1234.5)} PLN`,
-    );
+    expect(pl.money(1234.5, 'PLN')).toBe('1234,50\u00a0zł');
+    expect(pl.signedUnitMoney(-0.0125, 'PLN')).toBe('−0,0125\u00a0zł');
+    expect(en.signedUnitMoney(12, 'PLN')).toBe('+PLN\u00a012.00');
+    expect(en.signedUnitMoney(0, 'EUR')).toBe('€0.00');
   });
 });

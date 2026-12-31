@@ -68,7 +68,7 @@ export function UnfinishedSettlementCard({
   /** What the operator states of a refund that was made; `null` until they open the form. */
   const [made, setMade] = useState<RefundMade | null>(null);
   const [takingBack, setTakingBack] = useState(false);
-  const money = (amount: number): string => formatMoney(amount, prefill.currency);
+  const money = (amount: number): string => formatMoney(amount, prefill.currency, language);
   const productOf = new Map(prefill.items.map((it) => [it.returnCaseItemId, it.productName]));
 
   const finish = async (statements: Pick<SettlementRequest, 'refundMade' | 'withoutCorrectiveInvoice'> = {}): Promise<void> => {

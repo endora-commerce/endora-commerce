@@ -266,7 +266,7 @@ export function DifferenceCell({
   return (
     <div className="space-y-0.5 tabular-nums">
       <div>
-        {format.signedUnitAmount(difference.amount)} {currency}
+        {format.signedUnitMoney(difference.amount, currency)}
       </div>
       <div className="text-xs text-muted-foreground">
         {difference.percent !== null ? format.signedPercent(difference.percent) : '—'}
@@ -313,7 +313,7 @@ export function ReferenceDifferenceCell({
             <span className="sr-only">{t('rfq.detail.reference.column.difference')} </span>
             {difference.percent !== null
               ? format.signedPercent(difference.percent)
-              : `${format.signedUnitAmount(difference.amount)} ${currency}`}
+              : format.signedUnitMoney(difference.amount, currency)}
           </span>
         ) : null}
       </div>

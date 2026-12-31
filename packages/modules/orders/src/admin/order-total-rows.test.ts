@@ -30,7 +30,7 @@ const order: OrderAmounts = {
 
 describe('orderTotalRows', () => {
   it('names each row net, the VAT at its rate and the total gross, and they add up', () => {
-    const rows = orderTotalRows(order, t, { discountSuffix: ' (1)' });
+    const rows = orderTotalRows(order, t, 'pl', { discountSuffix: ' (1)' });
     expect(rows.map((row) => [row.label, row.amount])).toEqual([
       ['Subtotal net', 29.5],
       ['Discount net (1)', -4.07],
@@ -43,7 +43,7 @@ describe('orderTotalRows', () => {
   });
 
   it('shows the VAT total alone where the order has no VAT per rate, and no row for a surcharge of nothing', () => {
-    const rows = orderTotalRows({ ...order, vatRows: null, paymentSurcharge: 0, discountTotal: 0 }, t);
+    const rows = orderTotalRows({ ...order, vatRows: null, paymentSurcharge: 0, discountTotal: 0 }, t, 'pl');
     expect(rows.map((row) => row.label)).toEqual(['Subtotal net', 'Delivery net', 'VAT', 'Total gross']);
   });
 });

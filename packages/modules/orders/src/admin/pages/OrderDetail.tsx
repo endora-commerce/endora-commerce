@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Truck,
 } from 'lucide-react';
-import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt, formatPercent } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
 import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog, useViewportTier } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -848,11 +848,11 @@ export function OrderDetail(): ReactNode {
                                   </div>
                                   <div className="flex flex-wrap gap-x-2">
                                     <dt className="text-muted-foreground">{t('orderDetail.columns.unit')}</dt>
-                                    <dd className="tabular-nums">{formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}</dd>
+                                    <dd className="tabular-nums">{formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}</dd>
                                   </div>
                                   <div className="flex flex-wrap gap-x-2">
                                     <dt className="text-muted-foreground">{t('orderDetail.columns.tax')}</dt>
-                                    <dd>{(it.taxRate * 100).toFixed(1)}%</dd>
+                                    <dd>{formatPercent(it.taxRate, language)}</dd>
                                   </div>
                                 </dl>
                               ) : null}
@@ -861,13 +861,13 @@ export function OrderDetail(): ReactNode {
                               <>
                                 <TableCell>{it.quantity}</TableCell>
                                 <TableCell className="tabular-nums">
-                                  {formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}
+                                  {formatMoney(it.unitPrice, order.currency, language, { unitPrice: true })}
                                 </TableCell>
-                                <TableCell>{(it.taxRate * 100).toFixed(1)}%</TableCell>
+                                <TableCell>{formatPercent(it.taxRate, language)}</TableCell>
                               </>
                             )}
                             <TableCell className="tabular-nums text-right">
-                              {formatMoney(it.lineTotal, order.currency)}
+                              {formatMoney(it.lineTotal, order.currency, language)}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -891,7 +891,7 @@ export function OrderDetail(): ReactNode {
                       </TableBody>
                     ))}
                     <tfoot className="border-t [&_td]:p-2 [&_th]:p-2">
-                      {orderTotalRows(order, t, {
+                      {orderTotalRows(order, t, language, {
                         discountSuffix: order.appliedPromotions?.length ? ` (${order.appliedPromotions.length})` : '',
                       }).map((row) => (
                         <tr key={row.key}>
@@ -908,8 +908,7 @@ export function OrderDetail(): ReactNode {
                               row.key === 'discount' && 'text-ok',
                             )}
                           >
-                            {row.amount < 0 ? '−' : ''}
-                            {formatMoney(Math.abs(row.amount), order.currency)}
+                            {formatMoney(row.amount, order.currency, language)}
                           </td>
                         </tr>
                       ))}

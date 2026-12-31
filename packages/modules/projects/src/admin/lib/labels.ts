@@ -15,11 +15,11 @@ export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.envelope.error.message : fallback;
 }
 
-/** A Project's value in the conventions of its currency, or the dash. */
-export function valueLabel(value: ProjectValue | null): string {
+/** A Project's value in `language`, the admin UI language, or the dash. */
+export function valueLabel(value: ProjectValue | null, language: string): string {
   if (value === null) return NO_VALUE;
   const amount = Number(value.amount);
-  return Number.isFinite(amount) ? formatMoney(amount, value.currency) : NO_VALUE;
+  return Number.isFinite(amount) ? formatMoney(amount, value.currency, language) : NO_VALUE;
 }
 
 /** A `YYYY-MM-DD` calendar date in the admin UI language, as the admin writes every date (#1567). */

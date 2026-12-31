@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { latestStockSyncResponseSchema, type StockSyncSkuList, type StockSyncSummary } from '@endora-commerce/contracts';
-import { apiClient, formatDateTime } from '@endora-commerce/admin-kit/lib';
+import { apiClient, formatDateTime, formatNumber } from '@endora-commerce/admin-kit/lib';
 import { Card, CardContent, CardHeader, CardTitle } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
@@ -89,7 +89,7 @@ export function LastStockSync(): ReactNode {
           {figures.map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs uppercase text-muted-foreground">{label}</dt>
-              <dd className="text-xl font-semibold tabular-nums">{value.toLocaleString(language)}</dd>
+              <dd className="text-xl font-semibold tabular-nums">{formatNumber(value, language)}</dd>
             </div>
           ))}
         </dl>
