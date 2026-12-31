@@ -115,10 +115,13 @@ function authorsIn(
 
 /** A shorter text is found by chance: "tak" says nothing about who wrote the rest. */
 const CARRIED_TEXT_MIN_LENGTH = 5;
-const PART_OF_A_WORD = /[\p{L}\p{M}\p{N}]/u;
+const PART_OF_A_WORD = /[\p{L}\p{N}]/u;
 
 /** Whether `text` holds the whole of `their`, as words of its own: no letter or digit on either side. */
-export function carries(text: string, their: string): boolean {
+export function carries(noteTextNow: string, theirText: string): boolean {
+  // Composed, so an accent stored apart from its letter is not taken for the end of a word.
+  const text = noteTextNow.normalize('NFC');
+  const their = theirText.normalize('NFC');
   if ([...their].length < CARRIED_TEXT_MIN_LENGTH) return text === their;
   for (let at = text.indexOf(their); at !== -1; at = text.indexOf(their, at + 1)) {
     // Whole code points on both sides, so a letter outside the basic plane counts as one.

@@ -108,6 +108,7 @@ describe('carries (issue #3914)', () => {
     ['nadmorska', 'morska'],
     ['Łódźka', 'Łódź'],
     ['gatesę', 'gates'],
+    ['gatese\u0328', 'gatese'],
   ])('"%s" does not carry "%s"', (text, their) => {
     expect(carries(text, their)).toBe(false);
   });
