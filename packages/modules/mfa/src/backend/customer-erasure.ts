@@ -51,5 +51,6 @@ export function registerCustomerErasure(
       commandBus,
       customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
       erasure,
+      log: ctx.log,
     });
 }

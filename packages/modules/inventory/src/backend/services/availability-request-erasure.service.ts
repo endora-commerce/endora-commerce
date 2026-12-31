@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
+import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseAvailabilityRequestsCommand } from '../commands/availability-request-erasure.command.js';
 
@@ -18,6 +19,7 @@ export interface AvailabilityRequestErasureServiceDeps {
   readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
   /** From `ctx.erasureGrant`; without it the bus refuses the Command. */
   readonly erasure: ErasureGrant;
+  readonly log: { warn(context: Record<string, unknown>, message: string): void };
 }
 
 /**
@@ -39,8 +41,12 @@ export class AvailabilityRequestErasureService {
     return row?.any === true;
   }
 
-  /** One pass, in the system scope the tick entered. */
+  /**
+   * One pass, in the system scope the tick entered. An account that fails is logged and the pass goes
+   * on; the next one tries it again.
+   */
   async reconcile(): Promise<void> {
+    let failed = 0;
     let after = '00000000-0000-0000-0000-000000000000';
     for (;;) {
       const rows = await this.#query<{ id: string }>(
@@ -50,10 +56,23 @@ export class AvailabilityRequestErasureService {
       const page = rows.map((row) => row.id);
       const known = page.length === 0 ? [] : await this.deps.customerAccounts.findByIds(page);
       const kept = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) if (!kept.has(id)) await this.#erase(id);
-      if (page.length < PAGE) return;
+      for (const id of page) {
+        if (kept.has(id)) continue;
+        try {
+          await this.#erase(id);
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          failed += 1;
+          this.deps.log.warn(
+            { customerAccountId: id, error: error instanceof Error ? error.message : String(error) },
+            'inventory: the erasure for an anonymised customer failed; the pass goes on',
+          );
+        }
+      }
+      if (page.length < PAGE) break;
       after = page[page.length - 1]!;
     }
+    if (failed > 0) this.deps.log.warn({ failed }, 'inventory: the erasure failed for some anonymised customers; the next pass tries them again');
   }
 
   async #erase(customerAccountId: string): Promise<void> {

@@ -40,9 +40,11 @@ describe('comparisons — the erasure for an anonymised customer', () => {
     expect(asked.mock.calls).toEqual([['comparisons', COMPARISONS_ERASE_FOR_ACCOUNT_ACTION]]);
   });
 
-  it('goes through every page, and keeps the rows of live accounts and of deleted ones that can be restored', async () => {
+  /** The daily pass over 501 accounts: 7 is anonymised, 501 no longer exists, and `fail` is thrown for 7. */
+  const setUpPass = (fail?: Error) => {
     const all = Array.from({ length: 501 }, (_, n) => id(n + 1));
     const ran: Command<unknown>[] = [];
+    const warn = vi.fn();
     const grant = sealedErasureGrants([ERASURE]).grantOf(ERASURE.action);
     const service = new ComparisonsCustomerErasureService({
       emFactory: () =>
@@ -51,8 +53,13 @@ describe('comparisons — the erasure for an anonymised customer', () => {
             execute: async (_sql: string, [after]: string[]) => all.filter((one) => one > after!).slice(0, 500).map((one) => ({ id: one })),
           }),
         }) as unknown as EntityManager,
-      commandBus: { run: async (command: Command<unknown>) => void ran.push(command) } as never,
-      // 7 is anonymised, 501 no longer exists.
+      commandBus: {
+        run: async (command: Command<unknown>) => {
+          ran.push(command);
+          if (fail !== undefined && command.objectId === id(7)) throw fail;
+          return undefined;
+        },
+      } as never,
       customerAccounts: {
         findByIds: async (ids: readonly string[]) =>
           ids
@@ -60,12 +67,32 @@ describe('comparisons — the erasure for an anonymised customer', () => {
             .map((one) => ({ id: one, deletedAt: new Date(), anonymizedAt: one === id(7) ? new Date() : null })),
       } as never,
       erasure: grant,
+      log: { warn },
     });
+    return { service, ran, grant, warn };
+  };
+
+  it('goes through every page, and keeps the rows of live accounts and of deleted ones that can be restored', async () => {
+    const { service, ran, grant, warn } = setUpPass();
     await service.reconcile();
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([
       [COMPARISONS_ERASE_FOR_ACCOUNT_ACTION, id(7), grant],
       [COMPARISONS_ERASE_FOR_ACCOUNT_ACTION, id(501), grant],
     ]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('goes on to the next account when one fails, and says how many failed', async () => {
+    const { service, ran, warn } = setUpPass(new Error('locked'));
+    await service.reconcile();
+    expect(ran.map((command) => command.objectId)).toEqual([id(7), id(501)]);
+    expect(warn.mock.calls.map(([context]) => context)).toEqual([{ customerAccountId: id(7), error: 'locked' }, { failed: 1 }]);
+  });
+
+  it('stops when a module it needs is switched off', async () => {
+    const { service, ran } = setUpPass(new ModuleDisabledError('customer_accounts'));
+    await expect(service.reconcile()).rejects.toBeInstanceOf(ModuleDisabledError);
+    expect(ran).toHaveLength(1);
   });
 
   describe('the daily tick', () => {
