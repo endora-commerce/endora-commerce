@@ -170,7 +170,7 @@ describe('returns — the deadline for a difference a late payment left owed (#3
   /** Moves the settlement of a case, and the deadline of its difference, `days` days into the past. */
   const settledDaysAgo = (id: string, days: number) =>
     h.em().getConnection().execute(
-      `update "return_cases" set "resolved_at" = ?, "difference_due_at" = case when "difference_due_at" is null then null else ? end where "id" = ?`,
+      `update "return_cases" set "resolved_at" = ?, "difference_due_at" = case when "difference_due_at" is null then null else ?::timestamptz end where "id" = ?`,
       [new Date(Date.now() - days * DAY), new Date(Date.now() - days * DAY), id],
     );
   /** What a pass may write on a case: the row as stored, and its audit entries. */

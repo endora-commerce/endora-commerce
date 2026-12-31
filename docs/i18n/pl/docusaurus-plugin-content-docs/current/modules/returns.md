@@ -1195,10 +1195,13 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
     *Ustaw wcześniejszą datę otrzymania*, bo ten dzień nie przesuwa tego terminu.
   - Dzwonek mówi o nim jak o każdym zwrocie: raz, gdy termin się zbliża, i raz, gdy minął.
   - Gdy zapiszesz na zamówieniu, że oddano część różnicy, sprawa zostaje na liście z resztą. Gdy zapiszesz
-    całość, sprawa znika z listy i z dzwonka w ciągu godziny. Jeśli potem wycofasz zapis, strona sprawy
-    znów pokaże różnicę, ale lista już nie.
-  - Sprawa jest oceniana, gdy `payments` zgłosi wpłatę, a potem co godzinę. Gdy moduł `payments` jest
-    wyłączony, taki termin nie jest liczony. Nie ma go też zamówienie oznaczone jako opłacone przez
+    całość, sprawa znika z listy i z dzwonka w ciągu godziny. Jeśli potem wycofasz zapis, sprawa w ciągu
+    godziny wróci na listę, z tym samym terminem.
+  - Sprawa jest oceniana, gdy `payments` zgłosi wpłatę, i co godzinę, dopóki różnica jest należna.
+    Cogodzinne zadanie ocenia też każde takie odstąpienie przez 60 dni od rozliczenia i przez 60 dni od
+    terminu różnicy, więc wpłata, której zgłoszenie przepadło, np. gdy moduł `returns` był wyłączony,
+    zostaje znaleziona w ciągu godziny. Wpłata, która dotrze później, jest oceniana, gdy zostanie
+    zgłoszona. Gdy moduł `payments` jest wyłączony, taki termin nie jest liczony. Nie ma go też zamówienie oznaczone jako opłacone przez
     operatora, bo nikt nie zapisał, ile wpłynęło.
   - Zamówienie firmy nie ma takiego terminu, podobnie jak sprawa rozliczona z wypłatą.
   - Klient, który usunął konto: sprawa rozliczona w ten sposób nie wymagała przelewu, więc numer konta do

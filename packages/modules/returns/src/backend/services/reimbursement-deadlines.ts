@@ -15,6 +15,10 @@ import { isConsumerWithdrawal, withdrawalBasisOf, type WithdrawalClassifierDeps 
 export const REIMBURSEMENT_DEADLINES_SCOPE_REASON = 'returns: count the refund deadline of earlier consumer withdrawals';
 export const CLASSIFY_WITHDRAWAL_ACTION = 'return_case.consumer_withdrawal.classify';
 
+/** Issue #3887 — for how long after its settlement, or its difference's due date, a case is judged every hour. */
+export const LATE_PAYMENT_WINDOW_DAYS = 60;
+const DAY_MS = 86_400_000;
+
 export interface ReimbursementDeadlinesDeps extends WithdrawalClassifierDeps, Pick<LateDifferenceDeps, 'orderAmountDue' | 'payments'> {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
@@ -34,20 +38,25 @@ export class ReimbursementDeadlines {
   constructor(private readonly deps: ReimbursementDeadlinesDeps) {}
 
   /** Asked outside every scope: is there such a return, or one whose money may have come? */
-  async hasWork(): Promise<boolean> {
-    return anyRowExists(this.deps.emFactory(), [this.#rows(), this.#unpaid(), this.#late()]);
+  async hasWork(now: Date): Promise<boolean> {
+    return anyRowExists(this.deps.emFactory(), [this.#rows(), this.#unpaid(), this.#late(now)]);
   }
 
   /**
-   * Issue #3887 — the withdrawals settled with nothing paid out (#3757) a late payment left a
-   * difference owed on: judged again every hour, so a case leaves the list and the bell once the
-   * return of the difference is recorded on the order. A payment that leaves one is judged when
-   * `payments` announces it ({@link judgeOrder}).
+   * Issue #3887 — the withdrawals settled with nothing paid out (#3757) whose difference is judged
+   * every hour: one a late payment left owed, until its return is recorded on the order; one whose
+   * difference was due within the last {@link LATE_PAYMENT_WINDOW_DAYS} days, so a return record
+   * withdrawn later lists it again; and one settled within them, so a payment whose announcement was
+   * lost ({@link judgeOrder}) is found. A payment that comes later still comes through its announcement.
    */
-  #late(): WorkRows {
+  #late(now: Date): WorkRows {
+    const since = new Date(now.getTime() - LATE_PAYMENT_WINDOW_DAYS * DAY_MS);
     return {
-      from: `from "return_cases" c where c."consumer_withdrawal" and c."resolution_type" is not null and c."difference_owed" is not null`,
-      params: [],
+      from:
+        `from "return_cases" c where c."consumer_withdrawal" and c."resolution_type" is not null and c."order_id" is not null` +
+        ` and (c."difference_owed" is not null or c."difference_due_at" > ?` +
+        ` or (c."resolved_at" > ? and exists (select 1 from "refunds" r where r."return_case_id" = c."id" and r."amount_due_lowered" is not null)))`,
+      params: [since, since],
     };
   }
 
@@ -98,30 +107,39 @@ export class ReimbursementDeadlines {
         return rc !== null && rc.nothingOwed && !(await judgeOwed(em, rc, this.deps.orderContext));
       }),
     );
-    const late = await forEachCase(this.deps, this.#late(), (id) => this.#judgeLate(id));
+    const late = await forEachCase(this.deps, this.#late(now), (id) => this.#judgeLate(id));
     return counted + paid + late;
   }
 
-  /** Judges a settled withdrawal's difference again under its lock, and answers whether anything changed. */
+  /**
+   * Judges a settled withdrawal's difference, and answers whether anything changed. Every fact is
+   * read first, outside a transaction: the order's amount due, its payments, the channel's time zone
+   * and the order's context. Only then is the row locked, to compare and write; nothing is written,
+   * and no transaction opened, when nothing changed. A judgement another write overtook in between
+   * is corrected by the next pass.
+   */
   async #judgeLate(id: string): Promise<boolean> {
+    const read = this.deps.emFactory();
+    const seen = await read.findOne(ReturnCase, { id });
+    if (!seen) return false;
+    const late = await lateDifferenceOf(read, seen, this.deps);
+    // The money came: what is owed is no longer judged by an order nothing was received for.
+    const nothingOwed = await nothingIsOwedFor(read, seen, this.deps.orderContext);
+    const judged = { owed: late ? late.owed.toFixed(2) : null, dueAt: late?.dueAt ?? null, nothingOwed };
+    if (!differs(seen, judged)) return false;
     return this.deps.emFactory().transactional(async (em) => {
       const rc = await em.findOne(ReturnCase, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-      if (!rc) return false;
-      const late = await lateDifferenceOf(em, rc, this.deps);
-      const owed = late ? late.owed.toFixed(2) : null;
-      const before = [rc.differenceOwed ?? null, rc.differenceDueAt?.getTime() ?? null, rc.nothingOwed] as const;
+      if (!rc || !differs(rc, judged)) return false;
       // command-coverage-ignore: read from the order's payments and its recorded returns, each audited by its own Command
-      if (late && (before[0] === null || before[1] !== late.dueAt.getTime())) {
+      if (judged.dueAt && (rc.differenceOwed == null || rc.differenceDueAt?.getTime() !== judged.dueAt.getTime())) {
         // Another deadline: the bell may announce it anew.
         rc.reimbursementNotifiedState = null;
-        rc.differenceDueAt = late.dueAt;
+        rc.differenceDueAt = judged.dueAt;
       }
-      rc.differenceOwed = owed;
-      // The money came: what is owed is no longer judged by an order nothing was received for.
-      rc.nothingOwed = await nothingIsOwedFor(em, rc, this.deps.orderContext);
-      const changed = before[0] !== rc.differenceOwed || before[1] !== (rc.differenceDueAt?.getTime() ?? null) || before[2] !== rc.nothingOwed;
-      if (changed) await em.flush();
-      return changed;
+      rc.differenceOwed = judged.owed;
+      rc.nothingOwed = judged.nothingOwed;
+      await em.flush();
+      return true;
     });
   }
 
@@ -149,4 +167,13 @@ export class ReimbursementDeadlines {
       },
     });
   }
+}
+
+/** Whether the case stores another judgement of its difference than `judged`; a returned one keeps its last due date. */
+function differs(
+  rc: Pick<ReturnCase, 'differenceOwed' | 'differenceDueAt' | 'nothingOwed'>,
+  judged: { readonly owed: string | null; readonly dueAt: Date | null; readonly nothingOwed: boolean },
+): boolean {
+  if ((rc.differenceOwed ?? null) !== judged.owed || rc.nothingOwed !== judged.nothingOwed) return true;
+  return judged.dueAt !== null && rc.differenceDueAt?.getTime() !== judged.dueAt.getTime();
 }

@@ -1325,9 +1325,12 @@ that they were sent back, arrive (art. 13(3)).
   - The bell rings for it as for any refund: once when it is due soon, once when it is late.
   - When you record on the order that you returned a part of the difference, the case stays listed for
     the rest. Once all of it is recorded, the case leaves the list and the bell within an hour. If a
-    record is withdrawn after that, the case page shows the difference again, but the list does not.
-  - The case is judged when `payments` reports the payment, and then every hour. While `payments` is
-    off, no such deadline is counted. An order that an operator marked as paid has none either, because
+    record is withdrawn after that, the case is listed again within an hour, with the same deadline.
+  - The case is judged when `payments` reports the payment, and every hour while a difference is owed.
+    The hourly job also judges every such withdrawal for 60 days after its settlement, and for 60 days
+    after its difference was due, so a payment whose report was lost, for example while `returns` was
+    off, is found within an hour. A payment that arrives later is judged when it is reported. While
+    `payments` is off, no such deadline is counted. An order that an operator marked as paid has none either, because
     nobody recorded how much arrived.
   - A company's order has no such deadline, and neither has a case that was settled with a payout.
   - A customer who deleted their account: a case settled this way had no transfer to make, so its

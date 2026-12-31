@@ -730,7 +730,7 @@ export function registerModule(ctx: ModuleContext): void {
               hasWork: (now) => acknowledgements.hasUnsent(now),
               run: (now) => acknowledgements.resend(now),
             },
-            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: () => deadlines.hasWork(), run: (now) => deadlines.run(now) },
+            { scopeReason: REIMBURSEMENT_DEADLINES_SCOPE_REASON, hasWork: (now) => deadlines.hasWork(now), run: (now) => deadlines.run(now) },
             { scopeReason: REIMBURSEMENT_BELL_SCOPE_REASON, hasWork: (now) => bell.hasDue(now), run: (now) => bell.run(now) },
             {
               scopeReason: RETURNS_REFUND_ACCOUNT_SCOPE_REASON,
