@@ -267,11 +267,14 @@ export const communicationConsentProofSchema = communicationConsentRecordSchema
     textRich: inlineRichTextDocSchema.nullable(),
     /** When a double opt-in was confirmed; `null` without one, and for an account's consent. */
     confirmedAt: z.iso.datetime().nullable(),
-    /** What was shown under the text; empty when nothing was, `null` when it was not recorded. */
+    /** What was shown under the text. Empty in a consent from before the register kept it, `null` when not recorded. */
     notice: z.string().nullable(),
-    /** The sender's legal name then; `null` or empty when it was not recorded. */
+    /** The sender's legal name then. Empty in a consent from before the register kept it, `null` when not recorded. */
     senderName: z.string().nullable(),
-    /** The address of the privacy policy linked then; empty when none was, `null` when it was not recorded. */
+    /**
+     * The address of the privacy policy linked then. Empty in a consent from before the register kept it, `null`
+     * when not recorded.
+     */
     privacyPolicyUrl: z.string().nullable(),
     endedAt: z.iso.datetime(),
     ending: communicationConsentProofEndingSchema,

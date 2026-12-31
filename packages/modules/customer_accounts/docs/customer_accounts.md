@@ -525,8 +525,7 @@ The same archive holds the consents of newsletter subscribers, which the `newsle
 it deletes a subscriber. Such a proof keeps the consent's code and type, the wording as it was shown, when it
 was given and where, the confirmation of a double opt-in if there was one, the language, and the encrypted
 address. The newsletter did not record a sender, a notice or a privacy policy link with its consents, so the
-screen shows those as *not recorded*. An account's proof whose notice or policy link is empty shows it as
-*none shown*: nothing was shown there when the consent was given.
+screen shows those as *not recorded*.
 
 - **The address is encrypted** with `SETTINGS_SECRET_ENCRYPTION_KEY`. Without that key the proof of an
   account's consent is kept without the address, and is found by its order only; a newsletter consent is then
