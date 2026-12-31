@@ -1593,7 +1593,14 @@ body,
 }
 @media (max-width: 1023px) {
   .b2b-table-scroll {
-    background: linear-gradient(to right, var(--surface) 90%, rgba(255, 255, 255, 0));
+    /* A shadow on the side where more columns are (issue #3882): the two covers
+       scroll with the table, the two shadows stay with the frame. */
+    background:
+      linear-gradient(to right, var(--surface) 30%, transparent) left / 32px 100% local no-repeat,
+      linear-gradient(to left, var(--surface) 30%, transparent) right / 32px 100% local no-repeat,
+      linear-gradient(to right, rgba(0, 0, 0, 0.16), transparent) left / 12px 100% scroll no-repeat,
+      linear-gradient(to left, rgba(0, 0, 0, 0.16), transparent) right / 12px 100% scroll no-repeat,
+      var(--surface);
   }
 }
 
