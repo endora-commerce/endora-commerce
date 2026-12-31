@@ -339,6 +339,7 @@ export const manifest = defineModuleManifest({
     { code: 'WAREHOUSE_CANNOT_DELETE_DEFAULT' },
     { code: 'WAREHOUSE_CODE_TAKEN' },
     { code: 'WAREHOUSE_HAS_STOCK' },
+    { code: 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED' },
     { code: 'WAREHOUSE_INVALID_CODE' },
     { code: 'WAREHOUSE_IS_DEFAULT_FOR_CHANNELS' },
     { code: 'WAREHOUSE_NOT_FOUND' },

@@ -1086,6 +1086,17 @@ export function resolveEffectiveFulfilmentStrategy(
   return channelDefault;
 }
 
+/**
+ * Whether a layer chooses `defined_order` and lists no warehouse (issue #3920). It is refused where it is
+ * saved; one that is stored all the same takes stock as `default_first` does.
+ */
+export function definedOrderWithoutWarehouses(
+  strategy: string | null | undefined,
+  warehouseOrder: readonly string[] | null | undefined,
+): boolean {
+  return strategy === 'defined_order' && (warehouseOrder ?? []).length === 0;
+}
+
 export interface CandidateWarehouse {
   warehouseId: string;
   warehouseCode: string;
@@ -1108,7 +1119,7 @@ export interface ResolveAllocationsInput {
   quantity: number;
   candidateWarehouses: CandidateWarehouse[];
   strategy: FulfilmentStrategy;
-  /** When `defined_order`, the configured warehouse-id list to walk. */
+  /** When `defined_order`, the configured warehouse-id list to walk; an empty one walks as `default_first`. */
   warehouseOrder?: string[];
   /**
    * When the product allows backorder, lines that cannot be fully fulfilled
@@ -1147,7 +1158,8 @@ export type AllocationOutcome =
  * if that warehouse cannot fully satisfy the requested quantity.
  */
 export function resolveAllocations(input: ResolveAllocationsInput): AllocationOutcome {
-  const { quantity, strategy, candidateWarehouses, backorderEnabled } = input;
+  const { quantity, candidateWarehouses, backorderEnabled } = input;
+  const strategy = definedOrderWithoutWarehouses(input.strategy, input.warehouseOrder) ? 'default_first' : input.strategy;
   if (candidateWarehouses.length === 0) {
     // No warehouses at all: even a backorder has nothing to be flagged against.
     return { ok: false, reason: 'insufficient_stock' };

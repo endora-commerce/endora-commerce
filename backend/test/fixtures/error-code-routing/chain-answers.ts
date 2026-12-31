@@ -283,6 +283,7 @@ export const CHAIN_ROUTING_ANSWERS: Readonly<Record<string, string>> = {
   AVAILABILITY_NOTIFICATION_NOT_FOUND: 'inventory',
   CHANNEL_NO_WAREHOUSES: 'inventory',
   CHANNEL_WAREHOUSE_NOT_FOUND: 'inventory',
+  FULFILMENT_WAREHOUSE_ORDER_REQUIRED: 'inventory',
   STOCK_IMPORT_INVALID_FILE: 'inventory',
   STOCK_LEVEL_NOT_FOUND: 'inventory',
   STOCK_UNAVAILABLE: 'inventory',
