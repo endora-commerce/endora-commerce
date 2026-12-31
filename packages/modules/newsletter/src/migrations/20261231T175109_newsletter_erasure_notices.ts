@@ -5,6 +5,8 @@ import { Migration } from '@mikro-orm/migrations';
  * off the list and that a proof of its consents is kept, waiting to be sent. A row holds the address only
  * while its message is on its way, and is deleted once the message is sent or given up. One waits per
  * address at most, which is what makes a second erasure of the address beside the first add none.
+ * `claimed_at` is set, on its own, before the message is handed to the transport, so that an attempt that
+ * stopped after it is never sent again.
  *
  * Registration is a regeneration: run
  * `pnpm --filter backend run composer:generate` and commit the result. An
@@ -22,6 +24,7 @@ export class Migration20261231T175109NewsletterErasureNotices extends Migration 
       "sales_channel_id" uuid null,
       "language" varchar(16) null,
       "kept_until" timestamptz not null,
+      "claimed_at" timestamptz null,
       "finished_at" timestamptz null,
       "created_at" timestamptz not null default now(),
       constraint "newsletter_erasure_notices_pkey" primary key ("id"),

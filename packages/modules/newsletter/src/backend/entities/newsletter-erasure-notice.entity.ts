@@ -20,7 +20,7 @@ import { randomUUID } from 'crypto';
 @GlobalEntity()
 @Entity({ tableName: 'newsletter_erasure_notices' })
 export class NewsletterErasureNotice {
-  [OptionalProps]?: 'salesChannelId' | 'language' | 'finishedAt' | 'createdAt';
+  [OptionalProps]?: 'salesChannelId' | 'language' | 'claimedAt' | 'finishedAt' | 'createdAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -40,6 +40,14 @@ export class NewsletterErasureNotice {
   /** Until when the proof is kept, as the archive stored it. */
   @Property({ type: 'datetime', fieldName: 'kept_until' })
   keptUntil!: Date;
+
+  /**
+   * When an attempt took the notice, on its own short transaction, before handing the message to the
+   * transport; cleared again when that attempt reports a failure. A notice claimed longer than the repair
+   * window is taken as sent: its attempt stopped after the claim, and a second message is worse than none.
+   */
+  @Property({ type: 'datetime', fieldName: 'claimed_at', nullable: true })
+  claimedAt: Date | null = null;
 
   /** When the message was sent or given up; the row and the address go right after. */
   @Property({ type: 'datetime', fieldName: 'finished_at', nullable: true })

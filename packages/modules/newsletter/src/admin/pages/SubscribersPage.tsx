@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Users } from 'lucide-react';
-import type { NewsletterConsentDefinition, ScopeNoticeCode, SubscriberSummary } from '@endora-commerce/contracts';
+import type {
+  NewsletterConsentDefinition,
+  ScopeNoticeCode,
+  SubscriberDeletionProof,
+  SubscriberSummary,
+} from '@endora-commerce/contracts';
 import {
   ListPage,
   ListToolbar,
@@ -35,6 +40,14 @@ const MAX_PAGE_SIZE = 200;
  * applies to new signups only, and this is how an operator finds the rest. The
  * export carries the same filter.
  */
+/** Issue #3755 — the sentence the delete dialog adds for each answer about the subscriber's consents. */
+const PROOF_SENTENCE: Record<SubscriberDeletionProof['proof'], string> = {
+  none: 'delete.subscriber.proof.none',
+  kept: 'delete.subscriber.proof.kept',
+  kept_without_email: 'delete.subscriber.proof.keptWithoutEmail',
+  not_kept: 'delete.subscriber.proof.notKept',
+};
+
 export function SubscribersPage(): React.ReactElement {
   const { hasPermission } = useAuth();
   const t = useTranslation('newsletter');
@@ -131,18 +144,17 @@ export function SubscribersPage(): React.ReactElement {
   };
 
   /**
-   * Issue #1464 — a delete asks first, and runs inside the dialog. Issue #3755 — and says beforehand whether
-   * a proof of the subscriber's consents is kept, as the server answers now; without an answer it says
-   * neither.
+   * Issue #1464 — a delete asks first, and runs inside the dialog. Issue #3755 — and says beforehand what is
+   * kept of this subscriber's consents and whether the address is e-mailed, as the server answers for them
+   * now; without an answer it says nothing about either.
    */
   async function confirmDelete(subscriber: SubscriberSummary): Promise<void> {
     setActionError(null);
-    const proofKept = await newsletterClient
-      .subscriberDeletionProof()
-      .then((answer) => answer.proofKept)
+    const answer = await newsletterClient
+      .subscriberDeletionProof(subscriber.id)
+      .then((reply) => reply.proof)
       .catch(() => null);
-    const proof =
-      proofKept === null ? '' : ` ${t(proofKept ? 'delete.subscriber.proofKept' : 'delete.subscriber.proofNotKept')}`;
+    const proof = answer === null ? '' : ` ${t(PROOF_SENTENCE[answer])}`;
     await confirm({
       title: t('delete.subscriber.title'),
       message: `${t('delete.subscriber.message', { email: subscriber.email })}${proof}`,

@@ -79,9 +79,9 @@ export const newsletterClient = {
   deactivate: (id: string, expectedVersion: number): Promise<SubscriberDetail> =>
     unwrap(apiClient.post<Wrap<SubscriberDetail>>(`${BASE}/subscribers/${id}/deactivate`, { expectedVersion })),
   deleteSubscriber: (id: string): Promise<void> => apiClient.delete(`${BASE}/subscribers/${id}`).then(() => undefined),
-  /** Issue #3755 — whether a delete now keeps a proof of the consents; asked as the delete dialog opens. */
-  subscriberDeletionProof: (): Promise<SubscriberDeletionProof> =>
-    unwrap(apiClient.get<Wrap<SubscriberDeletionProof>>(`${BASE}/subscribers/deletion-proof`)),
+  /** Issue #3755 — what deleting this subscriber keeps of their consents; asked as the delete dialog opens. */
+  subscriberDeletionProof: (id: string): Promise<SubscriberDeletionProof> =>
+    unwrap(apiClient.get<Wrap<SubscriberDeletionProof>>(`${BASE}/subscribers/${id}/deletion-proof`)),
   /** A download link, so it names the API's address itself: the admin may be served from another one. */
   subscribersExportUrl: (q: Partial<SubscriberListQuery>): string =>
     `${apiBaseUrl}${BASE}/subscribers/export${qs(q as Record<string, string | number | undefined>)}`,

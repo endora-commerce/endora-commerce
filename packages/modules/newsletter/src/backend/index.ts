@@ -282,6 +282,7 @@ export function registerModule(ctx: ModuleContext): void {
             erasure,
             proofs: newsletterSubscriberErasureArchive,
             notices: newsletterErasureNotices,
+            log: ctx.log,
           }),
       )
       .singleton(),

@@ -394,7 +394,7 @@ export function newsletterModule(options: NewsletterModuleOptions): ModuleAttach
         await scheduleAutomationRepair(automationResumeQueue);
       }
       options.registerWorker(createConfirmationWorker(options.redis, confirmationEmail), { logger: app.log });
-      options.registerWorker(createErasureNoticeWorker(options.redis, options.erasure.notices), { logger: app.log });
+      options.registerWorker(createErasureNoticeWorker(options.redis, options.erasure.notices, rate), { logger: app.log });
     }
 
     // Encapsulated, not gated. `backend.ts` registers this through `ctx.routes`,
