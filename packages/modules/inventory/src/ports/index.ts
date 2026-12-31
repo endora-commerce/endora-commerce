@@ -118,6 +118,129 @@ export interface ConsumedStockChange {
 }
 
 /**
+ * One order {@link InventoryReservationApplyPort.classifySentBeforeUpgrade} asks about (issue #3898): an
+ * order in a sent status whose pieces were never taken off the stock, with its lines, the systems that
+ * confirmed it, and when it was sent.
+ */
+export interface SentStockSettlementOrder {
+  readonly orderId: string;
+  readonly items: ReadonlyArray<{ orderItemId: string; productId: string; variantId: string | null }>;
+  /** The systems with a `synced` external reference on the order; empty when there is none. */
+  readonly syncedSystems: readonly string[];
+  /**
+   * When the pieces left: `from` equals `to` when the moment is known exactly, otherwise the earliest
+   * and the latest instant it can have been.
+   */
+  readonly sentWindow: { readonly from: Date; readonly to: Date };
+}
+
+/**
+ * What the settling of a sent order does with one allocation (issue #3898):
+ *
+ * - `consume` — takes the pieces off `on_hand` and `reserved`, as a sending does;
+ * - `free` — takes them off `reserved` only: `on_hand` already lacks them, and what can be ordered
+ *   rises by them;
+ * - `left_to_run` — nothing: a stock synchronisation of the warehouse releases it;
+ * - `listed` — nothing: what the stock holds cannot be told, and the operator decides.
+ */
+export type SentStockSettlementOutcome = 'consume' | 'free' | 'left_to_run' | 'listed';
+
+/**
+ * Why an allocation has its {@link SentStockSettlementOutcome}.
+ *
+ * - `left_to_stock_run` — a system that confirmed the order synchronises the warehouse;
+ * - `counted_by_hand_after_sent` — a quantity was written by hand, or by a stock file, after the
+ *   order could have been sent, and after the warehouse's last stock synchronisation;
+ * - `run_snapshot_after_sent` — the last synchronisation read the stock after the pieces left;
+ * - `run_snapshot_before_sent` — it read the stock before they left, and completed after;
+ * - `run_may_have_left_row` — it read the stock after they left, but the row is a variant's of a
+ *   product counted per variant, which a run naming only the product leaves alone;
+ * - `run_snapshot_in_sent_window` — it read the stock while they may have been leaving;
+ * - `nothing_since_sent` — nothing wrote the quantity since they left;
+ * - `history_before_audit` — they may have left before stock files were recorded;
+ * - `on_hand_short` — the row holds fewer pieces than the consumes taking from it;
+ * - `operator_confirmed` — an operator confirmed that on hand is the shelf count.
+ *
+ * @extensible unknown values: show the allocation as listed, with the code as its reason.
+ */
+export type SentStockSettlementReason =
+  | 'left_to_stock_run'
+  | 'counted_by_hand_after_sent'
+  | 'run_snapshot_after_sent'
+  | 'run_snapshot_before_sent'
+  | 'run_may_have_left_row'
+  | 'run_snapshot_in_sent_window'
+  | 'nothing_since_sent'
+  | 'history_before_audit'
+  | 'on_hand_short'
+  | 'operator_confirmed';
+
+/**
+ * Where an allocation's settling stands: `pending` until it is applied, then `done`; or
+ * `changed_since_preview` when the stock or the allocation changed after the preview, or `skipped`.
+ * A preview answers `pending` for every allocation.
+ */
+export type SentStockSettlementState = 'pending' | 'done' | 'changed_since_preview' | 'skipped';
+
+/** One open allocation of a {@link SentStockSettlementOrder}, classified. */
+export interface SentStockSettlementItem {
+  readonly allocationId: string;
+  readonly orderId: string;
+  readonly orderItemId: string;
+  readonly productId: string;
+  /** The order line's variant. */
+  readonly variantId: string | null;
+  readonly warehouseId: string;
+  /** The pieces the allocation holds. */
+  readonly units: number;
+  readonly outcome: SentStockSettlementOutcome;
+  readonly reason: SentStockSettlementReason;
+  readonly state: SentStockSettlementState;
+  /** The `stock_levels` row `on_hand` comes off: the one the product's stock mode counts; `null` when missing. */
+  readonly countedLevelId: string | null;
+  /** The row `reserved` comes off: the one the allocation was reserved on; `null` when missing. */
+  readonly reservedLevelId: string | null;
+}
+
+/**
+ * The classified allocations of a settlement as {@link InventoryReservationApplyPort.totalSentBeforeUpgrade}
+ * reads them: one entry per product, row pair and outcome is enough, with the pieces summed.
+ */
+export interface SentStockSettlementMove {
+  readonly productId: string;
+  readonly countedLevelId: string | null;
+  readonly reservedLevelId: string | null;
+  readonly outcome: SentStockSettlementOutcome;
+  readonly units: number;
+}
+
+/**
+ * What settling changes of one product, over every warehouse: what counts on hand, what is reserved
+ * on any of its rows, and what can be ordered, before and after. `orderableAfter − orderableBefore` is
+ * what freeing reservations adds to what can be ordered; a consume adds nothing.
+ */
+export interface SentStockSettlementProduct {
+  readonly productId: string;
+  readonly onHandBefore: number;
+  readonly onHandAfter: number;
+  readonly reservedBefore: number;
+  readonly reservedAfter: number;
+  readonly orderableBefore: number;
+  readonly orderableAfter: number;
+}
+
+/** What {@link InventoryReservationApplyPort.totalSentBeforeUpgrade} answers. */
+export interface SentStockSettlementTotal {
+  /**
+   * The counted rows whose consumes take more pieces than they hold: every consume from one of them
+   * is `listed`, with the reason `on_hand_short`. Ascending, in lower case.
+   */
+  readonly shortLevelIds: string[];
+  /** One entry per product of a move, ascending by product id, with those consumes left out. */
+  readonly products: SentStockSettlementProduct[];
+}
+
+/**
  * Container name: `inventoryReservationApplyPort`. Owner: `inventory`.
  *
  * The stock reservation order placement performs, run on the **caller's**
@@ -372,4 +495,42 @@ export interface InventoryReservationApplyPort {
    * a message that cannot be sent is in the log.
    */
   announceRelease(input: { productIds: readonly string[] }): Promise<void>;
+  /**
+   * Classify the open allocations of orders sent without their pieces being taken off the stock —
+   * sent before 0.118.0, while `orders.stock.consume_on_sent` was off, or placed straight into a sent
+   * status (issue #3898) — by what the stock has been told since each order was sent.
+   *
+   * Per allocation, in this order: left to the stock run of a system that confirmed the order (the
+   * rule {@link InventoryReservationApplyPort.consumeForOrderItems} applies); **listed** when a quantity
+   * was written by hand or by a stock file after the order could have been sent and after the
+   * warehouse's last completed synchronisation — for a variant's row of a product counted per variant,
+   * whatever the synchronisation did, as a run may leave such a row alone; when that synchronisation
+   * completed after the order could have been sent, **free** the reservation only if it read the stock
+   * after the pieces left (**listed** for such a variant's row), **consume** if it read it before, and
+   * **listed** otherwise; with nothing written since, **consume**, or **listed** when the order may
+   * have been sent before stock files were recorded. A consume whose counted row is missing is
+   * **listed**. A consume takes `on_hand` from the row the product's stock mode counts and `reserved`
+   * from the row the allocation was reserved on, as a sending does; both rows are answered.
+   *
+   * The last rule, that the consumes of a row holding fewer pieces than they take are listed, needs
+   * every allocation of the settlement: it is {@link InventoryReservationApplyPort.totalSentBeforeUpgrade}'s.
+   *
+   * Writes nothing and locks nothing: it answers every allocation as `pending`. `em` is the caller's
+   * and needs no transaction; the count history is read through the kernel's audit log, one
+   * statement at a time.
+   */
+  classifySentBeforeUpgrade(
+    em: EntityManager,
+    input: { orders: readonly SentStockSettlementOrder[] },
+  ): Promise<{ items: SentStockSettlementItem[] }>;
+  /**
+   * The totals of a settlement of sent orders (issue #3898) from all of its classified allocations,
+   * summed per product, row pair and outcome: which counted rows hold fewer pieces than their consumes
+   * take, and what each product's figures become with those consumes left out — on hand, reserved and
+   * what can be ordered, before and after, from the rows as they stand. Writes nothing and locks nothing.
+   */
+  totalSentBeforeUpgrade(
+    em: EntityManager,
+    input: { moves: readonly SentStockSettlementMove[] },
+  ): Promise<SentStockSettlementTotal>;
 }

@@ -408,6 +408,7 @@ import { Migration20261226T101502OrdersOrderItemProductNames } from '@endora-com
 import { Migration20261227T200000OrdersBuyerAtPlacement } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T120000OrdersOverpaymentReturns } from '@endora-commerce/mod-orders/migrations';
 import { Migration20261229T214530OrdersStockConsumeEffect } from '@endora-commerce/mod-orders/migrations';
+import { Migration20261231T113117OrdersStockSettlements } from '@endora-commerce/mod-orders/migrations';
 
 // ── organizations ───────────────────────────────────────────────────────────
 import { Migration20260424T205317OrganizationsInit } from '@endora-commerce/mod-organizations/migrations';
@@ -1024,6 +1025,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('orders', Migration20261227T200000OrdersBuyerAtPlacement),
   migration('orders', Migration20261229T120000OrdersOverpaymentReturns),
   migration('orders', Migration20261229T214530OrdersStockConsumeEffect),
+  migration('orders', Migration20261231T113117OrdersStockSettlements),
 
   // ── organizations ───────────────────────────────────────────────────────────
   migration('organizations', Migration20260424T205317OrganizationsInit),
