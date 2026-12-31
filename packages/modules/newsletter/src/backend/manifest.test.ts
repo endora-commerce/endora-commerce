@@ -153,6 +153,7 @@ describe('newsletter without cms (T065)', () => {
       merge: { participate: noop },
       // 189 D-296.13 — the erasure grant, asked while registering.
       erasureGrant: noop,
+      erasurePass: noop,
       subscribe: noop,
       onBoot: noop,
       routes: (register: (app: unknown) => unknown) => {
@@ -204,6 +205,7 @@ describe('newsletter consent-definition channel bridge (T010)', () => {
       merge: { participate: noop },
       // 189 D-296.13 — the erasure grant, asked while registering.
       erasureGrant: noop,
+      erasurePass: noop,
       subscribe: noop,
       onBoot: (hook: () => unknown) => {
         boots.push(hook);

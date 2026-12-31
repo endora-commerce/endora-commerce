@@ -68,7 +68,6 @@ describe('newsletter — the erasure grant (189 D-296.13, #2189)', () => {
           return { deletedSubscribers: 1, deletedConsentRecords: 0 };
         },
       } as unknown as CommandBus,
-      customerAccounts: { findByIds: async () => [] },
       links: { releaseHeldByAnother: async () => new Set() },
       erasure: grant,
     });

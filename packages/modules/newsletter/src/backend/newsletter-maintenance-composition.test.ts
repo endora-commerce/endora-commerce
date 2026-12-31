@@ -6,7 +6,10 @@ import { NewsletterConfirmationSendCleanupService } from './services/confirmatio
 import { startNewsletterMaintenance } from './workers/newsletter-maintenance.js';
 import { registerModule, type NewsletterCradle } from './index.js';
 
-vi.mock('./workers/newsletter-maintenance.js', () => ({ startNewsletterMaintenance: vi.fn(async () => false) }));
+vi.mock('./workers/newsletter-maintenance.js', () => ({
+  NEWSLETTER_ERASURE_SCOPE_REASON: 'test',
+  startNewsletterMaintenance: vi.fn(async () => false),
+}));
 
 describe('newsletter maintenance composition', () => {
   it('registers its cleanup service and passes that instance to the daily worker', async () => {

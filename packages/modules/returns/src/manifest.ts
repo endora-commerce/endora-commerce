@@ -297,6 +297,16 @@ export const manifest = defineModuleManifest({
     },
     {
       moduleId: 'payments',
+      name: 'paymentStatementReasonErasurePort',
+      kind: 'degrades-without',
+      whenAbsent:
+        'the reasons stated about the refunds of an anonymised customer stay until the daily erasure pass, which may clear them also while payments is off',
+      reason:
+        'The erasure of a customer reads presence first and leaves the reasons to its pass; the pass ' +
+        'holds the port through `erasurePorts` (issue #3915), whatever the state of its owner.',
+    },
+    {
+      moduleId: 'payments',
       name: 'paymentRefundRouteReadPort',
       kind: 'degrades-without',
       whenAbsent:

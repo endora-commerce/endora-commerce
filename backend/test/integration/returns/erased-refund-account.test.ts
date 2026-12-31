@@ -349,6 +349,8 @@ describe('905 — the refund account number of an erased account', () => {
         decided.open();
         await held.opened;
       });
+      // `email` forgets the address the statement gave for an anonymised account only.
+      await h.em().getConnection().execute(`update customer_accounts set anonymized_at = now(), deleted_at = now() where id = ?`, [placer.id]);
       const done = service.eraseForAccount(placer.id).finally(() => spy.mockRestore());
       await decided.opened;
       return { done, release: held.open };

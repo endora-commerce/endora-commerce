@@ -241,17 +241,19 @@ describe('product_reviews — erasure and maintenance', () => {
     const oldRejection = await review({ status: 'rejected', rejection_reason: 'spam', status_changed_at: ago(366) });
     const newRejection = await review({ status: 'rejected', rejection_reason: 'spam', status_changed_at: ago(364) });
     const oldApproval = await review({ status_changed_at: ago(400) });
-    const report = (overrides: Record<string, unknown>) =>
-      insertReport(h, oldApproval, { customerAccountId: randomUUID(), organizationId }, overrides);
+    // An account with a record: what is left of one without is the erasure pass's.
+    const owner = () => account(false);
+    const report = async (overrides: Record<string, unknown>) =>
+      insertReport(h, oldApproval, await owner(), overrides);
     await report({ status: 'dismissed', resolved_at: ago(181) });
     await report({ status: 'closed', resolved_at: ago(181) });
     const youngReport = await report({ status: 'dismissed', resolved_at: ago(179) });
     const openReport = await report({ created_at: ago(900) });
-    await insertAuthorWrite(h, randomUUID(), ago(1.1));
-    const youngWrite = await insertAuthorWrite(h, randomUUID(), ago(0.9));
+    await insertAuthorWrite(h, (await owner()).customerAccountId, ago(1.1));
+    const youngWrite = await insertAuthorWrite(h, (await owner()).customerAccountId, ago(0.9));
 
-    const request = (overrides: Record<string, unknown>) =>
-      insertRequest(h, { customerAccountId: randomUUID(), organizationId, overrides });
+    const request = async (overrides: Record<string, unknown>) =>
+      insertRequest(h, { ...(await owner()), overrides });
     await request({ status: 'sent', sent_at: ago(181), updated_at: ago(181) });
     await request({ status: 'skipped', skip_reason: 'late', updated_at: ago(181) });
     const youngRequest = await request({ status: 'cancelled', skip_reason: 'order_cancelled', updated_at: ago(179) });

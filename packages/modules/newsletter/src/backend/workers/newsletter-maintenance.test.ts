@@ -124,7 +124,7 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const cleanup = cleaning(async () => true);
     await runNewsletterMaintenanceJob({ ...deps({ erasure: pass }), cleanup: cleanup.value });
     expect(cleanup.probeScopes).toEqual([undefined]);
-    expect(pass.runOnce).not.toHaveBeenCalled();
+    expect(pass.runOnce).toHaveBeenCalledOnce();
     expect(cleanup.runScopes).toEqual([{ kind: 'system', mode: 'system' }]);
   });
 
@@ -133,7 +133,7 @@ describe('the newsletter.maintenance worker (R-10)', () => {
     const cleanup = cleaning(async () => false);
     await runNewsletterMaintenanceJob({ ...deps({ erasure: pass }), cleanup: cleanup.value });
     expect(cleanup.probeScopes).toEqual([undefined]);
-    expect(pass.runOnce).not.toHaveBeenCalled();
+    expect(pass.runOnce).toHaveBeenCalledOnce();
     expect(cleanup.reconcile).not.toHaveBeenCalled();
   });
 

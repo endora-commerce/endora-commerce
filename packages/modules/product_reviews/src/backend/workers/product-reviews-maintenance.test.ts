@@ -83,8 +83,8 @@ function harness(options: { erasure?: () => Promise<void>; hasWork?: (pass: Pass
     // The pass's handle: presence, lock, scope and log are the platform's.
     erasure: {
       runOnce: async (now) => {
-        expect(now).toBe(NOW);
         calls.push(`erasure in ${scope()}`);
+        if (options.erasure !== undefined) expect(now).toBe(NOW);
         await options.erasure?.();
         return 'done';
       },
@@ -126,7 +126,7 @@ describe('the product-reviews-maintenance run', () => {
   });
 
   it('stops between passes when the module is switched off during the run', async () => {
-    const early = harness({ erasure: async () => early.switchOff() });
+    const early = harness({ erasure: async () => void early.switchOff() });
     await runProductReviewsMaintenanceJob(early.deps, NOW);
     expect(early.calls).toEqual(['presence in none', 'erasure in none', 'presence in none']);
     const h = harness({ run: async () => void h.switchOff() });
@@ -213,7 +213,7 @@ describe('starting the consumer', () => {
     expect(h.calls).toEqual(['presence in none', `revoke ${ORDER} in system/system`]);
     // The passes of this harness hold a fixed clock and fail under a real one: that each was asked is the point.
     await processor({ name: 'tick', data: {} });
-    expect(h.calls.slice(2)).toEqual(PASSES.map(() => 'presence in none'));
+    expect(h.calls.slice(2)).toEqual(['presence in none', 'erasure in none', ...PASSES.map(() => 'presence in none')]);
     for (const close of closers) await close();
     expect(queue!.close).toHaveBeenCalledTimes(1);
   });

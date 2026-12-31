@@ -41,8 +41,6 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
 
   /** The platform's daily job, with the newsletter off (issue #3915). */
   const offRun = (): Promise<void> => withModuleOff('newsletter', 'deactivated', () => runErasuresWhileOff(h));
-    return runWithoutTenantContext(() => runNewsletterMaintenanceJob(deps));
-  };
 
   const sql = async <T>(query: string, params: unknown[] = []): Promise<T> =>
     (await h.em().getConnection().execute(query, params)) as T;
