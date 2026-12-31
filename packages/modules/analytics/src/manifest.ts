@@ -22,7 +22,7 @@ export const manifest = defineModuleManifest({
   // time zone's validator is pushed at boot (owner decisions 2026-10-27,
   // #465). It cannot be switched off, so the edge binds nothing an operator
   // could flip.
-  dependencies: ['auth', 'settings'],
+  dependencies: ['auth', 'customer_accounts', 'settings'],
   permissions: [{ code: 'analytics:read', label: 'View analytics dashboards' }],
   // Feature 091, Phase 4 — the module owns its admin surface, so it owns the
   // strings that surface is labelled with. `nav.analytics.label` replaces the
