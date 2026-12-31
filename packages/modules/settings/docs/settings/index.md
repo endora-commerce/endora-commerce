@@ -339,6 +339,9 @@ palette (⌘K / CTRL+K): *Open platform settings*, *Setting groups* and
 *Clear cache*.
 
 Setting groups are managed on the **Groups** tab.
+The list shows each group under the name the Settings page uses. A new name you
+give to a module's group is shown on both pages, in every language, and stays
+after an update. To bring the module's own names back, clear the name and save.
 The `general` group is system-protected; the platform refuses to delete it.
 Deleting any other group reassigns its settings to `general` and preserves
 their per-channel values.

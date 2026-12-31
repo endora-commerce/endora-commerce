@@ -18,6 +18,7 @@ import {
 import type { SettingsAdminService, AdminAuditContext } from './services/settings-admin.service.js';
 import type { SettingPermissionLookup } from './services/setting-permissions.js';
 import type { Setting } from '@endora-commerce/platform/kernel';
+import { groupNames } from './commands/settings.commands.js';
 import type { SettingGroup } from '@endora-commerce/platform/kernel';
 import type { SettingValue } from '@endora-commerce/platform/kernel';
 import { secretValueIsSet } from '@endora-commerce/platform/kernel';
@@ -262,7 +263,7 @@ export async function registerSettingsAdminRoutes(
     return {
       id: group.id,
       code: group.code,
-      name: group.name,
+      ...groupNames(group),
       isSystemProtected: group.isSystemProtected,
       ownerModule: group.ownerModule,
       salesChannelCodes: group.salesChannels.getItems().map((c) => c.code),
@@ -418,7 +419,7 @@ export async function registerSettingsAdminRoutes(
         groups: result.groups.map((g) => ({
           id: g.group.id,
           code: g.group.code,
-          name: g.group.name,
+          ...groupNames(g.group),
           isSystemProtected: g.group.isSystemProtected,
           ownerModule: g.group.ownerModule,
           salesChannelCodes: g.group.salesChannels.getItems().map((c) => c.code),
@@ -450,7 +451,7 @@ export async function registerSettingsAdminRoutes(
       return {
         id: created.id,
         code: created.code,
-        name: created.name,
+        ...groupNames(created),
         isSystemProtected: created.isSystemProtected,
         ownerModule: created.ownerModule,
         salesChannelCodes: created.salesChannels.getItems().map((c) => c.code),
@@ -482,7 +483,7 @@ export async function registerSettingsAdminRoutes(
       return {
         id: updated.id,
         code: updated.code,
-        name: updated.name,
+        ...groupNames(updated),
         isSystemProtected: updated.isSystemProtected,
         ownerModule: updated.ownerModule,
         salesChannelCodes: updated.salesChannels.getItems().map((c) => c.code),

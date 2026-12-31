@@ -326,7 +326,10 @@ Ekran ustawień ma trzy karty pod jedną pozycją *Ustawienia* w sekcji *Platfor
 administratorów z uprawnieniem `settings:write`). Każdą kartę otworzysz też bezpośrednio z palety
 poleceń (⌘K / CTRL+K): *Otwórz ustawienia platformy*, *Grupy ustawień* i *Wyczyść cache*.
 
-Grupami ustawień zarządzasz na karcie **Grupy**. Grupa `general` jest chroniona
+Grupami ustawień zarządzasz na karcie **Grupy**. Lista pokazuje każdą grupę pod nazwą, której
+używa strona Ustawienia. Nowa nazwa nadana grupie modułu jest widoczna na obu stronach, we
+wszystkich językach, i zostaje po aktualizacji. Aby przywrócić nazwy modułu, wyczyść nazwę
+i zapisz. Grupa `general` jest chroniona
 przez system i platforma odmawia jej usunięcia. Usunięcie dowolnej innej grupy przenosi jej
 ustawienia do `general` i zachowuje wartości ustawione dla kanałów.
 
