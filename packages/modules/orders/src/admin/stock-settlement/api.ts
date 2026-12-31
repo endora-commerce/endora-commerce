@@ -21,43 +21,41 @@ export interface StockSettlementItemsFilter {
 }
 
 export interface StockSettlementItemsPage {
-  readonly items: StockSettlementItem[];
+  readonly lines: StockSettlementItem[];
   readonly total: number;
   readonly cursor: string | null;
   readonly hasMore: boolean;
 }
 
 export const stockSettlementApi = {
-  async current(): Promise<StockSettlement | null> {
+  async readCurrent(): Promise<StockSettlement | null> {
     return (await apiClient.get<{ data: StockSettlement | null }>(BASE)).data;
   },
-  async get(id: string): Promise<StockSettlement> {
-    return (await apiClient.get<{ data: StockSettlement }>(`${BASE}/${id}`)).data;
-  },
-  async items(id: string, filter: StockSettlementItemsFilter): Promise<StockSettlementItemsPage> {
-    const query = new URLSearchParams();
-    if (filter.outcome) query.set('outcome', filter.outcome);
-    if (filter.reason) query.set('reason', filter.reason);
-    if (filter.state) query.set('state', filter.state);
-    if (filter.cursor) query.set('cursor', filter.cursor);
-    query.set('limit', String(filter.limit ?? 50));
+  async readItems(settlementId: string, wanted: StockSettlementItemsFilter): Promise<StockSettlementItemsPage> {
+    const search = new URLSearchParams({
+      ...(wanted.outcome ? { outcome: wanted.outcome } : {}),
+      ...(wanted.reason ? { reason: wanted.reason } : {}),
+      ...(wanted.state ? { state: wanted.state } : {}),
+      ...(wanted.cursor ? { cursor: wanted.cursor } : {}),
+      limit: String(wanted.limit ?? 50),
+    });
     const res = await apiClient.get<{
       data: StockSettlementItem[];
       total: number;
       pagination: { cursor: string | null; hasMore: boolean };
-    }>(`${BASE}/${id}/items?${query.toString()}`);
-    return { items: res.data, total: res.total, cursor: res.pagination.cursor, hasMore: res.pagination.hasMore };
+    }>(`${BASE}/${settlementId}/items?${search}`);
+    return { lines: res.data, total: res.total, cursor: res.pagination.cursor, hasMore: res.pagination.hasMore };
   },
-  async prepare(): Promise<{ settlementId: string }> {
+  async prepareSettlement(): Promise<{ settlementId: string }> {
     return (await apiClient.post<{ data: { settlementId: string } }>(BASE)).data;
   },
-  async confirm(id: string, itemIds: readonly string[]): Promise<{ confirmed: number; settlement: StockSettlement }> {
+  async confirmItems(id: string, itemIds: readonly string[]): Promise<{ confirmed: number; settlement: StockSettlement }> {
     return (await apiClient.post<{ data: { confirmed: number; settlement: StockSettlement } }>(`${BASE}/${id}/confirm`, { itemIds })).data;
   },
-  async apply(id: string): Promise<void> {
+  async applySettlement(id: string): Promise<void> {
     await apiClient.post(`${BASE}/${id}/apply`);
   },
-  async abandon(id: string): Promise<StockSettlement> {
+  async abandonSettlement(id: string): Promise<StockSettlement> {
     return (await apiClient.post<{ data: StockSettlement }>(`${BASE}/${id}/abandon`)).data;
   },
 };

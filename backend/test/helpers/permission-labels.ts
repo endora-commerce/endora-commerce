@@ -297,7 +297,11 @@ export const LEGACY_PERMISSION_LABELS: Readonly<Record<string, number>> = {
   delivery_methods: 2,
   dictionaries: 1,
   google_analytics: 2,
-  inventory: 2,
+  inventory: 1,
+  // `inventory:write` moved here from `inventory` when `orders` co-declared it for the stock
+  // settlement screen of issue #3898 (D-173): the same label, one owner more — not a new label in
+  // the shared bundle.
+  'inventory+orders': 1,
   invoices: 2,
   linkedin_ads: 2,
   megamenu: 2,

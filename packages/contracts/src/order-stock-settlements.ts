@@ -107,12 +107,8 @@ export const StockSettlementSchema = z.object({
     .object({
       orders: z.number().int().nonnegative(),
       allocations: z.number().int().nonnegative(),
-      byOutcome: z.object({
-        consume: StockSettlementCountSchema,
-        free: StockSettlementCountSchema,
-        left_to_run: StockSettlementCountSchema,
-        listed: StockSettlementCountSchema,
-      }),
+      /** Keyed by every outcome, as the stored totals are. */
+      byOutcome: z.record(StockSettlementOutcomeSchema, StockSettlementCountSchema),
       products: z.array(StockSettlementProductSchema),
     })
     .nullable(),

@@ -71,7 +71,7 @@ export function StockSettlementPage(): ReactNode {
   const [tab, setTab] = useState<'items' | 'listed'>('items');
   const [override, setOverride] = useState<StockSettlement | null>(null);
 
-  const resource = useDetailResource<StockSettlement | null>('current', () => stockSettlementApi.current());
+  const resource = useDetailResource<StockSettlement | null>('current', () => stockSettlementApi.readCurrent());
   const { refresh } = resource;
   const settlement = override ?? resource.data;
 
@@ -118,7 +118,7 @@ export function StockSettlementPage(): ReactNode {
     }
   };
 
-  const prepare = (): void => void act(() => stockSettlementApi.prepare());
+  const prepare = (): void => void act(() => stockSettlementApi.prepareSettlement());
   const fresh = settlement === null || settlement.status === 'abandoned';
 
   const primary =
@@ -127,7 +127,7 @@ export function StockSettlementPage(): ReactNode {
         {t('stockSettlement.action.apply')}
       </Button>
     ) : settlement?.status === 'applying' && settlement.lastError !== null ? (
-      <Button type="button" disabled={busy} aria-busy={busy || undefined} onClick={(): void => void act(() => stockSettlementApi.apply(settlement.id))}>
+      <Button type="button" disabled={busy} aria-busy={busy || undefined} onClick={(): void => void act(() => stockSettlementApi.applySettlement(settlement.id))}>
         {t('stockSettlement.action.continue')}
       </Button>
     ) : settlement?.status === 'finished' ? (
@@ -244,7 +244,7 @@ export function StockSettlementPage(): ReactNode {
               setBusy(true);
               setApplyError(null);
               try {
-                await stockSettlementApi.apply(settlement.id);
+                await stockSettlementApi.applySettlement(settlement.id);
                 setApplying(false);
                 await refresh();
               } catch (err) {
@@ -266,7 +266,7 @@ export function StockSettlementPage(): ReactNode {
           destructive
           busy={busy}
           onConfirm={(): void => {
-            void act(() => stockSettlementApi.abandon(settlement.id), t('stockSettlement.action.abandoned')).then(() => setAbandoning(false));
+            void act(() => stockSettlementApi.abandonSettlement(settlement.id), t('stockSettlement.action.abandoned')).then(() => setAbandoning(false));
           }}
           onCancel={(): void => setAbandoning(false)}
         />

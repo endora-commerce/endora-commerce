@@ -250,6 +250,9 @@ const COMPOSERS: Readonly<
       // Issue #428 — the minimum-order-value write validator, pushed into
       // `settings`' registry, a module `orders` declares in `dependencies`.
       settingWriteValidatorRegistry: { register: () => {} },
+      // Issue #3898 — the stock settlement notice beside `orders.stock.consume_on_sent`, pushed
+      // into the same module's notice registry.
+      settingNoticeRegistry: { register: () => {} },
     }),
   // `crm` offers three of its events to `webhooks`' registry
   // (`specs/143-crm-sales-opportunities/`, User Story 16). Its five other boot

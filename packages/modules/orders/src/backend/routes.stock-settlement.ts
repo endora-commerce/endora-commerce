@@ -81,7 +81,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     if (!deps.isPresent('inventory')) throw new ModuleDisabledError('inventory');
   };
   const settlementOf = async (id: string): Promise<StockSettlement> => {
-    const settlement = await deps.reads().get(id);
+    const settlement = await deps.reads().byId(id);
     if (!settlement) throw notFound();
     return settlement;
   };

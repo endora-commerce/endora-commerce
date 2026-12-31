@@ -88,9 +88,9 @@ export function SettlementItems({
           mode === 'listed'
             ? { outcome: 'listed' as const, state: 'pending' as const }
             : { outcome: outcome || undefined, reason: reason || undefined };
-        const page = await stockSettlementApi.items(settlement.id, { ...filter, cursor: after, limit: PAGE });
+        const page = await stockSettlementApi.readItems(settlement.id, { ...filter, cursor: after, limit: PAGE });
         if (mine !== request.current) return;
-        setItems((previous) => (after === null || previous === null ? page.items : [...previous, ...page.items]));
+        setItems((previous) => (after === null || previous === null ? page.lines : [...previous, ...page.lines]));
         setTotal(page.total);
         setCursor(page.cursor);
         setHasMore(page.hasMore);
@@ -114,7 +114,7 @@ export function SettlementItems({
     setBusy(true);
     setActionError(null);
     try {
-      const result = await stockSettlementApi.confirm(settlement.id, itemIds);
+      const result = await stockSettlementApi.confirmItems(settlement.id, itemIds);
       setSelected(new Set());
       onConfirmed(result.settlement, result.confirmed);
       await load(null);

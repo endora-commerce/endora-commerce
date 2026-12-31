@@ -61,7 +61,7 @@ export class OrderStockSettlementReadService {
     return settlement ? this.describe(em, settlement) : null;
   }
 
-  async get(settlementId: string): Promise<StockSettlement | null> {
+  async byId(settlementId: string): Promise<StockSettlement | null> {
     const em = this.deps.emFactory();
     const settlement = await em.findOne(OrderStockSettlement, { id: settlementId }, { refresh: true });
     return settlement ? this.describe(em, settlement) : null;

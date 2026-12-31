@@ -643,17 +643,17 @@ export function registerModule(ctx: ModuleContext): void {
     // warehouses through `inventory`'s; and the producer its starts queue their work on.
     orderStockSettlementReadService: ctx
       .asFunction(({ emFactory }: OrdersCradle) => {
-        const products = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
-        const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const settlementCatalog = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+        const settlementWarehouses = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
         return new OrderStockSettlementReadService({
           emFactory,
           productNames: async (productIds) => {
             if (productIds.length === 0) return new Map();
-            const found = await products.findByIds(productIds);
+            const found = await settlementCatalog.findByIds(productIds);
             return new Map(found.map((product) => [product.id.toLowerCase(), { name: product.name, sku: product.sku }]));
           },
           warehouseNames: async () =>
-            new Map((await stockRead.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+            new Map((await settlementWarehouses.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
         });
       })
       .singleton(),
