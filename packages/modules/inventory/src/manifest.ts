@@ -347,7 +347,12 @@ export const manifest = defineModuleManifest({
   settings,
   // Feature 073 (Constitution XVII) — the operator's activation control.
   demo,
-  activation: { settingCode: 'inventory.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'inventory.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3935 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['availability_notification.erase_for_account'],
   i18n: { bundlesDir: 'i18n' },
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional emails owned by this module.

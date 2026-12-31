@@ -24,6 +24,7 @@ import type {
   SalesChannelResolutionPort,
 } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { pwaModule, type PwaModuleOptions, type PwaModuleResult } from './plugin.js';
 import { createIconAssetValidator } from './services/icon-asset-validator.js';
 import {
@@ -125,6 +126,8 @@ export interface PwaCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ pwaCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T053 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): PwaMergeParticipantDeps => ctx.cradle<PwaMergeParticipantDeps>();

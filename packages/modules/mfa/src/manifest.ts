@@ -186,7 +186,12 @@ export const manifest = defineModuleManifest({
   // stay where they are — they choose which factor a surface offers, which is a
   // different question from whether the module is present. Default `true` so
   // that merging this changes no deployment's state (FR-012).
-  activation: { settingCode: MFA_SETTING_CODES.ACTIVATION, default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: MFA_SETTING_CODES.ACTIVATION, default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3935 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['mfa.erase_for_account'],
   /**
    * The operator-visible error codes this module owns (feature 090, D-182,
    * `specs/090-module-owned-error-codes/`).
