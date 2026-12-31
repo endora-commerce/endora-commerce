@@ -70,4 +70,35 @@ describe('decideSettledItem (issue #3898)', () => {
     expect(decideSettledItem(facts({ countedOnHand: 2 }))).toBe('changed_since_preview');
     expect(decideSettledItem(facts({ countedOnHand: 3 }))).toBe('done');
   });
+
+  describe('a free the operator confirmed (operator_confirmed)', () => {
+    const CONFIRMED = at(40);
+    const confirmed = { outcome: 'free' as const, reason: 'operator_confirmed' as const, units: 3, countedLevelId: 'r1', reservedLevelId: 'r1', confirmedAt: CONFIRMED };
+    const stillListed = { outcome: 'listed' as const, countedLevelId: 'r1', reservedLevelId: 'r1', lastCountWrite: at(35), runCompletedAt: null };
+
+    it('is applied while the row is still a listed case and nothing was counted since the confirmation', () => {
+      // The hand count before the confirmation is what made it listed: the operator answered it.
+      expect(decideSettledItem(facts({ stored: confirmed, now: stillListed }))).toBe('done');
+    });
+
+    it('is left when a count or a run reached the row after the confirmation', () => {
+      expect(decideSettledItem(facts({ stored: confirmed, now: { ...stillListed, lastCountWrite: at(41) } }))).toBe('changed_since_preview');
+      expect(decideSettledItem(facts({ stored: confirmed, now: { ...stillListed, runCompletedAt: at(41) } }))).toBe('changed_since_preview');
+    });
+
+    it('is left when the rules no longer list it, or on other rows, or when it is no longer open', () => {
+      expect(decideSettledItem(facts({ stored: confirmed, now: { ...stillListed, outcome: 'consume' } }))).toBe('changed_since_preview');
+      expect(decideSettledItem(facts({ stored: confirmed, now: { ...stillListed, reservedLevelId: 'r2' } }))).toBe('changed_since_preview');
+      expect(decideSettledItem(facts({ stored: confirmed, now: stillListed, open: false }))).toBe('skipped');
+    });
+
+    it('is never taken for a confirmation without its moment', () => {
+      const { confirmedAt: _dropped, ...unstamped } = confirmed;
+      expect(decideSettledItem(facts({ stored: unstamped, now: stillListed }))).toBe('changed_since_preview');
+    });
+
+    it('never needs the pieces on hand: it takes none', () => {
+      expect(decideSettledItem(facts({ stored: confirmed, now: stillListed, countedOnHand: 0 }))).toBe('done');
+    });
+  });
 });

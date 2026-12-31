@@ -255,6 +255,12 @@ export interface SentStockSettlementPlanItem {
   readonly units: number;
   readonly countedLevelId: string | null;
   readonly reservedLevelId: string | null;
+  /**
+   * When the operator confirmed a listed item as a free (`free`, `operator_confirmed`): it is applied
+   * while the rules still list it, on the same rows, and nothing counted the row since this moment.
+   * Without it such an item is never applied.
+   */
+  readonly confirmedAt?: Date | null;
 }
 
 /** What a batch did with one stored item, and what the rules found for it under the locks. */

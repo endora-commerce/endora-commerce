@@ -46,6 +46,7 @@ import type { OrderTransitionHistoryReader } from '../services/order-transition-
 export const STOCK_SETTLEMENT_PREVIEW_ACTION = 'order.stock_settlement.preview';
 export const STOCK_SETTLEMENT_ABANDON_ACTION = 'order.stock_settlement.abandon';
 export const STOCK_SETTLEMENT_APPLY_ACTION = 'order.stock_settlement.apply';
+export const STOCK_SETTLEMENT_CONFIRM_ACTION = 'order.stock_settlement.confirm';
 export const STOCK_SETTLEMENT_OBJECT_TYPE = 'order_stock_settlement';
 
 const OUTCOMES: readonly SentStockSettlementOutcome[] = ['consume', 'free', 'left_to_run', 'listed'];
@@ -356,6 +357,7 @@ export function makeApplyStockSettlementBatchCommand(input: {
                 units: item.units,
                 countedLevelId: item.countedLevelId ?? null,
                 reservedLevelId: item.reservedLevelId ?? null,
+                confirmedAt: item.confirmedAt ?? null,
               })),
               asOf: settlement.asOf,
               runKey: settlement.id,
@@ -491,7 +493,7 @@ export function makeFinishStockSettlementApplyCommand(
       );
 
       const totals = settlement.totals as OrderStockSettlementTotals;
-      const was = await appliedOf(em, settlement.id);
+      const was = await appliedOfSettlement(em, settlement.id);
       const deltaByOutcome = Object.fromEntries(
         WRITTEN.map((outcome) => [
           outcome,
@@ -523,7 +525,7 @@ export function makeFinishStockSettlementApplyCommand(
 }
 
 /** What an apply wrote, counted from its items and its products. */
-async function appliedOf(em: EntityManager, settlementId: string): Promise<OrderStockSettlementApplied> {
+export async function appliedOfSettlement(em: EntityManager, settlementId: string): Promise<OrderStockSettlementApplied> {
   const rows = await em.execute<Array<{ state: SentStockSettlementState; outcome: SentStockSettlementOutcome; allocations: number; units: number }>>(
     `select "state", "outcome", count(*)::int as "allocations", coalesce(sum("units"), 0)::int as "units"
        from "order_stock_settlement_items" where "settlement_id" = ? group by "state", "outcome"`,
@@ -595,4 +597,77 @@ export function makeRecordStockSettlementErrorCommand(settlementId: string, mess
       return { result: undefined, skipAudit: true };
     },
   };
+}
+
+/**
+ * `order.stock_settlement.confirm` — the operator's answer to listed items of a `previewed`
+ * settlement: "On hand is now the shelf count: free the reservation". Each becomes `free`, reason
+ * `operator_confirmed`, stamped with the moment; it never consumes, and the apply frees it only while
+ * the rules still list it and nothing counted the row since. An item not listed, not pending or not
+ * of this settlement is left out. The totals are counted again: per outcome from the items, and per
+ * product through `total`, the moves summed as the preview's finish sums them.
+ */
+export function makeConfirmStockSettlementItemsCommand(input: {
+  readonly settlementId: string;
+  readonly itemIds: readonly string[];
+  readonly total: (moves: readonly SentStockSettlementMoveRow[]) => Promise<readonly SentStockSettlementProduct[]>;
+}): Command<{ readonly confirmed: number } | StockSettlementStepRefusal> {
+  return {
+    action: STOCK_SETTLEMENT_CONFIRM_ACTION,
+    objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
+    objectId: input.settlementId,
+    run: async ({ em }) => {
+      const settlement = await lockSettlement(em, input.settlementId);
+      if (!settlement || settlement.status !== 'previewed') {
+        return { result: { recorded: false, status: settlement?.status ?? null }, skipAudit: true };
+      }
+      const updated = await em.execute<Array<{ id: string }>>(
+        `update "order_stock_settlement_items"
+            set "outcome" = 'free', "reason" = 'operator_confirmed', "confirmed_at" = now(), "updated_at" = now()
+          where "settlement_id" = ? and "outcome" = 'listed' and "state" = 'pending'
+            and "id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)
+          returning "id"`,
+        [settlement.id, JSON.stringify(input.itemIds.map((id) => id.toLowerCase()))],
+      );
+      if (updated.length === 0) return { result: { confirmed: 0 }, skipAudit: true };
+
+      const counted = await em.execute<Array<{ outcome: SentStockSettlementOutcome; allocations: number; units: number }>>(
+        `select "outcome", count(*)::int as "allocations", coalesce(sum("units"), 0)::int as "units"
+           from "order_stock_settlement_items" where "settlement_id" = ? group by "outcome"`,
+        [settlement.id],
+      );
+      const moves = await em.execute<SentStockSettlementMoveRow[]>(
+        `select "product_id", "counted_level_id", "reserved_level_id", "outcome", sum("units")::int as "units"
+           from "order_stock_settlement_items" where "settlement_id" = ?
+          group by "product_id", "counted_level_id", "reserved_level_id", "outcome"`,
+        [settlement.id],
+      );
+      const byOutcome = Object.fromEntries(OUTCOMES.map((outcome) => [outcome, { allocations: 0, units: 0 }])) as Record<
+        SentStockSettlementOutcome,
+        { allocations: number; units: number }
+      >;
+      for (const row of counted) byOutcome[row.outcome] = { allocations: Number(row.allocations), units: Number(row.units) };
+      const totals = settlement.totals as OrderStockSettlementTotals;
+      settlement.totals = { ...totals, byOutcome, products: [...(await input.total(moves))] };
+      await em.flush();
+      return {
+        result: { confirmed: updated.length },
+        before: null,
+        after: {
+          status: settlement.status,
+          confirmedCount: updated.length,
+          itemCountByOutcome: Object.fromEntries(OUTCOMES.map((outcome) => [outcome, byOutcome[outcome].allocations])),
+        },
+      };
+    },
+  };
+}
+
+/** One row of a settlement's items summed per product, row pair and outcome, as the totals read them. */
+export interface SentStockSettlementMoveRow {
+  readonly product_id: string;
+  readonly counted_level_id: string | null;
+  readonly reserved_level_id: string | null;
+  readonly outcome: SentStockSettlementOutcome;
+  readonly units: number;
 }

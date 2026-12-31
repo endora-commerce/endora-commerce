@@ -85,6 +85,24 @@ export interface OrderStockSettlementApplyDeps {
 export class OrderStockSettlementApplyService {
   constructor(private readonly deps: OrderStockSettlementApplyDeps) {}
 
+  /**
+   * Starts applying `settlementId` without running a batch — the screen's start, whose batches a queued
+   * job then runs with {@link apply}. A settlement already `applying` is answered as it is. Refused as
+   * {@link apply} is.
+   */
+  async begin(settlementId: string): Promise<{ settlementId: string; status: 'applying' } | StockSettlementRefusal> {
+    const first = await this.read(this.deps.emFactory(), settlementId);
+    if (!first) return { refused: 'not_previewed', settlementId, status: null };
+    if (first.status !== 'previewed' && first.status !== 'applying') return { refused: 'not_previewed', settlementId, status: first.status };
+    const refused = await switchRefusal(this.deps);
+    if (refused) return first.status === 'applying' ? { ...refused, settlementId, paused: true } : { ...refused, settlementId };
+    if (first.status === 'previewed') {
+      const started = await this.deps.commandBus.run(makeStartStockSettlementApplyCommand(settlementId));
+      if ('recorded' in started && started.status !== 'applying') return { refused: 'not_previewed', settlementId, status: started.status };
+    }
+    return { settlementId, status: 'applying' };
+  }
+
   /** Applies `settlementId`, or carries on with it; a finished one is answered as it was written. */
   async apply(settlementId: string): Promise<StockSettlementApplied | StockSettlementRefusal> {
     const first = await this.read(this.deps.emFactory(), settlementId);

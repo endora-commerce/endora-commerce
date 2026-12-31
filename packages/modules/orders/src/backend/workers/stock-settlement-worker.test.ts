@@ -8,7 +8,7 @@ import { getTenantContext } from '@endora-commerce/platform/tenancy';
  */
 interface BuiltWorker {
   name: string;
-  processor: (job: { data: { settlementId: string } }) => Promise<unknown>;
+  processor: (job: { data: { kind?: 'preview' | 'apply'; settlementId?: string } }) => Promise<unknown>;
   options: Record<string, unknown>;
 }
 const built: { workers: BuiltWorker[]; queues: FakeQueue[] } = { workers: [], queues: [] };
@@ -33,7 +33,7 @@ vi.mock('bullmq', () => ({
   },
 }));
 
-const { STOCK_SETTLEMENT_QUEUE, buildStockSettlementWorker, enqueueStockSettlement, startStockSettlementWorker } = await import(
+const { STOCK_SETTLEMENT_QUEUE, StockSettlementQueueProducer, buildStockSettlementWorker, enqueueStockSettlement, startStockSettlementWorker } = await import(
   './stock-settlement-worker.js'
 );
 
@@ -49,7 +49,7 @@ beforeEach(() => {
 
 describe('the stock settlement worker (issue #3898)', () => {
   it('consumes the module`s own queue, one settlement at a time', () => {
-    buildStockSettlementWorker({ redis, settlements: { apply: async () => ({ refused: 'inventory_off' }) }, log: quiet });
+    buildStockSettlementWorker({ redis, settlements: { apply: async () => ({ refused: 'inventory_off' }) }, previews: { preview: async () => ({ refused: 'inventory_off' }) }, log: quiet });
     expect(built.workers[0]!.name).toBe('orders.stock_settlement');
     expect(STOCK_SETTLEMENT_QUEUE).toBe('orders.stock_settlement');
     expect(built.workers[0]!.options).toEqual({ connection: redis, concurrency: 1 });
@@ -61,14 +61,14 @@ describe('the stock settlement worker (issue #3898)', () => {
       seen.push(getTenantContext()?.actor.kind);
       return { refused: 'consume_on_sent_off' as const, settlementId: ID, paused: true as const };
     });
-    buildStockSettlementWorker({ redis, settlements: { apply }, log: quiet });
+    buildStockSettlementWorker({ redis, settlements: { apply }, previews: { preview: async () => ({ refused: 'inventory_off' }) }, log: quiet });
     expect(getTenantContext()).toBeUndefined();
-    await built.workers[0]!.processor({ data: { settlementId: ID } });
+    await built.workers[0]!.processor({ data: { kind: 'apply', settlementId: ID } });
 
     expect(apply).toHaveBeenCalledWith(ID);
     expect(seen).toEqual(['system']);
     // A pause is not a failure: the operator carries on by starting it again.
-    expect(quiet.info).toHaveBeenCalledWith({ settlementId: ID, refused: 'consume_on_sent_off', paused: true }, expect.stringContaining('did not run'));
+    expect(quiet.info).toHaveBeenCalledWith({ kind: 'apply', settlementId: ID, refused: 'consume_on_sent_off', paused: true }, expect.stringContaining('did not run'));
   });
 
   it('fails the job when a batch fails: the batch rolled back, and starting it again carries on', async () => {
@@ -79,15 +79,45 @@ describe('the stock settlement worker (issue #3898)', () => {
           throw new Error('deadlock detected');
         },
       },
+      previews: { preview: async () => ({ refused: 'inventory_off' }) },
       log: quiet,
     });
     await expect(built.workers[0]!.processor({ data: { settlementId: ID } })).rejects.toThrow('deadlock detected');
   });
 
-  it('is enqueued with the settlement id, and never retried by itself', async () => {
+  it('builds the preview a job asks for, inside a system scope', async () => {
+    const seen: Array<string | undefined> = [];
+    const preview = vi.fn(async () => {
+      seen.push(getTenantContext()?.actor.kind);
+      return { refused: 'settlement_open' as const, settlementId: ID, status: 'previewed' as const };
+    });
+    buildStockSettlementWorker({ redis, settlements: { apply: async () => ({ refused: 'inventory_off' }) }, previews: { preview }, log: quiet });
+    await built.workers[0]!.processor({ data: { kind: 'preview' } });
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(['system']);
+  });
+
+  it('is enqueued with what to do, and never retried by itself', async () => {
     const queue = new FakeQueue('orders.stock_settlement', {});
-    await enqueueStockSettlement(queue as never, ID);
-    expect(queue.add).toHaveBeenCalledWith('apply', { settlementId: ID }, { attempts: 1 });
+    await enqueueStockSettlement(queue as never, { kind: 'apply', settlementId: ID });
+    expect(queue.add).toHaveBeenCalledWith('apply', { kind: 'apply', settlementId: ID }, { attempts: 1 });
+    await enqueueStockSettlement(queue as never, { kind: 'preview' });
+    expect(queue.add).toHaveBeenCalledWith('preview', { kind: 'preview' }, { attempts: 1 });
+  });
+
+  it('has a producer only where there is a connection, which it opens once and closes', async () => {
+    const none = new StockSettlementQueueProducer(undefined);
+    expect(none.available()).toBe(false);
+    expect(await none.enqueue({ kind: 'preview' })).toBe(false);
+    expect(built.queues).toHaveLength(0);
+    const producer = new StockSettlementQueueProducer(redis);
+    expect(producer.available()).toBe(true);
+    expect(await producer.enqueue({ kind: 'preview' })).toBe(true);
+    expect(await producer.enqueue({ kind: 'apply', settlementId: ID })).toBe(true);
+    expect(built.queues).toHaveLength(1);
+    expect(built.queues[0]!.name).toBe('orders.stock_settlement');
+    await producer.close();
+    expect(built.queues[0]!.close).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -97,7 +127,7 @@ describe('startStockSettlementWorker — whether a consumer is built at all', ()
     const started = startStockSettlementWorker({
       processRunsWorkers: host.processRunsWorkers,
       moduleQueueRedis: host.moduleQueueRedis as never,
-      settlements: { apply: async () => ({ refused: 'inventory_off' }) },
+      settlements: { apply: async () => ({ refused: 'inventory_off' }) }, previews: { preview: async () => ({ refused: 'inventory_off' }) },
       log: quiet,
       attach,
     });

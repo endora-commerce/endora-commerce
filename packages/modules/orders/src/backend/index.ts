@@ -25,6 +25,7 @@ import type {
   EmailDefaultsRegistryPort,
   InventoryFulfilmentPlanningPort,
   InventoryStockReadPort,
+  PermissionReadPort,
   InvoicePdfPort,
   InvoiceReadPort,
   OrderTransferDetailsPort,
@@ -139,7 +140,9 @@ import { OrderStockSettlementProduct } from './entities/order-stock-settlement-p
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
-import { startStockSettlementWorker } from './workers/stock-settlement-worker.js';
+import { StockSettlementQueueProducer, startStockSettlementWorker } from './workers/stock-settlement-worker.js';
+import { registerStockSettlementRoutes, type StockSettlementQueue } from './routes.stock-settlement.js';
+import { OrderStockSettlementReadService } from './services/order-stock-settlement-read-service.js';
 import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation.default.js';
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
@@ -308,6 +311,8 @@ export interface OrdersCradle {
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
   readonly orderStockSettlementPreviewService: OrderStockSettlementPreviewService;
   readonly orderStockSettlementApplyService: OrderStockSettlementApplyService;
+  readonly orderStockSettlementReadService: OrderStockSettlementReadService;
+  readonly orderStockSettlementQueue: StockSettlementQueue;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -630,6 +635,27 @@ export function registerModule(ctx: ModuleContext): void {
           reservationApply: () => reservationApply,
         });
       })
+      .singleton(),
+    // Issue #3898, part 3 — the screen's reads, naming products through `catalog`'s port and
+    // warehouses through `inventory`'s; and the producer its starts queue their work on.
+    orderStockSettlementReadService: ctx
+      .asFunction(({ emFactory }: OrdersCradle) => {
+        const products = lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort');
+        const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        return new OrderStockSettlementReadService({
+          emFactory,
+          productNames: async (productIds) => {
+            if (productIds.length === 0) return new Map();
+            const found = await products.findByIds(productIds);
+            return new Map(found.map((product) => [product.id.toLowerCase(), { name: product.name, sku: product.sku }]));
+          },
+          warehouseNames: async () =>
+            new Map((await stockRead.listWarehouses()).map((warehouse) => [warehouse.id.toLowerCase(), warehouse.name])),
+        });
+      })
+      .singleton(),
+    orderStockSettlementQueue: ctx
+      .asFunction(({ moduleQueueRedis }: OrdersCradle) => new StockSettlementQueueProducer(moduleQueueRedis))
       .singleton(),
   });
 
@@ -1338,6 +1364,23 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await cradle().orders(app);
 
+    // Issue #3898, part 3 — the stock settlement screen's routes. Resolved per request, so the
+    // services and the queue are the container's at the moment of the call.
+    const settlementPermissions = lazyPort<PermissionReadPort>(ctx, 'permissionService');
+    await registerStockSettlementRoutes(app, {
+      requireAdmin: deferRequireAdmin(() => cradle().requireAdmin),
+      isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+      previews: () => cradle().orderStockSettlementPreviewService,
+      applies: () => cradle().orderStockSettlementApplyService,
+      reads: () => cradle().orderStockSettlementReadService,
+      queue: () => cradle().orderStockSettlementQueue,
+      permissionsOf: (adminUserId) => settlementPermissions.listPermissions(adminUserId),
+    });
+    app.addHook('onClose', async () => {
+      const queue = cradle().orderStockSettlementQueue;
+      if (queue instanceof StockSettlementQueueProducer) await queue.close();
+    });
+
     await registerCheckoutDraftRoutes(app, {
       store: cradle().checkoutDraftStore,
       requireCustomer: (req, reply) => cradle().requireCustomer(req, reply),
@@ -1372,6 +1415,7 @@ export function registerModule(ctx: ModuleContext): void {
       processRunsWorkers: cradle().processRunsWorkers,
       moduleQueueRedis: cradle().moduleQueueRedis,
       settlements: cradle().orderStockSettlementApplyService,
+      previews: cradle().orderStockSettlementPreviewService,
       log: ctx.log,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });

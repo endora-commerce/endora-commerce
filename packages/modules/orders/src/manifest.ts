@@ -833,6 +833,11 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_STATUS_IN_USE' },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
+    // Issue #3898 — the screen that settles the stock of orders sent before the 0.118.0 upgrade.
+    { code: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF' },
+    { code: 'STOCK_SETTLEMENT_OPEN' },
+    { code: 'STOCK_SETTLEMENT_NOT_PREVIEWED' },
+    { code: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE' },
   ],
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had
@@ -881,6 +886,12 @@ export const manifest = defineModuleManifest({
       label: 'Edit orders / change status',
       requires: ['customers:read', 'catalog:read'],
     },
+    // Issue #3898 — `inventory:write` is a **shared** gate (issue #213's shape): it guards the
+    // screen that settles the stock of orders sent before the 0.118.0 upgrade, which writes
+    // stock. Declaring it here makes this module a second owner, so the code stays grantable
+    // wherever the screen's routes enforce it (D-173). The routes refuse while `inventory` is
+    // off, so a role holding it then opens a screen that says why and writes nothing.
+    { code: 'inventory:write', label: 'Manage stock and warehouses' },
   ],
   // Feature 047 — transactional emails owned by this module. Default subject +
   // content are registered at runtime via the EmailDefaultsRegistry.

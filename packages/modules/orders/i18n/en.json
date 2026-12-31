@@ -316,5 +316,9 @@
   "proformaOnOrder.missing.tax_id": "the seller's VAT number",
   "proformaOnOrder.missing.company_data": "the seller's company data",
   "proformaOnOrder.missing.bank_account": "the seller's bank account",
-  "detail.shipments.statusHelp": "A shipment's status is the carrier's answer, not the order's status: sending or completing the order does not change it. A delivery method with no carrier behind it never answers, so its shipment stays pending."
+  "detail.shipments.statusHelp": "A shipment's status is the carrier's answer, not the order's status: sending or completing the order does not change it. A delivery method with no carrier behind it never answers, so its shipment stays pending.",
+  "errors.STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF": "Turn on “Take sent pieces off the stock” first: with it off, nothing is settled.",
+  "errors.STOCK_SETTLEMENT_OPEN": "Another stock settlement is still open. Finish or abandon it first.",
+  "errors.STOCK_SETTLEMENT_NOT_PREVIEWED": "This stock settlement has no preview to act on any more. Reload it.",
+  "errors.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE": "This installation runs no background jobs, so the settlement cannot be started here. Run it from the command line."
 }

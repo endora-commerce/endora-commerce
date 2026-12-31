@@ -79,6 +79,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 
 | Kod | Etykieta | Wymaga też |
 | --- | --- | --- |
+| `inventory:write` | Manage stock and warehouses | — |
 | `orders:read` | View orders | `customers:read` |
 | `orders:write` | Edit orders / change status | `customers:read`, `catalog:read` |
 

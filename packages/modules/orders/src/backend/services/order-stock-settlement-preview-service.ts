@@ -11,6 +11,7 @@ import type {
 } from '@endora-commerce/mod-inventory/ports';
 import {
   makeAbandonStockSettlementCommand,
+  makeConfirmStockSettlementItemsCommand,
   makeFinishStockSettlementPreviewCommand,
   makeRecordStockSettlementBatchCommand,
   makeStartStockSettlementCommand,
@@ -140,6 +141,17 @@ export class OrderStockSettlementPreviewService {
    * off, or while a settlement is `previewed` or `applying`.
    */
   async preview(options: { createdBy?: string | null } = {}): Promise<StockSettlementPreview | StockSettlementRefusal> {
+    const opened = await this.open(options);
+    if ('refused' in opened) return opened;
+    return this.build(opened.settlementId);
+  }
+
+  /**
+   * Opens a preview without building it — the screen's start, whose batches a queued job then builds
+   * with {@link preview}: a new settlement in `previewing`, or the one still `previewing`. Refused as
+   * {@link preview} is.
+   */
+  async open(options: { createdBy?: string | null } = {}): Promise<{ settlementId: string; status: 'previewing' } | StockSettlementRefusal> {
     const refused = await this.refusal();
     if (refused) return refused;
     let open = await this.openSettlement();
@@ -159,7 +171,37 @@ export class OrderStockSettlementPreviewService {
       }
     }
     if (open.status !== 'previewing') return { refused: 'settlement_open', settlementId: open.id, status: open.status };
-    return this.build(open.id);
+    return { settlementId: open.id, status: 'previewing' };
+  }
+
+  /**
+   * "On hand is now the shelf count: free the reservation", for listed items of the `previewed`
+   * settlement (`makeConfirmStockSettlementItemsCommand`). Refused while the switch or `inventory` is
+   * off, and for a settlement that is not `previewed`.
+   */
+  async confirm(settlementId: string, itemIds: readonly string[]): Promise<{ confirmed: number } | StockSettlementRefusal> {
+    const refused = await this.refusal();
+    if (refused) return refused;
+    const port = this.deps.reservationApply();
+    const confirmed = await this.deps.commandBus.run(
+      makeConfirmStockSettlementItemsCommand({
+        settlementId,
+        itemIds,
+        total: async (moves) =>
+          (
+            await port.totalSentBeforeUpgrade(this.deps.emFactory(), {
+              moves: moves.map((row) => ({
+                productId: row.product_id,
+                countedLevelId: row.counted_level_id,
+                reservedLevelId: row.reserved_level_id,
+                outcome: row.outcome,
+                units: Number(row.units),
+              })),
+            })
+          ).products,
+      }),
+    );
+    return 'recorded' in confirmed ? { refused: 'not_previewed', settlementId, status: confirmed.status } : confirmed;
   }
 
   /**

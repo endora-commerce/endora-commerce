@@ -554,6 +554,53 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect((await settlement(id)).status).toBe('finished');
   });
 
+  /** The listed items of `id` confirmed by the operator, through the preview service. */
+  async function confirmListed(id: string): Promise<number> {
+    const listed = (await items(id)).filter((item) => item.outcome === 'listed');
+    const ids = await f.sql<{ id: string }>(
+      `select "id" from "order_stock_settlement_items" where "settlement_id" = ? and "outcome" = 'listed'`,
+      [id],
+    );
+    const previews = (h.container.cradle as Record<string, unknown>)['orderStockSettlementPreviewService'] as OrderStockSettlementPreviewService;
+    const confirmed = await inScope(() => previews.confirm(id, ids.map((row) => row.id)));
+    expect(confirmed).toEqual({ confirmed: listed.length });
+    return listed.length;
+  }
+
+  it('frees a listed item the operator confirmed, and takes nothing off on hand', async () => {
+    const r = await stocked(10);
+    const orderId = await sentOrder(r.productId, 3);
+    await handCount(r.productId, r.warehouseId, 7);
+    const id = await prepare();
+    expect((await items(id)).map((item) => [item.outcome, item.reason])).toEqual([['listed', 'counted_by_hand_after_sent']]);
+    expect(await confirmListed(id)).toBe(1);
+    expect((await items(id)).map((item) => [item.outcome, item.reason])).toEqual([['free', 'operator_confirmed']]);
+    expect((await settlement(id)).totals.byOutcome['free']).toEqual({ allocations: 1, units: 3 });
+
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['done']);
+    expect(await row(r.productId)).toEqual({ onHand: 7, reserved: 0 });
+    const applied = (await settlement(id)).totals.applied!;
+    expect(applied.done.free).toEqual({ allocations: 1, units: 3 });
+    expect(applied.differsFromPreview).toBe(false);
+  });
+
+  it('leaves a confirmed item counted again after the confirmation: the count is the newer answer', async () => {
+    const r = await stocked(10);
+    const orderId = await sentOrder(r.productId, 3);
+    await handCount(r.productId, r.warehouseId, 7);
+    const id = await prepare();
+    await confirmListed(id);
+    // Timestamps are compared to the millisecond: let the count land after the confirmation.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await handCount(r.productId, r.warehouseId, 6);
+
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['changed_since_preview']);
+    expect(await row(r.productId)).toEqual({ onHand: 6, reserved: 3 });
+    expect((await settlement(id)).totals.applied!.differsFromPreview).toBe(true);
+  });
+
   it('resumes after a batch failed: the failed batch rolled back whole, and the totals equal a single run', async () => {
     // Each order is placed right after its product: a new warehouse becomes the only one sold from.
     const products = [];

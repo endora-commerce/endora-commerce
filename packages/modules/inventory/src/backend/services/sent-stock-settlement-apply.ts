@@ -47,6 +47,8 @@ export interface SettledItemFacts {
     readonly units: number;
     readonly countedLevelId: string | null;
     readonly reservedLevelId: string | null;
+    /** When the operator confirmed a listed item as a free (`operator_confirmed`). */
+    readonly confirmedAt?: Date | null;
   };
   /** Whether the allocation is still open. */
   readonly open: boolean;
@@ -75,10 +77,21 @@ export function decideSettledItem(facts: SettledItemFacts): Exclude<SentStockSet
     return asItWas ? 'skipped' : 'changed_since_preview';
   }
   const sameRows = (a: string | null, b: string | null): boolean => (a ?? '').toLowerCase() === (b ?? '').toLowerCase();
-  if (now.outcome !== stored.outcome) return 'changed_since_preview';
-  if (!sameRows(now.countedLevelId, stored.countedLevelId) || !sameRows(now.reservedLevelId, stored.reservedLevelId)) {
-    return 'changed_since_preview';
+  const onSameRows = sameRows(now.countedLevelId, stored.countedLevelId) && sameRows(now.reservedLevelId, stored.reservedLevelId);
+  if (stored.reason === 'operator_confirmed') {
+    // The operator answered a listed case: "on hand is now the shelf count". The rules must still
+    // list it, on the same rows, and nothing may have counted the row since the answer.
+    const answeredAt = stored.confirmedAt?.getTime();
+    if (stored.outcome !== 'free' || answeredAt === undefined) return 'changed_since_preview';
+    if (now.outcome !== 'listed' || !onSameRows) return 'changed_since_preview';
+    const since = Math.max(answeredAt, facts.asOf.getTime());
+    if ((now.lastCountWrite?.getTime() ?? -Infinity) > since || (now.runCompletedAt?.getTime() ?? -Infinity) > since) {
+      return 'changed_since_preview';
+    }
+    return 'done';
   }
+  if (now.outcome !== stored.outcome) return 'changed_since_preview';
+  if (!onSameRows) return 'changed_since_preview';
   const asOf = facts.asOf.getTime();
   if ((now.lastCountWrite?.getTime() ?? -Infinity) > asOf || (now.runCompletedAt?.getTime() ?? -Infinity) > asOf) {
     return 'changed_since_preview';

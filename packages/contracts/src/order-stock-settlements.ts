@@ -191,11 +191,3 @@ export const StockSettlementConfirmResponseSchema = dataEnvelope(
 
 /** Preparing or applying was queued; read the settlement to follow it. */
 export const StockSettlementQueuedResponseSchema = dataEnvelope(z.object({ settlementId: z.uuid(), status: StockSettlementStatusSchema }));
-
-/** Why a settlement route refused, as `error.code`. */
-export const STOCK_SETTLEMENT_ERROR_CODES = {
-  consumeOnSentOff: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF',
-  settlementOpen: 'STOCK_SETTLEMENT_OPEN',
-  notPreviewed: 'STOCK_SETTLEMENT_NOT_PREVIEWED',
-  queueUnavailable: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE',
-} as const;

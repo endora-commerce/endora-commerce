@@ -320,5 +320,9 @@
   "proformaOnOrder.missing.tax_id": "NIP sprzedawcy",
   "proformaOnOrder.missing.company_data": "dane firmy sprzedawcy",
   "proformaOnOrder.missing.bank_account": "konto bankowe sprzedawcy",
-  "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje."
+  "detail.shipments.statusHelp": "Status przesyłki to odpowiedź przewoźnika, a nie status zamówienia: wysłanie ani zakończenie zamówienia go nie zmienia. Metoda dostawy bez przewoźnika nigdy nie odpowiada, dlatego jej przesyłka pozostaje w stanie oczekuje.",
+  "errors.STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF": "Najpierw włącz „Zdejmuj wysłane sztuki ze stanu”: gdy jest wyłączone, nic nie jest rozliczane.",
+  "errors.STOCK_SETTLEMENT_OPEN": "Inne rozliczenie stanów jest wciąż otwarte. Najpierw je zakończ albo porzuć.",
+  "errors.STOCK_SETTLEMENT_NOT_PREVIEWED": "To rozliczenie stanów nie ma już podglądu, na którym można działać. Wczytaj je ponownie.",
+  "errors.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE": "Ta instalacja nie uruchamia zadań w tle, więc rozliczenia nie można tu rozpocząć. Uruchom je z wiersza poleceń."
 }
