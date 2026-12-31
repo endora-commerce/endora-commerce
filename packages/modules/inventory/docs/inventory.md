@@ -201,6 +201,11 @@ Five strategies live in `fulfilment-strategy-resolver.ts`:
 | `highest_stock_first` | Pick the warehouse with the largest `available` (lex tie-break) |
 | `defined_order` | Walk the configured warehouse-id list in order; first sufficient wins |
 
+`defined_order` needs at least one warehouse in its list. The settings, the organization and the product refuse to
+save it without one (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`). Where it was saved so before, or the list was
+reset to its default, orders take stock as with `default_first`. A list that names only warehouses the order may
+not take stock from is kept as it is: such an order is refused.
+
 When `backorderEnabled = true` (and `inventory.allow_negative_stock` is on), all five strategies allow the line to go through with the residual flagged as a backorder against the first-choice warehouse. With `lowest_stock_first` and `highest_stock_first` that is the warehouse with the most `available` pieces (ties by code), and it takes the whole line.
 
 The order-placement path writes one `stock_allocations` row per order item. Cancelling the order gives that stock back: the release decrements `stock_levels.reserved` per allocation and stamps `released_at`. What starts it, and what happens when it cannot complete, is the next section.

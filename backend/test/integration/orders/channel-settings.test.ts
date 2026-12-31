@@ -281,10 +281,11 @@ describe('order placement — the seven per-channel settings', () => {
 
   it('inventory.fulfilment_strategy_warehouse_order drives the defined_order strategy', async () => {
     await addToCart(1);
-    const order = await withChannelValue(SETTING.fulfilmentStrategy, 'defined_order', async () =>
-      withChannelValue(SETTING.fulfilmentWarehouseOrder, [SECONDARY_WAREHOUSE_ID, DEFAULT_WAREHOUSE_ID], async () =>
-        placeOk(),
-      ),
+    // The list first: the strategy is not saved without one (issue #3920).
+    const order = await withChannelValue(
+      SETTING.fulfilmentWarehouseOrder,
+      [SECONDARY_WAREHOUSE_ID, DEFAULT_WAREHOUSE_ID],
+      async () => withChannelValue(SETTING.fulfilmentStrategy, 'defined_order', async () => placeOk()),
     );
     // The secondary is neither the channel default nor the highest-sorted
     // assignment, so only the configured order can put the allocation there.

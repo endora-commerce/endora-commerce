@@ -17,6 +17,7 @@
   "errors.WAREHOUSE_INVALID_CODE": "Kod magazynu jest nieprawidłowy.",
   "errors.WAREHOUSE_CANNOT_DELETE_DEFAULT": "Domyślnego magazynu nie można usunąć.",
   "errors.WAREHOUSE_IS_DEFAULT_FOR_CHANNELS": "Ten magazyn jest domyślny dla co najmniej jednego kanału sprzedaży. Najpierw ustaw tam inny magazyn jako domyślny.",
+  "errors.FULFILMENT_WAREHOUSE_ORDER_REQUIRED": "Strategia „Zdefiniowana kolejność” wymaga co najmniej jednego magazynu w kolejności magazynów. Dodaj magazyn albo wybierz inną strategię.",
   "errors.WAREHOUSE_HAS_STOCK": "W tym magazynie są stany magazynowe. Najpierw przenieś je do innego magazynu.",
   "errors.CHANNEL_NO_WAREHOUSES": "Kanał sprzedaży musi mieć co najmniej jeden magazyn, w tym jeden domyślny. Najpierw przypisz inny magazyn albo ustaw go jako domyślny.",
   "errors.CHANNEL_WAREHOUSE_NOT_FOUND": "Ten magazyn nie jest przypisany do tego kanału sprzedaży.",

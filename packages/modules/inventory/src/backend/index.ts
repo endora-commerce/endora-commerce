@@ -25,7 +25,9 @@ import type {
   OrderReadPort,
   OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
+import { createDefinedOrderValidator } from './services/defined-order-validator.js';
 import { readAllowNegativeStock } from './services/allow-negative-stock.js';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
@@ -651,6 +653,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('low_stock_digest', LOW_STOCK_DIGEST_DEFAULT, 'inventory');
     defaults.register('stock_sync_variants', STOCK_SYNC_VARIANTS_DEFAULT, 'inventory');
     defaults.register('availability_back_in_stock', AVAILABILITY_BACK_IN_STOCK_DEFAULT, 'inventory');
+  });
+
+  /** Issue #3920 — `defined_order` is not saved without its list of warehouses. */
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createDefinedOrderValidator(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+    );
   });
 
   /**

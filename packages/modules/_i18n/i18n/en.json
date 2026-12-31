@@ -1087,7 +1087,7 @@
   "fulfilment.strategy.lowest_stock_first": "Warehouse with the lowest stock",
   "fulfilment.warehouseOrder.add": "Add a warehouse…",
   "fulfilment.warehouseOrder.down": "Move down",
-  "fulfilment.warehouseOrder.empty": "No warehouses added yet.",
+  "fulfilment.warehouseOrder.empty": "No warehouses added yet. Add at least one to save this strategy.",
   "fulfilment.warehouseOrder.remove": "Remove",
   "fulfilment.warehouseOrder.title": "Warehouse order",
   "fulfilment.warehouseOrder.up": "Move up",
