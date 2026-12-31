@@ -36,6 +36,8 @@ const { OrderDetail } = await import('../../../../packages/modules/orders/src/ad
 /** What the order's returns left to pay. */
 let amountDue: Record<string, unknown> | undefined;
 let unmatchedPayments: object[] | undefined;
+/** What is said of an order that more than one payment paid (#3807). */
+let secondPayment: object | undefined;
 
 const orderWith = (paymentStatus: string): Record<string, unknown> => ({
   id: 'o1',
@@ -54,6 +56,7 @@ const orderWith = (paymentStatus: string): Record<string, unknown> => ({
   deliveryTotal: 0,
   total: 300,
   ...(amountDue ? { amountDue } : {}),
+  ...(secondPayment ? { secondPayment } : {}),
   ...(unmatchedPayments ? { unmatchedPayments } : {}),
   currency: 'PLN',
   customerNote: null,
@@ -82,6 +85,7 @@ const ORDERS_BUNDLE = {
     ...passthroughBundle('orders', ['amountDue.lowered', 'amountDue.due', 'overpayment.amount', 'overpayment.day', 'overpayment.record', 'overpayment.recorded', 'overpayment.returned', 'overpayment.withdraw.action', 'overpayment.withdraw.title', 'overpayment.withdraw.message']).orders,
     'amountDue.beforePaid': 'lowered {lowered}, due {due} of {total}',
     'amountDue.overpaid': 'paid {paid}, owed {owed}',
+    'secondPayment.owed': 'twice {paid} for {due}, owed {owed}',
     'unmatchedPayments.intro': 'reported:',
     'unmatchedPayments.row': 'money {amount}',
   },
@@ -131,6 +135,7 @@ beforeEach(() => {
   deleteSpy.mockReset();
   amountDue = undefined;
   unmatchedPayments = undefined;
+  secondPayment = undefined;
   postSpy.mockResolvedValue({ data: orderWith('paid') });
 });
 
@@ -226,6 +231,26 @@ describe('OrderDetail — returns lowered what is left to pay (#3757)', () => {
     renderDetail('paid', ['orders:read']);
     expect(await screen.findByText('overpayment.returned')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^overpayment/ })).toBeNull();
+  });
+
+  it('says that more than one payment came in, and records what was given back by hand (#3807)', async () => {
+    secondPayment = { paid: 600, due: 300, owed: 300 };
+    renderDetail('paid');
+    const said = await screen.findByText(/^twice/);
+    expect(plain(said)).toMatch(/^twice .*600.* for .*300.*, owed .*300/);
+    expect(screen.getByLabelText('overpayment.amount')).toHaveValue('300');
+  });
+
+  it('shows each sum once when a return lowered the amount as well, with one form for both (#3807)', async () => {
+    const overpaymentReturns = [{ id: 'r1', amount: 40, returnedOn: '2026-12-28' }];
+    amountDue = { lowered: 100, due: 200, overpaid: { paid: 600, owed: 60 }, overpaymentReturned: 40, overpaymentReturns };
+    secondPayment = { paid: 600, due: 200, owed: 300, returns: overpaymentReturns };
+    renderDetail('paid');
+    expect(await screen.findAllByText(/^paid /)).toHaveLength(1);
+    expect(screen.getAllByText(/^twice/)).toHaveLength(1);
+    expect(screen.getAllByText('overpayment.returned')).toHaveLength(1);
+    expect(screen.getAllByLabelText('overpayment.amount')).toHaveLength(1);
+    expect(screen.getByLabelText('overpayment.amount')).toHaveValue('360');
   });
 
   it('shows nothing of it on any other order', async () => {

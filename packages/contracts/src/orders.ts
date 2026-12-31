@@ -361,6 +361,25 @@ export const orderAmountDueSchema = z.object({
 });
 export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
 
+/**
+ * Issue #3807 — an order that more than one payment paid: `paid` is what those payments came to, `due`
+ * what the order comes to after its returns, and `owed` what is still to be given back of the rest.
+ * What a return lowered is `OrderAmountDue.overpaid`, never counted here as well.
+ */
+export const orderSecondPaymentSchema = z.object({
+  paid: z.number().finite().positive(),
+  due: z.number().finite().nonnegative(),
+  /** Absent once everything was given back, through a payment or by hand. */
+  owed: z.number().finite().positive().optional(),
+  /** How much of the rest an operator recorded as given back by hand; absent when it is nothing. */
+  returnedOutside: z.number().finite().positive().optional(),
+  /** The records of the order, as `OrderAmountDue.overpaymentReturns` lists them. */
+  returns: z
+    .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))
+    .optional(),
+});
+export type OrderSecondPayment = z.infer<typeof orderSecondPaymentSchema>;
+
 export const orderSchema = z.object({
   id: uuidSchema,
   /**
@@ -469,6 +488,8 @@ export const orderSchema = z.object({
    * order, for its buyer and for the admin. `total` stays what the order came to.
    */
   amountDue: orderAmountDueSchema.optional(),
+  /** Issue #3807 — present when more than one payment paid the order and there is something to say of it. Admin replies only. */
+  secondPayment: orderSecondPaymentSchema.optional(),
   /** Issue #3765 — on an order with no recorded payment: money a provider reported that matched no amount due, oldest first. Admin replies only. */
   unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
@@ -2790,6 +2811,8 @@ export interface OrderLineReader {
  */
 export interface OrderAmountDueReadPort {
   findByOrderId(orderId: string): Promise<OrderAmountDue | null>;
+  /** Issue #3807 — what is said of an order that more than one payment paid; `null` for any other. */
+  findSecondPayment(orderId: string): Promise<OrderSecondPayment | null>;
 }
 
 /**

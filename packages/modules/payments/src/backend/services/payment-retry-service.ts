@@ -75,7 +75,7 @@ const BUYER_STILL_OWES: ReadonlySet<OrderPaymentStatus> = new Set<OrderPaymentSt
 ]);
 
 /** Issue #3757 — a new attempt takes the order's full total, returned goods included, so none is opened. */
-export async function assertAmountNotLowered(orderAmountDue: OrderAmountDueReadPort, orderId: string): Promise<void> {
+export async function assertAmountNotLowered(orderAmountDue: Pick<OrderAmountDueReadPort, 'findByOrderId'>, orderId: string): Promise<void> {
   if (!(await orderAmountDue.findByOrderId(orderId))) return;
   throw new HttpError(
     409,
@@ -96,7 +96,7 @@ export interface PaymentRetryDeps {
   readonly log: { warn(details: object, message: string): void };
   orderRead: OrderReadPort;
   /** Issue #3757 — what settled returns left to pay. */
-  orderAmountDue: OrderAmountDueReadPort;
+  orderAmountDue: Pick<OrderAmountDueReadPort, 'findByOrderId'>;
   customerAccountRead: CustomerAccountReadPort;
   paymentService: PaymentService;
   /**

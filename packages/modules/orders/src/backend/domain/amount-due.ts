@@ -1,22 +1,70 @@
-import { compareDecimals, moneyDifference, moneySum, refundedThroughPayments, totalLessLowered, type OrderAmountDue, type OrderReturnRefund, type PaymentRecord } from '@endora-commerce/contracts';
+import { compareDecimals, moneyDifference, moneySum, refundedThroughPayments, totalLessLowered, type OrderAmountDue, type OrderReturnRefund, type OrderSecondPayment, type PaymentRecord } from '@endora-commerce/contracts';
 import { CAPTURED } from './refund-mark.js';
 
 const positive = (amount: string): boolean => compareDecimals(amount, 0) > 0;
+const atLeastZero = (amount: string): string => (positive(amount) ? amount : '0.00');
+const smaller = (a: string, b: string): string => (compareDecimals(a, b) > 0 ? b : a);
+
+interface AmountDueInput {
+  readonly total: string | number;
+  /** What an operator recorded as given back outside the payments (issue #3765), oldest first. */
+  readonly returns?: NonNullable<OrderAmountDue['overpaymentReturns']>;
+  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand'>[];
+  readonly refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[];
+}
 
 /**
  * Issue #3757 — what is left to pay for an order whose settled returns paid nothing out, and what the
  * customer paid above it: a payment opened before the return is still taken for the full total. `null`
  * when no return lowered anything.
  */
-export function amountDueOf(input: {
-  readonly total: string | number;
-  /** What an operator recorded as given back outside the payments (issue #3765), oldest first. */
-  readonly returns?: NonNullable<OrderAmountDue['overpaymentReturns']>;
-  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand'>[];
-  readonly refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[];
-}): OrderAmountDue | null {
+export function amountDueOf(input: AmountDueInput): OrderAmountDue | null {
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
   if (!positive(lowered)) return null;
+  const { due, paid, over } = positionOf(input);
+  // A second payment of the order is not this return's to explain.
+  const difference = smaller(over, lowered);
+  // A payment's own refund, made or reported after the record, has already taken its part of the
+  // difference away, so a record counts only for the rest of it (issue #3765).
+  const recorded = moneySum((input.returns ?? []).map((row) => row.amount));
+  const returnedOutside = smaller(recorded, difference);
+  const owed = moneyDifference(difference, returnedOutside);
+  return {
+    lowered: Number(lowered),
+    due: Number(due),
+    ...(positive(owed) ? { overpaid: { paid: Number(paid), owed: Number(owed) } } : {}),
+    ...(positive(returnedOutside) ? { overpaymentReturned: Number(returnedOutside) } : {}),
+    ...(input.returns?.length ? { overpaymentReturns: [...input.returns] } : {}),
+  };
+}
+
+/**
+ * Issue #3807 — the rest of what the customer paid above the order, when more than one payment paid it:
+ * the part `amountDueOf` leaves out. A record of money given back by hand covers what a return lowered
+ * first, and this with what is left of it. An order marked as refunded had everything given back, so
+ * nothing is owed on it. `null` for an order that at most one payment paid.
+ */
+export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus: string }): OrderSecondPayment | null {
+  if (input.payments.filter((payment) => CAPTURED.has(payment.status)).length < 2) return null;
+  const { due, paid, over } = positionOf(input);
+  const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
+  const ofReturns = smaller(atLeastZero(over), lowered);
+  const rest = moneyDifference(atLeastZero(over), ofReturns);
+  const recorded = atLeastZero(moneyDifference(moneySum((input.returns ?? []).map((row) => row.amount)), ofReturns));
+  const returnedOutside = smaller(recorded, rest);
+  const owed = input.paymentStatus === 'refunded' ? '0.00' : moneyDifference(rest, returnedOutside);
+  if (!positive(owed) && !input.returns?.length) return null;
+  return {
+    paid: Number(paid),
+    due: Number(due),
+    ...(positive(owed) ? { owed: Number(owed) } : {}),
+    ...(positive(returnedOutside) ? { returnedOutside: Number(returnedOutside) } : {}),
+    ...(input.returns?.length ? { returns: [...input.returns] } : {}),
+  };
+}
+
+/** What the order comes to after its returns, what its payments came to, and how much more was kept of them. */
+function positionOf(input: AmountDueInput): { due: string; paid: string; over: string } {
   const due = totalLessLowered(input.total, input.refunds);
 
   const captured = input.payments.filter((payment) => CAPTURED.has(payment.status));
@@ -30,19 +78,6 @@ export function amountDueOf(input: {
   );
   const reported = moneySum(captured.map((payment) => payment.reportedOfPaidByHand ?? '0.00'));
   const givenBack = moneyDifference(refundedThroughPayments(moneySum(captured.map((payment) => payment.refundedAmount)), reported, input.refunds), returned);
-  const over = moneyDifference(moneyDifference(paid, due), positive(givenBack) ? givenBack : '0.00');
-  // A second payment of the order is not this return's to explain.
-  const difference = compareDecimals(over, lowered) > 0 ? lowered : over;
-  // A payment's own refund, made or reported after the record, has already taken its part of the
-  // difference away, so a record counts only for the rest of it (issue #3765).
-  const recorded = moneySum((input.returns ?? []).map((row) => row.amount));
-  const returnedOutside = compareDecimals(recorded, difference) > 0 ? difference : recorded;
-  const owed = moneyDifference(difference, returnedOutside);
-  return {
-    lowered: Number(lowered),
-    due: Number(due),
-    ...(positive(owed) ? { overpaid: { paid: Number(paid), owed: Number(owed) } } : {}),
-    ...(positive(returnedOutside) ? { overpaymentReturned: Number(returnedOutside) } : {}),
-    ...(input.returns?.length ? { overpaymentReturns: [...input.returns] } : {}),
-  };
+  const over = moneyDifference(moneyDifference(paid, due), atLeastZero(givenBack));
+  return { due, paid, over };
 }

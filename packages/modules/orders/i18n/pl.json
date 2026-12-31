@@ -244,6 +244,7 @@
   "amountDue.overpaid": "Klient zapłacił {paid}; należy mu się {owed}. Zwróć tę kwotę poza platformą.",
   "unmatchedPayments.intro": "Operator płatności zgłosił pieniądze w kwocie innej niż należna, więc ich nie zaksięgowano:",
   "unmatchedPayments.row": "{amount}, zgłoszono {at}",
+  "secondPayment.owed": "Za to zamówienie wpłynęła więcej niż jedna płatność: razem {paid}, a do zapłaty było {due}. Klientowi należy się {owed}. Zwróć tę kwotę u operatora płatności albo oddaj ją inaczej i zapisz to tutaj.",
   "overpayment.amount": "Oddana kwota ({currency})",
   "overpayment.day": "Dzień zwrotu pieniędzy",
   "overpayment.record": "Zapisz zwrot różnicy",

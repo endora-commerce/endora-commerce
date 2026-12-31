@@ -2181,6 +2181,10 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'failed by the `receive_payment` ingress (token `mark_failed`). Both were `409 ' +
       'VALIDATION_FAILED` with an English literal; one state seen from two callers, so one code.',
   },
+  PAYMENT_ATTEMPT_ENDED: {
+    to: 'payments',
+    reason: 'Minted by issue #3807 for an operator who closes an attempt that is paid or failed already.',
+  },
   PAYMENT_REFUNDED: {
     to: 'payments',
     reason:

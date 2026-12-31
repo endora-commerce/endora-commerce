@@ -37,6 +37,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `payment_methods` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — no bell entry is recorded for a payment of an order that was already paid; the payment is recorded and the Payment tab of the order says that it was paid more than once |
 
 ## Permissions
 

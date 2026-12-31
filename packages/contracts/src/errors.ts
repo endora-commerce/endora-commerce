@@ -1808,6 +1808,8 @@ export const ERROR_CODES = {
    * marking it failed (token `mark_failed`); `details.orderId`, `paymentId`, `status`.
    */
   PAYMENT_ALREADY_PAID: 'PAYMENT_ALREADY_PAID',
+  /** 409 — the attempt already has a result, so an operator cannot close it (issue #3807; `details.orderId`, `paymentId`, `status`). */
+  PAYMENT_ATTEMPT_ENDED: 'PAYMENT_ATTEMPT_ENDED',
   /** 409 — the payment was refunded, so it cannot be retried (`details.orderId`, `paymentId`, `status`). */
   PAYMENT_REFUNDED: 'PAYMENT_REFUNDED',
   /** 409 — the order is settled out of band, so there is nothing to retry (`details.orderId`, `paymentId`). */

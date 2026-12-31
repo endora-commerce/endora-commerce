@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OrderReturnRefund } from '@endora-commerce/contracts';
-import { amountDueOf } from './amount-due.js';
+import { amountDueOf, secondPaymentOf } from './amount-due.js';
 
 const lowered = (amount: string) =>
   ({ resolutionType: 'refund', amount, settlementState: 'issued', amountDueLowered: amount }) as OrderReturnRefund;
@@ -71,5 +71,62 @@ describe('amountDueOf', () => {
 
   it('claims at most what the returns lowered, whatever else was paid twice', () => {
     expect(of([lowered('100.00')], [paid('300.00'), paid('300.00')])?.overpaid).toEqual({ paid: 600, owed: 100 });
+  });
+});
+
+/** Issue #3807 — the rest of what two payments brought, which no return explains. */
+describe('secondPaymentOf', () => {
+  const second = (payments: never[], input: { refunds?: OrderReturnRefund[]; returns?: number[]; paymentStatus?: string } = {}) =>
+    secondPaymentOf({
+      total: '300.00',
+      paymentStatus: input.paymentStatus ?? 'paid',
+      payments,
+      refunds: input.refunds ?? [],
+      returns: (input.returns ?? []).map((amount, i) => ({ id: `r${i}`, amount, returnedOn: '2026-12-29' })),
+    });
+  const twice = [paid('300.00'), paid('300.00')];
+
+  it('says nothing of an order one payment paid, whatever a return lowered', () => {
+    expect(second([])).toBeNull();
+    expect(second([paid('300.00'), paid('300.00', '0.00', 'failed')])).toBeNull();
+    expect(second([paid('300.00')], { refunds: [lowered('100.00')] })).toBeNull();
+    expect(second([paid('100.00'), paid('200.00')])).toBeNull();
+  });
+
+  it('names what came in, what was to pay, and what is owed', () => {
+    expect(second(twice)).toEqual({ paid: 600, due: 300, owed: 300 });
+    expect(second([paid('300.00'), paid('200.10')])).toEqual({ paid: 500.1, due: 300, owed: 200.1 });
+  });
+
+  it('goes away once a payment gave the money back, not for the refund of a return', () => {
+    expect(second([paid('300.00'), paid('300.00', '300.00', 'refunded')])).toBeNull();
+    expect(second([paid('300.00'), paid('300.00', '100.00', 'partially_refunded')])?.owed).toBe(200);
+    expect(second([paid('300.00', '50.00', 'partially_refunded'), paid('300.00')], { refunds: [paidOut('50.00')] })?.owed).toBe(300);
+  });
+
+  it('goes away once the return is recorded by hand, and counts the money once', () => {
+    expect(second(twice, { returns: [120] })).toMatchObject({ owed: 180, returnedOutside: 120 });
+    const all = second(twice, { returns: [120, 180] });
+    expect(all).toMatchObject({ returnedOutside: 300, returns: [{ amount: 120 }, { amount: 180 }] });
+    expect(all?.owed).toBeUndefined();
+    const reported = second([paid('300.00'), paid('300.00', '300.00', 'refunded')], { returns: [300] });
+    expect([reported?.owed, reported?.returnedOutside]).toEqual([undefined, undefined]);
+    expect(reported?.returns).toHaveLength(1);
+  });
+
+  it('leaves to the return what the return lowered, and a record covers that first', () => {
+    const refunds = [lowered('100.00')];
+    const both = (returns: number[]) => [
+      amountDueOf({ total: '300.00', payments: twice, refunds, returns: returns.map((amount, i) => ({ id: `r${i}`, amount, returnedOn: '2026-12-29' })) })?.overpaid?.owed,
+      second(twice, { refunds, returns })?.owed,
+    ];
+    expect(second(twice, { refunds })).toEqual({ paid: 600, due: 200, owed: 300 });
+    expect(both([])).toEqual([100, 300]);
+    expect(both([150])).toEqual([undefined, 250]);
+    expect(both([400])).toEqual([undefined, undefined]);
+  });
+
+  it('owes nothing on an order marked as refunded', () => {
+    expect(second(twice, { paymentStatus: 'refunded' })).toBeNull();
   });
 });
