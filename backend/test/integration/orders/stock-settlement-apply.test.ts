@@ -585,6 +585,103 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect(applied.differsFromPreview).toBe(false);
   });
 
+  /** An order of `quantity` pieces of `variantId` (or the product), in the sent status, with no audit entry. */
+  async function sentUnrecorded(productId: string, variantId: string | null, quantity: number): Promise<string> {
+    const orderId = await f.place(productId, [{ variantId, quantity }]);
+    made.push(orderId);
+    await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = null where "id" = ?`, [orderId]);
+    return orderId;
+  }
+  const sentAudit = (orderId: string, status: string, actedAt: Date) =>
+    f.audit({ action: 'order.status_transition', objectType: 'order', objectId: orderId, stateAfter: { status }, actedAt });
+  const minutesAgo = (count: number) => new Date(Date.now() - count * MINUTE);
+
+  /**
+   * Every reason a line can be listed for, built the way the preview lists it. Each answers the row the
+   * line holds its pieces on, and what on hand holds there.
+   */
+  const LISTED_CASES: ReadonlyArray<readonly [string, () => Promise<{ productId: string; orderId: string; onHand: number }>]> = [
+    [
+      'counted_by_hand_after_sent',
+      async () => {
+        const r = await stocked(10);
+        const orderId = await sentOrder(r.productId, 3);
+        await handCount(r.productId, r.warehouseId, 7);
+        return { productId: r.productId, orderId, onHand: 7 };
+      },
+    ],
+    [
+      'on_hand_short',
+      async () => {
+        // Placed while the row held enough; lowered since, with no count recorded.
+        const r = await stocked(10);
+        const orderId = await sentOrder(r.productId, 4);
+        await f.setOnHand(r.productId, null, r.warehouseId, 3);
+        return { productId: r.productId, orderId, onHand: 3 };
+      },
+    ],
+    [
+      'run_may_have_left_row',
+      async () => {
+        const warehouseId = await f.warehouse();
+        const product = await f.product(1);
+        const variantId = product.variants[0]!;
+        await f.sql(`insert into "inventory_per_variant_products" ("product_id") values (?) on conflict do nothing`, [product.id]);
+        await f.setOnHand(product.id, variantId, warehouseId, 10);
+        const orderId = await sentUnrecorded(product.id, variantId, 3);
+        await sentAudit(orderId, 'shipment_sent', minutesAgo(60));
+        await f.run(warehouseId, { snapshotAt: minutesAgo(50), completedAt: minutesAgo(49) });
+        return { productId: product.id, orderId, onHand: 10 };
+      },
+    ],
+    [
+      'run_snapshot_in_sent_window',
+      async () => {
+        // Sent, moved back and sent again, with a run read between the two.
+        const r = await stocked(10);
+        const orderId = await sentUnrecorded(r.productId, null, 2);
+        await sentAudit(orderId, 'shipment_sent', minutesAgo(120));
+        await sentAudit(orderId, 'on_hold', minutesAgo(119));
+        await sentAudit(orderId, 'shipment_sent', minutesAgo(30));
+        await f.run(r.warehouseId, { snapshotAt: minutesAgo(60), completedAt: minutesAgo(59) });
+        return { productId: r.productId, orderId, onHand: 10 };
+      },
+    ],
+    [
+      'history_before_audit',
+      async () => {
+        // Nothing recorded, placed long before stock files were, in a warehouse no run has read.
+        const r = await stocked(10);
+        const orderId = await sentUnrecorded(r.productId, null, 1);
+        await f.sql(`update "orders" set "placed_at" = '2020-01-01T00:00:00Z', "created_at" = '2020-01-01T00:00:00Z' where "id" = ?`, [orderId]);
+        return { productId: r.productId, orderId, onHand: 10 };
+      },
+    ],
+  ];
+
+  it.each(LISTED_CASES)('frees a line listed as %s once the operator confirmed it, and takes nothing off on hand', async (reason, build) => {
+    const { productId, orderId, onHand } = await build();
+    const id = await prepare();
+    const mine = async () => (await items(id)).filter((item) => item.order_id === orderId);
+    expect((await mine()).map((item) => [item.outcome, item.reason])).toEqual([['listed', reason]]);
+    const [{ units }] = await mine();
+
+    expect(await confirmListed(id)).toBe(1);
+    expect((await mine()).map((item) => [item.outcome, item.reason])).toEqual([['free', 'operator_confirmed']]);
+    const [listedFor] = await f.sql<{ listed_reason: string | null }>(
+      `select "listed_reason" from "order_stock_settlement_items" where "settlement_id" = ? and "order_id" = ?`,
+      [id, orderId],
+    );
+    expect(listedFor!.listed_reason).toBe(reason);
+
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['done']);
+    expect(await row(productId)).toEqual({ onHand, reserved: 0 });
+    const applied = (await settlement(id)).totals.applied!;
+    expect(applied.done.free).toEqual({ allocations: 1, units });
+    expect(applied.differsFromPreview).toBe(false);
+  });
+
   it('leaves a confirmed item counted again after the confirmation: the count is the newer answer', async () => {
     const r = await stocked(10);
     const orderId = await sentOrder(r.productId, 3);

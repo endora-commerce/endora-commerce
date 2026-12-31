@@ -49,6 +49,8 @@ export interface SettledItemFacts {
     readonly reservedLevelId: string | null;
     /** When the operator confirmed a listed item as a free (`operator_confirmed`). */
     readonly confirmedAt?: Date | null;
+    /** The reason the item was listed for, kept when the operator confirmed it. */
+    readonly listedReason?: SentStockSettlementReason | null;
   };
   /** Whether the allocation is still open. */
   readonly open: boolean;
@@ -80,10 +82,13 @@ export function decideSettledItem(facts: SettledItemFacts): Exclude<SentStockSet
   const onSameRows = sameRows(now.countedLevelId, stored.countedLevelId) && sameRows(now.reservedLevelId, stored.reservedLevelId);
   if (stored.reason === 'operator_confirmed') {
     // The operator answered a listed case: "on hand is now the shelf count". The rules must still
-    // list it, on the same rows, and nothing may have counted the row since the answer.
+    // list it, on the same rows, and nothing may have counted the row since the answer. A line listed
+    // because on hand held too few pieces is found as a consume by one batch, as at the preview: the
+    // short rule weighs the whole settlement.
     const answeredAt = stored.confirmedAt?.getTime();
     if (stored.outcome !== 'free' || answeredAt === undefined) return 'changed_since_preview';
-    if (now.outcome !== 'listed' || !onSameRows) return 'changed_since_preview';
+    const stillListed = now.outcome === 'listed' || (stored.listedReason === 'on_hand_short' && now.outcome === 'consume');
+    if (!stillListed || !onSameRows) return 'changed_since_preview';
     const since = Math.max(answeredAt, facts.asOf.getTime());
     if ((now.lastCountWrite?.getTime() ?? -Infinity) > since || (now.runCompletedAt?.getTime() ?? -Infinity) > since) {
       return 'changed_since_preview';

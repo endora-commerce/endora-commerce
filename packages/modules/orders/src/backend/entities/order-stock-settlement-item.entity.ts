@@ -22,7 +22,7 @@ import type {
 @Index({ name: 'order_stock_settlement_items_settlement_outcome_index', properties: ['settlementId', 'outcome'] })
 @Index({ name: 'order_stock_settlement_items_order_id_index', properties: ['orderId'] })
 export class OrderStockSettlementItem {
-  [OptionalProps]?: 'id' | 'variantId' | 'countedLevelId' | 'reservedLevelId' | 'state' | 'confirmedAt' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'variantId' | 'countedLevelId' | 'reservedLevelId' | 'state' | 'confirmedAt' | 'listedReason' | 'createdAt' | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -74,6 +74,10 @@ export class OrderStockSettlementItem {
   /** When the operator confirmed this listed item as a free (`operator_confirmed`); `null` otherwise. */
   @Property({ type: 'datetime', nullable: true })
   confirmedAt?: Date | null = null;
+
+  /** The reason this item was listed for, kept when the operator confirmed it; `null` otherwise. */
+  @Property({ type: 'text', nullable: true })
+  listedReason?: SentStockSettlementReason | null = null;
 
   @Property({ type: 'datetime', onCreate: () => new Date() })
   createdAt: Date = new Date();

@@ -261,6 +261,11 @@ export interface SentStockSettlementPlanItem {
    * Without it such an item is never applied.
    */
   readonly confirmedAt?: Date | null;
+  /**
+   * The reason the item was listed for, kept when the operator confirmed it. A line listed as
+   * `on_hand_short` is found as a consume under the lock, which is as it was.
+   */
+  readonly listedReason?: SentStockSettlementReason | null;
 }
 
 /** What a batch did with one stored item, and what the rules found for it under the locks. */

@@ -13,7 +13,8 @@ import { Migration } from '@mikro-orm/migrations';
  *    allocation, its order, order item, product, variant and warehouse, the pieces it holds, what
  *    settling does with it and why, where that stands, and the two `stock_levels` rows it takes from
  *    (`counted_level_id` for `on_hand`, `reserved_level_id` for `reserved`), and when the operator
- *    confirmed a listed one as a free (`confirmed_at`). It is both the stored
+ *    confirmed a listed one as a free (`confirmed_at`), with the reason it was listed for
+ *    (`listed_reason`). It is both the stored
  *    preview and the progress an interrupted apply resumes from.
  *  - `order_stock_settlement_products` is what the apply changed per product, added to by each
  *    batch: pieces taken off on hand, reservations freed, and how much more can be ordered.
@@ -72,6 +73,7 @@ export class Migration20261231T113117OrdersStockSettlements extends Migration {
         "reason" text not null,
         "state" text not null default 'pending',
         "confirmed_at" timestamptz null,
+        "listed_reason" text null,
         "created_at" timestamptz not null default now(),
         "updated_at" timestamptz not null default now(),
         constraint "order_stock_settlement_items_pkey" primary key ("id"),

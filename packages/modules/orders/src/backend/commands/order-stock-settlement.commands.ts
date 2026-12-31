@@ -358,6 +358,7 @@ export function makeApplyStockSettlementBatchCommand(input: {
                 countedLevelId: item.countedLevelId ?? null,
                 reservedLevelId: item.reservedLevelId ?? null,
                 confirmedAt: item.confirmedAt ?? null,
+                listedReason: item.listedReason ?? null,
               })),
               asOf: settlement.asOf,
               runKey: settlement.id,
@@ -623,7 +624,8 @@ export function makeConfirmStockSettlementItemsCommand(input: {
       }
       const updated = await em.execute<Array<{ id: string }>>(
         `update "order_stock_settlement_items"
-            set "outcome" = 'free', "reason" = 'operator_confirmed', "confirmed_at" = now(), "updated_at" = now()
+            set "outcome" = 'free', "reason" = 'operator_confirmed', "listed_reason" = "reason", "confirmed_at" = now(),
+                "updated_at" = now()
           where "settlement_id" = ? and "outcome" = 'listed' and "state" = 'pending'
             and "id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)
           returning "id"`,

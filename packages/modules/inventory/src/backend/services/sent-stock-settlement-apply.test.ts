@@ -100,5 +100,21 @@ describe('decideSettledItem (issue #3898)', () => {
     it('never needs the pieces on hand: it takes none', () => {
       expect(decideSettledItem(facts({ stored: confirmed, now: stillListed, countedOnHand: 0 }))).toBe('done');
     });
+
+    it('takes a consume under the lock as it was for a line listed because on hand held too few pieces', () => {
+      // The short rule weighs the whole settlement, so one batch finds the line's consume again.
+      const short = { ...confirmed, listedReason: 'on_hand_short' as const };
+      expect(decideSettledItem(facts({ stored: short, now: { ...stillListed, outcome: 'consume' }, countedOnHand: 0 }))).toBe('done');
+      expect(decideSettledItem(facts({ stored: short, now: stillListed }))).toBe('done');
+      // Every other fact is still checked.
+      expect(decideSettledItem(facts({ stored: short, now: { ...stillListed, outcome: 'consume', lastCountWrite: at(41) } }))).toBe('changed_since_preview');
+      expect(decideSettledItem(facts({ stored: short, now: { ...stillListed, outcome: 'consume', reservedLevelId: 'r2' } }))).toBe('changed_since_preview');
+      expect(decideSettledItem(facts({ stored: short, now: { ...stillListed, outcome: 'free' } }))).toBe('changed_since_preview');
+    });
+
+    it('does not take a consume as it was for a line listed for any other reason', () => {
+      const counted = { ...confirmed, listedReason: 'counted_by_hand_after_sent' as const };
+      expect(decideSettledItem(facts({ stored: counted, now: { ...stillListed, outcome: 'consume' } }))).toBe('changed_since_preview');
+    });
   });
 });
