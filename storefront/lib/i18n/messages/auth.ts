@@ -25,6 +25,8 @@ export const auth = defineMessages({
     'auth.field.newPasswordMin': 'Password (at least 12 characters)',
     'auth.common.haveAccountPrompt': 'Already have an account?',
     'auth.common.createAccount': 'Create account',
+    // Issue #3897 — on the button while the account is being created.
+    'auth.common.creatingAccount': 'Creating account…',
     // The sign-in page and its server action.
     'auth.login.heading': 'Sign in',
     'auth.login.intro': 'Use your email and password.',
@@ -263,6 +265,7 @@ export const auth = defineMessages({
     'auth.field.newPasswordMin': 'Hasło (co najmniej 12 znaków)',
     'auth.common.haveAccountPrompt': 'Masz już konto?',
     'auth.common.createAccount': 'Załóż konto',
+    'auth.common.creatingAccount': 'Zakładanie konta…',
     'auth.login.heading': 'Zaloguj się',
     'auth.login.intro': 'Użyj swojego adresu e-mail i hasła.',
     'auth.login.submit': 'Zaloguj się',

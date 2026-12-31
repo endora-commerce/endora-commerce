@@ -892,8 +892,9 @@
   }
   .b2b-auth__row { @apply grid grid-cols-2 gap-3 max-[480px]:grid-cols-1; }
   .b2b-auth__actions { @apply mt-2 flex gap-2; }
-  .b2b-auth__actions button { @apply rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-surface; }
+  .b2b-auth__actions button { @apply inline-flex items-center justify-center gap-2 rounded-sm border-0 bg-[color:var(--ink-900)] px-[16px] py-[10px] font-medium text-surface; }
   .b2b-auth__actions button:hover { @apply bg-[color:var(--ink-800)]; }
+  .b2b-auth__actions button[aria-busy='true'] { @apply cursor-progress opacity-80; }
   /* Issue #193 — federated sign-in block. Rendered only when at least one
      provider can actually complete a sign-in, so the rule below never
      introduces an empty region. The block's top margin is larger than the
