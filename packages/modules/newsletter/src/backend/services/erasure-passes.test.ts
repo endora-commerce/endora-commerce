@@ -54,16 +54,18 @@ function pass(fail: (accountId: string) => unknown) {
 }
 
 describe('newsletter — the daily erasure pass (#3755)', () => {
-  it('goes on past an account whose erasure fails, says how many failed, and logs no address', async () => {
+  it('goes on past an account whose erasure fails, logs how many failed, and logs no address', async () => {
     const { service, erased, log } = pass((id) =>
       id === ACCOUNTS[1] ? Object.assign(new Error(`duplicate key (email)=(${EMAIL})`), { code: '23505' }) : null,
     );
 
-    await expect(service.reconcile()).resolves.toEqual({ erased: 2, failed: 1 });
+    await expect(service.reconcile()).resolves.toBe(2);
 
     expect(erased).toEqual([ACCOUNTS[0], ACCOUNTS[2]]);
-    expect(log.warn).toHaveBeenCalledTimes(1);
-    expect(log.warn.mock.calls[0]![0]).toEqual({ customerAccountId: ACCOUNTS[1], reason: '23505' });
+    expect(log.warn.mock.calls.map(([context]) => context)).toEqual([
+      { customerAccountId: ACCOUNTS[1], reason: '23505' },
+      { failed: 1, erased: 2 },
+    ]);
     expect(JSON.stringify(log.warn.mock.calls)).not.toContain(EMAIL);
   });
 

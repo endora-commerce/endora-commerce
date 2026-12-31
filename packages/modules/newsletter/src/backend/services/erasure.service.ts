@@ -34,12 +34,6 @@ export interface NewsletterErasureServiceDeps {
   readonly log?: { warn(context: Record<string, unknown>, message: string): void };
 }
 
-/** What one reconciliation did: the subscribers erased, and the accounts whose erasure failed. */
-export interface NewsletterReconcileResult {
-  readonly erased: number;
-  readonly failed: number;
-}
-
 /**
  * FR-029 — the subscribers a customer account owns are erased, with their
  * consent records, when the account is anonymised (`specs/196-newsletter-consents/`
@@ -93,9 +87,11 @@ export class NewsletterErasureService {
   /**
    * One reconciliation pass, in the system scope the tick entered. An account whose erasure fails is logged
    * by its id and a reason code, never an address, and the pass goes on to the next: one that fails every
-   * day would otherwise stop every account after it, every day. It is tried again on the next pass.
+   * day would otherwise stop every account after it, every day. It is tried again on the next pass. Answers
+   * how many subscribers went, as every module's erasure pass does; how many accounts failed is logged once
+   * at the end of a pass that had any.
    */
-  async reconcile(): Promise<NewsletterReconcileResult> {
+  async reconcile(): Promise<number> {
     let erased = 0;
     let failed = 0;
     let after: string | null = null;
@@ -117,7 +113,8 @@ export class NewsletterErasureService {
       }
       if (page.length < NEWSLETTER_RECONCILE_PAGE) break;
     }
-    return { erased, failed };
+    if (failed > 0) this.deps.log?.warn({ failed, erased }, 'newsletter: the erasure pass left accounts for the next pass');
+    return erased;
   }
 
   async #erase(customerAccountId: string): Promise<number> {
