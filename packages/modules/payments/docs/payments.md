@@ -81,7 +81,7 @@ the order is over. How long the gateway's page works is up to the gateway.
 ### Closing an attempt that stays open {#closing-an-attempt}
 
 A gateway's page may stop working while the attempt is still open. On the order's
-**Payment **Payment** tab invoices** tab an operator with `payments:write` closes such an attempt, and the
+**Payment & invoices** tab an operator with `payments:write` closes such an attempt, and the
 buyer's next try starts a new one. Only an attempt at a gateway has the button.
 
 - The gateway is not told. The buyer may still finish the payment on its page, and
@@ -98,7 +98,7 @@ Everybody whose role has `payments:write` gets one entry in the bell for each su
 payment, whatever the reason: a closed attempt, one that failed first, or an order an
 operator had marked as paid.
 
-While more came in from the order's payments than it comes to, the **Payment the **Payment** and invoices** and
+While more came in from the order's payments than it comes to, the **Payment & invoices** and
 **Overview** tabs say how much was received, how much was to pay and how much is owed
 to the customer. That goes away in either of two ways:
 
