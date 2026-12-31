@@ -3486,6 +3486,9 @@ importers:
       '@endora-commerce/email-components':
         specifier: workspace:*
         version: link:../../email-components
+      '@endora-commerce/mod-customer-accounts':
+        specifier: workspace:*
+        version: link:../customer_accounts
       '@endora-commerce/page-builder-admin':
         specifier: workspace:*
         version: link:../../page-builder-admin

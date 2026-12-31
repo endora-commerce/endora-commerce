@@ -9,6 +9,7 @@ import {
   type SubscriberConsentCsvEntry,
   type SubscriberConsentRecord,
   type CustomerNewsletterSubscriptions,
+  type SubscriberDeletionProof,
   type SubscriberDetail,
   type SubscriberListQuery,
   type SubscriberListResponse,
@@ -22,6 +23,8 @@ import { makeDeactivateSubscriberCommand } from '../commands/deactivate-subscrib
 import { makeDeleteSubscriberCommand } from '../commands/delete-subscriber.command.js';
 import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-consent.entity.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
+import type { NewsletterErasureNotices } from './erasure-notice.service.js';
+import type { SubscriberErasureArchive } from './subscriber-consent-proofs.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterTag } from '../entities/newsletter-tag.entity.js';
 import { NewsletterSubscriberTag } from '../entities/newsletter-subscriber-tag.entity.js';
@@ -46,6 +49,16 @@ export class NewsletterSubscriberAdminService {
     private readonly emFactory: () => EntityManager,
     private readonly commandBus: CommandBus,
     private readonly links: Pick<NewsletterAccountLinkService, 'runningOf' | 'verifiedBy'>,
+    /**
+     * Issue #3755 — where a deleted subscriber's consents go, and the notice of its address. Absent in a
+     * composition that deletes nothing: {@link remove} refuses there rather than delete unarchived.
+     */
+    private readonly erasure?: {
+      readonly proofs: SubscriberErasureArchive;
+      readonly notices: Pick<NewsletterErasureNotices, 'dispatch'>;
+      /** Whether the archive would keep a proof now (`consentProofArchivePort.canArchiveNewsletterProofs`). */
+      readonly proofKept: () => boolean;
+    },
   ) {}
 
   /**
@@ -162,9 +175,19 @@ export class NewsletterSubscriberAdminService {
     return this.detailOf(this.emFactory(), sub);
   }
 
-  /** The `newsletter_subscriber.delete` Command (issue #1381): the delete and its entry commit together. */
+  /**
+   * The `newsletter_subscriber.delete` Command (issue #1381): the delete and its entry commit together, with
+   * the proof of the subscriber's consents (issue #3755); the address's notice goes after the commit.
+   */
   async remove(id: string): Promise<void> {
-    await this.commandBus.run(makeDeleteSubscriberCommand({ subscriberId: id }));
+    if (!this.erasure) throw new Error('[newsletter] a subscriber cannot be deleted without the archive of e-mail consents');
+    const { noticeIds } = await this.commandBus.run(makeDeleteSubscriberCommand({ subscriberId: id, archive: this.erasure.proofs }));
+    await this.erasure.notices.dispatch(noticeIds);
+  }
+
+  /** Issue #3755 — whether a delete now keeps a proof of the consents, for the dialog that asks first. */
+  deletionProof(): SubscriberDeletionProof {
+    return { proofKept: this.erasure?.proofKept() ?? false };
   }
 
   async exportCsv(query: SubscriberFilter): Promise<string> {

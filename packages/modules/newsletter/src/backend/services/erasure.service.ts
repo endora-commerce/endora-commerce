@@ -5,6 +5,8 @@ import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { makeEraseSubscribersForAccountCommand } from '../commands/erase-subscribers-for-account.command.js';
 import type { NewsletterAccountLinkService } from './account-link.service.js';
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
+import type { NewsletterErasureNotices } from './erasure-notice.service.js';
+import type { SubscriberErasureArchive } from './subscriber-consent-proofs.js';
 
 /** How many distinct account ids one reconciliation read pages over. */
 export const NEWSLETTER_RECONCILE_PAGE = 500;
@@ -23,6 +25,10 @@ export interface NewsletterErasureServiceDeps {
    * carries it; without it the composed bus refuses it `COMMAND_ERASURE_UNBOUND`.
    */
   readonly erasure: ErasureGrant;
+  /** Issue #3755 — the archive of e-mail consents the erased subscribers' consents go to. */
+  readonly proofs: SubscriberErasureArchive;
+  /** Issue #3755 — the notices the erasure queued, sent after its commit. */
+  readonly notices: Pick<NewsletterErasureNotices, 'dispatch'>;
 }
 
 /**
@@ -42,6 +48,10 @@ export interface NewsletterErasureServiceDeps {
  *   ({@link reconcile}). It is state-based, so an anonymisation that happened
  *   while the newsletter was off is caught on the first tick after its return —
  *   and, on upgrade, so are the accounts anonymised before this feature.
+ *
+ * Every consent of the erased subscribers is kept as proof in the archive of
+ * e-mail consents first, and each address that is due one is told once after
+ * the commit (issue #3755).
  *
  * Subscribers are matched by owner only, never by address: an anonymous
  * subscriber with the same address is not the account's. One whose address
@@ -90,8 +100,9 @@ export class NewsletterErasureService {
   async #erase(customerAccountId: string): Promise<number> {
     const keep = await this.deps.links.releaseHeldByAnother(customerAccountId);
     const result = await this.deps.commandBus.run(
-      makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure }),
+      makeEraseSubscribersForAccountCommand({ customerAccountId, keep, erasure: this.deps.erasure, archive: this.deps.proofs }),
     );
+    await this.deps.notices.dispatch(result.noticeIds);
     return result.deletedSubscribers;
   }
 

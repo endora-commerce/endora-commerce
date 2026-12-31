@@ -17,6 +17,8 @@ import { enterSystemScope, rethrowIfModuleDisabled } from '@endora-commerce/plat
  *   not hear it, because the newsletter was off (FR-029);
  * - **confirmation-send cleanup**: timestamps older than the send window and
  *   signup proposals past their recorded confirmation-link expiry;
+ * - the **erasure notices** (issue #3755): a notice whose job was lost is sent,
+ *   and one left half finished loses its address;
  * - the **account links**: the subscribers whose address an account has
  *   verified, and which are not that account's yet. One run is bounded; what is
  *   left is a job of its own, which carries the id to go on from and runs this
@@ -31,6 +33,8 @@ export const NEWSLETTER_MAINTENANCE_EVERY_MS = 24 * 60 * 60_000;
 export const NEWSLETTER_ERASURE_SCOPE_REASON =
   'newsletter: erase the subscribers of anonymised customer accounts';
 export const NEWSLETTER_SEND_CLEANUP_SCOPE_REASON = 'newsletter: clear expired confirmation send times';
+
+export const NEWSLETTER_NOTICE_SCOPE_REASON = 'newsletter: send the erasure notices whose job was lost';
 
 export const NEWSLETTER_LINK_SCOPE_REASON = 'newsletter: link the subscribers of verified customer accounts';
 
@@ -51,6 +55,8 @@ export interface NewsletterMaintenanceJobDeps {
   readonly isPresent: () => boolean;
   readonly erasure: NewsletterMaintenancePass;
   readonly cleanup: NewsletterMaintenancePass;
+  /** Issue #3755 — the erasure notices; absent where a caller drives the other passes alone. */
+  readonly notices?: NewsletterMaintenancePass;
   readonly links: {
     /** One bounded run from the subscriber after `after`; `next` is where the rest begins. */
     linkAll(after: string | null, isPresent: () => boolean): Promise<{ readonly next: string | null }>;
@@ -76,6 +82,7 @@ export async function runNewsletterMaintenanceJob(
     for (const { service, reason } of [
       { service: deps.erasure, reason: NEWSLETTER_ERASURE_SCOPE_REASON },
       { service: deps.cleanup, reason: NEWSLETTER_SEND_CLEANUP_SCOPE_REASON },
+      ...(deps.notices ? [{ service: deps.notices, reason: NEWSLETTER_NOTICE_SCOPE_REASON }] : []),
     ]) {
       if (!deps.isPresent()) return;
       const hasWork = await mayHaveWork(service);

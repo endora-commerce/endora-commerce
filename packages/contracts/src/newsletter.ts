@@ -219,6 +219,16 @@ export const subscriberDetailSchema = subscriberSummarySchema.extend({
 });
 export type SubscriberDetail = z.infer<typeof subscriberDetailSchema>;
 
+/**
+ * Issue #3755 — `GET /api/v1/admin/newsletter/subscribers/deletion-proof`: whether deleting a subscriber now
+ * keeps the proof of its consents in the archive of e-mail consents, asked before the operator confirms. It
+ * holds for every subscriber alike: it is whether a usable encryption key for the archived address is set.
+ */
+export const subscriberDeletionProofSchema = z.object({
+  proofKept: z.boolean(),
+});
+export type SubscriberDeletionProof = z.infer<typeof subscriberDeletionProofSchema>;
+
 export const subscriberListResponseSchema = z.object({
   items: z.array(subscriberSummarySchema),
   page: z.number().int(),

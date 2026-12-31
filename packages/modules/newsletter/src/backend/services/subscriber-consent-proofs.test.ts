@@ -15,6 +15,7 @@ const ERASED_AT = new Date('2026-12-31T09:00:00Z');
 const CONFIRMED_AT = new Date('2026-03-01T10:05:00Z');
 const LAST_EMAIL_AT = new Date('2026-11-20T08:00:00Z');
 const CHANNEL = '00000000-0000-4000-8000-000000375501';
+const SUBSCRIBER_CHANNEL = '00000000-0000-4000-8000-000000375502';
 
 const consent = (overrides: Record<string, unknown> = {}) => ({
   id: '00000000-0000-4000-8000-000000375510',
@@ -32,7 +33,7 @@ const consent = (overrides: Record<string, unknown> = {}) => ({
 describe('toConsentProofRecords', () => {
   it('hands over every consent as a newsletter proof, with what was shown and the double opt-in', () => {
     const records = toConsentProofRecords({
-      subscriber: { email: 's3755@example.test', confirmedAt: CONFIRMED_AT },
+      subscriber: { email: 's3755@example.test', confirmedAt: CONFIRMED_AT, salesChannelId: null },
       consents: [consent()],
       ending: 'subscriber_deleted',
       erasedAt: ERASED_AT,
@@ -67,7 +68,7 @@ describe('toConsentProofRecords', () => {
     const withdrawnAt = new Date('2026-06-01T00:00:00Z');
     for (const ending of ['subscriber_deleted', 'anonymized'] as const) {
       const [record] = toConsentProofRecords({
-        subscriber: { email: 's3755@example.test', confirmedAt: null },
+        subscriber: { email: 's3755@example.test', confirmedAt: null, salesChannelId: null },
         consents: [consent({ withdrawnAt })],
         ending,
         erasedAt: ERASED_AT,
@@ -77,9 +78,9 @@ describe('toConsentProofRecords', () => {
     }
   });
 
-  it('ends a running consent with the erasure: an operator’s delete, or the anonymisation of the account', () => {
+  it('ends a running consent with the erasure, and names the subscriber’s channel for a consent that recorded none', () => {
     const records = toConsentProofRecords({
-      subscriber: { email: 's3755@example.test', confirmedAt: CONFIRMED_AT },
+      subscriber: { email: 's3755@example.test', confirmedAt: CONFIRMED_AT, salesChannelId: SUBSCRIBER_CHANNEL },
       consents: [consent(), consent({ id: '00000000-0000-4000-8000-000000375511', code: 'b_terms', type: 'other', salesChannelId: null })],
       ending: 'anonymized',
       erasedAt: ERASED_AT,
@@ -87,14 +88,14 @@ describe('toConsentProofRecords', () => {
     });
     expect(records.map((record) => [record.proofId, record.ending, record.endedAt, record.salesChannelId])).toEqual([
       ['00000000-0000-4000-8000-000000375510', 'anonymized', ERASED_AT, CHANNEL],
-      ['00000000-0000-4000-8000-000000375511', 'anonymized', ERASED_AT, null],
+      ['00000000-0000-4000-8000-000000375511', 'anonymized', ERASED_AT, SUBSCRIBER_CHANNEL],
     ]);
   });
 
   it('hands over nothing for a subscriber without consent records', () => {
     expect(
       toConsentProofRecords({
-        subscriber: { email: 's3755@example.test', confirmedAt: null },
+        subscriber: { email: 's3755@example.test', confirmedAt: null, salesChannelId: null },
         consents: [],
         ending: 'subscriber_deleted',
         erasedAt: ERASED_AT,

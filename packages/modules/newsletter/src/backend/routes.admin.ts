@@ -136,6 +136,10 @@ export async function registerNewsletterAdminRoutes(
     if (!account) throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Customer not found.');
     return reply.send({ data: await deps.subscriberAdmin.forAccount(account) });
   });
+  // Issue #3755 — asked by the delete dialog before the operator confirms; on the delete's own code.
+  app.get(`${base}/subscribers/deletion-proof`, write, async (_req, reply) =>
+    reply.send({ data: deps.subscriberAdmin.deletionProof() }),
+  );
   app.get(`${base}/subscribers/:id`, read, async (req, reply) =>
     reply.send({ data: await deps.subscriberAdmin.getDetail(idOf(req)) }),
   );

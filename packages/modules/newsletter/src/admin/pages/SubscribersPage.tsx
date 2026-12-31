@@ -130,12 +130,22 @@ export function SubscribersPage(): React.ReactElement {
     resetPage();
   };
 
-  /** Issue #1464 — a delete asks first, and runs inside the dialog. */
+  /**
+   * Issue #1464 — a delete asks first, and runs inside the dialog. Issue #3755 — and says beforehand whether
+   * a proof of the subscriber's consents is kept, as the server answers now; without an answer it says
+   * neither.
+   */
   async function confirmDelete(subscriber: SubscriberSummary): Promise<void> {
     setActionError(null);
+    const proofKept = await newsletterClient
+      .subscriberDeletionProof()
+      .then((answer) => answer.proofKept)
+      .catch(() => null);
+    const proof =
+      proofKept === null ? '' : ` ${t(proofKept ? 'delete.subscriber.proofKept' : 'delete.subscriber.proofNotKept')}`;
     await confirm({
       title: t('delete.subscriber.title'),
-      message: t('delete.subscriber.message', { email: subscriber.email }),
+      message: `${t('delete.subscriber.message', { email: subscriber.email })}${proof}`,
       confirmLabel: t('delete.subscriber.action'),
       destructive: true,
       action: async () => {

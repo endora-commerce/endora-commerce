@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   EmailBlockRendererRegistryPort,
   EmailDeliveryAnonymizationPort,
+  EmailDeliveryMessageErasurePort,
   EmailDeliveryRecorder,
   EmailMailerPort,
 } from '@endora-commerce/contracts';
@@ -60,6 +61,11 @@ export interface EmailCradle {
    */
   readonly emailDeliveryAnonymizationPort: EmailDeliveryAnonymizationPort;
   /**
+   * Issue #3755 — the delivery records of one message lose what they hold
+   * about the person: a message sent to an address after its erasure.
+   */
+  readonly emailDeliveryMessageErasurePort: EmailDeliveryMessageErasurePort;
+  /**
    * The platform's transactional mailer. Consumed by every sending module,
    * against the `EmailMailerPort` contract since feature 075's Phase P.
    *
@@ -113,6 +119,15 @@ export function registerModule(ctx: ModuleContext): void {
     emailDeliveryAnonymizationPort: ctx
       .asFunction(
         ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryAnonymizationPort =>
+          new EmailDeliveryAnonymizationService(emFactory, auditLogService),
+      )
+      .singleton(),
+
+    // Issue #3755 — the same scrub for the records of one message id, for a
+    // message sent to an address erased just before it. Plain, as above.
+    emailDeliveryMessageErasurePort: ctx
+      .asFunction(
+        ({ emFactory, auditLogService }: EmailCradle): EmailDeliveryMessageErasurePort =>
           new EmailDeliveryAnonymizationService(emFactory, auditLogService),
       )
       .singleton(),

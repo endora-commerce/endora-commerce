@@ -46,6 +46,14 @@ function runtimeSources(): string[] {
 /** What a file removes with `em.remove(…)`, by the expression it hands over. */
 const removals = (source: string): string[] => [...source.matchAll(/\bem\.remove\(\s*([\w.]+)\s*\)/g)].map((match) => match[1]!);
 
+/**
+ * The statements outside this module that delete subscribers without the archive, each with why. The demo's
+ * reset deletes the subscriptions of the demo organisation it seeded, which are nobody's consents.
+ */
+const DELETES_WITHOUT_ARCHIVE: Record<string, string> = {
+  'packages/demo-composition/src/demo-usage.ts': "the demo's reset withdraws what using the demo organisation left behind",
+};
+
 /** The suppressions a subscriber write lifts — a suppression row, not a subscriber. */
 const SUPPRESSION_REMOVALS: Record<string, readonly string[]> = {
   'commands/confirm-subscriber.command.ts': ['suppressed'],
@@ -87,6 +95,9 @@ describe('every deletion of a newsletter subscriber archives its consents (#3755
         /delete\s+from\s+"?newsletter_subscribers"?(?![\w])/i.test(source)
       );
     });
-    expect(offenders.map((file) => relative(REPO, file))).toEqual([]);
+    const found = offenders.map((file) => relative(REPO, file).split('\\').join('/'));
+    expect(found.filter((file) => !(file in DELETES_WITHOUT_ARCHIVE))).toEqual([]);
+    // An entry whose statement is gone is stale, and is dropped with it.
+    expect(Object.keys(DELETES_WITHOUT_ARCHIVE).filter((file) => !found.includes(file))).toEqual([]);
   });
 });
