@@ -235,5 +235,6 @@
   "settingReference.count": "Wybrano: {count}",
   "settingReference.none": "Brak",
   "settingReference.unavailableReason": "Lista do wyboru nie jest dla Ciebie dostępna.",
-  "settingReference.readOnlyNoWrite": "Możesz przeglądać to ustawienie; jego zmiana wymaga uprawnienia do edycji ustawień."
+  "settingReference.readOnlyNoWrite": "Możesz przeglądać to ustawienie; jego zmiana wymaga uprawnienia do edycji ustawień.",
+  "settingRefusals.socialProfiles": "Każdy profil społecznościowy musi być pełnym adresem https://."
 }

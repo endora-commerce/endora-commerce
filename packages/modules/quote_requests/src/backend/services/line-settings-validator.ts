@@ -6,7 +6,7 @@ import {
   type SettingWriteValidator,
   type SettingWriteValidationInput,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { QUOTE_REQUESTS_SETTING_CODES } from '../../manifest.js';
 import { kindAttributeFromSetting, lineAttributeColumnsFromSetting } from './line-settings.js';
 
@@ -16,8 +16,12 @@ const KIND = QUOTE_REQUESTS_SETTING_CODES.KIND_ATTRIBUTE;
 const isSingleSelect = (attribute: CatalogAttributeView): boolean =>
   apiAttributeTypeOf(attribute.valueType, attribute.displayAsSlider) === 'select';
 
-const refuse = (path: string, issue: string): HttpError =>
-  new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path, issue }]);
+const refuse = (path: string, issue: string, key: string, params: Record<string, string>): HttpError =>
+  localizableError(new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path, issue }]), {
+    moduleId: 'quote_requests',
+    key,
+    params,
+  });
 
 /**
  * `specs/208-quote-line-editing/` (data-model §1.5; FR-026, FR-029; Q-15, N-03) — the write rule
@@ -51,7 +55,12 @@ export function createLineSettingsValidator(
     codes: [COLUMNS, KIND],
     async validate(input: SettingWriteValidationInput): Promise<void> {
       if (input.targetedChannelIds.length > 0) {
-        throw refuse('scope', `Setting "${input.code}" applies to all sales channels; it cannot be set per channel.`);
+        throw refuse(
+          'scope',
+          `Setting "${input.code}" applies to all sales channels; it cannot be set per channel.`,
+          'settingRefusals.allChannels',
+          { setting: input.code },
+        );
       }
       const current = input.currentValues ?? [];
 
@@ -64,7 +73,11 @@ export function createLineSettingsValidator(
         if (introduced.length === 0) return;
         const known = await byKey();
         const unknown = introduced.find((entry) => !known.has(entry.key));
-        if (unknown) throw refuse(`value[${unknown.index}]`, `No attribute has the key "${unknown.key}".`);
+        if (unknown) {
+          throw refuse(`value[${unknown.index}]`, `No attribute has the key "${unknown.key}".`, 'settingRefusals.unknownAttribute', {
+            key: unknown.key,
+          });
+        }
         return;
       }
 
@@ -72,7 +85,12 @@ export function createLineSettingsValidator(
       if (key === '' || current.some((value) => kindAttributeFromSetting(value) === key)) return;
       const attribute = (await byKey()).get(key);
       if (!attribute || !isSingleSelect(attribute)) {
-        throw refuse('value', `The kind attribute must be a single-select attribute; "${key}" is not one.`);
+        throw refuse(
+          'value',
+          `The kind attribute must be a single-select attribute; "${key}" is not one.`,
+          'settingRefusals.kindAttribute',
+          { key },
+        );
       }
     },
   };

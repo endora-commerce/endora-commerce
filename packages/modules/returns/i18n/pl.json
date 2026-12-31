@@ -853,5 +853,6 @@
   "customerDelete.refundAccountKept": "Powiedz klientowi, że numer rachunku bankowego do należnego mu zwrotu przechowujemy do 30 dni po jego wypłacie.",
   "customerDelete.refundAccountPart": "Numer rachunku do należnego zwrotu",
   "customerDelete.refundAccountFound": "Temu klientowi należy się jeszcze zwrot. Powiedz mu, że numer rachunku bankowego do niego przechowujemy do 30 dni po wypłacie, i potwierdź ponownie.",
-  "customerDelete.refundAccountReadFailed": "Nie udało się sprawdzić, czy temu klientowi należy się jeszcze zwrot. Jeśli usuniesz konto teraz, sprawdź jego sprawy w module Zwroty: numer rachunku do należnego zwrotu przechowujemy do 30 dni po wypłacie."
+  "customerDelete.refundAccountReadFailed": "Nie udało się sprawdzić, czy temu klientowi należy się jeszcze zwrot. Jeśli usuniesz konto teraz, sprawdź jego sprawy w module Zwroty: numer rachunku do należnego zwrotu przechowujemy do 30 dni po wypłacie.",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw, albo zostaw pole puste."
 }

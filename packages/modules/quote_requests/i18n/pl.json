@@ -616,5 +616,8 @@
   "lineVariant.dialog.days.lapsed": "Jej ważność skończyła się {date}. Bez nowego terminu klient nadal nie złoży zamówienia.",
   "lineVariant.dialog.days.next": "Po zapisaniu ważna do {date}.",
   "lineVariant.dialog.days.invalid": "Wpisz pełną liczbę dni od 1 do {max}.",
-  "lineVariant.dialog.days.notLater": "Termin można tylko przesunąć na późniejszy niż {date}."
+  "lineVariant.dialog.days.notLater": "Termin można tylko przesunąć na późniejszy niż {date}.",
+  "settingRefusals.allChannels": "Ustawienie „{setting}” obowiązuje we wszystkich kanałach sprzedaży; nie można go ustawić dla jednego kanału.",
+  "settingRefusals.unknownAttribute": "Żaden atrybut nie ma klucza „{key}”.",
+  "settingRefusals.kindAttribute": "Atrybut rodzaju musi być atrybutem jednokrotnego wyboru; „{key}” nim nie jest."
 }

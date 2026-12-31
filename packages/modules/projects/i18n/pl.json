@@ -863,5 +863,6 @@
   "history.lead.organization": "Organizacja: {organization}",
   "history.lead.organizationOutOfReach": "Organizacja, do której nie masz dostępu",
   "panel.baseNotLinked": "Ta oferta nie jest powiązana z projektem oferty bazowej.",
-  "assetReferences.project": "Projekt {number}"
+  "assetReferences.project": "Projekt {number}",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

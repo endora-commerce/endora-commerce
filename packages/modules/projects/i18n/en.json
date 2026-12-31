@@ -863,5 +863,6 @@
   "history.lead.organization": "Organization: {organization}",
   "history.lead.organizationOutOfReach": "An organization outside your access",
   "panel.baseNotLinked": "This quote is not linked to its base quote's project.",
-  "assetReferences.project": "Project {number}"
+  "assetReferences.project": "Project {number}",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw."
 }
