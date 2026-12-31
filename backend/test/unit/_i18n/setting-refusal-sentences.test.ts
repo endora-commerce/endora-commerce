@@ -15,10 +15,11 @@ import { SUPPORTED_LANGUAGES } from '@endora-commerce/contracts';
 
 const REPO = resolve(import.meta.dirname, '../../../..');
 
-const checks = globSync('packages/modules/*/src/backend/**/*.ts', { cwd: REPO })
+const sources = globSync('packages/modules/*/src/backend/**/*.ts', { cwd: REPO })
   .filter((file) => !file.endsWith('.test.ts'))
-  .map((file) => ({ file, source: readFileSync(resolve(REPO, file), 'utf8') }))
-  .filter(({ source }) => /: SettingWriteValidator \{/.test(source) && source.includes('ERROR_CODES.VALIDATION_FAILED'));
+  .map((file) => ({ file, source: readFileSync(resolve(REPO, file), 'utf8') }));
+/** The setting checks, and every other source that names one of these sentences. */
+const checks = sources.filter(({ source }) => /: SettingWriteValidator \{/.test(source) && source.includes('ERROR_CODES.VALIDATION_FAILED'));
 
 const count = (source: string, text: string): number => source.split(text).length - 1;
 const placeholders = (sentence: string): string[] => [...sentence.matchAll(/\{(\w+)\}/g)].map((match) => match[1]!).sort();
@@ -32,7 +33,7 @@ describe('the refusals of the setting checks (#3869)', () => {
     expect(count(source, 'localizableError(')).toBe(count(source, 'ERROR_CODES.VALIDATION_FAILED'));
   });
 
-  it.each(checks)('$file names sentences its module has in every language', ({ file, source }) => {
+  it.each([...new Set([...checks, ...sources.filter(({ source }) => source.includes("'settingRefusals."))])])('$file names sentences its module has in every language', ({ file, source }) => {
     const keys = [...new Set([...source.matchAll(/'(settingRefusals\.[\w.]+)'/g)].map((match) => match[1]!))];
     expect(keys).not.toEqual([]);
     const bundles = SUPPORTED_LANGUAGES.map((language) => {
