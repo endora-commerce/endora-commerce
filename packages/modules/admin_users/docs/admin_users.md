@@ -517,8 +517,12 @@ administrator still holds `customers:impersonate`, is not restricted in product 
 session has not been ended. Any other attempt answers `400 IMPERSONATION_HANDOFF_INVALID`, and the
 storefront's sign-in page says that the link expired. Only the code's SHA-256 is stored, and the
 session is sealed with a key derived from the code. The code is never logged. Ending the session from
-the storefront's banner or from the Admin UI ends this one session either way. On one host nothing
-changes: the start's cookie already reaches the storefront.
+the storefront's banner or from the Admin UI ends this one session either way. On one host the
+start's cookie already reaches the storefront, so the link opens the account at once. While the
+storefront holds a support session, opening the link again opens the account as well: a second
+click, a click after the two minutes, and a code refused because the storefront resolves another
+channel. Only a browser without that session, or with an ordinary customer session, sees the
+expired-link notice.
 
 **Restricted product visibility.** With the `product_visibility_rules` module on, an
 administrator whose role has limited product visibility cannot start an impersonation: the start

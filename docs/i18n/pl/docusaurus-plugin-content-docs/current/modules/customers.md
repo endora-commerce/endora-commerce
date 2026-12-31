@@ -74,8 +74,9 @@ zamiast być wyłączane jako przypadek szczególny.
   przykład numer zgłoszenia), zapisywany przy sesji, a nie w dzienniku audytu. Po rozpoczęciu sesji
   wsparcia ekran podaje link do sklepu, w którym działasz jako klient w tej samej przeglądarce, oraz
   przycisk *Zakończ sesję wsparcia*; sesję kończy też pasek w sklepie. Link otwiera sklep kanału
-  sprzedaży, w którym rozpocząłeś sesję, także gdy sklep działa na innym hoście niż API, i działa
-  raz, w ciągu dwóch minut; potem rozpocznij sesję ponownie. Dopóki ta sesja trwa, ekran
+  sprzedaży, w którym rozpocząłeś sesję, także gdy sklep działa na innym hoście niż API. Loguje
+  sklep raz, w ciągu dwóch minut; otwarty ponownie, gdy sklep ma sesję wsparcia, otwiera konto.
+  Przeglądarka bez tej sesji wymaga ponownego rozpoczęcia. Dopóki ta sesja trwa, ekran
   nie proponuje kolejnego rozpoczęcia. Odmowa rozpoczęcia jest pokazywana w oknie dialogowym.
   Gdy moduł `product_visibility_rules` jest włączony, administrator, którego rola ma ograniczoną
   widoczność produktów, nie może go rozpocząć: *Zaloguj jako klient* zostaje w menu jako nieaktywne,
