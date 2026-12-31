@@ -432,7 +432,7 @@ Dziennik audytu odnotowuje każde udzielenie i wycofanie tylko za pomocą kodów
 treścią.
 
 Przy anonimizacji konta jego zgody trafiają do archiwum dowodów: zob.
-[Dowód po anonimizacji konta](#consent-proofs).
+[Dowody zgód na e-maile](#consent-proofs).
 
 **Osobna zgoda dla każdego kanału sprzedaży.** Zgoda udzielona w jednym sklepie nie pozwala na e-mail z innego.
 Link w e-mailu wycofuje zgodę dla kanału, z którego e-mail przyszedł, a lista na koncie klienta podaje sklep przy
@@ -503,15 +503,22 @@ od jednego z nich blokuje link wszystkim.
 | `POST /api/v1/communication-consents/withdraw` | Wycofanie za pomocą `token` z linku, bez logowania, `204`; `422 COMMUNICATION_CONSENT_LINK_INVALID` dla linku, który już nie działa |
 | `POST /api/v1/communication-consents/withdraw/check` | Odpowiedź, której udzieliłaby trasa powyżej; niczego nie zapisuje |
 
-### Dowód po anonimizacji konta {#consent-proofs}
+### Dowody zgód na e-maile {#consent-proofs}
 
 Sklep może musieć wykazać, że klient zgodził się na e-maile, także wtedy, gdy jego konta już nie ma. Przy
 anonimizacji konta każda jego zgoda zostaje jako dowód: wszystko, co było z nią zapisane, oraz adres e-mail
 klienta. Zgoda, której nikt nie wycofał, kończy się w tym momencie. Na podstawie dowodu nigdy nie jest wysyłany
 e-mail i żaden link go nie wycofuje.
 
-- **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód jest
-  przechowywany bez adresu i można go znaleźć tylko po zamówieniu. Klucz, który jest ustawiony, ale nie działa,
+To samo archiwum przechowuje zgody subskrybentów newslettera, które moduł `newsletter` przekazuje przy
+usuwaniu subskrybenta. Taki dowód zawiera kod i typ zgody, jej treść w postaci, w jakiej ją pokazano, czas i
+miejsce jej udzielenia, potwierdzenie double opt-in, jeśli było, język oraz zaszyfrowany adres. Newsletter nie
+zapisywał przy zgodach nadawcy, tekstu pod zgodą ani linku do polityki prywatności, dlatego ekran pokazuje je
+jako *nie zapisano*.
+
+- **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód zgody konta jest
+  przechowywany bez adresu i można go znaleźć tylko po zamówieniu; zgoda newslettera nie jest wtedy
+  przechowywana wcale, a subskrybent i tak zostaje usunięty. Klucz, który jest ustawiony, ale nie działa,
   wstrzymuje anonimizację konta ze zgodami do czasu poprawienia. Po zmianie klucza uruchom
   `settings reencrypt-secrets`, zgodnie ze stroną *Klucze szyfrowania i ponowne szyfrowanie* w przewodniku operacyjnym: polecenie obejmuje też te adresy. Adresu,
   którego klucz przepadł, nie da się już odczytać.
@@ -522,18 +529,19 @@ e-mail i żaden link go nie wycofuje.
 - **Dowód to nadal dane osobowe.** Dopóki dowody nie zostaną usunięte, zanonimizowanego klienta, który zgodził
   się na e-maile, można na ich podstawie zidentyfikować. Uwzględnij to w rejestrze czynności przetwarzania i w
   polityce prywatności.
-- **Konta zanonimizowane, zanim zaczęto przechowywać dowody, nie mają ich.** Ich zgody zostały usunięte.
+- **Konta zanonimizowane i subskrybenci newslettera usunięci, zanim zaczęto przechowywać dowody, nie mają
+  ich.** Ich zgody zostały usunięte.
 
 **Aby znaleźć dowód**, otwórz **Dowody zgód na e-maile** z palety poleceń (⌘K lub Ctrl+K). Nie ma ich w menu
-bocznym. Szukaj po adresie e-mail klienta albo po numerze zamówienia, przy którym udzielono zgody, i wybierz
-powód. Nie ma listy ani eksportu, a adres nigdy nie jest pokazywany. Ekran ostrzega, gdy części adresów nie
+bocznym. Szukaj po adresie e-mail, co znajduje oba rodzaje dowodów, albo po numerze zamówienia, przy którym
+udzielono zgody, co znajduje tylko dowody kont, i wybierz powód. Każdy dowód podaje swój rodzaj. Nie ma listy ani eksportu, a adres nigdy nie jest pokazywany. Ekran ostrzega, gdy części adresów nie
 można odczytać skonfigurowanymi kluczami, bo wynik może być wtedy niepełny.
 
 - Uprawnienie to `communication_consent_proofs:read`. Po instalacji nie ma go żadna rola, więc nadaj je
   świadomie; rola z pełnym dostępem (`*`) je ma. Administrator, który widzi tylko część klientów, na przykład
   przedstawiciel handlowy, dostaje odmowę nawet z tym uprawnieniem.
 - Każde wyszukanie trafia do dziennika audytu jako `communication_consent_proof.lookup`: kto szukał, kiedy, z
-  jakiego powodu i które dowody znaleziono. To, co wpisano, nie jest zapisywane. Usunięcie dowodu to
+  jakiego powodu, które dowody znaleziono i ile każdego rodzaju. To, co wpisano, nie jest zapisywane. Usunięcie dowodu to
   `communication_consent_proof.expired`.
 
 | Metoda i ścieżka | Cel |
