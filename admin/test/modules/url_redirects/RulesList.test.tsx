@@ -26,6 +26,7 @@ import { setMobileViewport } from '../../setup';
 
 const MODULE = 'url_redirects';
 const k = (key: string): string => `${MODULE}.${key}`;
+const SELECT_PAGE = 'core.common.rowSelection.selectAll';
 
 const CHANNEL_A = '00000000-0000-4000-8000-0000000000c1';
 const CHANNEL_B = '00000000-0000-4000-8000-0000000000c2';
@@ -402,10 +403,24 @@ describe('RulesList (T064)', () => {
     expect(within(former).queryByRole('link')).toBeNull();
     expect(screen.getByRole('link', { name: '/old-drill.html' })).toHaveAttribute('href', `/url-redirects/${RULE_1}`);
     // Selecting the page selects the rules only; a former key's id is no rule's and never reaches a bulk action.
-    fireEvent.click(screen.getByRole('checkbox', { name: k('bulk.selectPage') }));
+    fireEvent.click(screen.getByRole('checkbox', { name: SELECT_PAGE }));
     fireEvent.click(within(screen.getByTestId('url-redirects-bulk-bar')).getByRole('button', { name: k('bulk.enable') }));
     await waitFor(() => expect(state.calls.filter((c) => c.url.endsWith('/rules/bulk'))).toHaveLength(1));
     expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1], action: 'enable' });
+  });
+
+  // Issue #3869 — cards have no header, so the page's box stands in the bar above them.
+  it("on a phone holds the page's box above the cards, and a bulk action takes what it ticked", async () => {
+    setMobileViewport(true);
+    state.rows = [rule({ id: RULE_1 }), formerKey({ origin: 'blog', source: '/blog/old-post', sourceDisplay: '/blog/old-post' })];
+    render();
+    await screen.findByText('/old-drill.html');
+    const page = screen.getByRole('checkbox', { name: SELECT_PAGE });
+    expect(page.closest('.b2b-responsive-card')).toBeNull();
+    expect(screen.queryByRole('button', { name: k('bulk.enable') })).toBeNull();
+    fireEvent.click(page);
+    fireEvent.click(screen.getByRole('button', { name: k('bulk.enable') }));
+    await waitFor(() => expect(state.calls.find((c) => c.url.endsWith('/rules/bulk'))?.body).toEqual({ ids: [RULE_1], action: 'enable' }));
   });
 
   it('offers every health value as a filter, the former keys\' one included', async () => {
