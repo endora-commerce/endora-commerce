@@ -24,6 +24,12 @@ const ADDRESS = {
   countryCode: 'PL',
 };
 
+/** The bundle sentence a refusal is marked with (`localizableError`), or `undefined`. */
+function localizableMessageRef(error: unknown): unknown {
+  if (typeof error !== 'object' || error === null) return undefined;
+  return (error as Record<symbol, unknown>)[Symbol.for('endora-commerce.platform.localizable-detail')];
+}
+
 /** A settings reader holding a platform-wide value and channel values, as the settings store resolves them. */
 function settings(values: { global?: unknown; channels?: Record<string, unknown> }) {
   return {
@@ -145,6 +151,23 @@ describe('createReturnAddressValidator', () => {
 
   it('refuses what is no address at all', async () => {
     await expect(validator.validate(input('Magazynowa 1, Warszawa'))).rejects.toMatchObject({ statusCode: 422 });
+  });
+
+  it.each([
+    [{ ...ADDRESS, name: '' }, 'settingRefusals.returnAddress.name'],
+    [{ ...ADDRESS, company: 'x'.repeat(201) }, 'settingRefusals.returnAddress.company'],
+    [{ ...ADDRESS, street: '' }, 'settingRefusals.returnAddress.street'],
+    [{ ...ADDRESS, postalCode: ' ' }, 'settingRefusals.returnAddress.postalCode'],
+    [{ ...ADDRESS, city: '' }, 'settingRefusals.returnAddress.city'],
+    [{ ...ADDRESS, countryCode: 'Poland' }, 'settingRefusals.returnAddress.countryCode'],
+    [{ ...ADDRESS, phone: 'x'.repeat(41) }, 'settingRefusals.returnAddress.phone'],
+    ['Magazynowa 1, Warszawa', 'settingRefusals.returnAddress.shape'],
+  ])('refuses in the panel language, naming the first bad field (%#)', async (value, key) => {
+    const refusal = await validator.validate(input(value)).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(localizableMessageRef(refusal)).toEqual({ moduleId: 'returns', key });
   });
 });
 
