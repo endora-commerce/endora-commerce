@@ -103,7 +103,7 @@ import {
   CRM_READ_PERMISSION,
   type OwnerReadChecks,
 } from './services/owner-read-permissions.js';
-import { createCrmNotifier, type CrmNotifier } from './services/crm-notifier.js';
+import { createCrmNotifier, createCrmReminderNames, type CrmNotifier } from './services/crm-notifier.js';
 import { createMayOpenQuotes, createOpportunityLinkTargets, type ActiveQuotesOf } from './services/opportunity-link-target.js';
 import { createCrmQuoteRequests, type CrmQuoteRequests } from './services/crm-quote-requests.js';
 import { createCrmProjects, type CrmProjects } from './services/crm-projects.js';
@@ -1755,6 +1755,9 @@ export function registerModule(ctx: ModuleContext): void {
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             organizationRows: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
             orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            reminderNames: createCrmReminderNames(
+              lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
+            ),
             quoteRequests: crmQuoteRequests,
             auditRedaction: auditRedactionService,
             defaultLanguage: async () =>

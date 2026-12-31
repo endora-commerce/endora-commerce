@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type CustomerAccountAnonymizedEventV1 } from '@endora-commerce/contracts';
+import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type CustomerAccountAnonymizedEventV1, type CustomerAccountReadPort } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { CRM_SETTING_CODES } from '../../../../packages/modules/crm/src/manifest.js';
@@ -8,7 +8,7 @@ import { setupBackendServer, teardownBackendServer, type BackendServerHandle } f
 import { withModuleOff } from '../../helpers/off-state.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { SEED_PRODUCT_101_ID } from '../../helpers/seed-catalog.js';
-import { TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
+import { TEST_ADMIN_ID, TEST_CUSTOMER_ID, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import {
   CRM_ADMIN,
   CRM_API,
@@ -76,6 +76,25 @@ describe('crm — texts after an anonymisation', () => {
         ...who,
       } satisfies CustomerAccountAnonymizedEventV1);
     });
+
+  /** Runs `change` between the erasure's own reads and its first Command. */
+  async function beforePersonalErasure(change: () => Promise<unknown>, run: () => Promise<void>): Promise<void> {
+    const bus = h.container.resolve<{ run: (command: { action: string }, ...rest: unknown[]) => Promise<unknown> }>('commandBus');
+    const original = bus.run.bind(bus);
+    let changed = false;
+    const spy = vi.spyOn(bus, 'run').mockImplementation(async (command, ...rest) => {
+      if (command.action === PERSONAL && !changed) {
+        changed = true;
+        await change();
+      }
+      return original(command, ...rest);
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+  }
 
   /** An Opportunity with a text in every place, written through the API. */
   async function written(organizationId: string): Promise<string> {
@@ -213,21 +232,141 @@ describe('crm — texts after an anonymisation', () => {
     expect((await opportunity(ids[1]!)).description).toBeNull();
   });
 
+  it('an opportunity that moved to another Organization while the pass ran keeps its texts', async () => {
+    const who = await person('anonymized');
+    const company = await person('live', false);
+    const [moved, stays] = [await written(who.organizationId), await written(who.organizationId)];
+    await beforePersonalErasure(() => sql(`update "crm_opportunities" set "organization_id" = ? where "id" = ?`, [company.organizationId, moved]), reconcile);
+    expect((await opportunity(moved)).description).toBe('a private description');
+    expect((await opportunity(stays)).description).toBeNull();
+    const [mark] = await sql<{ v: number | null }>(`select "personal_texts_erased_version" as "v" from "crm_opportunities" where "id" = ?`, [moved]);
+    expect(mark!.v).toBeNull();
+  });
+
+  it('refuses an edit form and an event dialog that were open during the erasure', async () => {
+    const who = await person('anonymized');
+    const id = await written(who.organizationId);
+    const { version } = await opportunity(id);
+    const list = await h.app.inject({ method: 'GET', url: `${CRM_API}/opportunities/${id}/events`, cookies: CRM_ADMIN });
+    const [event] = (list.json() as { data: Array<{ id: string; updatedAt: string }> }).data;
+    const path = `${CRM_API}/opportunities/${id}/events/${event!.id}`;
+
+    await announce(who);
+
+    const form = await h.app.inject({
+      method: 'PATCH', url: `${CRM_API}/opportunities/${id}`, cookies: CRM_ADMIN,
+      headers: { 'if-match': `"${version}"` }, payload: { description: 'a private description' },
+    });
+    const dialog = await h.app.inject({
+      method: 'PATCH', url: path, cookies: CRM_ADMIN,
+      payload: { name: 'a private event', description: 'an event text', expectedUpdatedAt: event!.updatedAt },
+    });
+    for (const refused of [form, dialog]) {
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: 'VERSION_CONFLICT' } });
+    }
+    const left = await stored(id);
+    for (const text of TEXTS) expect(left, text).not.toContain(text);
+
+    // Read again it can be saved; and without the field nothing is checked.
+    const now = await sql<{ updated_at: Date }>(`select "updated_at" from "crm_opportunity_events" where "id" = ?`, [event!.id]);
+    const saved = await h.app.inject({
+      method: 'PATCH', url: path, cookies: CRM_ADMIN,
+      payload: { name: 'Written afterwards', expectedUpdatedAt: new Date(now[0]!.updated_at).toISOString() },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    await ok('PATCH', `/opportunities/${id}/events/${event!.id}`, { description: 'afterwards too' });
+
+    // Written afterwards on purpose: it stays.
+    await ok('POST', `/opportunities/${id}/comments`, { kind: 'note', body: 'a later note' });
+    await reconcile();
+    expect(await stored(id)).toContain('Written afterwards');
+    expect(await stored(id)).toContain('a later note');
+  });
+
+  it('a note or an event being saved and the erasure wait for each other', async () => {
+    const who = await person('anonymized');
+    const id = await written(who.organizationId);
+    const [note] = await sql<{ id: string }>(`select "id" from "crm_opportunity_comments" where "opportunity_id" = ? and "kind" = 'note' and "deleted_at" is null`, [id]);
+    const [event] = await sql<{ id: string }>(`select "id" from "crm_opportunity_events" where "opportunity_id" = ?`, [id]);
+    const writes = [
+      () => ok('POST', `/opportunities/${id}/comments`, { kind: 'note', body: 'x' }),
+      () => ok('POST', `/opportunities/${id}/comments`, { kind: 'message', body: 'x' }),
+      () => ok('PATCH', `/opportunities/${id}/comments/${note!.id}`, { body: 'y' }),
+      () => ok('POST', `/opportunities/${id}/events`, {
+        name: 'x', allDay: false, startsAt: '2030-01-02T09:00:00.000Z', endsAt: '2030-01-02T10:00:00.000Z', timeZone: 'Europe/Warsaw',
+      }),
+      () => ok('PATCH', `/opportunities/${id}/events/${event!.id}`, { name: 'y' }),
+    ];
+    for (const [index, write] of writes.entries()) {
+      let finished = false;
+      let writing: Promise<unknown> = Promise.resolve();
+      // The lock the erasure takes on the Opportunity.
+      await h.em().fork().transactional(async (tx) => {
+        await tx.execute(`select 1 from "crm_opportunities" where "id" = ? for no key update`, [id]);
+        writing = write().then(() => { finished = true; });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(finished, `write ${index}`).toBe(false);
+      });
+      await writing;
+    }
+  });
+
+  it('takes the name of an event out of the reminders in the bell, archived ones too', async () => {
+    const who = await person('anonymized');
+    const id = await written(who.organizationId);
+    const remind = (kind: string, archived: boolean) =>
+      sql(
+        `insert into "admin_notifications" ("id", "audience", "target_admin_user_id", "kind", "subject_type", "subject_id", "title", "title_message", "link_path", "archived_at", "created_at")
+         values (?, 'admin_user', ?, ?, 'crm_opportunity', ?, 'Reminder: a private event, tomorrow', ?::jsonb, '/somewhere', ${archived ? 'now()' : 'null'}, now())`,
+        [randomUUID(), TEST_ADMIN_ID, kind, id, JSON.stringify({ scope: 'crm', key: 'notifications.eventReminder.title', params: { name: 'a private event', when: 'tomorrow', number: '1' } })],
+      );
+    await remind('crm.opportunity.event_reminder', false);
+    await remind('crm.opportunity.event_reminder', true);
+    await remind('crm.opportunity.assigned', false);
+    const entries = (kind: string) =>
+      sql<{ title: string; title_message: { params: object }; link_path: string }>(`select * from "admin_notifications" where "subject_id" = ? and "kind" = ?`, [id, kind]);
+
+    // With the bell off its rows are not CRM's to reach: the opportunity stays due.
+    await withModuleOff('admin_notifications', 'deactivated', () => announce(who));
+    expect((await opportunity(id)).description).toBeNull();
+    expect((await entries('crm.opportunity.event_reminder'))[0]!.title).toContain('a private event');
+
+    await reconcile();
+    const reworded = await entries('crm.opportunity.event_reminder');
+    expect(reworded).toHaveLength(2);
+    for (const entry of reworded) {
+      expect(JSON.stringify(entry)).not.toContain('a private event');
+      expect(entry.title).toMatch(/^Reminder of an event — opportunity /);
+      expect(entry.link_path).toBe('/somewhere');
+    }
+    expect((await entries('crm.opportunity.assigned'))[0]!.title).toContain('a private event');
+    expect((await audit(PERSONAL, who.organizationId)).at(-1)!.state_after).toMatchObject({ changed: { event_reminders: 2 } });
+  });
+
+  it('asks about the accounts of many Organizations in one read', async () => {
+    const accounts = h.container.resolve<CustomerAccountReadPort>('customerAccountReadPort');
+    for (let n = 0; n < 5; n += 1) await createCrmOpportunity(h, { organizationId: (await person('live')).organizationId, title: 'Live' });
+    const spies = [
+      vi.spyOn(accounts, 'listFullyAnonymizedOrganizations'),
+      vi.spyOn(accounts, 'listByOrganization'),
+      vi.spyOn(accounts, 'findById'),
+    ];
+    const redact = vi.spyOn(h.container.resolve<{ redact: (...args: unknown[]) => Promise<unknown> }>('auditRedactionService'), 'redact');
+    try {
+      await reconcile();
+      // Every Organization of this database fits one page; none is due.
+      expect(spies.map((spy) => spy.mock.calls.length)).toEqual([1, 0, 0]);
+      expect(redact).not.toHaveBeenCalled();
+    } finally {
+      for (const spy of [...spies, redact]) spy.mockRestore();
+    }
+  });
+
   it('an Organization that became a company while the pass ran keeps its texts', async () => {
     const who = await person('anonymized');
     const id = await written(who.organizationId);
-    const bus = h.container.resolve<{ run: (command: { objectId: string; action: string }, ...rest: unknown[]) => Promise<unknown> }>('commandBus');
-    const run = bus.run.bind(bus);
-    // Between the pass's own look at the Organization and its Command.
-    const spy = vi.spyOn(bus, 'run').mockImplementation(async (command, ...rest) => {
-      if (command.action === PERSONAL) await sql(`update "organizations" set "is_personal" = false where "id" = ?`, [who.organizationId]);
-      return run(command, ...rest);
-    });
-    try {
-      await announce(who);
-    } finally {
-      spy.mockRestore();
-    }
+    await beforePersonalErasure(() => sql(`update "organizations" set "is_personal" = false where "id" = ?`, [who.organizationId]), () => announce(who));
     expect((await opportunity(id)).description).toBe('a private description');
     expect(await audit(PERSONAL, who.organizationId)).toEqual([]);
   });

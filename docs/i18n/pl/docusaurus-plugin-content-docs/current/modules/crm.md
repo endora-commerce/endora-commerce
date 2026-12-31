@@ -3138,7 +3138,8 @@ administratorzy napisali o tej osobie:
 
 - notatki i wiadomości wewnętrzne wraz z rekordami, do których się odwołują;
 - opis szansy;
-- nazwy i opisy wydarzeń; wydarzenie zostaje pod neutralną nazwą;
+- nazwy i opisy wydarzeń; wydarzenie zostaje pod neutralną nazwą, a przypomnienia w powiadomieniach panelu
+  wymieniają tylko szansę;
 - powody wpisane przy zmianie statusu przez administratora albo przez klienta, który odrzucił ofertę;
 - w tytule, który zaczyna się od numeru powiązanego zamówienia lub zapytania ofertowego i myślnika,
   wszystko po numerze, bo automatycznie utworzona szansa ma tam nazwę organizacji. Znika też to, co
@@ -3154,16 +3155,21 @@ Reszta zostaje.
 - tagi i [pola niestandardowe](#pola-niestandardowe);
 - wykonane już dostarczenia webhooków, które zawierają tytuł i powód wpisany przez administratora. Są
   przechowywane domyślnie przez 365 dni; skraca to ustawienie `webhooks.delivery_retention_days`;
-- wysłane już przypomnienia o wydarzeniach.
+- powód skopiowany do zmiany statusu powiązanego zamówienia, bo należy do historii zamówienia;
+- przypomnienia o wydarzeniach wysłane już e-mailem.
+
+Teksty, które administratorzy dopiszą w tych szansach po anonimizacji, też zostają. Nie wpisuj tam danych
+tej osoby.
 
 Organizacja, której jedyne konto jest usunięte, ale niezanonimizowane, zachowuje teksty, bo konto można
 jeszcze przywrócić.
 
-Usunięty tekst wygląda tak, jakby go nie podano, także w historii zmian. Formularz edycji, który
-administrator miał otwarty, zostaje odrzucony z kodem `409`, więc tekstu nie da się zapisać z powrotem.
+Usunięty tekst wygląda tak, jakby go nie podano, także w historii zmian. Formularz edycji
+szansy albo wydarzenia, który administrator miał otwarty, zostaje odrzucony z kodem `409`, więc tekstu nie da
+się zapisać z powrotem.
 
 Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych, zanim ta
-funkcja powstała, oraz wtedy, gdy ten moduł albo Zapytania ofertowe były wyłączone; zob. *Dane osobowe
+funkcja powstała, oraz wtedy, gdy ten moduł, Zapytania ofertowe albo Powiadomienia panelu były wyłączone; zob. *Dane osobowe
 w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
 `crm.opportunity.erase_personal_texts` na organizacji i `crm.opportunity.erase_decline_reasons` na koncie,
 z samymi liczbami, bez tekstów.

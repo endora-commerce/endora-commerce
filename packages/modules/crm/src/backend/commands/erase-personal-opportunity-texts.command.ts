@@ -20,10 +20,13 @@ export const PERSONAL_TEXT_ERASURE_RULES_VERSION = 1;
 
 interface Batch {
   readonly opportunityIds: readonly string[];
+  readonly opportunities: ReadonlyArray<{ readonly id: string; readonly number: string }>;
   /** The numbers of each Opportunity's linked Orders and Quote Requests. */
   readonly documentNumbers: ReadonlyMap<string, readonly string[]>;
   /** What an Event is called once its name went: the word for an Event in the platform's default language. */
   readonly eventName: string;
+  /** The bell keeps the reminders it was given, each with the Event's name. */
+  readonly eraseReminderNames: ((em: EntityManager, opportunity: { id: string; number: string }) => Promise<number>) | null;
   /** Sentences a quote trigger stores itself — nobody's words. */
   readonly triggerSentences: ReadonlySet<string>;
 }
@@ -67,8 +70,18 @@ export const PERSONAL_TEXT_PLACES: readonly Place[] = [
       (await em.nativeUpdate(
         CrmOpportunityEvent,
         { ...of(batch), $or: [{ name: { $ne: batch.eventName } }, { description: { $ne: null } }] },
-        { name: batch.eventName, description: null },
+        // `updated_at` moves: an Event dialog that is open is refused rather than saving the texts back.
+        { name: batch.eventName, description: null, updatedAt: new Date() },
       )) + (await eraseValues(em, batch, 'eventName', () => null)),
+  },
+  {
+    place: 'event_reminders',
+    erase: async (em, batch) => {
+      if (batch.eraseReminderNames === null) return 0;
+      let changed = 0;
+      for (const opportunity of batch.opportunities) changed += await batch.eraseReminderNames(em, opportunity);
+      return changed;
+    },
   },
   {
     place: 'status_reasons',
@@ -143,15 +156,16 @@ export async function eraseReasons(
   return rows.length + values;
 }
 
-export interface ErasePersonalOpportunityTextsInput extends Batch {
+export interface ErasePersonalOpportunityTextsInput extends Omit<Batch, 'opportunities'> {
   readonly organizationId: string;
-  /** The ones whose documents' numbers could not all be read: erased, and taken up again later. */
+  /** The ones a module that is off keeps something of: erased as far as possible, and taken up again later. */
   readonly unfinishedIds: readonly string[];
   /**
-   * Whether the Organization is a person's whose accounts are all anonymised — asked in the
-   * transaction, holding the Organization's row, so a conversion to a company waits or is seen.
+   * Whether the Organization is a person's — asked in the transaction, holding its row, so a
+   * conversion to a company waits or is seen. That its accounts are all anonymised is the caller's
+   * to have read just before: an anonymisation is never taken back.
    */
-  readonly isErasable: (em: EntityManager) => Promise<boolean>;
+  readonly isPersonal: (em: EntityManager) => Promise<boolean>;
   readonly erasure?: ErasureGrant | undefined;
 }
 
@@ -182,14 +196,14 @@ export function makeErasePersonalOpportunityTextsCommand(
     objectId: input.organizationId,
     ...(input.erasure === undefined ? {} : { erasure: input.erasure }),
     run: async ({ em }) => {
-      if (!(await input.isErasable(em))) return { result: null, skipAudit: true };
+      if (!(await input.isPersonal(em))) return { result: null, skipAudit: true };
       const locked = await em.find(
         CrmOpportunity,
         { id: { $in: [...input.opportunityIds] }, organizationId: input.organizationId },
         { orderBy: { id: 'asc' }, lockMode: LockMode.PESSIMISTIC_WRITE, disableIdentityMap: true },
       );
       if (locked.length === 0) return { result: null, skipAudit: true };
-      const batch: Batch = { ...input, opportunityIds: locked.map((row) => row.id) };
+      const batch: Batch = { ...input, opportunityIds: locked.map((row) => row.id), opportunities: locked };
       const changed: Record<string, number> = {};
       for (const { place, erase } of PERSONAL_TEXT_PLACES) {
         const count = await erase(em, batch);

@@ -261,10 +261,10 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'CRM stops notifying people about assignments and messages, and about stalled opportunities ' +
-        '(recorded as not told, never replayed); everything else in CRM keeps working',
+        'CRM tells nobody about assignments, messages and stalled opportunities (never replayed), and event ' +
+        'names stay in sent reminders after an anonymisation until it is back; the rest works',
       reason:
-        'The one call into this owner is `crm-notifier.ts`, which decides its presence in front ' +
+        'Both calls into this owner are in `crm-notifier.ts`, which decides its presence in front ' +
         'of the gate and answers `not-present` in its return type; nothing in this module fails ' +
         'closed on it, and no table of that owner is referenced from this module\'s schema.',
     },

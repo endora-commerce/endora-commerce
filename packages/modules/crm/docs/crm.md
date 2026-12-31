@@ -3029,7 +3029,8 @@ administrators wrote about the person go:
 
 - notes and internal messages, with the records they refer to;
 - the opportunity's description;
-- the names and descriptions of events; the event stays under a neutral name;
+- the names and descriptions of events; the event stays under a neutral name, and the reminders in the bell
+  name only the opportunity;
 - the reasons typed at a status change, by an administrator or by the customer who declined an offer;
 - in a title that starts with the number of a linked order or quote request and a dash, everything after
   the number, because an automatically created opportunity takes the organization's name there. What an
@@ -3045,16 +3046,22 @@ an offer. Everything else stays.
 - tags and [custom fields](#custom-fields);
 - webhook deliveries already made, which carry the title and a reason an administrator typed. They are kept
   for 365 days by default; the `webhooks.delivery_retention_days` setting shortens that;
-- event reminders already sent.
+- a reason copied to a status change of a linked order, because it belongs to the order's history;
+- event reminders already sent by e-mail.
+
+Texts administrators write on these opportunities after the anonymisation stay too. Do not put the person's
+data there.
 
 An organization whose only account is deleted but not anonymised keeps its texts, because the account can
 still be restored.
 
-A removed text reads as if none had been given, in the change history as well. An edit form an administrator
-had open is refused with `409`, so the text cannot be saved back.
+A removed text reads as if none had been given, in the change history as well. An edit form of the
+opportunity or of an event that an administrator had open is refused with `409`, so the text cannot be saved
+back.
 
 It happens when the account is anonymised. A daily pass does the same for accounts anonymised before this
-existed, and for the ones anonymised while this module or Quote Requests was switched off; see *Personal
+existed, and for the ones anonymised while this module, Quote Requests or Admin notifications was
+switched off; see *Personal
 data in a switched-off module* in the module lifecycle documentation. The audit log records
 `crm.opportunity.erase_personal_texts` on the organization and `crm.opportunity.erase_decline_reasons` on the
 account, with counts and none of the texts.

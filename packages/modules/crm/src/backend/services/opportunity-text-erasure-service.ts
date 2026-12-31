@@ -1,7 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   CustomerAccountReadPort,
-  CustomerAccountRecord,
   OrderReadPort,
   OrganizationDetailsPort,
   TranslationLanguage,
@@ -21,6 +20,7 @@ import {
   quoteTriggerSentenceIn,
   type QuoteTriggerTranslate,
 } from '../domain/quote-trigger-sentences.js';
+import type { CrmReminderNames } from './crm-notifier.js';
 import type { CrmQuoteRequests } from './crm-quote-requests.js';
 import { CRM_AUDIT_REDACTION_KEEP_KEYS } from './opportunity-audit-state.js';
 
@@ -43,11 +43,12 @@ const DECLINE = `h."cause" = 'quote_trigger' and h."cause_trigger" in (${marks(T
 export interface OpportunityTextErasureServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds' | 'listByOrganization'>;
+  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds' | 'listFullyAnonymizedOrganizations'>;
   readonly organizations: Pick<OrganizationDetailsPort, 'findByIds'>;
   /** The Organization on the Command's own transaction, its row held. */
   readonly organizationRows: Pick<PersonalOrganizationProvisionApi, 'organizationWithin'>;
   readonly orders: Pick<OrderReadPort, 'findByIds'>;
+  readonly reminderNames: CrmReminderNames;
   readonly quoteRequests: Pick<CrmQuoteRequests, 'isPresent' | 'findRecords'>;
   readonly auditRedaction: Pick<AuditRedactionPort, 'redact'>;
   readonly defaultLanguage: () => Promise<TranslationLanguage | null>;
@@ -87,7 +88,10 @@ export class OpportunityTextErasureService {
     });
   }
 
-  /** Whether there is anything to ask about — one boolean, asked outside any scope. */
+  /**
+   * Whether there is anything to ask about — one boolean, asked outside any scope. True on most
+   * days: an Opportunity of a company or of a live customer is never marked as done.
+   */
   async hasWork(): Promise<boolean> {
     const [row] = await this.#query<{ any: boolean }>(
       `select (exists (select 1 from "crm_opportunities" where ${NOT_DONE})
@@ -113,9 +117,11 @@ export class OpportunityTextErasureService {
       ).map((row) => row.id);
       if (page.length === 0) break;
       after = page[page.length - 1]!;
-      for (const organization of await this.deps.organizations.findByIds(page)) {
-        if (!organization.isPersonal) continue;
-        await this.#attempt({ organizationId: organization.id }, () => this.#eraseOrganization(organization.id));
+      // Read a page at a time: every Opportunity of a company or of a live customer is among them, every day.
+      const personal = (await this.deps.organizations.findByIds(page)).filter((organization) => organization.isPersonal);
+      const due = await this.deps.customerAccounts.listFullyAnonymizedOrganizations(personal.map((organization) => organization.id));
+      for (const { organizationId } of due) {
+        await this.#attempt({ organizationId }, () => this.#eraseOrganization(organizationId));
       }
       if (page.length < TEXT_ERASURE_PAGE) break;
     }
@@ -134,15 +140,7 @@ export class OpportunityTextErasureService {
     }
   }
 
-  /** The Organization's accounts when every one is anonymised; none otherwise. */
-  async #anonymizedAccounts(organizationId: string): Promise<CustomerAccountRecord[]> {
-    const accounts = await this.deps.customerAccounts.listByOrganization(organizationId);
-    return accounts.every((account) => account.anonymizedAt != null) ? accounts : [];
-  }
-
   async #eraseOrganization(organizationId: string): Promise<void> {
-    const [subject] = await this.#anonymizedAccounts(organizationId);
-    if (subject === undefined) return;
     const { eventName, triggerSentences } = await this.#words();
     let after = FIRST_ID;
     for (;;) {
@@ -155,25 +153,29 @@ export class OpportunityTextErasureService {
       ).map((row) => row.id);
       if (page.length === 0) return;
       after = page[page.length - 1]!;
+      const [due] = await this.deps.customerAccounts.listFullyAnonymizedOrganizations([organizationId]);
+      if (due === undefined) return;
       const { documentNumbers, unfinishedIds } = await this.#documentNumbers(page);
       // Entries say names and counts since issue #470; one written before may quote a text (issue #844's rule).
       // First, so a run that stops in between does both again.
       await this.deps.auditRedaction.redact({
         reason: 'anonymization',
-        subject: { objectType: 'customer_account', objectId: subject.id },
+        subject: { objectType: 'customer_account', objectId: due.customerAccountId },
         targets: [{ objectType: 'crm_opportunity', objectIds: page, keepKeys: CRM_AUDIT_REDACTION_KEEP_KEYS }],
       });
+      // Off, its entries keep the names, and the Opportunities stay due.
+      const bellPresent = this.deps.reminderNames.isPresent();
       const erased = await this.deps.commandBus.run(
         makeErasePersonalOpportunityTextsCommand({
           organizationId,
           opportunityIds: page,
           documentNumbers,
-          unfinishedIds,
+          unfinishedIds: bellPresent ? unfinishedIds : page,
+          eraseReminderNames: bellPresent ? this.deps.reminderNames.eraseWithin : null,
           eventName,
           triggerSentences,
-          isErasable: async (em) =>
-            (await this.deps.organizationRows.organizationWithin(em, organizationId, 'for_share'))?.isPersonal === true &&
-            (await this.#anonymizedAccounts(organizationId)).length > 0,
+          isPersonal: async (em) =>
+            (await this.deps.organizationRows.organizationWithin(em, organizationId, 'for_share'))?.isPersonal === true,
           erasure: this.deps.erasures.personalTexts,
         }),
       );
