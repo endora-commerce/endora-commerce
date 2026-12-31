@@ -847,6 +847,40 @@ Przeniesienie z szansy sprzedażowej wymienia przeniesione pola jako `changedCus
 wartości. Wartości zostają w zapytaniu, jego rewizjach i tej historii, czytanej zgodnie z
 widocznością samego zapytania.
 
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też własne teksty klienta z zapytań ofertowych. Zapytanie, jego
+pozycje, ceny, statusy i daty zostają.
+
+**Usuwane są:**
+
+- notatka do zapytania i notatki do pozycji, także w każdej rewizji;
+- powód, który klient podał, odrzucając ofertę — w zapytaniu i w jego historii;
+- kopie tych tekstów w zapytaniach utworzonych na podstawie zapytań klienta: przez ponowne wysłanie
+  i w ofertach opartych na innej, także gdy utworzył je współpracownik klienta lub administrator;
+- w zapytaniach, których osobą kontaktową jest klient, adresy e-mail we wpisach historii o wysłaniu
+  PDF. Znika też adres wpisany przez administratora, bo nie da się go odróżnić od adresu klienta.
+
+**Zostają:**
+
+- teksty współpracowników klienta i administratorów, także w tym samym zapytaniu: tekst należy do
+  osoby, której rewizja go wprowadziła. Tekst w starym zapytaniu, którego nie wyjaśnia żadna rewizja,
+  uznaje się za tekst osoby kontaktowej, chyba że zapytanie utworzył administrator;
+- opisy pozycji, separatory i nazwy grup, które piszą administratorzy;
+- informacja, że PDF wysłano, kiedy, kto to zrobił i z jaką wiadomością.
+
+Usunięty tekst wygląda tak, jakby nigdy go nie podano. Zapis z formularza edycji, który administrator
+miał wtedy otwarty, jest odrzucany z kodem `409 VERSION_CONFLICT`, więc tekst nie może wrócić.
+
+**Wysłanych już e-maili i plików PDF nie da się cofnąć.** PDF pobrany lub wysłany później powstaje
+z obecnej treści zapytania, bez usuniętych tekstów.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych,
+zanim ta funkcja powstała, oraz wtedy, gdy moduł był wyłączony — raz dla każdego konta; o tym drugim
+przypadku mówi sekcja *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik
+audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
+i wpisów historii, bez samych tekstów.
+
 ## Edycja szkicu przez klienta
 
 Klient może edytować zapytanie w statusie `Pending` przez `PATCH /api/v1/quote-requests/:id` tyle
@@ -1800,6 +1834,13 @@ każdego zapytania. Instancja, która miała już inną wartość ustawioną dla
 więc jej działanie przy pierwszych uruchomieniach po aktualizacji — kanał z niższą wartością
 wygasi swoje zaległe, nieaktywne zapytania, a kanał ustawiony na `0` przestanie wygaszać.
 
+### Usuwanie tekstów zanonimizowanych klientów {#customer-text-erasure-job}
+
+Raz dziennie, w kolejce `quote_requests.customer-text-erasure`, moduł szuka zanonimizowanych kont
+klientów, których tekstów jeszcze nie usunął — zob.
+[Gdy konto klienta zostaje zanonimizowane](#when-a-customer-is-anonymised). W dniu, w którym ma
+konta do sprawdzenia, zapisuje w dzienniku audytu wpis `tenant.escape_hatch`.
+
 ## Model danych
 
 Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
@@ -1814,6 +1855,9 @@ Trzy tabele uzupełniające podstawowe `quote_requests` i `quote_request_items`:
   tabeli odbiorcy. Zastąpiła `quote_request_notification_events`, którą migracja
   `20261113T081826_quote_requests_notifications_redesign.ts` usunęła razem z wierszami — nic ich
   nigdy nie doręczyło.
+
+Jeszcze jedna tabela, `quote_request_customer_erasures`, zapisuje każde zanonimizowane konto, którego
+teksty usunięto, kiedy to zrobiono i według której wersji reguł.
 
 `quote_requests.shared_with_customer` (not null, domyślnie `true`, więc każda oferta istniejąca przed
 wprowadzeniem udostępniania jest udostępniona), `shared_at`, `shared_by_admin_user_id` i

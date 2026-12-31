@@ -884,6 +884,40 @@ names the carried fields as `changedCustomFields`, without their values. The
 values stay on the request, its revisions and this history, which is read
 under the request's own visibility.
 
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes the customer's own texts from quote requests.
+The request, its lines, prices, statuses and dates stay.
+
+**Removed:**
+
+- the note on a request and the notes on its lines, in every revision as well;
+- the reason the customer gave when declining an offer, on the request and in its history;
+- copies of those texts on requests made from the customer's: *Submit again* and quotes based on
+  another one, also when a colleague or an administrator made them;
+- on requests whose contact is the customer, the e-mail addresses in the *PDF sent* entries of the
+  history. An address an administrator typed goes too, because it cannot be told from the customer's.
+
+**Kept:**
+
+- what colleagues and administrators wrote, also on the same request: a text belongs to the person
+  whose revision brought it in. A text on an old request that no revision explains counts as the
+  contact's, unless an administrator created the request;
+- line descriptions, separators and group names, which administrators write;
+- that a PDF was sent, when, by whom and with what message.
+
+A removed text reads as if none had been given. An edit form an administrator had open on such a
+request is refused with `409 VERSION_CONFLICT`, so the text cannot be saved back.
+
+**E-mails and PDF files already sent cannot be taken back.** A PDF downloaded or sent later is made
+from the request as it is now, without the removed texts.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before
+this existed or while the module was switched off, once for each account; for the second case see
+*Personal data in a switched-off module* in the module lifecycle documentation. The audit log
+records `quote_request.erase_customer_texts` on the account, with the number of requests, revisions
+and history entries changed and none of the texts.
+
 ## Customer draft edits
 
 A customer edits a `Pending` request with `PATCH /api/v1/quote-requests/:id`
@@ -1901,6 +1935,13 @@ some channel therefore sees that value take effect on the first ticks after
 upgrading — a channel with a lower value expires its backlog of quiet requests,
 and a channel set to `0` stops expiring.
 
+### Removing anonymised customers' texts {#customer-text-erasure-job}
+
+Once a day, on the queue `quote_requests.customer-text-erasure`, the module looks for anonymised
+customer accounts whose texts it has not removed yet — see
+[When a customer account is anonymised](#when-a-customer-is-anonymised). It writes a
+`tenant.escape_hatch` audit row on a day it has accounts to check.
+
 ## Data model
 
 Three tables on top of the foundation `quote_requests` and
@@ -1917,6 +1958,9 @@ Three tables on top of the foundation `quote_requests` and
   the recipient's table. It replaced `quote_request_notification_events`, which
   the migration `20261113T081826_quote_requests_notifications_redesign.ts`
   dropped with its rows — nothing had ever delivered them.
+
+One more table, `quote_request_customer_erasures`, records each anonymised account whose texts were
+removed, when, and by which version of the rules.
 
 `quote_requests.shared_with_customer` (not null, default `true`, so every
 quote that existed before sharing did is shared), `shared_at`,

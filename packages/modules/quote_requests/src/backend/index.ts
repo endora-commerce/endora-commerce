@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { EntityExtensionReads } from '@endora-commerce/platform/kernel';
 import type { EventBus } from '@endora-commerce/platform/events';
 import {
+  CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   ERROR_CODES,
   QUOTE_REQUEST_PDF_LIMITS,
   QUOTE_REQUEST_WEBHOOK_EVENT_TYPES,
@@ -30,6 +31,7 @@ import type {
   CatalogProductAvailabilityPort,
   CatalogProductReadPort,
   CatalogProductUrlKeyReadPort,
+  CustomerAccountAnonymizedEventV1,
   CustomerAccountReadPort,
   CustomerNotificationRecordPort,
   CustomerPushPort,
@@ -59,7 +61,7 @@ import type {
   TransactionalEmailSender,
   WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
-import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import type { AuditRedactionPort, ModuleContext } from '@endora-commerce/platform/kernel';
 import type { Redis } from 'ioredis';
 import { defaultValidityDaysFromSetting } from './services/operator-quote-sharing.js';
 import { createLineSettingsReaders, type LineSettingsReaders } from './services/line-settings.js';
@@ -81,6 +83,9 @@ import {
 } from './merge/organization-merge-participant.js';
 import type { AdminContext } from './services/rfq-admin-service.js';
 import { NegotiationPolicyService } from './services/negotiation-policy-service.js';
+import { QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION } from './commands/erase-customer-texts.command.js';
+import { CustomerTextErasureService } from './services/customer-text-erasure-service.js';
+import { startCustomerTextErasure } from './workers/customer-text-erasure-worker.js';
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
 import { createNotificationKickProducer } from './services/notifications/kick.js';
@@ -114,6 +119,7 @@ import { QuoteRequestNotification } from './entities/quote-request-notification.
 import { QuoteRequestRevision } from './entities/quote-request-revision.entity.js';
 import { QuoteRequestOrgPolicy } from './entities/quote-request-org-policy.entity.js';
 import { QuoteRequestAccountPolicy } from './entities/quote-request-account-policy.entity.js';
+import { QuoteRequestCustomerErasure } from './entities/quote-request-customer-erasure.entity.js';
 import { QuoteDocumentDataBuilder } from './document/data-builder.js';
 import { QuoteRequestDocumentService } from './document/document-service.js';
 import { createQuoteRequestDocumentType } from './document/quote-request-document-type.js';
@@ -238,6 +244,10 @@ export interface QuoteRequestsCradle {
   readonly quoteLineSettingsReaders: LineSettingsReaders;
   /** `transactional_emails`' sender, read per send (the `crm` and `returns` precedent). */
   readonly transactionalEmailSenderAccessor: () => TransactionalEmailSender | undefined;
+  /** Platform-owned: erases an anonymised customer's values from the audit history (issue #844). */
+  readonly auditRedactionService: AuditRedactionPort;
+  /** Issue #3914 — removes an anonymised customer's own texts. */
+  readonly quoteRequestCustomerTextErasure: CustomerTextErasureService;
   readonly rfqService: ReturnType<typeof quoteRequestsModule>['handle'] extends () => infer H
     ? H extends { rfqService: infer S }
       ? S
@@ -834,6 +844,31 @@ export function registerModule(ctx: ModuleContext): void {
   });
 
   /**
+   * The texts an anonymised customer wrote (issue #3914). The grant is closed over here and never
+   * registered: the bus runs the erasure only with it (`specs/189-command-middleware/` D-296.13).
+   * The subscriber stops with the module; the daily pass finds what it missed.
+   */
+  const erasure = ctx.erasureGrant(QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION);
+  ctx.di.register({
+    quoteRequestCustomerTextErasure: ctx
+      .asFunction(
+        ({ emFactory, commandBus, auditRedactionService }: QuoteRequestsCradle) =>
+          new CustomerTextErasureService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            auditRedaction: auditRedactionService,
+            erasure,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    await ctx.cradle<QuoteRequestsCradle>().quoteRequestCustomerTextErasure.eraseForAccount(customerAccountId);
+  });
+
+  /**
    * How many quote requests are attributed to a sales channel (feature 075,
    * D-87).
    *
@@ -1052,6 +1087,18 @@ export function registerModule(ctx: ModuleContext): void {
       },
     });
 
+    // The daily pass over accounts the anonymisation event did not reach (issue #3914).
+    await startCustomerTextErasure({
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      erasure: cradle.quoteRequestCustomerTextErasure,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => {
+        app.addHook('onClose', close);
+      },
+    });
+
     // The clock of notification delivery (`specs/179-rfq-and-customer-notifications/`
     // research R-8): a Job Scheduler every minute and the kick the writers add,
     // on one queue, consumed through `ctx.worker` for the same reason as the
@@ -1128,6 +1175,7 @@ export const entities = [
   QuoteRequestRevision,
   QuoteRequestOrgPolicy,
   QuoteRequestAccountPolicy,
+  QuoteRequestCustomerErasure,
   QuoteRequestSeparator,
 ];
 
