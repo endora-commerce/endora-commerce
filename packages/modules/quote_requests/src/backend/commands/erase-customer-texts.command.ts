@@ -32,7 +32,7 @@ export interface CustomerTextErasureCounts {
 
 export interface EraseCustomerTextsInput {
   readonly customerAccountId: string;
-  /** Whole families of requests ({@link familiesOf}): a copy of a text is judged by where it came from. */
+  /** Whole families of requests (a request and those made from it): a copy of a text is judged by where it came from. */
   readonly quoteRequestIds: readonly string[];
   /** The account's last page: records the account as done under the current rules. */
   readonly complete: boolean;
@@ -133,7 +133,11 @@ async function eraseTexts(
     await em.nativeUpdate(
       QuoteRequest,
       { id: quote.id },
-      { ...(headerNote ? { headerNote: null } : {}), ...(reason ? { cancellationReason: null } : {}), version: quote.version + 1 },
+      {
+        headerNote: headerNote ? null : (quote.headerNote ?? null),
+        cancellationReason: reason ? null : (quote.cancellationReason ?? null),
+        version: quote.version + 1,
+      },
     );
     quoteRequestCount += 1;
   }

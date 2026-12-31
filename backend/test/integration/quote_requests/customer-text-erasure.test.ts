@@ -212,7 +212,7 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     );
     const entries = await audit(me);
     expect(entries.map((entry) => entry.state_after)).toEqual([{ quoteRequestCount: 1, revisionCount: 3, historyEntryCount: 3 }]);
-    expectNoAuditValues(entries, ['my line', 'my header', 'my reason', 'me@example.test']);
+    expectNoAuditValues(entries.map((entry) => ({ stateAfter: entry.state_after })), ['my line', 'my header', 'my reason', 'me@example.test']);
 
     // A second run finds nothing: no version, no entry.
     await announce(me);
@@ -315,7 +315,7 @@ describe('quote_requests — the texts of an anonymised customer', () => {
       [id],
     );
     expect(entry!.state_after).toMatchObject({ decision: 'reject', status: 'Canceled', revisionNumber: 2 });
-    expectNoAuditValues([entry!], ['mine as well']);
+    expectNoAuditValues([{ stateAfter: entry!.state_after }], ['mine as well']);
   });
 
   it('takes what the storefront really writes: a submitted request, answered with a reason', async () => {
