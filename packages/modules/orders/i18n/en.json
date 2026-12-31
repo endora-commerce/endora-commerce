@@ -10,8 +10,6 @@
   "list.search.placeholder": "Search by order ID, customer, organization",
   "list.bulk.changeStatus": "Change status",
   "list.bulk.printInvoices": "Print invoices",
-  "list.selection.selectAll": "Select all orders on this page",
-  "list.selection.selectRow": "Select order {number}",
   "statusConfig.column.actions": "Actions",
   "statusConfig.action.edit": "Edit status {name}",
   "statusConfig.action.delete": "Delete status {name}",
