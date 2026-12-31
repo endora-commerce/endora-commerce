@@ -528,6 +528,30 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
           await allowNegative(true);
           return shirt;
         }],
+        ['no row, allowed below zero by the product alone', false, async () => {
+          await useWarehouses([(await createWarehouse()).id]);
+          const shirt = await createShirt();
+          await sql(`update products set backorder_enabled = true where id = ?`, [shirt.id]);
+          return shirt;
+        }],
+        ['no row, allowed below zero by the channel alone', false, async () => {
+          await useWarehouses([(await createWarehouse()).id]);
+          await allowNegative(true);
+          return createShirt();
+        }],
+        ['every piece reserved, may be ordered below zero', true, async () => {
+          const { warehouse, shirt } = await shelf(7);
+          await reserve(shirt, warehouse.id, null, 7);
+          await sql(`update products set backorder_enabled = true where id = ?`, [shirt.id]);
+          await allowNegative(true);
+          return shirt;
+        }],
+        ['pieces on hand, may be ordered below zero', true, async () => {
+          const { shirt } = await shelf(7);
+          await sql(`update products set backorder_enabled = true where id = ?`, [shirt.id]);
+          await allowNegative(true);
+          return shirt;
+        }],
       ];
       it.each(cases)('%s: %s', async (_name, sold, prepare) => {
         const shirt = await prepare();
@@ -537,9 +561,11 @@ describe('stock shared by the variants of a product (issue #3558) [integration]'
         // Feeds and the external catalogue say the same as the page.
         const { inventoryAvailabilityPort: elsewhere } = h.container.cradle as never as { inventoryAvailabilityPort: InventoryAvailabilityPort };
         const whole = (await elsewhere.resolveAvailabilityBands([shirt.id], channelId)).get(shirt.id);
-        expect(whole).toEqual({ band: stock.displayBand, inStock: !stock.isOutOfStock });
+        // Issue #3884 — what is sold with nothing left is neither in stock nor sold out.
+        const belowZero = (soldOut: boolean) => (soldOut && sold ? { backorder: true } : {});
+        expect(whole).toEqual({ band: stock.displayBand, inStock: !stock.isOutOfStock, ...belowZero(stock.isOutOfStock) });
         const ofRed = await elsewhere.resolveVariantAvailability([{ productId: shirt.id, variantId: shirt.red }], channelId);
-        expect(ofRed.get(shirt.red)).toEqual({ inStock: !red.isOutOfStock });
+        expect(ofRed.get(shirt.red)).toEqual({ inStock: !red.isOutOfStock, ...belowZero(red.isOutOfStock) });
         await basket(shirt, [{ variantId: shirt.red, quantity: 1 }]);
         const placed = await place();
         expect(placed.statusCode, placed.body).toBe(sold ? 201 : 409);

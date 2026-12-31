@@ -111,7 +111,7 @@ export class TemplatePreviewService {
     narrower: ProductFeedVisibilityNarrower | null,
   ): Promise<PreviewResult> {
     const channel = await this.resolveChannel(request);
-    const context = await this.resolveContext(request, channel);
+    const context = { ...(await this.resolveContext(request, channel)), providerCode: request.draft.providerCode };
 
     const draft = request.draft;
     const knownKeys = draft.fields.some((f) => KEYED_SOURCE_KINDS.has(f.sourceKind))

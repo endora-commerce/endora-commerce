@@ -82,7 +82,7 @@ describe('inventory — category assignments come from the catalog port', () => 
     } as unknown as CatalogProductReadPort;
 
     const service = new StockLevelService(fakeEm, products, categories, NO_WRITES);
-    const bands = await service.resolveAvailabilityBands([PRODUCT_A, PRODUCT_B], []);
+    const bands = await service.resolveAvailabilityBands([PRODUCT_A, PRODUCT_B], [], false);
 
     expect(listAssignmentsForProducts).toHaveBeenCalledTimes(1);
     expect(listAssignmentsForProducts).toHaveBeenCalledWith([PRODUCT_A, PRODUCT_B]);
@@ -103,7 +103,7 @@ describe('inventory — category assignments come from the catalog port', () => 
     } as unknown as CatalogProductReadPort;
 
     const service = new StockLevelService(fakeEm, products, categories, NO_WRITES);
-    await service.resolveAvailabilityBands([PRODUCT_A], []);
+    await service.resolveAvailabilityBands([PRODUCT_A], [], false);
 
     expect(findByIds).toHaveBeenCalledWith([]);
   });

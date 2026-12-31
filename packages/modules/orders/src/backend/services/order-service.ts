@@ -6,6 +6,7 @@ import {
   accountMessageLanguage,
   compareDecimals,
   lineAmountHalfUp,
+  mayOrderBelowZero,
   moneySum,
   orderAwaitsTransfer,
   organizationCompanyTaxId,
@@ -3046,7 +3047,7 @@ export class OrderService {
               })),
               strategy,
               warehouseOrder,
-              backorderEnabled: allowNegativeStock && (flags?.backorderEnabled ?? false),
+              backorderEnabled: mayOrderBelowZero(flags, allowNegativeStock),
             });
 
             if (!outcome.ok) {

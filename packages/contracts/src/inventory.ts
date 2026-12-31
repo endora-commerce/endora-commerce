@@ -1118,6 +1118,18 @@ export interface ResolveAllocationsInput {
   backorderEnabled: boolean;
 }
 
+/**
+ * Whether a product may be ordered with nothing left (issue #3884): its own `backorderEnabled` and the
+ * channel's `inventory.allow_negative_stock`, both. The one rule of the shop's stock answer, the basket
+ * check, the placement, the feeds and the external catalogue API.
+ */
+export function mayOrderBelowZero(
+  product: { backorderEnabled?: boolean | undefined } | null | undefined,
+  allowNegativeStock: boolean,
+): boolean {
+  return allowNegativeStock && product?.backorderEnabled === true;
+}
+
 export type AllocationOutcome =
   | { ok: true; allocations: AllocationDecision[] }
   | { ok: false; reason: 'insufficient_stock' };
@@ -1285,6 +1297,9 @@ export interface InventoryFulfilmentPlanningPort {
  * stock is not managed for it. That is what makes the result usable as a map —
  * a caller can tell "no stock" from "not asked about".
  *
+ * `backorder` is there only with `inStock: false`: nothing is left, and an order on the channel takes the
+ * product all the same ({@link mayOrderBelowZero}, issue #3884). Left out, the product is sold out.
+ *
  * The shape was declared inline in a composition root's local type and in this
  * module's own cradle, twice, and the `providePort` call carried no type
  * argument at all — so a consumer resolving it had nothing to name and
@@ -1306,7 +1321,7 @@ export interface InventoryAvailabilityPort {
     salesChannelId: string,
     /** The organization the answer is for, whose own warehouses narrow the channel's (issue #3840). */
     organizationId?: string | null,
-  ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean }>>;
+  ): Promise<Map<string, { band: StockDisplayBand; inStock: boolean; backorder?: true }>>;
   /**
    * The same `inStock`, for a variant (issue #3571): the product's stock while its variants share
    * it, the variant's own once the product counts stock per variant. By variant id, with an entry
@@ -1315,5 +1330,5 @@ export interface InventoryAvailabilityPort {
   resolveVariantAvailability(
     variants: ReadonlyArray<{ productId: string; variantId: string }>,
     salesChannelId: string,
-  ): Promise<Map<string, { inStock: boolean }>>;
+  ): Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 }

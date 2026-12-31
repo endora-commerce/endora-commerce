@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   fulfilmentStrategySchema,
+  mayOrderBelowZero,
   resolveAllocations,
   resolveEffectiveFulfilmentStrategy,
   type CandidateWarehouse,
@@ -15,6 +16,7 @@ import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import { INVENTORY_SETTING_CODES } from '../../manifest.js';
+import { readAllowNegativeStock } from './allow-negative-stock.js';
 import { orderableStockRows } from './stock-scope.js';
 
 /**
@@ -57,7 +59,7 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
         [],
       ),
     };
-    const allowNegativeStock = await this.#setting(INVENTORY_SETTING_CODES.ALLOW_NEGATIVE_STOCK, channelId, z.boolean(), false);
+    const allowNegativeStock = await readAllowNegativeStock(this.settings, channelId);
     const showsNumbers = (await this.#setting(INVENTORY_SETTING_CODES.DISPLAY_MODE, channelId, z.string(), 'band')) === 'exact';
 
     const rows = await orderableStockRows(
@@ -82,7 +84,7 @@ export class LineOrderabilityService implements InventoryOrderabilityPort {
           input.organization ?? { strategy: null, warehouseOrder: null },
           channelDefault,
         ),
-        backorderEnabled: allowNegativeStock && (product?.backorderEnabled ?? false),
+        backorderEnabled: mayOrderBelowZero(product, allowNegativeStock),
       };
       const outcome = resolveAllocations({ ...plan, quantity: line.quantity, candidateWarehouses: candidates(left) });
       if (outcome.ok) {

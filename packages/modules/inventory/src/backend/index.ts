@@ -26,6 +26,7 @@ import type {
   OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
 } from '@endora-commerce/contracts';
+import { readAllowNegativeStock } from './services/allow-negative-stock.js';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
 import type { AdminI18nTranslatePort } from '@endora-commerce/contracts';
@@ -444,6 +445,7 @@ export function registerModule(ctx: ModuleContext): void {
     ctx
       .asFunction(({ emFactory, commandBus }: InventoryCradle) => {
         const stockRead = lazyPort<InventoryStockReadPort>(ctx, 'inventoryStockReadPort');
+        const settings = lazyPort<SettingsReadPort>(ctx, 'settingsReadPort');
         const warehousesOf = async (channelId: string, organizationId: string | null = null): Promise<string[]> =>
           (await stockRead.listOrderWarehouses(channelId, organizationId)).map(({ warehouseId }) => warehouseId);
         const stockLevels = new StockLevelService(
@@ -454,13 +456,21 @@ export function registerModule(ctx: ModuleContext): void {
         );
         return {
           async resolveAvailabilityBands(productIds: string[], salesChannelId: string, organizationId?: string | null) {
-            return stockLevels.resolveAvailabilityBands(productIds, await warehousesOf(salesChannelId, organizationId));
+            return stockLevels.resolveAvailabilityBands(
+              productIds,
+              await warehousesOf(salesChannelId, organizationId),
+              await readAllowNegativeStock(settings, salesChannelId),
+            );
           },
           async resolveVariantAvailability(
             variants: ReadonlyArray<{ productId: string; variantId: string }>,
             salesChannelId: string,
           ) {
-            return stockLevels.resolveVariantAvailability(variants, await warehousesOf(salesChannelId));
+            return stockLevels.resolveVariantAvailability(
+              variants,
+              await warehousesOf(salesChannelId),
+              await readAllowNegativeStock(settings, salesChannelId),
+            );
           },
         };
       })
