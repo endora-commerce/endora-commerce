@@ -267,11 +267,11 @@ export const communicationConsentProofSchema = communicationConsentRecordSchema
     textRich: inlineRichTextDocSchema.nullable(),
     /** When a double opt-in was confirmed; `null` without one, and for an account's consent. */
     confirmedAt: z.iso.datetime().nullable(),
-    /** What was shown under the text; `null` or empty when it was not recorded. */
+    /** What was shown under the text; empty when nothing was, `null` when it was not recorded. */
     notice: z.string().nullable(),
     /** The sender's legal name then; `null` or empty when it was not recorded. */
     senderName: z.string().nullable(),
-    /** The address of the privacy policy linked then; `null` or empty when it was not recorded. */
+    /** The address of the privacy policy linked then; empty when none was, `null` when it was not recorded. */
     privacyPolicyUrl: z.string().nullable(),
     endedAt: z.iso.datetime(),
     ending: communicationConsentProofEndingSchema,
@@ -349,8 +349,11 @@ export interface CommunicationConsentProofRecord {
   readonly lastEmailAt: Date | null;
   /** The e-mail address the consent was given for. Kept only encrypted, and never answered by a lookup. */
   readonly address: string;
-  /** What the consent was given with, such as an order, or the customer it belonged to; `null` with nothing. */
-  readonly reference: { readonly kind: 'order' | 'customer'; readonly id: string } | null;
+  /**
+   * The order the consent was given with; `null` with none. Never a customer: a proof names no account, so
+   * that it cannot tie an anonymised account to its address again.
+   */
+  readonly reference: { readonly kind: 'order'; readonly id: string } | null;
 }
 
 /** Why some consents handed to the archive were not kept. */

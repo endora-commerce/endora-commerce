@@ -278,11 +278,11 @@ function Proof({ proof }: { proof: CommunicationConsentProof }): ReactNode {
         ))}
       </dl>
       <Shown title={t('proofs.field.text')} language={proof.language} text={proof.text} />
-      {/* Ruling 3 of issue #3755: what was not recorded says so, rather than being left out. */}
+      {/* Ruling 3 of issue #3755: `null` was not recorded, and an empty text was recorded as none shown. */}
       {proof.notice ? (
         <Shown title={t('proofs.field.notice')} language={proof.language} text={proof.notice} />
       ) : (
-        <NotRecorded title={t('proofs.field.notice')} />
+        <Missing title={t('proofs.field.notice')} value={proof.notice} />
       )}
       {proof.privacyPolicyUrl ? (
         <div className="space-y-1">
@@ -290,18 +290,19 @@ function Proof({ proof }: { proof: CommunicationConsentProof }): ReactNode {
           <p className="break-all">{proof.privacyPolicyUrl}</p>
         </div>
       ) : (
-        <NotRecorded title={t('proofs.field.privacyPolicy')} />
+        <Missing title={t('proofs.field.privacyPolicy')} value={proof.privacyPolicyUrl} />
       )}
     </li>
   );
 }
 
-function NotRecorded({ title }: { title: string }): ReactNode {
+/** A text the proof has no content for: not recorded at all (`null`), or recorded as empty. */
+function Missing({ title, value }: { title: string; value: string | null }): ReactNode {
   const t = useTranslation('customer_accounts');
   return (
     <div className="space-y-1">
       <p className="text-muted-foreground">{title}</p>
-      <p>{t('proofs.field.notRecorded')}</p>
+      <p>{t(value === null ? 'proofs.field.notRecorded' : 'proofs.field.noneShown')}</p>
     </div>
   );
 }

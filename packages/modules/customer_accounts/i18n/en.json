@@ -115,6 +115,7 @@
   "proofs.field.confirmed": "Confirmed",
   "proofs.field.notConfirmed": "Not confirmed",
   "proofs.field.notRecorded": "Not recorded",
+  "proofs.field.noneShown": "None shown",
   "proofs.kind.account": "Consent on a customer account",
   "proofs.kind.newsletter": "Newsletter consent",
   "proofs.type.privacy": "Privacy",
