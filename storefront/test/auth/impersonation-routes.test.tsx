@@ -103,8 +103,11 @@ function stubRoutes(answers: Record<string, { status?: number; body: unknown; se
 }
 
 const REFUSED = { status: 400, body: { error: { code: 'IMPERSONATION_HANDOFF_INVALID', message: 'x' } } };
-const ME_SUPPORT = { body: { data: { impersonation: { impersonatorAdminUserId: 'abcdef0123456789' } } } };
-const ME_OWN = { body: { data: { impersonation: null } } };
+const CUSTOMER_B = '00000000-0000-4000-8000-0000000039b2';
+const CUSTOMER_A = '00000000-0000-4000-8000-0000000039a1';
+const meFor = (id: string, impersonation: unknown) => ({ body: { data: { customerAccount: { id }, impersonation } } });
+const ME_SUPPORT = meFor(CUSTOMER_B, { impersonatorAdminUserId: 'abcdef0123456789' });
+const ME_OWN = meFor(CUSTOMER_B, null);
 
 function locationOf(res: Response): string {
   expect(res.status).toBe(303);
@@ -175,10 +178,16 @@ describe('GET /auth/impersonation/complete', () => {
     ['a second open', 'refused'],
     ['an open after the code expired', 'refused'],
     ['a link without its code', 'missing'],
-  ] as const)('%s with this host already in the support session opens the account', async (_name, kind) => {
+  ] as const)('%s with this host already in the support session for that customer opens the account', async (_name, kind) => {
     jar.set('b2b_session', { value: 'imp-1.raw', options: {} });
     const seen = stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED, '/api/v1/me': ME_SUPPORT });
-    const res = await complete(request(kind === 'missing' ? '/auth/impersonation/complete' : `/auth/impersonation/complete?code=${CODE}`));
+    const res = await complete(
+      request(
+        kind === 'missing'
+          ? `/auth/impersonation/complete?customer=${CUSTOMER_B}`
+          : `/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`,
+      ),
+    );
     expect(locationOf(res)).toBe('https://shop.example.com/account');
     expectPrivate(res);
     const me = seen.find((r) => r.url.endsWith('/api/v1/me'));
@@ -186,10 +195,43 @@ describe('GET /auth/impersonation/complete', () => {
     expect(jar.get('b2b_session')?.value).toBe('imp-1.raw');
   });
 
+  // Coordinator review of #3918 — a support session for customer A still held here
+  // must not be taken for B's when B's link is refused.
+  it('another customer’s support session does not count: the notice is shown', async () => {
+    jar.set('b2b_session', { value: 'imp-a.raw', options: {} });
+    stubRoutes({
+      '/api/v1/auth/impersonation/exchange': REFUSED,
+      '/api/v1/me': meFor(CUSTOMER_A, { impersonatorAdminUserId: 'abcdef0123456789' }),
+    });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
+    expect(jar.get('b2b_session')?.value).toBe('imp-a.raw');
+  });
+
+  it.each([
+    ['without', ''],
+    ['with a malformed', '&customer=not-an-id'],
+  ])('a link %s customer parameter shows the notice, even in a support session', async (_name, param) => {
+    jar.set('b2b_session', { value: 'imp-1.raw', options: {} });
+    stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED, '/api/v1/me': ME_SUPPORT });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}${param}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
+  });
+
+  it('a successful exchange replaces the session this host held', async () => {
+    jar.set('b2b_session', { value: 'imp-a.raw', options: {} });
+    stubRoutes({
+      '/api/v1/auth/impersonation/exchange': { body: { data: { redirectPath: '/account' } }, setCookie: ['b2b_session=imp-b.raw; Path=/'] },
+    });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/account');
+    expect(jar.get('b2b_session')?.value).toBe('imp-b.raw');
+  });
+
   it('an ordinary customer session does not count: the notice is shown', async () => {
     jar.set('b2b_session', { value: 'own.raw', options: {} });
     stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED, '/api/v1/me': ME_OWN });
-    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`));
     expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
     expect(jar.get('b2b_session')?.value).toBe('own.raw');
   });
@@ -200,13 +242,13 @@ describe('GET /auth/impersonation/complete', () => {
       '/api/v1/auth/impersonation/exchange': REFUSED,
       '/api/v1/me': { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'x' } } },
     });
-    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`));
     expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
   });
 
   it('without a session a refused code shows the notice and asks nothing more', async () => {
     const seen = stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED });
-    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}&customer=${CUSTOMER_B}`));
     expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
     expect(seen.map((r) => new URL(r.url).pathname)).toEqual(['/api/v1/auth/impersonation/exchange']);
   });

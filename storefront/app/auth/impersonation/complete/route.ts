@@ -16,8 +16,11 @@
  * missing code opens the account. The link stays usable for the whole session
  * — a second click, a click after the code expired, and on one host a code
  * refused because this storefront resolves another channel all land where the
- * first click did. Only a session `/me` answers with `impersonation` set
- * counts; an ordinary customer session still sees the notice.
+ * first click did. Only a support session for the customer the link names
+ * (`customer`, the account id the start put beside the code) counts: another
+ * customer's support session, an ordinary customer session, or a link without
+ * a well-formed `customer` still sees the notice. The parameter decides nothing
+ * else; a successful exchange replaces whatever session this host held.
  */
 import type { NextRequest } from 'next/server';
 import { StorefrontApiError } from '../../../../lib/api/client';
@@ -31,13 +34,16 @@ export const dynamic = 'force-dynamic';
 
 const CODE = /^[A-Za-z0-9_-]{43}$/;
 const ACCOUNT_PATH = '/account';
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Whether this host's own `b2b_session` is a support session the backend still knows. */
-async function holdsSupportSession(): Promise<boolean> {
+/** Whether this host's own `b2b_session` is a support session for `customerAccountId`. */
+async function holdsSupportSessionFor(customerAccountId: string | null): Promise<boolean> {
+  if (!customerAccountId || !ACCOUNT_ID.test(customerAccountId)) return false;
   const session = await getSessionCookie();
   if (!session) return false;
   try {
-    return (await getMe(session)).impersonation !== null;
+    const me = await getMe(session);
+    return me.impersonation !== null && me.customerAccount.id.toLowerCase() === customerAccountId.toLowerCase();
   } catch {
     return false;
   }
@@ -47,7 +53,7 @@ export async function GET(request: NextRequest): Promise<Response> {
   const signInPage = (error: 'IMPERSONATION_LINK_INVALID' | 'LOGIN_FAILED') =>
     privateRedirect(new URL(`/login?error=${error}`, request.url));
   const linkInvalid = async (): Promise<Response> =>
-    (await holdsSupportSession())
+    (await holdsSupportSessionFor(request.nextUrl.searchParams.get('customer')))
       ? privateRedirect(new URL(ACCOUNT_PATH, request.url))
       : signInPage('IMPERSONATION_LINK_INVALID');
   const code = request.nextUrl.searchParams.get('code');

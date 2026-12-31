@@ -115,7 +115,9 @@ describe('ImpersonationHandoffService (issue #3912)', () => {
     const t = build();
     const a = await t.issue(CHANNEL_A);
     const b = await t.issue(CHANNEL_B);
-    expect(a.url).toMatch(/^https:\/\/shop\.example\.test\/auth\/impersonation\/complete\?code=[A-Za-z0-9_-]{43}$/);
+    expect(a.url).toMatch(
+      new RegExp(`^https://shop\\.example\\.test/auth/impersonation/complete\\?code=[A-Za-z0-9_-]{43}&customer=${CUSTOMER_ID}$`),
+    );
     expect(b.url).toMatch(/^https:\/\/shop-b\.example\.test\/auth\/impersonation\/complete\?code=/);
     expect(t.codeOf(a.url)).not.toBe(t.codeOf(b.url));
     expect(a.expiresAt.getTime()).toBe(Date.parse('2027-01-01T10:00:00.000Z') + IMPERSONATION_HANDOFF_TTL_SECONDS * 1000);

@@ -162,7 +162,8 @@ export const impersonationStartResponseSchema = z.object({
   }),
   /**
    * Issue #3912 — where the administrator opens the storefront as the customer:
-   * `<storefront origin>/auth/impersonation/complete?code=<code>` on the
+   * `<storefront origin>/auth/impersonation/complete?code=<code>&customer=<customer
+   * account id>` on the
    * storefront of the sales channel the start was made on
    * (`sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`; never anything
    * the request carries). The storefront redeems the code on its own host, so

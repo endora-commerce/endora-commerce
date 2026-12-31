@@ -528,9 +528,11 @@ odpowiada `400 IMPERSONATION_HANDOFF_INVALID`, a strona logowania sklepu informu
 Przechowywany jest tylko skrót SHA-256 kodu, a sesja jest zaszyfrowana kluczem wyprowadzonym z kodu.
 Kod nigdy nie trafia do logów. Zakończenie sesji z paska w sklepie albo z panelu kończy tę jedną
 sesję. Na jednym hoście ciasteczko rozpoczęcia i tak trafia do sklepu, więc link od razu otwiera
-konto. Dopóki sklep ma sesję wsparcia, ponowne otwarcie linku także otwiera konto: drugie
-kliknięcie, kliknięcie po dwóch minutach i kod odrzucony, bo sklep rozpoznaje inny kanał. Komunikat
-o wygasłym linku widzi tylko przeglądarka bez tej sesji albo ze zwykłą sesją klienta.
+konto. Dopóki sklep ma sesję wsparcia dla tego klienta, ponowne otwarcie linku także otwiera konto:
+drugie kliknięcie, kliknięcie po dwóch minutach i kod odrzucony, bo sklep rozpoznaje inny kanał.
+Link wskazuje konto klienta, dla którego jest (`customer`, obok kodu), i liczy się tylko sesja
+wsparcia dla tego konta. Komunikat o wygasłym linku widzi przeglądarka bez niej, z sesją wsparcia
+innego klienta albo ze zwykłą sesją klienta.
 
 **Ograniczona widoczność produktów.** Gdy moduł `product_visibility_rules` jest włączony,
 administrator, którego rola ma ograniczoną widoczność produktów, nie może rozpocząć logowania jako

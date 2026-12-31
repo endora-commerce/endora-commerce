@@ -105,6 +105,8 @@ describe('impersonation hand-off to the storefront (#3912)', () => {
       expect(url.origin).toBe(SPLIT_STOREFRONT);
       expect(url.pathname).toBe('/auth/impersonation/complete');
       expect(url.searchParams.get('code')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      // Whom the link is for, so the storefront never reuses another customer's session for it.
+      expect(url.searchParams.get('customer')).toBe(TEST_CUSTOMER_ID);
       expect(Date.parse(handoff.expiresAt)).toBeGreaterThan(Date.now());
       // The API-host cookies are still set, for the admin's own end.
       const apiHostSession = cookieOf(started, 'b2b_session');

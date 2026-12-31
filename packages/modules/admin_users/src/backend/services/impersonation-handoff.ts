@@ -135,7 +135,9 @@ export class ImpersonationHandoffService {
     );
     const origin = (await this.deps.storefrontOriginFor(input.salesChannelId)).replace(/\/+$/, '');
     return {
-      url: `${origin}${IMPERSONATION_STOREFRONT_COMPLETE_PATH}?code=${code}`,
+      // `customer` names whom the link is for (an opaque id): the storefront
+      // reuses a support session it already holds only when it is this one's.
+      url: `${origin}${IMPERSONATION_STOREFRONT_COMPLETE_PATH}?code=${code}&customer=${encodeURIComponent(input.customerAccountId)}`,
       expiresAt: new Date(redeemableUntil),
     };
   }
