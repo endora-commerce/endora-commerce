@@ -103,7 +103,7 @@ describe('ReturnAddressInput', () => {
 
   it('marks the fields the address needs, and only those', () => {
     render(props());
-    for (const key of ['name', 'street', 'postalCode', 'city']) {
+    for (const key of ['name', 'street', 'postalCode', 'city', 'countryCode']) {
       expect(field(`returnAddressInput.${key}`).getAttribute('aria-required'), key).toBe('true');
     }
     for (const key of ['company', 'phone']) {
