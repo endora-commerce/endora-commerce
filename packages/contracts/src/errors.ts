@@ -1554,6 +1554,13 @@ export const ERROR_CODES = {
    */
   MFA_FEDERATED_HANDOFF_INVALID: 'MFA_FEDERATED_HANDOFF_INVALID',
   /**
+   * Issue #3912 — the one answer of `POST /api/v1/auth/impersonation/exchange`
+   * for a support-session hand-off code it will not redeem: unknown, expired,
+   * already used, presented on another sales channel's storefront, issued by an
+   * administrator who no longer may impersonate, or for a session already ended.
+   */
+  IMPERSONATION_HANDOFF_INVALID: 'IMPERSONATION_HANDOFF_INVALID',
+  /**
    * A customer asked to link a sign-in provider the account already has an
    * identity of (`POST /api/v1/account/mfa/social-links/:provider/link`): one
    * link per provider per account, so the existing one is removed first.

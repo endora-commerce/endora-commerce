@@ -160,8 +160,80 @@ export const impersonationStartResponseSchema = z.object({
      */
     organizationRole: organizationRoleRefSchema,
   }),
+  /**
+   * Issue #3912 — where the administrator opens the storefront as the customer:
+   * `<storefront origin>/auth/impersonation/complete?code=<code>` on the
+   * storefront of the sales channel the start was made on
+   * (`sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`; never anything
+   * the request carries). The storefront redeems the code on its own host, so
+   * the support session reaches it when the API is served from another host.
+   * The code is single-use and expires at `expiresAt`.
+   */
+  storefrontHandoff: z.object({
+    url: z.string().url(),
+    expiresAt: isoDateTimeSchema,
+  }),
 });
 export type ImpersonationStartResponse = z.infer<typeof impersonationStartResponseSchema>;
+
+// --- Impersonation hand-off to the storefront (issue #3912) -----------------
+
+/**
+ * The storefront route a start's `storefrontHandoff.url` points at. Not
+ * language-prefixed. It redeems the code server-to-server through
+ * {@link IMPERSONATION_HANDOFF_EXCHANGE_PATH} and sets the support session's
+ * cookie on the storefront's own host — the pattern of the federated sign-in
+ * (issue #1279), which a cookie on the API host cannot replace.
+ */
+export const IMPERSONATION_STOREFRONT_COMPLETE_PATH = '/auth/impersonation/complete';
+
+/**
+ * The storefront route the support-session banner posts to. It ends the session
+ * server-to-server with the storefront's own cookie and drops that cookie.
+ */
+export const IMPERSONATION_STOREFRONT_END_PATH = '/auth/impersonation/end';
+
+/** The API route the storefront redeems a hand-off code at. */
+export const IMPERSONATION_HANDOFF_EXCHANGE_PATH = '/api/v1/auth/impersonation/exchange';
+
+/**
+ * Seconds a hand-off code can be redeemed for; it is single-use either way. A
+ * person clicks the link, so it is longer than the federated sign-in's sixty.
+ */
+export const IMPERSONATION_HANDOFF_TTL_SECONDS = 120;
+
+/** `POST /api/v1/auth/impersonation/exchange` body: the code from the landing URL. */
+export const impersonationHandoffExchangeRequestSchema = z
+  .object({
+    /** 32 random bytes, base64url without padding. */
+    code: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  })
+  .strict();
+export type ImpersonationHandoffExchangeRequest = z.infer<typeof impersonationHandoffExchangeRequestSchema>;
+
+/**
+ * The exchange's answer. The support session's cookie travels as the
+ * response's `Set-Cookie: b2b_session=…`, which the storefront copies onto its
+ * own host.
+ */
+export const impersonationHandoffExchangeResponseSchema = z.object({
+  data: z.object({
+    /** The storefront page to land on, unprefixed. */
+    redirectPath: z.literal('/account'),
+  }),
+});
+export type ImpersonationHandoffExchangeResponse = z.infer<typeof impersonationHandoffExchangeResponseSchema>;
+
+/**
+ * `POST /api/v1/admin/impersonation/end` answer. `restored` says whether the
+ * administrator's own session was handed back (the request carried
+ * `admin_shadow_session`, which only a request on the API host does); the
+ * storefront ends a session with its own cookie alone and gets `false`.
+ */
+export const impersonationEndResponseSchema = z.object({
+  data: z.object({ restored: z.boolean() }),
+});
+export type ImpersonationEndResponse = z.infer<typeof impersonationEndResponseSchema>;
 
 // --- Admin user CRUD --------------------------------------------------------
 

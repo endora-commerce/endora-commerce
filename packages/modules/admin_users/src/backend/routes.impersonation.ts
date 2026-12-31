@@ -12,13 +12,18 @@ import {
   ADMIN_SESSION_COOKIE_NAME,
   ADMIN_SESSION_COOKIE_SAME_SITE,
   ERROR_CODES,
+  IMPERSONATION_HANDOFF_EXCHANGE_PATH,
   SESSION_COOKIE_NAME,
+  impersonationHandoffExchangeRequestSchema,
   impersonationRequestSchema,
+  type ImpersonationEndResponse,
+  type ImpersonationHandoffExchangeResponse,
   type OrganizationRoleReadPort,
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { ImpersonationService } from './services/impersonation-service.js';
-import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import type { ImpersonationHandoffService } from './services/impersonation-handoff.js';
+import { currentSalesChannel, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 /**
  * Admin impersonation routes (T191).
@@ -31,12 +36,33 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  * - POST /admin/impersonation/end — destroys the impersonation session,
  *   restores the admin session from admin_shadow_session, writes the
  *   impersonation.end audit row.
+ *
+ * Issue #3912 — the cookies a start sets are the API host's. When the storefront
+ * is served from another host it never sees them, so a start also answers
+ * `storefrontHandoff`: a single-use link to the start channel's storefront,
+ * which redeems it at `POST /api/v1/auth/impersonation/exchange` and sets the
+ * same session's cookie on its own host. The end accepts that cookie alone — the
+ * storefront has no `admin_shadow_session` — and then ends the session without
+ * handing an administrator session back (`restored: false`).
  */
+
+/**
+ * The exchange's per-client ceiling, on top of the host's global one — the
+ * federated sign-in exchange's (issue #1279), for the same reason: the code is
+ * 256 random bits and single-use, so the ceiling bounds load, not guessing.
+ */
+const IMPERSONATION_HANDOFF_EXCHANGE_RATE_LIMIT = {
+  max: 120,
+  timeWindow: '1 minute',
+  keyGenerator: (request: FastifyRequest): string => `impersonation-handoff-exchange:${request.ip}`,
+};
 
 const ADMIN_SHADOW_COOKIE = 'admin_shadow_session';
 
 export interface ImpersonationDeps {
   impersonationService: ImpersonationService;
+  /** Issue #3912 — the storefront hand-off of a support session. */
+  impersonationHandoff: ImpersonationHandoffService;
   requireAdmin: RequireAdminFactory;
   /**
    * The acting admin's id, resolved from the request the
@@ -112,6 +138,14 @@ export async function registerImpersonationRoutes(
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Organization role not found.');
       }
 
+      const storefrontHandoff = await deps.impersonationHandoff.issue({
+        adminUserId: adminId,
+        customerAccountId: target.id,
+        sessionId: result.impersonationSessionId,
+        cookieValue: result.impersonationCookieValue,
+        salesChannelId: currentSalesChannel()?.id ?? null,
+      });
+
       setSessionCookie(reply, result.impersonationCookieValue, result.impersonationExpiresAt);
       reply.setCookie(ADMIN_SHADOW_COOKIE, result.adminShadowSessionCookieValue, {
         path: '/',
@@ -132,28 +166,43 @@ export async function registerImpersonationRoutes(
             lastName: result.impersonatedCustomerAccount.lastName,
             organizationRole,
           },
+          storefrontHandoff: {
+            url: storefrontHandoff.url,
+            expiresAt: storefrontHandoff.expiresAt.toISOString(),
+          },
         },
       };
     },
   );
 
   // No admin guard, declared: the request arrives as the impersonated customer,
-  // and the handler authenticates it from the two cookies it reads.
-  app.post('/api/v1/admin/impersonation/end', { config: { adminGuard: 'none' } }, async (request, reply) => {
+  // and the handler authenticates it from the cookies it reads.
+  app.post('/api/v1/admin/impersonation/end', { config: { adminGuard: 'none' } }, async (request, reply): Promise<ImpersonationEndResponse> => {
     const cookies = (request as { cookies?: Record<string, string | undefined> }).cookies;
     const impersonationCookie = cookies?.[SESSION_COOKIE_NAME];
     const shadow = cookies?.[ADMIN_SHADOW_COOKIE];
-    if (!impersonationCookie || !shadow) {
+    if (!impersonationCookie) {
       throw new HttpError(401, ERROR_CODES.UNAUTHORIZED, 'No impersonation session active.');
     }
-    const result = await impersonationService.end({
-      impersonationSessionCookieValue: impersonationCookie,
-      adminShadowCookieValue: shadow,
+    const origin = {
       ...(request.ip ? { ip: request.ip } : {}),
       ...(typeof request.headers['user-agent'] === 'string'
         ? { userAgent: request.headers['user-agent'] }
         : {}),
       requestId: request.id,
+    };
+    if (!shadow) {
+      // Issue #3912 — the storefront's end, with its own cookie alone: the
+      // session ends and is audited; there is no administrator session here
+      // to hand back, and the administrator's own is untouched on the API host.
+      await impersonationService.endSession({ impersonationSessionCookieValue: impersonationCookie, ...origin });
+      reply.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+      return { data: { restored: false } };
+    }
+    const result = await impersonationService.end({
+      impersonationSessionCookieValue: impersonationCookie,
+      adminShadowCookieValue: shadow,
+      ...origin,
     });
 
     // Restore the admin session into the admin cookie and drop the impersonation
@@ -164,6 +213,30 @@ export async function registerImpersonationRoutes(
     reply.clearCookie(ADMIN_SHADOW_COOKIE, { path: '/' });
     return { data: { restored: true } };
   });
+
+  // Issue #3912 — the storefront's server-to-server redemption of a start's
+  // hand-off code. Unauthenticated by design: the code is the credential, and
+  // the storefront calls it before the browser holds any session on its host.
+  // Every refusal is `400 IMPERSONATION_HANDOFF_INVALID`; the service logs which
+  // check refused, never the code.
+  const exchangeConfig = {
+    // The channel is checked against the hand-off's own; no customer is signed in yet.
+    salesChannelAccess: 'open' as const,
+    rateLimit: IMPERSONATION_HANDOFF_EXCHANGE_RATE_LIMIT,
+  };
+  app.post(
+    IMPERSONATION_HANDOFF_EXCHANGE_PATH,
+    { schema: { body: impersonationHandoffExchangeRequestSchema }, config: exchangeConfig },
+    async (request, reply): Promise<ImpersonationHandoffExchangeResponse> => {
+      const body = impersonationHandoffExchangeRequestSchema.parse(request.body);
+      const redeemed = await deps.impersonationHandoff.redeem({
+        code: body.code,
+        salesChannelId: currentSalesChannel()?.id ?? null,
+      });
+      setSessionCookie(reply, redeemed.cookieValue, redeemed.expiresAt);
+      return { data: { redirectPath: '/account' } };
+    },
+  );
 }
 
 /** Set the impersonation (customer-scoped) session in the customer cookie. */

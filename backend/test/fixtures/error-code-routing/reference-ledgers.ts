@@ -664,6 +664,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'asked on another sales channel or withdrawn. The noun is the federated sign-in, which ' +
       'this module owns; the one raise site is `mfa`\'s `POST /api/v1/auth/customer/oauth/exchange`.',
   },
+  IMPERSONATION_HANDOFF_INVALID: {
+    to: 'admin_users',
+    reason:
+      'Minted by issue #3912 for the refusal of a support-session hand-off the storefront tries ' +
+      'to redeem: unknown, expired, already used, asked on another sales channel, issued by an ' +
+      'administrator who may no longer impersonate, or for a session already ended. The noun is ' +
+      'the impersonation, which this module owns; the one raise site is `admin_users`\' ' +
+      '`POST /api/v1/auth/impersonation/exchange`.',
+  },
   MFA_SOCIAL_PROVIDER_ALREADY_LINKED: {
     to: 'mfa',
     reason:

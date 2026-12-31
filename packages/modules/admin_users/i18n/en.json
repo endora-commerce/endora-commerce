@@ -21,5 +21,6 @@
   "module.name": "Admin users",
   "module.description": "Admin user accounts, sessions, and impersonation flows.",
   "module.nonDeactivatableReason": "Owns admin login, sessions and impersonation; switched off, no operator could sign in to the Admin UI at all — including to switch it back on.",
-  "adminRoles.permission.admin_users:read": "View admin users"
+  "adminRoles.permission.admin_users:read": "View admin users",
+  "errors.IMPERSONATION_HANDOFF_INVALID": "This support session link has expired or was already used. Start the support session again from the Admin UI."
 }

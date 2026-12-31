@@ -130,6 +130,7 @@ export const UNAUTHENTICATED_ROUTES: readonly string[] = [
   'POST /api/v1/auth/customer/mfa/verify',
   'POST /api/v1/auth/customer/oauth/exchange',
   'POST /api/v1/auth/email-verification/verify',
+  'POST /api/v1/auth/impersonation/exchange',
   'POST /api/v1/auth/password-reset/confirm',
   'POST /api/v1/auth/password-reset/request',
   'POST /api/v1/cart/coupon',

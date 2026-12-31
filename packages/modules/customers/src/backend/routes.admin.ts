@@ -48,7 +48,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
+import { currentSalesChannel, rethrowIfModuleDisabled, type SchemaExtensionReads } from '@endora-commerce/platform/kernel';
 import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { createCustomFieldsReadCheck, readCustomerHistory, type CustomerHistoryDeps } from './services/customer-history.js';
 import type { CustomerModerationService } from './services/customer-moderation-service.js';
@@ -506,6 +506,9 @@ export async function registerCustomersAdminRoutes(
           ? { userAgent: request.headers['user-agent'] }
           : {}),
         requestId: request.id,
+        // Issue #3912 — the storefront hand-off is issued for, and redeemable
+        // only on, the storefront of the channel this request resolved.
+        salesChannelId: currentSalesChannel()?.id ?? null,
       });
 
       setSessionCookie(reply, result.impersonationCookieValue, result.impersonationExpiresAt);
@@ -543,6 +546,12 @@ export async function registerCustomersAdminRoutes(
             firstName: result.impersonatedCustomerAccount.firstName,
             lastName: result.impersonatedCustomerAccount.lastName,
             organizationRole,
+          },
+          // Issue #3912 — the cookies above are the API host's; this link opens
+          // the support session on the storefront's own host.
+          storefrontHandoff: {
+            url: result.storefrontHandoff.url,
+            expiresAt: result.storefrontHandoff.expiresAt.toISOString(),
           },
         },
       };

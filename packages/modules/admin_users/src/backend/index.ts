@@ -4,6 +4,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import {
   CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
+  SalesChannelStorefrontUrlSettingSchema,
   createDegradingAdminProductVisibility,
   isRestrictedAdmin,
   type CustomerAccountAnonymizedEventV1,
@@ -50,6 +51,7 @@ import {
   createImpersonationPort,
 } from './services/admin-user-ports.js';
 import type { AttemptCounterStore } from './services/authentication-throttle.js';
+import type { ImpersonationHandoffStore } from './services/impersonation-handoff.js';
 import { describeAdministratorsWithoutRole } from './services/admin-user-service.js';
 import { eraseImpersonationReasons } from './services/impersonation-reason-erasure.js';
 import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.js';
@@ -87,7 +89,9 @@ import type { TwoFactorEnrolmentReader } from './services/two-factor-enrolments.
 export interface AdminUsersCradle {
   readonly emFactory: () => EntityManager;
   /** The host's Redis client, as far as this module uses it. */
-  readonly redis: AttemptCounterStore;
+  readonly redis: AttemptCounterStore & ImpersonationHandoffStore;
+  /** The platform's `STOREFRONT_BASE_URL` (issue #3912 — the support-session hand-off). */
+  readonly storefrontBaseUrl: string;
   readonly auditLogService: AuditPort;
   readonly commandBus: CommandBus;
   readonly requireAdmin: RequireAdminFactory;
@@ -148,10 +152,20 @@ export function registerModule(ctx: ModuleContext): void {
 
   ctx.di.register({
     admin: ctx
-      .asFunction(({ emFactory, redis, auditLogService }: AdminUsersCradle) =>
+      .asFunction(({ emFactory, redis, auditLogService, storefrontBaseUrl }: AdminUsersCradle) =>
         adminModule({
           emFactory,
           redis,
+          // Issue #3912 — the storefront a support session is handed to: the
+          // start channel's `sales_channels.storefront_url`, else this. Read at
+          // call time; operator configuration only.
+          storefrontBaseUrl,
+          readChannelStorefrontUrl: (salesChannelId) =>
+            lazyPort<SettingsReadPort>(ctx, 'settingsReadPort').get(
+              'sales_channels.storefront_url',
+              salesChannelId,
+              SalesChannelStorefrontUrlSettingSchema,
+            ),
           log: ctx.log,
           auditLogService,
           // Read per call: an account's create and update run as Commands, and
@@ -277,7 +291,10 @@ export function registerModule(ctx: ModuleContext): void {
     'impersonationPort',
     ctx
       .asFunction(({ admin }: AdminUsersCradle) =>
-        createImpersonationPort(() => admin.handle.impersonationService),
+        createImpersonationPort(
+          () => admin.handle.impersonationService,
+          () => admin.handle.impersonationHandoff,
+        ),
       )
       .singleton(),
   );
