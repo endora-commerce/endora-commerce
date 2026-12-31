@@ -514,7 +514,8 @@ To samo archiwum przechowuje zgody subskrybentów newslettera, które moduł `ne
 usuwaniu subskrybenta. Taki dowód zawiera kod i typ zgody, jej treść w postaci, w jakiej ją pokazano, czas i
 miejsce jej udzielenia, potwierdzenie double opt-in, jeśli było, język oraz zaszyfrowany adres. Newsletter nie
 zapisywał przy zgodach nadawcy, tekstu pod zgodą ani linku do polityki prywatności, dlatego ekran pokazuje je
-jako *nie zapisano*.
+jako *nie zapisano*. W dowodzie zgody konta pusty tekst pod zgodą lub pusty link do polityki ekran pokazuje
+jako *nie pokazano*: przy udzielaniu zgody nic tam nie wyświetlono.
 
 - **Adres jest zaszyfrowany** kluczem `SETTINGS_SECRET_ENCRYPTION_KEY`. Bez tego klucza dowód zgody konta jest
   przechowywany bez adresu i można go znaleźć tylko po zamówieniu; zgoda newslettera nie jest wtedy

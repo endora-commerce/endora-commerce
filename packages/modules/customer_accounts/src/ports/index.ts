@@ -37,7 +37,7 @@ export interface ConsentProofArchivePort {
    * or one that cannot be used — none is written: they are counted in `notArchived`, with the reason, and
    * the call never throws for it. An account's consent is kept as the anonymisation keeps it (issue #3020):
    * without the address when no key is configured, and refused with the key's error when the key cannot be
-   * used.
+   * used. A record whose `reference` is anything but an order is refused, and nothing of the call is written.
    */
   archive(
     em: EntityManager,

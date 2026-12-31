@@ -93,6 +93,13 @@ export function createConsentProofArchivePort(
       // Runs inside the caller's Command, on its transaction; that Command's audit entry records what this
       // answered.
       if (records.length === 0) return { ...NOTHING, notArchived: 0, reason: null };
+      // A proof names no account (issue #3020): only an order may be referenced.
+      for (const record of records) {
+        const kind: string | undefined = record.reference?.kind;
+        if (kind !== undefined && kind !== 'order') {
+          throw new Error(`A consent proof may reference an order only, not "${kind}".`);
+        }
+      }
       const { codec, reason, error } = codecOrReason();
       const kept: CommunicationConsentProofRecord[] = [];
       let notArchived = 0;

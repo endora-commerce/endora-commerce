@@ -32,7 +32,7 @@ export interface ConsentProofServiceDeps {
   readonly codec: () => ConsentProofAddressCodec | null;
   /** `null` while `orders` is not present. */
   readonly orders: () => Pick<OrderReadPort, 'findIdsByBusinessId'> | null;
-  /** For an account's proof only: a newsletter consent's code names no purpose of the register. */
+  /** The shop's name for either kind; the purpose's label is used for an account's proof only. */
   readonly namesOf: (
     proof: { readonly purposeCode: string; readonly salesChannelId: string },
     language: string,
@@ -220,10 +220,12 @@ export class ConsentProofService {
   }
 
   private async toView(proof: CustomerCommunicationConsentProof, language: string): Promise<CommunicationConsentProof> {
-    const names =
-      proof.kind === 'account' && proof.salesChannelId != null
+    const named =
+      proof.salesChannelId != null
         ? await this.deps.namesOf({ purposeCode: proof.purposeCode, salesChannelId: proof.salesChannelId }, language)
         : { shopName: null, label: null };
+    // The shop is named for either kind; a newsletter consent's code names no purpose of the register.
+    const names = { shopName: named.shopName, label: proof.kind === 'account' ? named.label : null };
     return {
       id: proof.id,
       kind: proof.kind,
