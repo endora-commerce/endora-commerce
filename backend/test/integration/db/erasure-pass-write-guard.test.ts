@@ -114,7 +114,6 @@ describe('the writes of an erasure pass (#3915)', () => {
       'delete',
       () => em().execute(`with "x" as (delete from "organizations" where "id" = ? returning "id") select count(*) from "x"`, [organization]),
     ],
-    ['a truncate', 'truncate', () => em().execute('truncate "organizations" cascade')],
     ['a schema change', 'alter', () => em().execute('alter table "organizations" drop column "name"')],
   ];
 
@@ -142,8 +141,8 @@ describe('the writes of an erasure pass (#3915)', () => {
       }),
     );
     expect(command[0]).toEqual(refusalOf('organizations', 'update'));
-    expect((await asPass(() => em().execute(`delete from "audit_log_entries"`)))[0]).toEqual(refusalOf('audit_log_entries', 'delete'));
-    expect((await asPass(() => em().execute(`update "module_registrations" set "state" = 'disabled'`)))[0]).toEqual(
+    expect((await asPass(() => em().execute(`delete from "audit_log_entries" where "object_id" = ?`, [form])))[0]).toEqual(refusalOf('audit_log_entries', 'delete'));
+    expect((await asPass(() => em().execute(`update "module_registrations" set "state" = 'disabled' where "module_id" = 'forms'`)))[0]).toEqual(
       refusalOf('module_registrations', 'update'),
     );
     expect(await legalName()).toBe('kept');

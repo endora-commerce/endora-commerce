@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { refusalFor } from './module-write-guard.js';
 import { unaccountedStatement } from './sql-statement-targets.js';
 
 /** Issue #3915 — what a caller that refuses the unreadable must hear about. */
@@ -27,4 +28,12 @@ describe('unaccountedStatement', () => {
     'select 1; vacuum "t"',
     'with "x" as (update "t" "a" "b" set "c" = 1) select 1',
   ])('names %s', (sql) => expect(unaccountedStatement(sql)).not.toBeNull());
+});
+
+/** The rest of the write guard needs a database: `erasure-pass-write-guard.test.ts` in the backend. */
+it('the write guard refuses a truncate, a new table and a merge by a module that owns no table', () => {
+  expect(refusalFor('widgets', 'truncate "orders", "carts"')).toMatchObject({ moduleId: 'widgets', table: 'orders', verb: 'truncate' });
+  expect(refusalFor('widgets', 'create table "copy" ("id" int)')).toMatchObject({ table: 'copy', verb: 'create' });
+  expect(refusalFor('widgets', 'merge into "orders" using "x" on true when matched then do nothing')).toMatchObject({ table: 'orders' });
+  expect(refusalFor('widgets', 'select 1')).toBeNull();
 });
