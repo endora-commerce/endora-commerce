@@ -4,7 +4,11 @@ import {
   COMMUNICATION_CONSENT_SOURCES,
   COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES,
   ERROR_CODES,
+  NEWSLETTER_CONSENT_SOURCES,
   communicationConsentProofEndingSchema,
+  communicationConsentProofKindSchema,
+  communicationConsentProofSchema,
+  communicationConsentProofSourceSchema,
   communicationConsentPurposeCodeSchema,
   communicationConsentTextHashSchema,
   communicationConsentWithdrawBodySchema,
@@ -118,10 +122,81 @@ describe('the error codes', () => {
 });
 
 describe('how an archived consent ended (issue #3020)', () => {
-  it('has every way a consent is withdrawn, and the anonymisation of its account', () => {
+  it('has every way a consent is withdrawn, the anonymisation of its account, and how a newsletter consent ends (issue #3755)', () => {
     expect(communicationConsentProofEndingSchema.options).toEqual([
       ...COMMUNICATION_CONSENT_WITHDRAWAL_SOURCES,
       'anonymized',
+      'unsubscribed',
+      'subscriber_deleted',
     ]);
+  });
+});
+
+/** Issue #3755 — the archive holds the consents of an account and those of a newsletter subscriber. */
+describe('a proof of either kind', () => {
+  const ACCOUNT_PROOF = {
+    id: '00000000-0000-4000-8000-0000000c0c02',
+    kind: 'account',
+    purposeCode: 'product_reviews.review_requests',
+    consentType: null,
+    label: 'Review requests',
+    shopName: 'Shop A',
+    grantedAt: '2026-12-23T10:00:00.000Z',
+    confirmedAt: null,
+    source: 'checkout',
+    salesChannelId: '00000000-0000-4000-8000-0000000c0c03',
+    language: 'en-US',
+    text: 'Send me an e-mail asking for a review.',
+    textRich: null,
+    notice: 'Withdraw at any time.',
+    senderName: 'Shop A Ltd',
+    privacyPolicyUrl: 'https://shop.example/privacy',
+    lastEmailAt: null,
+    endedAt: '2026-12-24T10:00:00.000Z',
+    ending: 'anonymized',
+    provenanceKind: null,
+    provenanceId: null,
+    archivedAt: '2026-12-24T10:00:00.000Z',
+    deleteAfter: '2033-01-01T12:00:00.000Z',
+    addressKept: true,
+  };
+  const NEWSLETTER_PROOF = {
+    ...ACCOUNT_PROOF,
+    kind: 'newsletter',
+    purposeCode: 'marketing_email',
+    consentType: 'marketing',
+    label: null,
+    shopName: null,
+    confirmedAt: '2026-12-23T10:05:00.000Z',
+    source: 'cms-block',
+    salesChannelId: null,
+    text: 'Send me the newsletter.',
+    textRich: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Send me the newsletter.' }] }] },
+    notice: null,
+    senderName: null,
+    privacyPolicyUrl: null,
+    ending: 'subscriber_deleted',
+  };
+
+  it('names its kind', () => {
+    expect(communicationConsentProofKindSchema.options).toEqual(['account', 'newsletter']);
+    expect(communicationConsentProofSchema.safeParse(ACCOUNT_PROOF).success).toBe(true);
+    expect(communicationConsentProofSchema.safeParse({ ...ACCOUNT_PROOF, kind: 'other' }).success).toBe(false);
+    const { kind: _kind, ...withoutKind } = ACCOUNT_PROOF;
+    expect(communicationConsentProofSchema.safeParse(withoutKind).success).toBe(false);
+  });
+
+  it('holds a newsletter consent: its type, its rich wording and its confirmation, without a sender, notice or policy link', () => {
+    expect(communicationConsentProofSchema.safeParse(NEWSLETTER_PROOF).success).toBe(true);
+  });
+
+  it('is shown where it was given, for either kind', () => {
+    expect(communicationConsentProofSourceSchema.options).toEqual([
+      ...new Set([...COMMUNICATION_CONSENT_SOURCES, ...NEWSLETTER_CONSENT_SOURCES]),
+    ]);
+  });
+
+  it('never holds the address', () => {
+    expect(communicationConsentProofSchema.safeParse({ ...ACCOUNT_PROOF, address: 'a@example.test' }).success).toBe(false);
   });
 });
