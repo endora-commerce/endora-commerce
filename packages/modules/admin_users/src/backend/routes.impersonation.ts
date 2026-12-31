@@ -12,7 +12,6 @@ import {
   ADMIN_SESSION_COOKIE_NAME,
   ADMIN_SESSION_COOKIE_SAME_SITE,
   ERROR_CODES,
-  IMPERSONATION_HANDOFF_EXCHANGE_PATH,
   SESSION_COOKIE_NAME,
   impersonationHandoffExchangeRequestSchema,
   impersonationRequestSchema,
@@ -224,8 +223,10 @@ export async function registerImpersonationRoutes(
     salesChannelAccess: 'open' as const,
     rateLimit: IMPERSONATION_HANDOFF_EXCHANGE_RATE_LIMIT,
   };
+  // The literal is `IMPERSONATION_HANDOFF_EXCHANGE_PATH` (contracts); written out so
+  // the route-gate reader can resolve it.
   app.post(
-    IMPERSONATION_HANDOFF_EXCHANGE_PATH,
+    '/api/v1/auth/impersonation/exchange',
     { schema: { body: impersonationHandoffExchangeRequestSchema }, config: exchangeConfig },
     async (request, reply): Promise<ImpersonationHandoffExchangeResponse> => {
       const body = impersonationHandoffExchangeRequestSchema.parse(request.body);
