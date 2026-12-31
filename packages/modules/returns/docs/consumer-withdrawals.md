@@ -195,7 +195,7 @@ are received. After the settlement, the goods are recorded and the case stays se
   the withdrawal, the e-mail about an authorised return and the page of the case then say both, and the withdrawal
   form says who pays. For a consumer's withdrawal this setting decides, also inside the free-return window. A case
   keeps what it said when it was filed. While nothing is set, nothing is said: say it in your own terms. See [Where
-  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.119.0.
+  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.118.0.
 
 ## The instruction and the model form in the order confirmation {#order-confirmation}
 

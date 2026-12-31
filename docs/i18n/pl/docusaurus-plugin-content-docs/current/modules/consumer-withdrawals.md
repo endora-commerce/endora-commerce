@@ -196,7 +196,7 @@ zostaje zapisany, a sprawa pozostaje rozliczona.
   odstąpienia, e-mail o akceptacji zwrotu i strona sprawy podają wtedy jedno i drugie, a formularz odstąpienia podaje, kto
   pokrywa koszt. Przy odstąpieniu konsumenta decyduje to ustawienie, także w okresie bezpłatnego zwrotu. Sprawa zachowuje to,
   co podała w chwili złożenia. Dopóki nic nie jest ustawione, nic nie jest podawane: przekaż to klientom po swojemu. Zob.
-  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.119.0.
+  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.118.0.
 
 ## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
 

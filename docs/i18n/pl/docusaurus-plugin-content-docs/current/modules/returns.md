@@ -1326,7 +1326,7 @@ wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przec
 zapisywany przy złożeniu sprawy i przy wyborze metody dostawy zwrotu; wtedy sprawa, która podała,
 kto pokrywa koszt, zachowuje to.
 
-### Aktualizacja do 0.119.0 {#return-shipping-upgrade}
+### Aktualizacja do 0.118.0 {#return-shipping-upgrade}
 
 - Ustawienie **Kto ponosi koszt zwrotu po oknie bezpłatnego zwrotu**
   (`returns.default_cost_bearer_outside_window`) zostało usunięte. Sklep, który miał w nim *Sklep*,

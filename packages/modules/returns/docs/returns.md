@@ -1458,7 +1458,7 @@ follows the same rule as what the customer is told, so the two never disagree. I
 the case is filed, and when a return delivery method is chosen; there, a case that stated who pays
 keeps it.
 
-### Upgrading to 0.119.0 {#return-shipping-upgrade}
+### Upgrading to 0.118.0 {#return-shipping-upgrade}
 
 - The setting **Return cost bearer outside the free-return window**
   (`returns.default_cost_bearer_outside_window`) is removed. A shop that had it set to *The
