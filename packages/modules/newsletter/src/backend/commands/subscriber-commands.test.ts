@@ -11,6 +11,7 @@ import { NewsletterSubscriberConsent } from '../entities/newsletter-subscriber-c
 import { NewsletterSubscriber } from '../entities/newsletter-subscriber.entity.js';
 import { NewsletterSuppression } from '../entities/newsletter-suppression.entity.js';
 import { NewsletterSubscriberAdminService } from '../services/subscriber-admin.service.js';
+import type { SubscriberErasureArchive, SubscriberErasureOutcome } from '../services/subscriber-consent-proofs.js';
 import type { ConfirmationEmailJob } from '../services/confirmation-email.js';
 import { NewsletterTokenHelper } from '../services/token.helper.js';
 import { NewsletterSubscriberService, type SubscriberServiceDeps as NewsletterSubscriberServiceDeps } from '../services/subscriber.service.js';
@@ -165,6 +166,25 @@ function harness(
     flushes: () => flushes,
   };
 }
+
+/**
+ * Issue #3755 — the proof archive both erasures hand a subscriber's consents to, before the delete. The
+ * stub answers `outcome` and notes which subscribers it was handed and whether they were still there.
+ */
+function proofArchive(outcome: Partial<SubscriberErasureOutcome> = {}, still: () => Row[] = () => []) {
+  const calls: Array<{ ids: string[]; ending: string; present: boolean }> = [];
+  const archive: SubscriberErasureArchive = {
+    async archiveBeforeDelete(_em, subscribers, ending) {
+      const ids = subscribers.map((row) => row.id);
+      calls.push({ ids, ending, present: ids.every((id) => still().some((row) => row.id === id)) });
+      return { archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, noticeIds: [], ...outcome };
+    },
+  };
+  return { archive, calls };
+}
+/** No consent records, or none kept: what the tests that are not about the archive hand over. */
+const NO_PROOFS = proofArchive();
+const NOTHING_ARCHIVED = { archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, notices: 0 };
 
 const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
   withSystemScope('newsletter unit test: subscriber commands', fn);
@@ -925,7 +945,7 @@ describe('newsletter_subscriber.deactivate (issue #1381)', () => {
 describe('newsletter_subscriber.delete (issue #1381)', () => {
   it('deletes the subscriber, keeps the address suppressed and records one entry, the status before only', async () => {
     const h = harness({ subscribers: [subscriber()] });
-    await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB })));
+    await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB, archive: NO_PROOFS.archive })));
 
     expect(h.subscribers()).toHaveLength(0);
     expect(h.suppressions()).toMatchObject([{ email: EMAIL, reason: 'unsubscribe', detail: 'deleted' }]);
@@ -935,7 +955,7 @@ describe('newsletter_subscriber.delete (issue #1381)', () => {
       objectType: 'newsletter_subscriber',
       objectId: SUB,
       stateBefore: { status: 'active', consentRecordCount: 0 },
-      stateAfter: null,
+      stateAfter: NOTHING_ARCHIVED,
     });
     expectNoValues(h.audits);
   });
@@ -943,14 +963,49 @@ describe('newsletter_subscriber.delete (issue #1381)', () => {
   it('answers 404 for an unknown id and records nothing', async () => {
     const h = harness();
     await expect(
-      asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: UNKNOWN }))),
+      asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: UNKNOWN, archive: NO_PROOFS.archive }))),
     ).rejects.toMatchObject({ statusCode: 404 });
     expect(h.audits).toHaveLength(0);
   });
 
+  it('hands the subscriber to the proof archive before it is deleted, and records what the archive answered (#3755)', async () => {
+    const h = harness({ subscribers: [subscriber()] });
+    const proofs = proofArchive({ archived: 2, alreadyArchived: 1, noticeIds: ['n-1'] }, h.subscribers);
+    const result = await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB, archive: proofs.archive })));
+
+    expect(proofs.calls).toEqual([{ ids: [SUB], ending: 'subscriber_deleted', present: true }]);
+    expect(result).toEqual({ noticeIds: ['n-1'] });
+    expect(h.subscribers()).toHaveLength(0);
+    expect(h.audits[0]).toMatchObject({
+      action: 'newsletter_subscriber.delete',
+      stateAfter: { archived: 2, alreadyArchived: 1, notArchived: 0, reason: null, notices: 1 },
+    });
+    expectNoValues(h.audits);
+  });
+
+  it('deletes the subscriber without a usable key, and the entry says how many consents were not kept and why (#3755)', async () => {
+    const h = harness({ subscribers: [subscriber()] });
+    const proofs = proofArchive({ notArchived: 3, reason: 'no_encryption_key' });
+    await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB, archive: proofs.archive })));
+
+    expect(h.subscribers()).toHaveLength(0);
+    expect(h.audits[0]).toMatchObject({
+      stateAfter: { archived: 0, alreadyArchived: 0, notArchived: 3, reason: 'no_encryption_key', notices: 0 },
+    });
+  });
+
+  it('does not reach the archive for an unknown id (#3755)', async () => {
+    const h = harness();
+    const proofs = proofArchive();
+    await expect(
+      asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: UNKNOWN, archive: proofs.archive }))),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect(proofs.calls).toEqual([]);
+  });
+
   it('records no entry when the delete fails — before #1381 the entry was written first', async () => {
     const h = harness({ subscribers: [subscriber()], failFlush: true });
-    await expect(asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB })))).rejects.toThrow(
+    await expect(asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB, archive: NO_PROOFS.archive })))).rejects.toThrow(
       'flush failed',
     );
     expect(h.audits).toHaveLength(0);
@@ -1260,11 +1315,11 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
 
   it('delete counts the records the foreign key erases with the subscriber (FR-028)', async () => {
     const h = harness({ subscribers: [subscriber({ email: S_EMAIL })], consents: [record(), record()] });
-    await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB })));
+    await asSystem(() => h.bus.run(makeDeleteSubscriberCommand({ subscriberId: SUB, archive: NO_PROOFS.archive })));
     expect(h.audits[0]).toMatchObject({
       action: 'newsletter_subscriber.delete',
       stateBefore: { status: 'active', consentRecordCount: 2 },
-      stateAfter: null,
+      stateAfter: NOTHING_ARCHIVED,
     });
     expectNoAuditValues(h.audits as never, SENTINELS);
   });
@@ -1275,9 +1330,9 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
       subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT, organizationId: S_ORG }), other],
       consents: [record(), record({ code: 'b_terms' })],
     });
-    const result = await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT })));
+    const result = await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT, archive: NO_PROOFS.archive })));
 
-    expect(result).toEqual({ deletedSubscribers: 1, deletedConsentRecords: 2 });
+    expect(result).toEqual({ deletedSubscribers: 1, deletedConsentRecords: 2, noticeIds: [] });
     expect(h.subscribers()).toEqual([other]);
     expect(h.suppressions()).toMatchObject([{ email: S_EMAIL, reason: 'unsubscribe', detail: 'erased' }]);
     expect(h.audits).toHaveLength(1);
@@ -1286,7 +1341,38 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
       objectType: 'customer_account',
       objectId: S_ACCOUNT,
       stateBefore: null,
-      stateAfter: { deletedSubscribers: 1, deletedConsentRecords: 2 },
+      stateAfter: { deletedSubscribers: 1, deletedConsentRecords: 2, ...NOTHING_ARCHIVED },
+    });
+    expectNoAuditValues(h.audits as never, SENTINELS);
+  });
+
+  it('erase_for_account hands every subscriber it erases to the proof archive, once and before the delete (#3755)', async () => {
+    const second = subscriber({ id: NEW_ID, email: 's196-second@example.test', customerAccountId: S_ACCOUNT, organizationId: S_ORG });
+    const kept = subscriber({ id: UNKNOWN, email: 's196-kept@example.test', customerAccountId: S_ACCOUNT, organizationId: S_ORG });
+    const h = harness({
+      subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT, organizationId: S_ORG }), second, kept],
+      consents: [record()],
+    });
+    const proofs = proofArchive({ archived: 1, notArchived: 1, reason: 'encryption_key_unusable', noticeIds: ['n-1', 'n-2'] }, h.subscribers);
+    const result = await asSystem(() =>
+      h.bus.run(
+        makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT, archive: proofs.archive, keep: new Set([UNKNOWN]) }),
+      ),
+    );
+
+    expect(proofs.calls).toEqual([{ ids: [SUB, NEW_ID], ending: 'anonymized', present: true }]);
+    expect(result).toEqual({ deletedSubscribers: 2, deletedConsentRecords: 1, noticeIds: ['n-1', 'n-2'] });
+    expect(h.subscribers()).toEqual([kept]);
+    expect(h.audits[0]).toMatchObject({
+      stateAfter: {
+        deletedSubscribers: 2,
+        deletedConsentRecords: 1,
+        archived: 1,
+        alreadyArchived: 0,
+        notArchived: 1,
+        reason: 'encryption_key_unusable',
+        notices: 2,
+      },
     });
     expectNoAuditValues(h.audits as never, SENTINELS);
   });
@@ -1296,13 +1382,13 @@ describe('consent records in the subscriber Commands (feature 196)', () => {
       subscribers: [subscriber({ email: S_EMAIL, customerAccountId: S_ACCOUNT })],
       suppressions: [{ id: SUPPRESSION_ID, email: S_EMAIL, reason: 'bounce', detail: null }],
     });
-    await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT })));
+    await asSystem(() => h.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT, archive: NO_PROOFS.archive })));
     expect(h.suppressions()).toMatchObject([{ id: SUPPRESSION_ID, reason: 'bounce' }]);
 
     const none = harness();
     expect(
-      await asSystem(() => none.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT }))),
-    ).toEqual({ deletedSubscribers: 0, deletedConsentRecords: 0 });
+      await asSystem(() => none.bus.run(makeEraseSubscribersForAccountCommand({ customerAccountId: S_ACCOUNT, erasure: ERASURE_GRANT, archive: NO_PROOFS.archive }))),
+    ).toEqual({ deletedSubscribers: 0, deletedConsentRecords: 0, noticeIds: [] });
     expect(none.audits).toHaveLength(0);
   });
 });
