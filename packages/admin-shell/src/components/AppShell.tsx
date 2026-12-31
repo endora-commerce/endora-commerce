@@ -637,13 +637,6 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
   // *System*'s first host entry, `/platform/modules`, where these three trails
   // named `/admin-users` by hand; and the leaf label resolves in the owning
   // module's namespace rather than in `core`.
-  // Issue #1519 — the section crumb names *Platform*, the section the row
-  // renders in, and links nowhere: the screen is that section's first row, so
-  // a link would point at the page the operator is on.
-  { test: /^\/platform\/modules\/?$/, build: () => [
-    { labelKey: 'appShell.section.platform', href: null },
-    { labelKey: 'appShell.nav.platformModules', href: null },
-  ] },
   // `/settings` and `/settings/groups` had a hand-written trail here until
   // feature 091's Phase 4 batch 10, and `/settings/cache` and `/settings/pwa`
   // never had one at all — both fell to the humanised-segment fallback.
@@ -674,8 +667,9 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
 ];
 
 /**
- * The trail for a screen a **module** contributes, derived from the composed
- * sidebar (feature 091).
+ * The trail for a screen a sidebar row covers, a module's or the host's own,
+ * derived from the composed sidebar (feature 091; the host's rows since issue
+ * #3882, whose screens showed the words of their address until then).
  *
  * `CRUMB_DICT` is a third host registry naming module routes by hand — this
  * feature converts `App.tsx`'s and `AppShell.tsx`'s, and the plan does not
@@ -685,16 +679,14 @@ const CRUMB_DICT: Array<{ test: RegExp; build: (m: RegExpMatchArray) => Crumb[] 
  * contribution, and the parent link is the section's own first host entry —
  * exactly what every hand-written trail in this table uses.
  *
- * Returns `null` for a path no module claims, so `CRUMB_DICT` keeps precedence
+ * Returns `null` for a path no row covers, so `CRUMB_DICT` keeps precedence
  * and the URL-segment fallback keeps the last word.
  */
 function registryCrumbs(pathname: string, composedNav: readonly NavSection[]): Crumb[] | null {
   const path = pathname.replace(/\/+$/, '') || '/';
-  let best: { section: NavSection; item: NavItem; labelScope: string } | null = null;
+  let best: { section: NavSection; item: NavItem } | null = null;
   for (const section of composedNav) {
     for (const item of section.items) {
-      const labelScope = item.labelScope;
-      if (labelScope === undefined) continue;
       // The entry's own destination, or anything beneath it. A module's second
       // and third routes (`/x/new`, `/x/:id`) have no sidebar row of their own
       // and never will — a nav entry is a landing surface — so matching only
@@ -716,19 +708,20 @@ function registryCrumbs(pathname: string, composedNav: readonly NavSection[]): C
       // patterns above its general ones; this is that ordering rule, derived
       // instead of maintained.
       if (best !== null && best.item.to.length >= item.to.length) continue;
-      best = { section, item, labelScope };
+      best = { section, item };
     }
   }
   if (best === null) return null;
-  const { section, item, labelScope } = best;
+  const { section, item } = best;
   const parent = section.items.find((other) => other.labelScope === undefined);
   const trail: Crumb[] = [];
   if (section.labelKey) {
-    trail.push({ labelKey: section.labelKey, href: parent?.to ?? null });
+    // The section's first host row is no link on its own screen.
+    trail.push({ labelKey: section.labelKey, href: parent === undefined || parent === item ? null : parent.to });
   }
   trail.push({
     labelKey: item.labelKey,
-    labelScope,
+    ...(item.labelScope === undefined ? {} : { labelScope: item.labelScope }),
     href: item.to === path ? null : item.to,
   });
   return trail;
@@ -741,6 +734,16 @@ function derivedCrumbs(pathname: string, composedNav: readonly NavSection[]): Cr
     if (match) return entry.build(match);
   }
   return registryCrumbs(pathname, composedNav);
+}
+
+/**
+ * Whether the shell names a trail for this path. Where it does not, the screen
+ * has to name itself with `useBreadcrumbTrail`, or the operator reads the words
+ * of the address in every language (issue #3882). Exported for the test that
+ * holds every declared route to one of the two.
+ */
+export function shellNamesTrail(pathname: string, entries: readonly AdminRegistryEntry[]): boolean {
+  return derivedCrumbs(pathname, composeNav(NAV, entries)) !== null;
 }
 
 /**

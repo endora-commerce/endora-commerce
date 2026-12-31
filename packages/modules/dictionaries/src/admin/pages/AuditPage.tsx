@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { CheckCircle2, ClipboardCopy, RefreshCw } from 'lucide-react';
 import { ApiError, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Button, EmptyState, InlineStatus, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { ListPage, ResponsiveTable, type ListPageLoad } from '@endora-commerce/admin-kit/components';
+import { ListPage, ResponsiveTable, useBreadcrumbTrail, type ListPageLoad } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import type { DictionaryOrphanRow } from '@endora-commerce/contracts';
 import { dictionaryClient } from '../api/client.js';
@@ -24,6 +25,9 @@ const rowKey = (row: DictionaryOrphanRow): string => `${row.dictionary}:${row.ta
  */
 export function DictionaryAuditPage(): ReactNode {
   const t = useTranslation('dictionaries');
+  // `/dictionaries/audit` opens this report too, and no sidebar row covers it (issue #3882).
+  const { pathname } = useLocation();
+  useBreadcrumbTrail(pathname.startsWith('/dictionaries/') ? [{ label: t('audit.page.title') }] : []);
   const canWrite = useAuth().hasPermission('dictionary.write');
   const { language } = useTranslationContext();
   const [rows, setRows] = useState<DictionaryOrphanRow[]>([]);
