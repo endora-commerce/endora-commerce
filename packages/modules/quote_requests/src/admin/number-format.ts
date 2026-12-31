@@ -60,6 +60,7 @@ export function rfqNumberFormat(language: string): RfqNumberFormat {
     }
     return formatter.format(n);
   };
+  const noPercent = formatPercent(0, language);
   return {
     amount,
     money: (n, currency) => formatMoney(n, currency, language),
@@ -68,7 +69,11 @@ export function rfqNumberFormat(language: string): RfqNumberFormat {
     signedAmount: signed,
     signedUnitAmount: (n) => withSign(n, unitAmount(Math.abs(n))),
     signedUnitMoney: (n, currency) => `${n > 0 ? '+' : ''}${formatMoney(n, currency, language, { unitPrice: true })}`,
-    signedPercent: (n) => `${n > 0 ? '+' : ''}${formatPercent(n / 100, language)}`,
+    // The sign follows the rounded figure: a difference that rounds to nothing reads `0%`, not `+0%`.
+    signedPercent: (n) => {
+      const text = formatPercent(n / 100, language);
+      return n > 0 && text !== noPercent ? `+${text}` : text;
+    },
   };
 }
 

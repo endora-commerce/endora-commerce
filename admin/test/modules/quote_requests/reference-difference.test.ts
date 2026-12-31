@@ -70,6 +70,9 @@ describe('signed formatting', () => {
     expect(f.signedPercent(-16.67)).toBe('−16.67%');
     expect(f.signedPercent(10)).toBe('+10%');
     expect(f.signedPercent(0)).toBe('0%');
+    // Rounded to nothing, a difference has no sign either way.
+    expect([0.001, -0.001].map(f.signedPercent)).toEqual(['0%', '0%']);
+    expect(f.signedPercent(0.01)).toBe('+0.01%');
   });
 
   it('issue #430: a unit difference shows its significant places, up to four, never a 0.00 for a real one', () => {
