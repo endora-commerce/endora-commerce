@@ -11014,6 +11014,15 @@
         }
       }
     },
+    "/api/v1/auth/impersonation/exchange": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/auth/password-reset/confirm": {
       "post": {
         "responses": {

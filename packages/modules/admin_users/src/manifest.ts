@@ -290,6 +290,9 @@ export const manifest = defineModuleManifest({
     { code: 'ADMIN_AUTHENTICATION_UNAVAILABLE' },
     { code: 'ADMIN_USER_OUTRANKS_ACTOR' },
     { code: 'ADMIN_USER_ROLE_REQUIRED' },
+    // Issue #3912 — the storefront's redemption of a support-session hand-off,
+    // refused for an unknown, expired, used, wrongly bound or withdrawn code.
+    { code: 'IMPERSONATION_HANDOFF_INVALID' },
     // Issue #349 — the role write refuses to make a role require two-step
     // verification where none can be enrolled. Raised while `mfa` may be
     // absent, so this module's bundle translates it; the token says why.

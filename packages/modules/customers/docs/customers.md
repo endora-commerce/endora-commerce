@@ -85,7 +85,12 @@ switched off by a special case.
   number), stored with the session record rather than in the audit log. Once the
   support session starts, the screen links to the storefront, where you act as
   the customer in the same browser, and offers *End support session*; the
-  storefront's banner ends it too. While that session is open the screen offers
+  storefront's banner ends it too. The link opens the storefront of the sales
+  channel you started on, also when it is served from another host than the API.
+  It signs the storefront in once, within two minutes; opened again while that
+  storefront holds the support session for that customer, it opens the account.
+  A browser without that session, including one still in another customer's
+  support session, needs a new start. While that session is open the screen offers
   no second start. A refused start is shown in the dialog.
   With the `product_visibility_rules` module on, an administrator whose role has
   limited product visibility cannot start one: *Impersonate* stays in the menu,

@@ -82,7 +82,15 @@ const FILES_SINCE: ReadonlySet<string> = new Set(['/llms.txt']);
  * who has no session until `complete` sets it — would be sent to the sign-in
  * page instead of being signed in. Both stay channel-stamped like any file.
  */
-const HANDLERS_SINCE: ReadonlySet<string> = new Set(['/auth/federated/start', '/auth/federated/complete']);
+const HANDLERS_SINCE: ReadonlySet<string> = new Set([
+  '/auth/federated/start',
+  '/auth/federated/complete',
+  // Issue #3912 — the two ends of a support session on the storefront's own host
+  // (`app/auth/impersonation/complete/route.ts`, `app/auth/impersonation/end/route.ts`),
+  // for the reason above: the arriving administrator has no session until `complete` sets it.
+  '/auth/impersonation/complete',
+  '/auth/impersonation/end',
+]);
 
 /**
  * The sitemap's files (`specs/217-sitemap-index/`): `/sitemap-<type>-<n>.xml` at the root, which

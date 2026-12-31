@@ -396,6 +396,8 @@ describe('the legacy role is removed (R-23, WP-12)', () => {
         role: 'regular_user',
         organizationRole,
       },
+      // Issue #3912 — required beside the account; not what this case measures.
+      storefrontHandoff: { url: 'https://shop.example.test/auth/impersonation/complete?code=x', expiresAt: '2027-01-01T12:02:00.000Z' },
     });
     expect(parsed.impersonatedCustomerAccount.organizationRole).toEqual(organizationRole);
     expect(parsed.impersonatedCustomerAccount).not.toHaveProperty('role');

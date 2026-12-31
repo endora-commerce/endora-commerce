@@ -13,6 +13,7 @@ import { verifyPassword } from '@endora-commerce/platform/kernel';
 import { AdminUser } from '../entities/admin-user.entity.js';
 import type { AdminUserService } from './admin-user-service.js';
 import type { ImpersonationService } from './impersonation-service.js';
+import type { ImpersonationHandoffService } from './impersonation-handoff.js';
 import type { TwoFactorEnrolmentReader } from './two-factor-enrolments.js';
 
 /**
@@ -165,11 +166,21 @@ export function createAdminUserPreferencePort(
  */
 export function createImpersonationPort(
   getService: () => ImpersonationService,
+  getHandoff: () => ImpersonationHandoffService,
 ): ImpersonationPort {
   return {
     async start(input) {
       const started = await getService().start(input);
+      // Issue #3912 — the link the storefront redeems on its own host.
+      const storefrontHandoff = await getHandoff().issue({
+        adminUserId: input.adminUserId,
+        customerAccountId: started.impersonatedCustomerAccount.id,
+        sessionId: started.impersonationSessionId,
+        cookieValue: started.impersonationCookieValue,
+        salesChannelId: input.salesChannelId ?? null,
+      });
       return {
+        storefrontHandoff,
         impersonationSessionId: started.impersonationSessionId,
         impersonationCookieValue: started.impersonationCookieValue,
         impersonationExpiresAt: started.impersonationExpiresAt,
