@@ -82,6 +82,30 @@ function stubFetch(answer: { status?: number; body: unknown; setCookie?: string[
   return seen;
 }
 
+/** One answer per backend path; a path not listed fails the test. */
+function stubRoutes(answers: Record<string, { status?: number; body: unknown; setCookie?: string[] }>): Recorded[] {
+  const seen: Recorded[] = [];
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    seen.push({
+      url,
+      method: init?.method,
+      headers: new Headers(init?.headers),
+      body: init?.body ? JSON.parse(String(init.body)) : undefined,
+    });
+    const answer = answers[new URL(url).pathname];
+    if (!answer) throw new Error(`unexpected request ${url}`);
+    const headers = new Headers({ 'content-type': 'application/json' });
+    for (const value of answer.setCookie ?? []) headers.append('set-cookie', value);
+    return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200, headers });
+  }) as unknown as typeof fetch;
+  return seen;
+}
+
+const REFUSED = { status: 400, body: { error: { code: 'IMPERSONATION_HANDOFF_INVALID', message: 'x' } } };
+const ME_SUPPORT = { body: { data: { impersonation: { impersonatorAdminUserId: 'abcdef0123456789' } } } };
+const ME_OWN = { body: { data: { impersonation: null } } };
+
 function locationOf(res: Response): string {
   expect(res.status).toBe(303);
   return res.headers.get('location')!;
@@ -145,6 +169,48 @@ describe('GET /auth/impersonation/complete', () => {
     expect(jar.has('b2b_session')).toBe(false);
   });
 
+  // Coordinator review of #3918 — the link stays usable while this host already
+  // holds the support session it opens: a second click, or one after the code expired.
+  it.each([
+    ['a second open', 'refused'],
+    ['an open after the code expired', 'refused'],
+    ['a link without its code', 'missing'],
+  ] as const)('%s with this host already in the support session opens the account', async (_name, kind) => {
+    jar.set('b2b_session', { value: 'imp-1.raw', options: {} });
+    const seen = stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED, '/api/v1/me': ME_SUPPORT });
+    const res = await complete(request(kind === 'missing' ? '/auth/impersonation/complete' : `/auth/impersonation/complete?code=${CODE}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/account');
+    expectPrivate(res);
+    const me = seen.find((r) => r.url.endsWith('/api/v1/me'));
+    expect(me?.headers.get('cookie')).toBe('b2b_session=imp-1.raw');
+    expect(jar.get('b2b_session')?.value).toBe('imp-1.raw');
+  });
+
+  it('an ordinary customer session does not count: the notice is shown', async () => {
+    jar.set('b2b_session', { value: 'own.raw', options: {} });
+    stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED, '/api/v1/me': ME_OWN });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
+    expect(jar.get('b2b_session')?.value).toBe('own.raw');
+  });
+
+  it('a session the backend no longer knows does not count either', async () => {
+    jar.set('b2b_session', { value: 'gone.raw', options: {} });
+    stubRoutes({
+      '/api/v1/auth/impersonation/exchange': REFUSED,
+      '/api/v1/me': { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'x' } } },
+    });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
+  });
+
+  it('without a session a refused code shows the notice and asks nothing more', async () => {
+    const seen = stubRoutes({ '/api/v1/auth/impersonation/exchange': REFUSED });
+    const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
+    expect(locationOf(res)).toBe('https://shop.example.com/login?error=IMPERSONATION_LINK_INVALID');
+    expect(seen.map((r) => new URL(r.url).pathname)).toEqual(['/api/v1/auth/impersonation/exchange']);
+  });
+
   it('an unreachable backend is the generic sign-in failure', async () => {
     stubFetch(new TypeError('fetch failed'));
     const res = await complete(request(`/auth/impersonation/complete?code=${CODE}`));
@@ -175,7 +241,18 @@ describe('POST /auth/impersonation/end', () => {
     expect(jar.has('b2b_session')).toBe(false);
   });
 
-  it('drops the cookie even when the backend refuses it', async () => {
+  it.each([
+    ['the backend cannot be reached', new TypeError('fetch failed')],
+    ['the backend fails', { status: 503, body: { error: { code: 'MODULE_DISABLED', message: 'x' } } }],
+  ] as const)('keeps the cookie when %s, so a second press can end the session', async (_name, answer) => {
+    jar.set('b2b_session', { value: 'imp-1.raw', options: {} });
+    stubFetch(answer as Parameters<typeof stubFetch>[0]);
+    const res = await end(request('/auth/impersonation/end', { method: 'POST' }));
+    expect(locationOf(res)).toBe('https://shop.example.com/');
+    expect(jar.get('b2b_session')?.value).toBe('imp-1.raw');
+  });
+
+  it('drops the cookie when the backend refuses it', async () => {
     jar.set('b2b_session', { value: 'gone.raw', options: {} });
     stubFetch({ status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'x' } } });
     const res = await end(request('/auth/impersonation/end', { method: 'POST' }));

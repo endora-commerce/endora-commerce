@@ -11,23 +11,47 @@
  * A refused code (expired, used, for another store, or its administrator no
  * longer allowed) lands on the sign-in page with its own notice; anything else
  * (the backend unreachable) with the generic failure.
+ *
+ * Except when this host already holds a support session: then a refused or
+ * missing code opens the account. The link stays usable for the whole session
+ * — a second click, a click after the code expired, and on one host a code
+ * refused because this storefront resolves another channel all land where the
+ * first click did. Only a session `/me` answers with `impersonation` set
+ * counts; an ordinary customer session still sees the notice.
  */
 import type { NextRequest } from 'next/server';
 import { StorefrontApiError } from '../../../../lib/api/client';
+import { getMe } from '../../../../lib/api/account';
 import { exchangeImpersonationHandoff } from '../../../../lib/api/impersonation';
 import { SALES_CHANNEL_REQUEST_HEADER } from '../../../../lib/channel/channel-header';
-import { setSessionCookie } from '../../../../lib/session';
+import { getSessionCookie, setSessionCookie } from '../../../../lib/session';
 import { privateRedirect, storefrontPathOrDefault } from '../../../../lib/auth/federated-sign-in-routes';
 
 export const dynamic = 'force-dynamic';
 
 const CODE = /^[A-Za-z0-9_-]{43}$/;
+const ACCOUNT_PATH = '/account';
+
+/** Whether this host's own `b2b_session` is a support session the backend still knows. */
+async function holdsSupportSession(): Promise<boolean> {
+  const session = await getSessionCookie();
+  if (!session) return false;
+  try {
+    return (await getMe(session)).impersonation !== null;
+  } catch {
+    return false;
+  }
+}
 
 export async function GET(request: NextRequest): Promise<Response> {
   const signInPage = (error: 'IMPERSONATION_LINK_INVALID' | 'LOGIN_FAILED') =>
     privateRedirect(new URL(`/login?error=${error}`, request.url));
+  const linkInvalid = async (): Promise<Response> =>
+    (await holdsSupportSession())
+      ? privateRedirect(new URL(ACCOUNT_PATH, request.url))
+      : signInPage('IMPERSONATION_LINK_INVALID');
   const code = request.nextUrl.searchParams.get('code');
-  if (!code || !CODE.test(code)) return signInPage('IMPERSONATION_LINK_INVALID');
+  if (!code || !CODE.test(code)) return linkInvalid();
 
   let redeemed: Awaited<ReturnType<typeof exchangeImpersonationHandoff>>;
   try {
@@ -37,7 +61,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       userAgent: request.headers.get('user-agent'),
     });
   } catch (err) {
-    return signInPage(err instanceof StorefrontApiError && err.status === 400 ? 'IMPERSONATION_LINK_INVALID' : 'LOGIN_FAILED');
+    return err instanceof StorefrontApiError && err.status === 400 ? linkInvalid() : signInPage('LOGIN_FAILED');
   }
   if (!redeemed.sessionCookieValue) return signInPage('LOGIN_FAILED');
   await setSessionCookie(redeemed.sessionCookieValue);

@@ -5,12 +5,15 @@
  * `/api/v1/admin/impersonation/end` on this host, which only reached the API
  * when both were served from one origin, and then needed the API host's
  * `admin_shadow_session` as well. This ends the session server-to-server with
- * this host's own `b2b_session` and drops that cookie whatever the backend
- * answered — a session the backend no longer knows is ended either way — then
- * goes to the home page. The administrator's own Admin UI session, on the API
- * host, is not touched.
+ * this host's own `b2b_session`, then goes to the home page. The cookie is
+ * dropped once the backend answered the end or refused it (any 4xx: a session
+ * it no longer knows is ended either way). It is kept when the backend could
+ * not be reached or failed (a 5xx), so a second press can still end the
+ * session. The administrator's own Admin UI session, on the API host, is not
+ * touched.
  */
 import type { NextRequest } from 'next/server';
+import { StorefrontApiError } from '../../../../lib/api/client';
 import { endImpersonation } from '../../../../lib/api/impersonation';
 import { SALES_CHANNEL_REQUEST_HEADER } from '../../../../lib/channel/channel-header';
 import { clearSessionCookie, getSessionCookie } from '../../../../lib/session';
@@ -21,17 +24,19 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: NextRequest): Promise<Response> {
   const session = await getSessionCookie();
   if (session) {
+    let ended = true;
     try {
       await endImpersonation(session, {
         salesChannelCode: request.headers.get(SALES_CHANNEL_REQUEST_HEADER) ?? undefined,
         forwardedFor: request.headers.get('x-forwarded-for'),
         userAgent: request.headers.get('user-agent'),
       });
-    } catch {
-      // Refused (not a support session, already ended) or unreachable: the
-      // cookie is dropped below all the same.
+    } catch (err) {
+      // A refusal (not a support session, already ended) ends it as far as this
+      // host is concerned; an unreachable or failing backend does not.
+      ended = err instanceof StorefrontApiError && err.status >= 400 && err.status < 500;
     }
-    await clearSessionCookie();
+    if (ended) await clearSessionCookie();
   }
   return privateRedirect(new URL('/', request.url));
 }
