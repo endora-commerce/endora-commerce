@@ -122,6 +122,7 @@ export function ReturnAddressInput({ value, onChange, readOnly, describedById, e
                     clearable={!readOnly}
                     {...(control['aria-describedby'] === undefined ? {} : { ariaDescribedBy: control['aria-describedby'] })}
                     {...(control['aria-invalid'] ? { invalid: true } : {})}
+                    {...(control['aria-required'] ? { required: true } : {})}
                   />
                 ) : (
                   <Input

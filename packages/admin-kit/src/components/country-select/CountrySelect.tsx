@@ -21,6 +21,8 @@ export interface CountrySelectProps {
   ariaDescribedBy?: string;
   /** Marks the input `aria-invalid`. */
   invalid?: boolean;
+  /** Marks the input `aria-required`, so a required country is announced as such. Does not set native `required`. */
+  required?: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export function CountrySelect(props: CountrySelectProps): ReactNode {
       {...(props.ariaLabel ? { ariaLabel: props.ariaLabel } : {})}
       {...(props.ariaDescribedBy ? { ariaDescribedBy: props.ariaDescribedBy } : {})}
       {...(props.invalid ? { invalid: true } : {})}
+      {...(props.required ? { ariaRequired: true } : {})}
       {...(props.className ? { className: props.className } : {})}
       options={options}
       value={props.value && props.value !== '' ? props.value : null}
