@@ -425,9 +425,9 @@ export function SettingsPage(): ReactNode {
             newConflicts[s.code] =
               err instanceof ApiError ? err.envelope.error.message : 'Save failed.';
           }
+          const byPath = fieldErrorsOf(err);
+          if (byPath !== null) newSaveErrors[s.code] = byPath;
         }
-        const byPath = fieldErrorsOf(err);
-        if (byPath !== null) newSaveErrors[s.code] = byPath;
       }
       pending = savedCodes.size > savedBefore ? refused : [];
     }
