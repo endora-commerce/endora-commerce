@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { asValue } from 'awilix';
-import type { ModuleManifest } from '@endora-commerce/contracts';
+import type { CustomerAccountReadPort, ModuleManifest } from '@endora-commerce/contracts';
 import { EventBus } from '../events/index.js';
 import { getTenantContext } from '../tenancy/tenant-context.js';
 import { composeModules, type ModuleEntry } from './compose.js';
@@ -27,30 +27,43 @@ const ALL = ['widgets', 'gadgets', 'bell'];
 const DECLARED: readonly ErasurePassDeclaration[] = ALL.map((moduleId) => ({
   moduleId,
   keepsPersonalDataWhileOff: moduleId !== 'bell',
-  dependencies: [],
-  names: moduleId === 'widgets' ? ['bellPort'] : [],
+  uses: moduleId === 'widgets' ? ['bellPort'] : [],
+  grants: moduleId === 'bell' ? ['bellPort'] : [],
 }));
+/** For a composition without the owner of `bellPort`, or with one that publishes nothing. */
+const NO_GRANTS = DECLARED.map((entry) => ({ ...entry, grants: [] }));
+
+/** Accounts answered in one page. */
+const offering = (...ids: string[]): ErasurePass['accounts'] => async ({ after }) => ids.filter((id) => after === null || id > after);
 
 const pass = (over: Partial<ErasurePass> = {}): ErasurePass => ({
   id: 'rows',
   scopeReason: 'test: erase',
   hasWork: async () => true,
-  run: async () => undefined,
+  accounts: offering('a'),
+  erase: async () => undefined,
   ...over,
 });
 
 function compose(
   registers: Readonly<Record<string, (ctx: ModuleContext) => void>>,
-  options: { readonly declarations?: readonly ErasurePassDeclaration[]; readonly without?: string } = {},
+  options: {
+    readonly declarations?: readonly ErasurePassDeclaration[];
+    readonly without?: string;
+    /** The customers' side; by default every id is anonymised. */
+    readonly customers?: Partial<CustomerAccountReadPort>;
+  } = {},
 ) {
   const container = createRootContainer();
+  const customers = { findByIds: async (ids: readonly string[]) => ids.map((id) => ({ id, anonymizedAt: new Date() })), ...options.customers };
+  container.register({ customerAccountReadPort: asValue(customers) });
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const entries: ModuleEntry[] = ALL.filter((id) => id !== options.without).map((id) => ({
     id,
     version: '1.0.0',
     registerModule: (ctx) => registers[id]?.(ctx),
   }));
-  composeModules(entries, { container, eventBus: new EventBus(), log, erasurePasses: options.declarations ?? DECLARED });
+  composeModules(entries, { container, eventBus: new EventBus(), log, erasurePasses: options.declarations ?? (registers['bell'] === undefined ? NO_GRANTS : DECLARED) });
   return { container, log, passes: container.resolve<ErasurePassRegistry>('erasurePassRegistry') };
 }
 
@@ -72,8 +85,8 @@ describe('the daily run for modules that are off (#3915)', () => {
     const scopes: unknown[] = [];
     const other = vi.fn(async () => undefined);
     const { passes } = compose({
-      widgets: (ctx) => void ctx.erasurePass(pass({ run: async () => void scopes.push(getTenantContext()?.mode) })),
-      gadgets: (ctx) => void ctx.erasurePass(pass({ run: other })),
+      widgets: (ctx) => void ctx.erasurePass(pass({ erase: async () => void scopes.push(getTenantContext()?.mode) })),
+      gadgets: (ctx) => void ctx.erasurePass(pass({ erase: other })),
     });
     presence(off);
     await passes.runWhileOff();
@@ -100,7 +113,7 @@ describe('the daily run for modules that are off (#3915)', () => {
       asked.push(getTenantContext());
       return false;
     });
-    const { passes } = compose({ widgets: (ctx) => void ctx.erasurePass(pass({ hasWork, run })) });
+    const { passes } = compose({ widgets: (ctx) => void ctx.erasurePass(pass({ hasWork, erase: run })) });
     presence({ deactivated: ['widgets'] });
     await passes.runWhileOff();
     expect(run).not.toHaveBeenCalled();
@@ -116,12 +129,12 @@ describe('the daily run for modules that are off (#3915)', () => {
       widgets: (ctx) =>
         void ctx.erasurePass(
           pass({
-            run: async () => {
+            accounts: async () => {
               throw failure;
             },
           }),
         ),
-      gadgets: (ctx) => void ctx.erasurePass(pass({ run: other })),
+      gadgets: (ctx) => void ctx.erasurePass(pass({ erase: other })),
     });
     presence({ deactivated: ['widgets', 'gadgets'] });
     await passes.runWhileOff();
@@ -136,13 +149,10 @@ describe('the daily run for modules that are off (#3915)', () => {
       widgets: (ctx) =>
         void ctx.erasurePass(
           pass({
-            run: async ({ account }) => {
-              for (const id of ['a', 'b', 'c']) {
-                await account(id, async () => {
-                  if (id === 'b') throw new Error('locked');
-                  erased.push(id);
-                });
-              }
+            accounts: offering('a', 'b', 'c'),
+            erase: async (id) => {
+              if (id === 'b') throw new Error('locked');
+              erased.push(id);
             },
           }),
         ),
@@ -162,7 +172,7 @@ describe("the module's own clock", () => {
     let handle!: ErasurePassHandle;
     let finish!: () => void;
     const run = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    const { passes } = compose({ widgets: (ctx) => void (handle = ctx.erasurePass(pass({ run }))) });
+    const { passes } = compose({ widgets: (ctx) => void (handle = ctx.erasurePass(pass({ erase: run }))) });
 
     presence({ deactivated: ['widgets'] });
     expect(await handle.runOnce()).toBe('absent');
@@ -186,7 +196,7 @@ describe("the module's own clock", () => {
       widgets: (ctx) =>
         void (handle = ctx.erasurePass(
           pass({
-            run: async ({ account }) => account('a', () => Promise.reject(new ModuleDisabledError('bell'))),
+            erase: () => Promise.reject(new ModuleDisabledError('bell')),
           }),
         )),
     });
@@ -212,7 +222,7 @@ describe('the ports a pass names', () => {
         void ctx.erasurePass(
           pass({
             ports: ['bellPort'],
-            run: async (run) => {
+            erase: async (_id, run) => {
               port = run.port<BellPort>('bellPort');
               answer = await port!.forget('x');
               expect(() => container.resolve('bellPort')).toThrow(ModuleDisabledError);
@@ -223,13 +233,13 @@ describe('the ports a pass names', () => {
     presence({ deactivated: ['widgets', 'bell'] });
     await passes.runWhileOff();
     expect(answer).toBe('gone x');
-    expect(() => port!.forget('x')).toThrow(/after its run ended/);
+    expect(() => port!.forget('x')).toThrow(/after the account was done/);
   });
 
   it('answers nothing for an owner that is not installed or not composed', async () => {
     const seen: unknown[] = [];
     const widgets = (ctx: ModuleContext): void =>
-      void ctx.erasurePass(pass({ ports: ['bellPort'], run: async ({ port }) => void seen.push(port('bellPort')) }));
+      void ctx.erasurePass(pass({ ports: ['bellPort'], erase: async (_id, { port }) => void seen.push(port('bellPort')) }));
     const installed = compose({ bell, widgets });
     presence({ deactivated: ['widgets'], gone: ['bell'] });
     await installed.passes.runWhileOff();
@@ -241,7 +251,7 @@ describe('the ports a pass names', () => {
   it('refuses a port the pass did not name', async () => {
     const { passes, log } = compose({
       bell,
-      widgets: (ctx) => void ctx.erasurePass(pass({ run: async ({ port }) => port('bellPort') })),
+      widgets: (ctx) => void ctx.erasurePass(pass({ erase: async (_id, { port }) => port('bellPort') })),
     });
     presence({ deactivated: ['widgets'] });
     await passes.runWhileOff();
@@ -265,14 +275,22 @@ describe('what the composition refuses', () => {
     expect(error).toMatchObject({ moduleId: 'bell', passId: 'rows', message: expect.stringContaining('keepsPersonalDataWhileOff') });
   });
 
-  it('a port the manifest does not declare; a dependency of the module declares its ports', () => {
+  it('a port that is not marked on both sides', () => {
     const register = {
       bell: (ctx: ModuleContext) => ctx.di.providePort('bellPort', asValue({})),
       gadgets: (ctx: ModuleContext) => void ctx.erasurePass(pass({ ports: ['bellPort'] })),
     };
-    expect(refusal(() => compose(register))).toMatchObject({ moduleId: 'gadgets', message: expect.stringContaining("'bellPort' of 'bell'") });
-    const depends = DECLARED.map((entry) => (entry.moduleId === 'gadgets' ? { ...entry, dependencies: ['bell'] } : entry));
-    expect(refusal(() => compose(register, { declarations: depends }))).toBeUndefined();
+    const uses = (entry: ErasurePassDeclaration): ErasurePassDeclaration => (entry.moduleId === 'gadgets' ? { ...entry, uses: ['bellPort'] } : entry);
+    expect(refusal(() => compose(register))).toMatchObject({ moduleId: 'gadgets', message: expect.stringContaining('`erasurePorts.uses`') });
+    expect(refusal(() => compose(register, { declarations: NO_GRANTS.map(uses) }))).toMatchObject({
+      moduleId: 'gadgets',
+      message: expect.stringContaining("'bellPort' of 'bell'"),
+    });
+    expect(refusal(() => compose(register, { declarations: DECLARED.map(uses) }))).toBeUndefined();
+  });
+
+  it('a grant of a port the module does not publish', () => {
+    expect(refusal(() => compose({}, { declarations: DECLARED }))).toMatchObject({ moduleId: 'bell', message: expect.stringContaining('not a port this module publishes') });
   });
 
   it('two passes of one module under one id', () => {
@@ -287,14 +305,51 @@ describe('what the composition refuses', () => {
 it('reads what a pass is judged by from the manifest', () => {
   const manifest = {
     id: 'widgets',
-    dependencies: ['auth'],
-    acknowledgedDependencies: [{ moduleId: 'payments', port: 'paymentPort', reason: 'r' }],
-    nonBindingDependencies: [{ moduleId: 'bell', name: 'bellPort', kind: 'degrades-without', whenAbsent: 'w', reason: 'r' }],
+    erasurePorts: { uses: ['bellPort'], grants: ['widgetPort'] },
     activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
   } as unknown as ModuleManifest;
   expect(erasurePassDeclarationsFrom([manifest])).toEqual([
-    { moduleId: 'widgets', keepsPersonalDataWhileOff: true, dependencies: ['auth'], names: ['paymentPort', 'bellPort'] },
+    { moduleId: 'widgets', keepsPersonalDataWhileOff: true, uses: ['bellPort'], grants: ['widgetPort'] },
   ]);
+});
+
+describe('which accounts are handed over', () => {
+  const erasedOf = async (customers: Partial<CustomerAccountReadPort>, ...ids: string[]) => {
+    const erased: string[] = [];
+    const { passes, log } = compose(
+      { widgets: (ctx) => void ctx.erasurePass(pass({ accounts: offering(...ids), erase: async (id) => void erased.push(id) })) },
+      { customers },
+    );
+    presence({ deactivated: ['widgets'] });
+    await passes.runWhileOff();
+    return { erased, warned: log.warn.mock.calls.map(([details]) => details) };
+  };
+  const record = (id: string, over: object = {}) => ({ id, deletedAt: null, anonymizedAt: null, ...over }) as never;
+
+  it('the anonymised ones; not a live one, nor a deleted one that can still be restored', async () => {
+    const { erased, warned } = await erasedOf(
+      { findByIds: async () => [record('a', { anonymizedAt: new Date() }), record('b'), record('c', { deletedAt: new Date() })] },
+      'a', 'b', 'c',
+    );
+    expect(erased).toEqual(['a']);
+    expect(warned).toEqual([]);
+  });
+
+  it('one the batch leaves out is asked by itself: no record is erased, an answer or a failure is not', async () => {
+    const findById = vi.fn(async (id: string) => {
+      if (id === 'b') throw new Error('timeout');
+      return id === 'c' ? record('c') : null;
+    });
+    const { erased, warned } = await erasedOf({ findByIds: async () => [], findById: findById as never }, 'a', 'b', 'c');
+    expect(erased).toEqual(['a']);
+    expect(warned).toEqual([expect.objectContaining({ failed: 0, unanswered: 1 })]);
+  });
+
+  it('none when the customers side does not answer', async () => {
+    const { erased, warned } = await erasedOf({ findByIds: () => Promise.reject(new Error('no database')) }, 'a');
+    expect(erased).toEqual([]);
+    expect(warned).toEqual([expect.objectContaining({ error: 'no database' })]);
+  });
 });
 
 describe('the lease', () => {

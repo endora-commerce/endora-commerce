@@ -200,7 +200,9 @@ i zostaną dostarczone, gdy worker zacznie działać.
 Raz dziennie usuwa to, co wyłączone moduły wciąż przechowują o klientach, których konta zanonimizowano.
 Wykonuje tylko usuwanie danych modułów wyłączonych; moduł włączony robi to sam, więc gdy wszystkie
 moduły są włączone, zadanie niczego nie robi. Błąd w jednym module trafia do logu, a pozostałe idą
-dalej; następnego dnia zadanie ponawia próbę.
+dalej; następnego dnia zadanie ponawia próbę. Wpis w logu o odrzuconym zapisie do danych innego modułu
+(„a write to another module's data was refused”) oznacza błąd w module, który ten wpis wymienia: zgłoś go
+jego autorowi.
 
 **Jeśli żaden worker nie obsługuje tej kolejki**, te dane zostają do ponownego włączenia modułu.
 

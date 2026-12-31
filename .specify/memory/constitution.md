@@ -2,8 +2,8 @@
 SYNC IMPACT REPORT
 ==================
 Version change: 4.9.0 → 4.10.0
-Status: PROPOSED on 2026-12-31 for issue #3915; the owner approves the text
-(Governance step 4) before it merges.
+Status: APPROVED by the owner on 2026-12-31 for issue #3915 (Governance
+step 4).
 
 Rationale: MINOR. Principle XVII gains one exception to "off means absent":
 the erasure of anonymised customers' personal data goes on, once a day,
@@ -1645,9 +1645,12 @@ for every module:
   disabled it. The platform does this once a day, through a pass that the module registers. A module
   that keeps customers' personal data while it is off MUST register such a pass and declare it in its
   manifest. The pass erases the data of anonymised accounts and nothing else: a retention period
-  waits until the module is on again. It may use another module's port only if it names that port, and
-  only while it runs. Nothing else of the module runs or becomes visible. An uninstalled module is not
-  touched.
+  waits until the module is on again. A pass erases only data its own module owns, and the platform
+  refuses any other write. Data owned by another module is erased by that module's own pass, or
+  through a port with which its owner grants exactly that erasure; the owner's code then decides what
+  is erased, and checks for itself that the account is anonymised. A pass names every port it uses in
+  its manifest, and holds it only while it runs. Nothing else of the module runs or becomes visible.
+  An uninstalled module is not touched.
 - **Off is not uninstall: non-destructive and reversible.** Deactivating MUST NOT drop tables,
   delete rows, remove translation bundles, unregister permissions, revert migrations, or discard the
   module's configuration; that is what hard uninstall is for. Reactivating MUST restore the module's

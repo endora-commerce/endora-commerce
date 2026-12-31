@@ -17,6 +17,7 @@
  * running, and only then is the container disposed.
  */
 
+import { outsideGuard } from '../db/module-write-guard.js';
 import { AsyncLocalStorage } from 'async_hooks';
 import { refuseWriteInPolicyParticipant } from '../kernel/policies/frame.js';
 
@@ -283,7 +284,8 @@ export class EventBus<Events extends Record<string, EventBase> = Record<string, 
         }
         tracked.current = registration.subscriber;
         try {
-          await registration.fn(payload);
+          // A subscriber is its own module's code, not part of an erasure pass.
+          await outsideGuard(() => registration.fn(payload));
         } catch (err) {
           // Handlers are isolated; one failure MUST NOT break the others or the emitter.
           // Logging is delegated to the Fastify request logger where available.

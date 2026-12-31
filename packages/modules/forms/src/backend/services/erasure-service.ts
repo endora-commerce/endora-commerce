@@ -1,6 +1,4 @@
-import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { Command, CommandBus, CommandContext, ErasureGrant } from '@endora-commerce/platform/commands';
-import type { ErasurePassRun } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { FormEntry } from '../entities/form-entry.entity.js';
 import { releaseCounters } from './entry-commands.js';
@@ -15,10 +13,10 @@ import { releaseCounters } from './entry-commands.js';
  * - **the event** — `customer_account.anonymized.v1`, heard within the sweep step that anonymised
  *   the account ({@link ErasureService.eraseForAccount}, in the system scope: the account's entries
  *   belong to its organisation, whoever runs the sweep);
- * - **the reconciliation** — the maintenance tick pages through the distinct attributed account ids
- *   of `form_entries`, {@link RECONCILE_PAGE} at a time, asks `customer_accounts` for them through
- *   its read port, and erases the entries of every account that is anonymised or no longer resolves
- *   ({@link ErasureService.reconcile}). It is state-based, so an anonymisation that happened while
+ * - **the reconciliation** — the erasure pass this module registers offers the platform the
+ *   accounts its entries are attributed to ({@link ErasureService.accounts}) and erases the entries
+ *   of those the platform hands back as anonymised or without a record
+ *   ({@link ErasureService.erase}). It is state-based, so an anonymisation that happened while
  *   this module was off — its subscriber gated — is caught by the platform's daily run of the same
  *   pass (`ctx.erasurePass`, issue #3915), or on the first tick after the return.
  *
@@ -30,7 +28,6 @@ import { releaseCounters } from './entry-commands.js';
 type Em = CommandContext['em'];
 
 export const ERASURE_BATCH = 500;
-export const RECONCILE_PAGE = 500;
 export const FORMS_ERASE_FOR_ACCOUNT_REASON = 'forms: erase the entries of an anonymised customer account';
 
 /** The erasure's action, as the manifest's `erasureActions` lists it. */
@@ -76,7 +73,6 @@ export function eraseForAccountCommand(
 export interface ErasureServiceDeps {
   readonly emFactory: () => Em;
   readonly commandBus: CommandBus;
-  readonly customerAccounts: Pick<CustomerAccountReadPort, 'findByIds'>;
   /**
    * The erasure grant of `forms.entries.erase_for_account` (`specs/189-command-middleware/`
    * D-296.13), which this module's `registerModule` received from `ctx.erasureGrant`. Both
@@ -90,7 +86,7 @@ export class ErasureService {
 
   /** The subscriber's body: every entry of the account, in the system scope. Answers the count. */
   eraseForAccount(customerAccountId: string): Promise<number> {
-    return withSystemScope(FORMS_ERASE_FOR_ACCOUNT_REASON, () => this.#erase(customerAccountId));
+    return withSystemScope(FORMS_ERASE_FOR_ACCOUNT_REASON, () => this.erase(customerAccountId));
   }
 
   /**
@@ -106,31 +102,8 @@ export class ErasureService {
     return rows[0]?.any === true;
   }
 
-  /**
-   * One reconciliation pass, in the system scope the run entered. `account` carries each account's
-   * erasure past the failure of another's. Answers how many entries went.
-   */
-  async reconcile(account: ErasurePassRun['account']): Promise<number> {
-    let erased = 0;
-    let after: string | null = null;
-    for (;;) {
-      const page = await this.#attributedAccounts(after);
-      if (page.length === 0) break;
-      after = page[page.length - 1]!;
-      const known = await this.deps.customerAccounts.findByIds(page);
-      const live = new Set(known.filter((account) => account.anonymizedAt === null).map((account) => account.id));
-      for (const id of page) {
-        if (live.has(id)) continue;
-        await account(id, async () => {
-          erased += await this.#erase(id);
-        });
-      }
-      if (page.length < RECONCILE_PAGE) break;
-    }
-    return erased;
-  }
-
-  async #erase(customerAccountId: string): Promise<number> {
+  /** Every entry of one account, in the scope the caller is in. Answers the count. */
+  async erase(customerAccountId: string): Promise<number> {
     let erased = 0;
     for (;;) {
       const batch = await this.deps.commandBus.run(eraseForAccountCommand(customerAccountId, { erasure: this.deps.erasure }));
@@ -139,8 +112,8 @@ export class ErasureService {
     }
   }
 
-  /** The next page of distinct attributed account ids after `after`, in id order (keyset paging). */
-  async #attributedAccounts(after: string | null): Promise<string[]> {
+  /** The next page of the distinct accounts entries are attributed to, in id order (keyset paging). */
+  async accounts({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
     // unfiltered-query-builder: the erasure sweep goes through the accounts of every
     // Organization, to erase the entries of those that were deleted or anonymised.
     const rows = (await this.deps
@@ -149,7 +122,7 @@ export class ErasureService {
       .select('e.customerAccountId', true)
       .where(after === null ? { customerAccountId: { $ne: null } } : { customerAccountId: { $ne: null, $gt: after } })
       .orderBy({ customerAccountId: 'asc' })
-      .limit(RECONCILE_PAGE)
+      .limit(limit)
       .execute('all')) as Array<{ customerAccountId: string }>;
     return rows.map((row) => row.customerAccountId);
   }

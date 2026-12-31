@@ -271,7 +271,8 @@ export function registerModule(ctx: ModuleContext): void {
     id: FORMS_ERASURE_PASS_ID,
     scopeReason: FORMS_ERASURE_SCOPE_REASON,
     hasWork: () => ctx.cradle<FormsCradle>().formsErasureService.hasWork(),
-    run: ({ account }) => ctx.cradle<FormsCradle>().formsErasureService.reconcile(account),
+    accounts: (page) => ctx.cradle<FormsCradle>().formsErasureService.accounts(page),
+    erase: (customerAccountId) => ctx.cradle<FormsCradle>().formsErasureService.erase(customerAccountId),
   });
   ctx.di.register({
     formsRetentionService: ctx
@@ -279,8 +280,7 @@ export function registerModule(ctx: ModuleContext): void {
       .singleton(),
     formsErasureService: ctx
       .asFunction(
-        ({ emFactory, commandBus, formsPorts }: FormsCradle) =>
-          new ErasureService({ emFactory, commandBus, customerAccounts: formsPorts.customerAccounts, erasure }),
+        ({ emFactory, commandBus }: FormsCradle) => new ErasureService({ emFactory, commandBus, erasure }),
       )
       .singleton(),
     formsCounterRepair: ctx.asFunction(({ emFactory }: FormsCradle) => new CounterRepair(emFactory)).singleton(),

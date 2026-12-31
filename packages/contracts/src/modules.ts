@@ -1537,6 +1537,22 @@ export const ModuleManifestSchema = z.object({
    */
   erasureActions: z.array(z.string().regex(hookableActionRe)).readonly().optional(),
   /**
+   * The ports of an erasure pass (issue #3915), marked on both sides. `uses`:
+   * ports of other modules this module's own passes may name. `grants`: ports
+   * this module publishes and opens to the passes of others, also while it is
+   * off; a method reached that way changes nothing but this module's data, sends
+   * nothing and checks for itself that the account is anonymised before it
+   * erases. A pass naming a port without both marks, and a grant of a port the
+   * module does not publish, are refused at composition. Absent means none.
+   */
+  erasurePorts: z
+    .object({
+      uses: z.array(z.string().min(1)).readonly().optional(),
+      grants: z.array(z.string().min(1)).readonly().optional(),
+    })
+    .strict()
+    .optional(),
+  /**
    * The record merge (`specs/192-organization-merge/`,
    * `contracts/merge-mechanism.md` §1): `hosts` — the record types this module
    * owns and lets the platform merge; `participates` — every reference this

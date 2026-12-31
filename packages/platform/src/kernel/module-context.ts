@@ -932,16 +932,18 @@ export interface ModuleContext {
    * the module: this is the one exception to "off means absent".
    *
    * Register it while registering, exactly when the manifest declares
-   * `keepsPersonalDataWhileOff`; the composition refuses one without the other's
-   * declaration, and a named port the manifest does not declare
-   * (`ErasurePassCompositionError`).
+   * `keepsPersonalDataWhileOff`; the composition refuses a pass without that
+   * declaration, and a named port that is not marked in both manifests'
+   * `erasurePorts` (`ErasurePassCompositionError`). On or off, a pass writes
+   * only its own module's tables: the platform refuses any other write.
    *
    * ```ts
    * const erasure = ctx.erasurePass({
    *   id: 'entries',
    *   scopeReason: 'forms: erase the entries of anonymised customer accounts',
    *   hasWork: () => cradle().formsErasureService.hasWork(),
-   *   run: ({ account }) => cradle().formsErasureService.reconcile(account),
+   *   accounts: (page) => cradle().formsErasureService.accounts(page),
+   *   erase: (customerAccountId) => cradle().formsErasureService.erase(customerAccountId),
    * });
    * ```
    */

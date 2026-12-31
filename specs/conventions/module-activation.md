@@ -225,7 +225,7 @@ permissions or schema. The one thing that still goes is what the next paragraph 
 **The erasure of anonymised customers' data goes on while a module is off** (issue #3915,
 Constitution XVII). A module that is off does not hear `customer_account.anonymized.v1`, and its own
 clocks wait. So a module that keeps customers' personal data registers its erasure as a **pass**,
-`ctx.erasurePass({ id, scopeReason, hasWork, run, ports? })`, and gets a handle back:
+`ctx.erasurePass({ id, scopeReason, hasWork, accounts, erase, ports? })`, and gets a handle back:
 
 - **on**, the module's own clock runs the pass through `handle.runOnce()`;
 - **off** — switched off by the operator, or disabled by the deployment — `_lifecycle`'s daily job
@@ -233,27 +233,52 @@ clocks wait. So a module that keeps customers' personal data registers its erasu
   memory and ends.
 
 Both take one lock per pass, so a module switched on during the daily run is not erased twice at once.
-The platform asks `hasWork` outside any scope, enters the system scope, and logs a failure without
-stopping the other passes. What the module owes:
+The platform asks `hasWork` outside any scope, enters the system scope, asks `accounts` for the
+customer accounts the module still holds data of, a page at a time, and calls `erase` for each one it
+finds anonymised. **The platform decides which accounts those are, not the pass**: an account that is
+live, or deleted and still restorable, is never handed over; one that has no record any more is, but
+only when `customer_accounts` answers so for that very id; an error leaves it for the next run. A
+failure of one account or one pass is logged and the others go on. What the module owes:
 
-- `run` finds **every** anonymised account whose data the module still holds, not only those it was
-  told about, and is safe to repeat. It erases that and nothing else: a retention period, a guest's
-  record or a stale upload stays with the module's own clock and waits until the module is on;
-- it goes through the accounts with the run's `account(id, erase)`. That catches the failure of one
-  account, logs its id and goes on, so one account never keeps the others' data;
+- `accounts` offers **every** account whose data the module still holds, not only those it was told
+  about, and `erase` is safe to repeat. It erases that account's data and nothing else: a retention
+  period, a guest's record or a stale upload stays with the module's own clock and waits until the
+  module is on;
 - it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
-- a port of another module that it needs also while **that** module is off is named in `ports` and
-  taken from the run, `port(name)`, never from the container. It is open for that pass and for the
-  length of that run; everywhere else it stays closed. Only a port the manifest declares can be named.
-  `port` answers `undefined` when the owner is not installed: leave that part for a later run;
-- **a port method used this way must be free of side effects outside its owner's data** — no e-mail,
-  no job, no event to others — because its owner is off. The owner decides nothing new by it;
-- the manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }`
-  exactly when the module registers a pass. The composition refuses a pass without the declaration and
-  an undeclared port (`ErasurePassCompositionError`); `backend/test/unit/kernel/erasure-passes.test.ts`
-  holds the other direction, and lists the modules that still wait to be moved;
-- its off-state test runs the daily job with the module off: the anonymised customer's data goes, a
-  live customer's stays, nothing else is written.
+- the manifest declares it, as the next paragraphs say, and its off-state test runs the daily job with
+  the module off: the anonymised customer's data goes, a live customer's stays, nothing else is written.
+
+**A pass writes only its own module's tables**, on or off. The platform judges every statement at the
+database connection, whichever entity manager or Command sent it (`module-write-guard.ts` in the
+platform's `db/`): a row change on a table no entity of the module maps is refused, but for the
+module's own `x_<module>_*` columns, the audit log and the command outbox; so are every schema change,
+a statement the classifier cannot read, and the raw client. A refusal rolls back the Command or
+transaction it happened in, is logged with the module and the table, and counts the account as failed
+even when the pass swallowed the error. Three things it does not do:
+
+- **it stops mistakes and undeclared reach, not a hostile package**: an installed module runs in the
+  server's process;
+- it does not see what a foreign key does. A row whose delete cascades into another module's table, or
+  empties a column there, is named in the pull request that adds the pass; nor does it see what a
+  database function called from a `select` writes;
+- **an event is not an authorisation.** A subscriber of another module runs as that module's own code,
+  outside the guard. Never publish an event so that another module deletes something: use a marked port.
+
+**Another module's data goes through a port marked on both sides.** The pass's manifest lists it in
+`erasurePorts: { uses: ['somePort'] }` and names it in the pass's `ports`; the owner's manifest lists
+it in `erasurePorts: { grants: ['somePort'] }`, a port it publishes itself. Either missing, and the
+composition refuses (`ErasurePassCompositionError`). A port that is only read, or that archives, needs
+the marks too. `erase` takes it from its run, `port(name)`, never from the container: it is then open
+also while its owner is off, for that account's erasure and no longer, and `undefined` when the owner
+is not installed (leave that part for a later run). During the call the owner's tables count instead of
+the pass's. What the owner owes for a port it grants: the method is **free of side effects outside the
+owner's data** (no e-mail, no job, no event to others), and one that erases **checks for itself that
+the account is anonymised**.
+
+The manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }` exactly
+when the module registers a pass. The composition refuses a pass without the declaration;
+`backend/test/unit/kernel/erasure-passes.test.ts` holds the other direction, and lists the modules that
+still wait to be moved.
 
 The switch-off confirmation on `/platform/modules` reads the declaration from
 `GET /api/v1/admin/modules`; it holds no list of ids. `defineModuleManifest` refuses the field on a
