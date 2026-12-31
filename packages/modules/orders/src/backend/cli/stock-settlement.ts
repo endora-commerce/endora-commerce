@@ -11,7 +11,8 @@
  * Without flags it prepares a preview and prints it: per outcome how many allocations and pieces,
  * per product what on hand, reserved and *can be ordered* would become, and each allocation it lists
  * for the operator to decide on, with its order. It writes no stock. The preview is stored, and one
- * is open at a time: `--abandon` closes it, so that another can be prepared. Applying a preview comes
+ * is open at a time: `--abandon` closes it, so that another can be prepared. It is built in batches;
+ * one that broke off is carried on by running the command again, and `--abandon` closes it too. Applying a preview comes
  * with a later release.
  *
  * It refuses while `orders.stock.consume_on_sent` is off and while `inventory` is switched off, and
@@ -104,6 +105,8 @@ export function describeSettlementRefusal(refusal: StockSettlementRefusal): stri
       return refusal.settlementId === null
         ? `${TAG} no open settlement to abandon.`
         : `${TAG} settlement ${refusal.settlementId} is not open: there is no open settlement of that id to abandon.`;
+    case 'abandoned':
+      return `${TAG} settlement ${refusal.settlementId} was abandoned while it was being prepared: nothing was written to the stock.`;
   }
 }
 

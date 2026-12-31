@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifySentAllocations,
+  earliestOf,
   readCountWrites,
   settledFigures,
+  shortCountedRows,
+  totalSentSettlement,
   type CountWriteAudit,
   type CompletedRun,
   type SettlementFacts,
@@ -31,19 +34,17 @@ function facts(overrides: Partial<SettlementFacts> = {}): SettlementFacts {
     sentTo: at(30),
     leftToRun: false,
     countedKey: 'p1||w1',
+    countedRowExists: true,
+    countedPerVariant: false,
     lastCountWrite: null,
     ...overrides,
   };
 }
 
-function classify(
-  list: SettlementFacts[],
-  options: { run?: CompletedRun | null; auditFloor?: Date | null; onHand?: number } = {},
-) {
+function classify(list: SettlementFacts[], options: { run?: CompletedRun | null; auditFloor?: Date | null } = {}) {
   return classifySentAllocations(list, {
     runOf: () => options.run ?? null,
     auditFloor: options.auditFloor === undefined ? at(0) : options.auditFloor,
-    countedOnHand: () => options.onHand ?? 100,
   });
 }
 
@@ -112,31 +113,107 @@ describe('classifySentAllocations (issue #3898)', () => {
     ]);
   });
 
-  it('lists every consume of a row that holds fewer pieces than they take, and only those', () => {
-    const list = [
-      facts({ allocationId: 'a1', units: 3 }),
-      facts({ allocationId: 'a2', units: 2 }),
-      facts({ allocationId: 'a3', units: 9, countedKey: 'p2||w1', productId: 'p2' }),
-      facts({ allocationId: 'a4', units: 9, leftToRun: true }),
-    ];
-    const answer = classifySentAllocations(list, {
-      runOf: () => null,
-      auditFloor: at(0),
-      countedOnHand: (key) => (key === 'p1||w1' ? 4 : 9),
-    });
-    expect(answer).toEqual([
-      { allocationId: 'a1', outcome: 'listed', reason: 'on_hand_short' },
-      { allocationId: 'a2', outcome: 'listed', reason: 'on_hand_short' },
-      { allocationId: 'a3', outcome: 'consume', reason: 'nothing_since_sent' },
-      { allocationId: 'a4', outcome: 'left_to_run', reason: 'left_to_stock_run' },
+  it('lists a consume whose counted row is missing: it holds nothing to take', () => {
+    expect(classify([facts({ countedRowExists: false })])).toEqual([{ allocationId: 'a1', outcome: 'listed', reason: 'on_hand_short' }]);
+    // A free takes nothing off it.
+    expect(classify([facts({ countedRowExists: false })], { run: { snapshotAt: at(31), completedAt: at(32) } })).toEqual([
+      { allocationId: 'a1', outcome: 'free', reason: 'run_snapshot_after_sent' },
     ]);
   });
 
-  it('does not count a free towards what a row must hold', () => {
-    const list = [facts({ allocationId: 'a1', units: 5 })];
-    expect(classify(list, { run: { snapshotAt: at(31), completedAt: at(32) }, onHand: 0 })).toEqual([
-      { allocationId: 'a1', outcome: 'free', reason: 'run_snapshot_after_sent' },
+  describe('a row of a product counted per variant, which a run may leave alone', () => {
+    const variantRow = (overrides: Partial<SettlementFacts> = {}) =>
+      facts({ variantId: 'v1', countedKey: 'p1|v1|w1', countedPerVariant: true, ...overrides });
+
+    it('is listed after a hand count since the sending, also when a later run completed: the run may not have written it', () => {
+      // Sent at 30, counted at 35, a run that read the shelf at 20 completed at 40 naming only the product.
+      expect(classify([variantRow({ lastCountWrite: at(35) })], { run: { snapshotAt: at(20), completedAt: at(40) } })).toEqual([
+        { allocationId: 'a1', outcome: 'listed', reason: 'counted_by_hand_after_sent' },
+      ]);
+      expect(classify([variantRow({ lastCountWrite: at(35) })], { run: { snapshotAt: at(36), completedAt: at(40) } })).toEqual([
+        { allocationId: 'a1', outcome: 'listed', reason: 'counted_by_hand_after_sent' },
+      ]);
+    });
+
+    it('is listed, not freed, after a run that read the shelf after the sending', () => {
+      expect(classify([variantRow()], { run: { snapshotAt: at(31), completedAt: at(32) } })).toEqual([
+        { allocationId: 'a1', outcome: 'listed', reason: 'run_may_have_left_row' },
+      ]);
+    });
+
+    it('is consumed after a run that read the shelf before the sending: right whether the run wrote it or not', () => {
+      expect(classify([variantRow()], { run: { snapshotAt: at(29), completedAt: at(31) } })).toEqual([
+        { allocationId: 'a1', outcome: 'consume', reason: 'run_snapshot_before_sent' },
+      ]);
+    });
+
+    it('keeps a hand count before the sending to the rules a shared row follows', () => {
+      expect(classify([variantRow({ lastCountWrite: at(20) })])).toEqual([{ allocationId: 'a1', outcome: 'consume', reason: 'nothing_since_sent' }]);
+    });
+  });
+});
+
+describe('shortCountedRows (issue #3898)', () => {
+  it('names every counted row whose consumes take more than it holds, summed over every move', () => {
+    const short = shortCountedRows(
+      [
+        { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'consume', units: 3 },
+        { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'consume', units: 2 },
+        { productId: 'p2', countedLevelId: 'r2', reservedLevelId: 'r2', outcome: 'consume', units: 9 },
+      ],
+      (id) => (id === 'r1' ? 4 : 9),
+    );
+    expect([...short]).toEqual(['r1']);
+  });
+
+  it('does not count a free, a listed or a left one towards what a row must hold', () => {
+    const short = shortCountedRows(
+      [
+        { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'free', units: 5 },
+        { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'listed', units: 5 },
+        { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'left_to_run', units: 5 },
+      ],
+      () => 0,
+    );
+    expect([...short]).toEqual([]);
+  });
+});
+
+describe('totalSentSettlement (issue #3898)', () => {
+  const row = (overrides: Partial<SettlementRow>): SettlementRow => ({
+    id: 'r1',
+    productId: 'p1',
+    variantId: null,
+    warehouseId: WAREHOUSE,
+    onHand: 4,
+    reserved: 6,
+    retired: false,
+    ...overrides,
+  });
+
+  it('leaves the consumes of a short row out of the figures, and names the row', () => {
+    const answer = totalSentSettlement([row({}), row({ id: 'r2', warehouseId: 'w2', onHand: 10, reserved: 1 })], new Set(), [
+      { productId: 'p1', countedLevelId: 'r1', reservedLevelId: 'r1', outcome: 'consume', units: 5 },
+      { productId: 'p1', countedLevelId: 'r2', reservedLevelId: 'r2', outcome: 'consume', units: 1 },
     ]);
+    expect(answer.shortLevelIds).toEqual(['r1']);
+    expect(answer.products).toEqual([
+      { productId: 'p1', onHandBefore: 14, onHandAfter: 13, reservedBefore: 7, reservedAfter: 6, orderableBefore: 9, orderableAfter: 9 },
+    ]);
+  });
+
+  it('answers a product whose rows are all gone at zero', () => {
+    expect(
+      totalSentSettlement([], new Set(), [{ productId: 'p9', countedLevelId: null, reservedLevelId: null, outcome: 'free', units: 2 }]).products,
+    ).toEqual([{ productId: 'p9', onHandBefore: 0, onHandAfter: 0, reservedBefore: 0, reservedAfter: 0, orderableBefore: 0, orderableAfter: 0 }]);
+  });
+});
+
+describe('earliestOf (issue #3898)', () => {
+  it('takes the earliest of more dates than a spread of arguments can hold', () => {
+    const dates = Array.from({ length: 300_000 }, (_, index) => new Date(Date.UTC(2026, 0, 1) + (300_000 - index) * 1000));
+    expect(earliestOf(dates)).toEqual(new Date(Date.UTC(2026, 0, 1) + 1000));
+    expect(earliestOf([])).toBeNull();
   });
 });
 

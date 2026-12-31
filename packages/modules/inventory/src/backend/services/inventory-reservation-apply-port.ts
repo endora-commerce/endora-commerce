@@ -8,13 +8,15 @@ import { adjustedEvent, INVENTORY_ADJUSTED_EVENT } from '../commands/stock-level
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
 import { countedRows, lockProductsForReading, perVariantProducts } from './stock-scope.js';
-import { previewSentStockSettlement, type CountWriteAudit } from './sent-stock-settlement.js';
+import { classifySentBatch, totalSentMoves, type CountWriteAudit } from './sent-stock-settlement.js';
 import type {
   ConsumedStockChange,
   InventoryReservationApplyPort,
   PlacementLineStockSnapshot,
   PlacementStockSnapshot,
-  SentStockSettlementAnswer,
+  SentStockSettlementItem,
+  SentStockSettlementMove,
+  SentStockSettlementTotal,
   SentStockSettlementOrder,
   StockConsumeOrder,
   StockConsumeOrderResult,
@@ -641,13 +643,18 @@ export class InventoryReservationApplyService implements InventoryReservationApp
     await this.#announceProducts(productIds);
   }
 
-  async settleSentBeforeUpgrade(
+  async classifySentBeforeUpgrade(
     em: EntityManager,
-    input: { mode: 'preview'; orders: readonly SentStockSettlementOrder[] },
-  ): Promise<SentStockSettlementAnswer> {
-    // Issue #3898 — the preview reads and writes nothing (`sent-stock-settlement.ts`).
-    // A settlement that could not see the count writes would consume what a hand count already took off.
-    if (!this.#audit) throw new Error('settleSentBeforeUpgrade needs the audit log, which this instance was built without.');
-    return previewSentStockSettlement(em, this.#audit, input.orders);
+    input: { orders: readonly SentStockSettlementOrder[] },
+  ): Promise<{ items: SentStockSettlementItem[] }> {
+    // Issue #3898 — reads and writes nothing (`sent-stock-settlement.ts`). A settlement that could not
+    // see the count writes would consume what a hand count already took off.
+    if (!this.#audit) throw new Error('classifySentBeforeUpgrade needs the audit log, which this instance was built without.');
+    return { items: await classifySentBatch(em, this.#audit, input.orders) };
   }
+
+  async totalSentBeforeUpgrade(em: EntityManager, input: { moves: readonly SentStockSettlementMove[] }): Promise<SentStockSettlementTotal> {
+    return totalSentMoves(em, input.moves);
+  }
+
 }

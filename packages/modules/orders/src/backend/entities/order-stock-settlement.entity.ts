@@ -38,6 +38,7 @@ export class OrderStockSettlement {
     | 'id'
     | 'createdBy'
     | 'totals'
+    | 'previewCursor'
     | 'startedAt'
     | 'finishedAt'
     | 'digestSentAt'
@@ -61,6 +62,10 @@ export class OrderStockSettlement {
 
   @Property({ type: 'json' })
   totals: OrderStockSettlementTotals | Record<string, never> = {};
+
+  /** The last order a batch of the preview recorded; the next batch starts after it. */
+  @Property({ type: 'uuid', nullable: true })
+  previewCursor?: string | null = null;
 
   @Property({ type: 'datetime', nullable: true })
   startedAt?: Date | null = null;

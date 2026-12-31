@@ -22,7 +22,7 @@ import type {
 @Index({ name: 'order_stock_settlement_items_settlement_outcome_index', properties: ['settlementId', 'outcome'] })
 @Index({ name: 'order_stock_settlement_items_order_id_index', properties: ['orderId'] })
 export class OrderStockSettlementItem {
-  [OptionalProps]?: 'id' | 'variantId' | 'state' | 'createdAt' | 'updatedAt';
+  [OptionalProps]?: 'id' | 'variantId' | 'countedLevelId' | 'reservedLevelId' | 'state' | 'createdAt' | 'updatedAt';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -51,6 +51,14 @@ export class OrderStockSettlementItem {
   warehouseId!: string;
 
   /** The pieces the allocation holds. */
+  /** The `stock_levels` row `on_hand` comes off; `null` when it was missing. */
+  @Property({ type: 'uuid', nullable: true })
+  countedLevelId?: string | null = null;
+
+  /** The row `reserved` comes off; `null` when it was missing. */
+  @Property({ type: 'uuid', nullable: true })
+  reservedLevelId?: string | null = null;
+
   @Property({ type: 'integer' })
   units!: number;
 

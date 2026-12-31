@@ -1,12 +1,13 @@
 import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
-  SentStockSettlementAnswer,
   SentStockSettlementItem,
+  SentStockSettlementMove,
   SentStockSettlementOrder,
   SentStockSettlementOutcome,
   SentStockSettlementProduct,
   SentStockSettlementReason,
+  SentStockSettlementTotal,
 } from '../../ports/index.js';
 import { consumeFromLevel } from './stock-consumption.js';
 import { isLeftToStockRun, readStockSyncSources } from './stock-run-ownership.js';
@@ -28,7 +29,7 @@ import { perVariantProducts } from './stock-scope.js';
  * | `stock_level.split_product_stock`, `stock_level.share_product_stock` | audit, `object_id = <product>` | the product in every warehouse |
  * | `stock_level.bulk_import` | audit, `state_after.warehouseId` | every row of the warehouse |
  * | `inventory.stock_levels.import` | audit, `state_after.warehouseIds`; absent, every warehouse | every row of those warehouses |
- * | a stock synchronisation | `stock_syncs`: `snapshot_at`, `completed_at` | every counted row of the warehouse: a full run sets what it leaves out to 0, for variants too (#3888) |
+ * | a stock synchronisation | `stock_syncs`: `snapshot_at`, `completed_at` | every product row of a product whose variants share stock: a full run sets what it leaves out to 0 (#3888). **Not every row of a product counted per variant**: a run that names only the product's own SKU, with a quantity above 0, leaves its variants' rows alone (`planVariants`), and what a run named is deleted with its session — so a run is never known to have written such a row |
  *
  * `stock_levels.updated_at` says nothing: a reservation, a release and a run's release all move it.
  * The audit log is never deleted; a run's completion is read from `stock_syncs`, whose retention
@@ -59,6 +60,10 @@ export interface SettlementFacts {
   readonly leftToRun: boolean;
   /** The row `on_hand` comes off: {@link levelKey} of the row the product's stock mode counts. */
   readonly countedKey: string;
+  /** Whether that row exists; a missing one holds nothing to take off. */
+  readonly countedRowExists: boolean;
+  /** Whether that row is a variant's own, of a product counted per variant, which a run may leave alone. */
+  readonly countedPerVariant: boolean;
   /** The latest count write that reached that row, or `null` when none did. */
   readonly lastCountWrite: Date | null;
 }
@@ -73,8 +78,6 @@ export interface ClassifyContext {
   runOf(warehouseId: string): CompletedRun | null;
   /** When stock files began to be recorded; `null` when it cannot be read, which tells nothing. */
   readonly auditFloor: Date | null;
-  /** What the row of a {@link SettlementFacts.countedKey} holds on hand; 0 for a missing row. */
-  countedOnHand(countedKey: string): number;
 }
 
 export interface Classification {
@@ -84,27 +87,29 @@ export interface Classification {
 }
 
 /**
- * The rules of design §3, in their order, for every allocation; answered in the order of `facts`.
+ * Rules 1–4 of design §3, in their order, for every allocation; answered in the order of `facts`.
+ * Rule 5 needs every consume of a row, which a batch does not see: it is {@link shortCountedRows}'s,
+ * over the whole settlement.
  *
  * 1. Left to a stock run (`stock-run-ownership.ts`).
  * 2. A count write at or after the earliest moment of the sending, and after the last run: listed.
+ *    For a variant's row of a product counted per variant, whatever the run did: a run is never known
+ *    to have written such a row, so it cannot be taken to have overwritten the count.
  * 3. A run that completed at or after it: free when its snapshot is after the latest moment, consume
- *    when it is before the earliest, listed otherwise.
+ *    when it is before the earliest, listed otherwise. A variant's row of a product counted per
+ *    variant is listed instead of freed — the run may have left it holding the pieces — and consumed
+ *    when the snapshot is before: whether the run wrote it or not, it still holds them.
  * 4. Nothing written since: listed when the sending may predate the audit floor, else consume.
- * 5. The consumes of one counted row that holds fewer pieces than they take, together: listed.
+ *
+ * A consume whose counted row is missing is listed as short at once: the row holds nothing.
  */
 export function classifySentAllocations(facts: readonly SettlementFacts[], context: ClassifyContext): Classification[] {
-  const first = facts.map((fact): Classification => ({ allocationId: fact.allocationId, ...firstFour(fact, context) }));
-
-  const takenFrom = new Map<string, number>();
-  facts.forEach((fact, index) => {
-    if (first[index]!.outcome !== 'consume') return;
-    takenFrom.set(fact.countedKey, (takenFrom.get(fact.countedKey) ?? 0) + fact.units);
-  });
-  return first.map((classification, index) => {
-    const key = facts[index]!.countedKey;
-    if (classification.outcome !== 'consume' || context.countedOnHand(key) >= (takenFrom.get(key) ?? 0)) return classification;
-    return { allocationId: classification.allocationId, outcome: 'listed', reason: 'on_hand_short' };
+  return facts.map((fact): Classification => {
+    const classification = firstFour(fact, context);
+    if (classification.outcome === 'consume' && !fact.countedRowExists && fact.units > 0) {
+      return { allocationId: fact.allocationId, outcome: 'listed', reason: 'on_hand_short' };
+    }
+    return { allocationId: fact.allocationId, ...classification };
   });
 }
 
@@ -117,12 +122,14 @@ function firstFour(
   const hi = fact.sentTo.getTime();
   const run = context.runOf(fact.warehouseId);
   const written = fact.lastCountWrite?.getTime() ?? null;
-  if (written !== null && written >= lo && (run === null || written > run.completedAt.getTime())) {
+  if (written !== null && written >= lo && (fact.countedPerVariant || run === null || written > run.completedAt.getTime())) {
     return { outcome: 'listed', reason: 'counted_by_hand_after_sent' };
   }
   if (run !== null && run.completedAt.getTime() >= lo) {
     const snapshot = run.snapshotAt.getTime();
-    if (snapshot > hi) return { outcome: 'free', reason: 'run_snapshot_after_sent' };
+    if (snapshot > hi) {
+      return fact.countedPerVariant ? { outcome: 'listed', reason: 'run_may_have_left_row' } : { outcome: 'free', reason: 'run_snapshot_after_sent' };
+    }
     if (snapshot < lo) return { outcome: 'consume', reason: 'run_snapshot_before_sent' };
     return { outcome: 'listed', reason: 'run_snapshot_in_sent_window' };
   }
@@ -130,6 +137,61 @@ function firstFour(
     return { outcome: 'listed', reason: 'history_before_audit' };
   }
   return { outcome: 'consume', reason: 'nothing_since_sent' };
+}
+
+/**
+ * Rule 5: the counted rows whose consumes, over every move of the settlement, take more pieces than
+ * the row holds. Every consume of such a row is listed — together, as no one of them can be told to
+ * be the one the shelf lacks.
+ */
+export function shortCountedRows(moves: readonly SentStockSettlementMove[], onHandOf: (levelId: string) => number): Set<string> {
+  const taken = new Map<string, number>();
+  for (const move of moves) {
+    if (move.outcome !== 'consume' || move.countedLevelId === null) continue;
+    const key = move.countedLevelId.toLowerCase();
+    taken.set(key, (taken.get(key) ?? 0) + move.units);
+  }
+  return new Set([...taken].filter(([levelId, units]) => onHandOf(levelId) < units).map(([levelId]) => levelId));
+}
+
+/**
+ * The totals of a settlement from its moves: rule 5, then what each product's figures become with
+ * the consumes of a short row left out. A product whose rows are all gone is answered at zero.
+ */
+export function totalSentSettlement(
+  rows: readonly SettlementRow[],
+  perVariant: ReadonlySet<string>,
+  moves: readonly SentStockSettlementMove[],
+): SentStockSettlementTotal {
+  const onHand = new Map(rows.map((row) => [row.id.toLowerCase(), row.onHand]));
+  const short = shortCountedRows(moves, (levelId) => onHand.get(levelId) ?? 0);
+  const applied = moves.filter((move) => !(move.outcome === 'consume' && move.countedLevelId !== null && short.has(move.countedLevelId.toLowerCase())));
+  const rowIds = new Map(rows.map((row) => [row.id.toLowerCase(), row.id]));
+  const products = settledFigures(
+    rows,
+    perVariant,
+    applied.map((move) => ({
+      outcome: move.outcome,
+      units: move.units,
+      countedRowId: move.countedLevelId === null ? null : (rowIds.get(move.countedLevelId.toLowerCase()) ?? null),
+      reservedRowId: move.reservedLevelId === null ? null : (rowIds.get(move.reservedLevelId.toLowerCase()) ?? null),
+    })),
+  );
+  const answered = new Set(products.map((product) => product.productId.toLowerCase()));
+  for (const move of moves) {
+    if (answered.has(move.productId.toLowerCase())) continue;
+    answered.add(move.productId.toLowerCase());
+    products.push({ productId: move.productId, onHandBefore: 0, onHandAfter: 0, reservedBefore: 0, reservedAfter: 0, orderableBefore: 0, orderableAfter: 0 });
+  }
+  products.sort((a, b) => compareIds(a.productId, b.productId));
+  return { shortLevelIds: [...short].sort(), products };
+}
+
+/** The earliest of `dates`, or `null` for none; a loop, as a spread overflows the stack on a large set. */
+export function earliestOf(dates: Iterable<Date>): Date | null {
+  let earliest: Date | null = null;
+  for (const date of dates) if (earliest === null || date < earliest) earliest = date;
+  return earliest;
 }
 
 /** One `stock_levels` row as the figures are computed from it. */
@@ -255,23 +317,23 @@ interface LevelRow {
 }
 
 /**
- * The preview of {@link InventoryReservationApplyPort.settleSentBeforeUpgrade}: reads only, takes no
- * lock, and answers every open allocation of `orders` with what settling it would do.
- *
- * A handful of statements whatever the number of orders: the ids go in as one JSON array each.
+ * {@link InventoryReservationApplyPort.classifySentBeforeUpgrade}: rules 1–4 for every open
+ * allocation of `orders`, with the two rows each would take from. Reads only and takes no lock; a
+ * handful of statements whatever the number of orders, the ids going in as one JSON array each, and
+ * one at a time.
  */
-export async function previewSentStockSettlement(
+export async function classifySentBatch(
   em: EntityManager,
   audit: CountWriteAudit,
   orders: readonly SentStockSettlementOrder[],
-): Promise<SentStockSettlementAnswer> {
+): Promise<SentStockSettlementItem[]> {
   const lineByItem = new Map<string, { order: SentStockSettlementOrder; productId: string; variantId: string | null; orderItemId: string }>();
   for (const order of orders) {
     for (const item of order.items) {
       lineByItem.set(item.orderItemId.toLowerCase(), { order, productId: item.productId, variantId: item.variantId, orderItemId: item.orderItemId });
     }
   }
-  if (lineByItem.size === 0) return { items: [], products: [], changes: [] };
+  if (lineByItem.size === 0) return [];
 
   const allocations = (await em.execute(
     `select a."id", a."order_item_id", a."warehouse_id", a."stock_level_id", a."quantity"
@@ -284,25 +346,12 @@ export async function previewSentStockSettlement(
     const line = lineByItem.get(allocation.order_item_id.toLowerCase());
     return line ? [{ allocation, line }] : [];
   });
-  if (open.length === 0) return { items: [], products: [], changes: [] };
+  if (open.length === 0) return [];
 
   const productIds = [...new Set(open.map(({ line }) => line.productId.toLowerCase()))];
   const warehouseIds = [...new Set(open.map(({ allocation }) => allocation.warehouse_id.toLowerCase()))];
   const perVariant = new Set([...(await perVariantProducts(em, productIds))].map((id) => id.toLowerCase()));
-  const levels = (await em.execute(
-    `select "id", "product_id", "variant_id", "warehouse_id", "on_hand", "reserved", ("retired_at" is not null) as "retired"
-       from "stock_levels" where "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)`,
-    [JSON.stringify(productIds)],
-  )) as LevelRow[];
-  const rows: SettlementRow[] = levels.map((level) => ({
-    id: level.id,
-    productId: level.product_id,
-    variantId: level.variant_id,
-    warehouseId: level.warehouse_id,
-    onHand: Number(level.on_hand),
-    reserved: Number(level.reserved),
-    retired: level.retired,
-  }));
+  const rows = await readRows(em, productIds);
   const rowById = new Map(rows.map((row) => [row.id.toLowerCase(), row]));
   const rowByKey = new Map(rows.map((row) => [levelKey(row.productId, row.variantId, row.warehouseId), row]));
 
@@ -311,7 +360,7 @@ export async function previewSentStockSettlement(
     orders.flatMap((order) => order.syncedSystems),
     open.map(({ allocation }) => allocation.warehouse_id),
   );
-  const since = new Date(Math.min(...open.map(({ line }) => line.order.sentWindow.from.getTime())));
+  const since = earliestOf(open.map(({ line }) => line.order.sentWindow.from))!;
   const history = await readCountHistory(em, audit, productIds, warehouseIds, since);
 
   // The two rows of an allocation, as `consumeForOrderItems` takes them: `reserved` off the row it
@@ -322,10 +371,10 @@ export async function previewSentStockSettlement(
       : rowByKey.get(levelKey(line.productId, line.variantId, allocation.warehouse_id));
     const countedVariant = line.variantId !== null && perVariant.has(line.productId.toLowerCase()) ? line.variantId : null;
     const countedKey = levelKey(line.productId, countedVariant, allocation.warehouse_id);
-    return { allocation, line, reservedOn, countedKey, counted: rowByKey.get(countedKey) };
+    return { allocation, line, reservedOn, countedKey, countedVariant, counted: rowByKey.get(countedKey) };
   });
 
-  const facts: SettlementFacts[] = placed.map(({ allocation, line, countedKey }) => ({
+  const facts: SettlementFacts[] = placed.map(({ allocation, line, countedKey, countedVariant, counted }) => ({
     allocationId: allocation.id,
     orderId: line.order.orderId,
     orderItemId: line.orderItemId,
@@ -337,15 +386,16 @@ export async function previewSentStockSettlement(
     sentTo: line.order.sentWindow.to,
     leftToRun: isLeftToStockRun(allocation.warehouse_id, line.order.syncedSystems, sources),
     countedKey,
+    countedRowExists: counted !== undefined,
+    countedPerVariant: countedVariant !== null,
     lastCountWrite: history.lastWrite(line.productId, allocation.warehouse_id),
   }));
   const classified = classifySentAllocations(facts, {
     runOf: (warehouseId) => history.runs.get(warehouseId.toLowerCase()) ?? null,
     auditFloor: history.auditFloor,
-    countedOnHand: (key) => rowByKey.get(key)?.onHand ?? 0,
   });
 
-  const items: SentStockSettlementItem[] = facts.map((fact, index) => ({
+  return facts.map((fact, index) => ({
     allocationId: fact.allocationId,
     orderId: fact.orderId,
     orderItemId: fact.orderItemId,
@@ -356,26 +406,38 @@ export async function previewSentStockSettlement(
     outcome: classified[index]!.outcome,
     reason: classified[index]!.reason,
     state: 'pending',
+    countedLevelId: placed[index]!.counted?.id ?? null,
+    reservedLevelId: placed[index]!.reservedOn?.id ?? null,
   }));
-  const products = settledFigures(
-    rows.filter((row) => productIds.includes(row.productId.toLowerCase())),
-    perVariant,
-    placed.map(({ counted, reservedOn }, index) => ({
-      outcome: classified[index]!.outcome,
-      units: facts[index]!.units,
-      countedRowId: counted?.id ?? null,
-      reservedRowId: reservedOn?.id ?? null,
-    })),
-  );
-  // A product whose rows are all gone still has its items; it is answered at zero.
-  const answered = new Set(products.map((product) => product.productId.toLowerCase()));
-  for (const item of items) {
-    if (answered.has(item.productId.toLowerCase())) continue;
-    answered.add(item.productId.toLowerCase());
-    products.push({ productId: item.productId, onHandBefore: 0, onHandAfter: 0, reservedBefore: 0, reservedAfter: 0, orderableBefore: 0, orderableAfter: 0 });
-  }
-  products.sort((a, b) => compareIds(a.productId, b.productId));
-  return { items, products, changes: [] };
+}
+
+/**
+ * {@link InventoryReservationApplyPort.totalSentBeforeUpgrade}: rule 5 and the figures, over the
+ * moves of a whole settlement, from the rows as they stand.
+ */
+export async function totalSentMoves(em: EntityManager, moves: readonly SentStockSettlementMove[]): Promise<SentStockSettlementTotal> {
+  if (moves.length === 0) return { shortLevelIds: [], products: [] };
+  const productIds = [...new Set(moves.map((move) => move.productId.toLowerCase()))];
+  const perVariant = new Set([...(await perVariantProducts(em, productIds))].map((id) => id.toLowerCase()));
+  return totalSentSettlement(await readRows(em, productIds), perVariant, moves);
+}
+
+/** Every `stock_levels` row of the products. */
+async function readRows(em: EntityManager, productIds: readonly string[]): Promise<SettlementRow[]> {
+  const levels = (await em.execute(
+    `select "id", "product_id", "variant_id", "warehouse_id", "on_hand", "reserved", ("retired_at" is not null) as "retired"
+       from "stock_levels" where "product_id" in (select (jsonb_array_elements_text(?::jsonb))::uuid)`,
+    [JSON.stringify(productIds)],
+  )) as LevelRow[];
+  return levels.map((level) => ({
+    id: level.id,
+    productId: level.product_id,
+    variantId: level.variant_id,
+    warehouseId: level.warehouse_id,
+    onHand: Number(level.on_hand),
+    reserved: Number(level.reserved),
+    retired: level.retired,
+  }));
 }
 
 /** What the count history says about a set of products and warehouses. */

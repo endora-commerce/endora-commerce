@@ -2,22 +2,32 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type {
   InventoryReservationApplyPort,
-  SentStockSettlementAnswer,
+  SentStockSettlementItem,
   SentStockSettlementOrder,
+  SentStockSettlementProduct,
 } from '@endora-commerce/mod-inventory/ports';
+import type { InventoryStockImportPort } from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { sentStockFixture, type SentStockFixture } from '../../helpers/sent-stock-settlement-fixture.js';
 
 /**
- * Issue #3898 — `inventoryReservationApplyPort.settleSentBeforeUpgrade` in preview mode: what
- * settling an order sent without its pieces being taken off would do with each open allocation,
- * read from the count history of the row and the warehouse's last stock synchronisation (design
- * §3, the cases of §5 C3 a preview can show).
+ * Issue #3898 — `inventoryReservationApplyPort.classifySentBeforeUpgrade` and
+ * `totalSentBeforeUpgrade`: what settling an order sent without its pieces being taken off would do
+ * with each open allocation, read from the count history of the row and the warehouse's last stock
+ * synchronisation (design §3, the cases of §5 C3 a preview can show). Each case classifies its
+ * orders and totals them as the preview does, rule 5 applied to the items by the short rows.
  *
  * Every case has a warehouse and a product of its own, so that one case's count history is no
  * other's; the one entry that names every warehouse is removed by its own case.
  */
 const MINUTE = 60_000;
+const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
+
+/** What a preview of the orders answers: the items, the short rows' consumes listed, and the products. */
+interface Settled {
+  readonly items: SentStockSettlementItem[];
+  readonly products: SentStockSettlementProduct[];
+}
 
 describe('settling sent orders: the classifier (issue #3898) [integration]', () => {
   let h: BackendServerHandle;
@@ -48,20 +58,41 @@ describe('settling sent orders: the classifier (issue #3898) [integration]', () 
     return { warehouseId, product, orderId };
   }
 
-  async function preview(
-    orderId: string,
-    options: { window?: { from: Date; to: Date }; syncedSystems?: string[] } = {},
-  ): Promise<SentStockSettlementAnswer> {
-    const order: SentStockSettlementOrder = {
-      orderId,
-      items: await f.items(orderId),
-      syncedSystems: options.syncedSystems ?? [],
-      sentWindow: options.window ?? { from: sentAt, to: sentAt },
+  /** Classifies the orders and totals what it found, as the preview's batches and finish do. */
+  async function settle(orders: SentStockSettlementOrder[]): Promise<Settled> {
+    const { items } = await port().classifySentBeforeUpgrade(h.em(), { orders });
+    const total = await port().totalSentBeforeUpgrade(h.em(), {
+      moves: items.map((item) => ({
+        productId: item.productId,
+        countedLevelId: item.countedLevelId,
+        reservedLevelId: item.reservedLevelId,
+        outcome: item.outcome,
+        units: item.units,
+      })),
+    });
+    const short = new Set(total.shortLevelIds);
+    return {
+      items: items.map((item) =>
+        item.outcome === 'consume' && item.countedLevelId !== null && short.has(item.countedLevelId.toLowerCase())
+          ? { ...item, outcome: 'listed', reason: 'on_hand_short' }
+          : item,
+      ),
+      products: total.products,
     };
-    return port().settleSentBeforeUpgrade(h.em(), { mode: 'preview', orders: [order] });
   }
 
-  const outcomes = (answer: SentStockSettlementAnswer) =>
+  async function preview(orderId: string, options: { window?: { from: Date; to: Date }; syncedSystems?: string[] } = {}): Promise<Settled> {
+    return settle([
+      {
+        orderId,
+        items: await f.items(orderId),
+        syncedSystems: options.syncedSystems ?? [],
+        sentWindow: options.window ?? { from: sentAt, to: sentAt },
+      },
+    ]);
+  }
+
+  const outcomes = (answer: Settled) =>
     answer.items.map((item) => ({ outcome: item.outcome, reason: item.reason }));
 
   it('consumes when nothing was written since the sending, and the preview writes no stock', async () => {
@@ -87,7 +118,6 @@ describe('settling sent orders: the classifier (issue #3898) [integration]', () 
     expect(answer.products).toEqual([
       { productId: product.id, onHandBefore: 10, onHandAfter: 7, reservedBefore: 3, reservedAfter: 0, orderableBefore: 7, orderableAfter: 7 },
     ]);
-    expect(answer.changes).toEqual([]);
     expect(await f.levels(product.id)).toEqual(levelsBefore);
     expect(await f.allocations(orderId)).toEqual(allocationsBefore);
     expect(allocationsBefore).toEqual([expect.objectContaining({ released: false, consumed: false })]);
@@ -242,9 +272,8 @@ describe('settling sent orders: the classifier (issue #3898) [integration]', () 
   it('answers every allocation of several orders in allocation order', async () => {
     const one = await sentOrder();
     const two = await sentOrder();
-    const answer = await port().settleSentBeforeUpgrade(h.em(), {
-      mode: 'preview',
-      orders: await Promise.all(
+    const answer = await settle(
+      await Promise.all(
         [one.orderId, two.orderId].map(async (orderId) => ({
           orderId,
           items: await f.items(orderId),
@@ -252,9 +281,86 @@ describe('settling sent orders: the classifier (issue #3898) [integration]', () 
           sentWindow: { from: sentAt, to: sentAt },
         })),
       ),
-    });
+    );
     const ids = answer.items.map((item) => item.allocationId);
     expect(ids).toHaveLength(2);
     expect(ids).toEqual([...ids].sort());
+  });
+
+  /** A per-variant product of one variant, `onHand` pieces of it here, and an order of `quantity`. */
+  async function sentVariantOrder(onHand = 10, quantity = 3) {
+    sentAt = new Date(Date.now() - 60 * MINUTE);
+    const warehouseId = await f.warehouse();
+    const product = await f.product(1);
+    const variantId = product.variants[0]!;
+    await f.sql(`insert into "inventory_per_variant_products" ("product_id") values (?) on conflict do nothing`, [product.id]);
+    await f.setOnHand(product.id, variantId, warehouseId, onHand);
+    const orderId = await f.place(product.id, [{ variantId, quantity }]);
+    return { warehouseId, product, variantId, orderId };
+  }
+
+  it("lists a variant's row counted by hand after the sending, although a later run completed: the run may have left it alone", async () => {
+    // On hand 10, reserved 3; sent at t1, counted 7 by hand at t2, and a run that read the shelf
+    // before t1 completes at t3 naming only the product's own SKU, which leaves the row at 7.
+    const { warehouseId, product, orderId } = await sentVariantOrder(10, 3);
+    await f.setOnHand(product.id, product.variants[0]!, warehouseId, 7);
+    await f.audit({ action: 'stock_level.adjust', objectType: 'stock_level', objectId: `${product.id}:${warehouseId}`, stateAfter: { onHand: 7 }, actedAt: minutes(5) });
+    await f.run(warehouseId, { snapshotAt: minutes(-10), completedAt: minutes(10) });
+    expect(outcomes(await preview(orderId))).toEqual([{ outcome: 'listed', reason: 'counted_by_hand_after_sent' }]);
+
+    // The same history of a product whose variants share stock: the run wrote its row, after the count.
+    const shared = await sentOrder(10, 3);
+    await f.audit({ action: 'stock_level.adjust', objectType: 'stock_level', objectId: `${shared.product.id}:${shared.warehouseId}`, stateAfter: { onHand: 7 }, actedAt: minutes(5) });
+    await f.run(shared.warehouseId, { snapshotAt: minutes(-10), completedAt: minutes(10) });
+    expect(outcomes(await preview(shared.orderId))).toEqual([{ outcome: 'consume', reason: 'run_snapshot_before_sent' }]);
+  });
+
+  it("lists, rather than frees, a variant's row after a run that read the shelf after the sending", async () => {
+    const { warehouseId, orderId } = await sentVariantOrder(10, 3);
+    await f.run(warehouseId, { snapshotAt: minutes(10), completedAt: minutes(11) });
+    expect(outcomes(await preview(orderId))).toEqual([{ outcome: 'listed', reason: 'run_may_have_left_row' }]);
+  });
+
+  it("consumes a variant's own row of a product counted per variant, and leaves what can be ordered", async () => {
+    const { product, variantId, orderId } = await sentVariantOrder(10, 3);
+    const answer = await preview(orderId);
+    expect(answer.items).toEqual([expect.objectContaining({ variantId, outcome: 'consume', reason: 'nothing_since_sent' })]);
+    expect(answer.products).toEqual([
+      { productId: product.id, onHandBefore: 10, onHandAfter: 7, reservedBefore: 3, reservedAfter: 0, orderableBefore: 7, orderableAfter: 7 },
+    ]);
+  });
+
+  it('reads the count history the real adjust and import Commands write', async () => {
+    // A hand count through the admin route, after the sending.
+    const adjusted = await sentOrder(10, 3);
+    const put = await h.app.inject({
+      method: 'PUT',
+      url: '/api/v1/admin/inventory/levels',
+      payload: { productId: adjusted.product.id, warehouseId: adjusted.warehouseId, onHand: 8 },
+      ...ADMIN,
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    expect(outcomes(await preview(adjusted.orderId))).toEqual([{ outcome: 'listed', reason: 'counted_by_hand_after_sent' }]);
+
+    // A stock import naming the warehouse by its code, after the sending.
+    const imported = await sentOrder(10, 3);
+    const [{ code } = { code: '' }] = await f.sql<{ code: string }>(`select "code" from "warehouses" where "id" = ?`, [imported.warehouseId]);
+    const report = await (h.container.resolve('inventoryStockImportPort') as InventoryStockImportPort).importStockLevels([
+      { productSku: imported.product.sku, onHand: 9, warehouseCode: code },
+    ]);
+    expect(report).toMatchObject({ imported: 1, errors: [] });
+    expect(outcomes(await preview(imported.orderId))).toEqual([{ outcome: 'listed', reason: 'counted_by_hand_after_sent' }]);
+  });
+
+  it('lists a consume whose counted row is missing', async () => {
+    const { warehouseId, product, orderId } = await sentOrder(10, 3);
+    // The row the allocation names stays; the product row the stock counts is removed.
+    const [{ id } = { id: '' }] = await f.sql<{ id: string }>(
+      `select "id" from "stock_levels" where "product_id" = ? and "warehouse_id" = ? and "variant_id" is null`,
+      [product.id, warehouseId],
+    );
+    await f.sql(`update "stock_allocations" set "stock_level_id" = null where "stock_level_id" = ?`, [id]);
+    await f.sql(`delete from "stock_levels" where "id" = ?`, [id]);
+    expect(outcomes(await preview(orderId))).toEqual([{ outcome: 'listed', reason: 'on_hand_short' }]);
   });
 });

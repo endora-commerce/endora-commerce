@@ -6,15 +6,19 @@ import { Migration } from '@mikro-orm/migrations';
  *  - `order_stock_settlements` is one settlement an operator prepared: its status, the instant its
  *    preview read the stock (`as_of`), who prepared it, and its totals as one jsonb document.
  *    `order_stock_settlements_one_open`, a unique partial index on a constant, lets at most one be
- *    open — previewing, previewed or applying — at a time.
+ *    open — previewing, previewed or applying — at a time. A preview is built in batches of orders,
+ *    and `preview_cursor` is the last order a batch recorded: a preview that broke off resumes after
+ *    it.
  *  - `order_stock_settlement_items` is one row per allocation the preview classified: the ids of the
  *    allocation, its order, order item, product, variant and warehouse, the pieces it holds, what
- *    settling does with it and why, and where that stands. It is both the stored preview and the
- *    progress an interrupted apply resumes from.
+ *    settling does with it and why, where that stands, and the two `stock_levels` rows it takes from
+ *    (`counted_level_id` for `on_hand`, `reserved_level_id` for `reserved`). It is both the stored
+ *    preview and the progress an interrupted apply resumes from.
  *
  * Platform-wide, as the stock is: the rows name orders of many organizations and carry no tenant of
  * their own. No foreign key leaves this module's tables: the allocation, the product and the
- * warehouse are other modules', and an item keeps the order's id as a record of what was settled.
+ * warehouse and the stock rows are other modules', and an item keeps the order's id as a record of
+ * what was settled.
  * The outcome, the reason and the state are closed sets held by check constraints, as the port
  * types them (`@endora-commerce/mod-inventory/ports`).
  *
@@ -29,6 +33,7 @@ export class Migration20261231T113117OrdersStockSettlements extends Migration {
         "as_of" timestamptz not null,
         "created_by" uuid null,
         "totals" jsonb not null default '{}',
+        "preview_cursor" uuid null,
         "started_at" timestamptz null,
         "finished_at" timestamptz null,
         "digest_sent_at" timestamptz null,
@@ -57,6 +62,8 @@ export class Migration20261231T113117OrdersStockSettlements extends Migration {
         "product_id" uuid not null,
         "variant_id" uuid null,
         "warehouse_id" uuid not null,
+        "counted_level_id" uuid null,
+        "reserved_level_id" uuid null,
         "units" integer not null,
         "outcome" text not null,
         "reason" text not null,
@@ -70,7 +77,7 @@ export class Migration20261231T113117OrdersStockSettlements extends Migration {
           check ("outcome" in ('consume', 'free', 'left_to_run', 'listed')),
         constraint "order_stock_settlement_items_reason_check"
           check ("reason" in ('left_to_stock_run', 'counted_by_hand_after_sent', 'run_snapshot_after_sent',
-                              'run_snapshot_before_sent', 'run_snapshot_in_sent_window', 'nothing_since_sent',
+                              'run_snapshot_before_sent', 'run_may_have_left_row', 'run_snapshot_in_sent_window', 'nothing_since_sent',
                               'history_before_audit', 'on_hand_short', 'operator_confirmed')),
         constraint "order_stock_settlement_items_state_check"
           check ("state" in ('pending', 'done', 'changed_since_preview', 'skipped')),

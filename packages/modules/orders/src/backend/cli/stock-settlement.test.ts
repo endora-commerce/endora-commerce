@@ -67,5 +67,8 @@ describe('describeSettlementRefusal (issue #3898)', () => {
       `[orders stock-settlement] settlement ${ID} is open (previewed): abandon it with --abandon before preparing another.`,
     );
     expect(describeSettlementRefusal({ refused: 'not_open', settlementId: ID })).toMatch(/no open settlement/);
+    expect(describeSettlementRefusal({ refused: 'abandoned', settlementId: ID })).toBe(
+      `[orders stock-settlement] settlement ${ID} was abandoned while it was being prepared: nothing was written to the stock.`,
+    );
   });
 });
