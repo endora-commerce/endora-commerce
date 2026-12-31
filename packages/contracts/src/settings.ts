@@ -467,6 +467,15 @@ export const SettingNoticeSchema = z.object({
   message: z.string().min(1),
   /** What the translated sentence interpolates, a sales channel's name say. */
   params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+  /**
+   * Issue #3898 — an admin screen the notice leads to, as a path inside the admin (`/orders/…`);
+   * the Settings screen renders the sentence as a link to it. Never another origin.
+   */
+  href: z
+    .string()
+    .max(200)
+    .regex(/^\/(?![/\\])/, 'an admin path')
+    .optional(),
 });
 export type SettingNotice = z.infer<typeof SettingNoticeSchema>;
 

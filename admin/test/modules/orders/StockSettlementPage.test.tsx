@@ -1,0 +1,276 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { StockSettlement, StockSettlementItem } from '@endora-commerce/contracts';
+import { renderWithI18n } from '../../helpers/render-with-i18n';
+import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
+import { shippedCoreBundle } from '../../helpers/core-bundle';
+import en from '../../../../packages/modules/orders/i18n/en.json';
+import pl from '../../../../packages/modules/orders/i18n/pl.json';
+
+/**
+ * Issue #3898, part 3 — the screen that settles the stock of orders sent before the 0.118.0
+ * upgrade: preparing a preview, its totals and the returns sentence, the lines filtered by outcome
+ * and reason, the operator's confirmation of listed lines, the apply dialog that refuses until its
+ * box is ticked, the progress of an apply and its result. Asserted from the module's shipped bundles.
+ */
+
+const getSpy = vi.fn();
+const postSpy = vi.fn();
+
+vi.mock('@endora-commerce/admin-kit/lib', async () => {
+  const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>('@endora-commerce/admin-kit/lib');
+  return {
+    ...actual,
+    apiClient: {
+      get: (...args: unknown[]) => getSpy(...args),
+      post: (...args: unknown[]) => postSpy(...args),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    },
+  };
+});
+
+const { StockSettlementPage } = await import('../../../../packages/modules/orders/src/admin/pages/StockSettlementPage');
+
+const BASE = '/api/v1/admin/orders/stock-settlement';
+const ID = '00000000-0000-4000-8000-00000000e001';
+const P1 = '00000000-0000-4000-8000-00000000f001';
+const P2 = '00000000-0000-4000-8000-00000000f002';
+const bundle = en as Record<string, string>;
+
+function fill(key: string, params: Record<string, string | number> = {}, from: Record<string, string> = bundle): string {
+  let text = from[key];
+  if (text === undefined) throw new Error(`missing orders key ${key}`);
+  for (const [name, value] of Object.entries(params)) text = text.replaceAll(`{${name}}`, String(value));
+  return text;
+}
+
+const count = (allocations: number, units: number) => ({ allocations, units });
+
+function settlement(overrides: Partial<StockSettlement> = {}): StockSettlement {
+  return {
+    id: ID,
+    status: 'previewed',
+    asOf: '2026-12-31T10:00:00.000Z',
+    startedAt: null,
+    finishedAt: null,
+    digestSentAt: null,
+    lastError: null,
+    totals: {
+      orders: 3,
+      allocations: 4,
+      byOutcome: { consume: count(1, 2), free: count(1, 4), left_to_run: count(1, 1), listed: count(1, 3) },
+      products: [
+        { productId: P1, name: 'Hammer', sku: 'HAM-1', onHandBefore: 10, onHandAfter: 8, reservedBefore: 2, reservedAfter: 0, orderableBefore: 8, orderableAfter: 8 },
+        { productId: P2, name: 'Saw', sku: 'SAW-1', onHandBefore: 6, onHandAfter: 6, reservedBefore: 4, reservedAfter: 0, orderableBefore: 2, orderableAfter: 6 },
+      ],
+    },
+    applied: null,
+    progress: { items: 4, pending: 4, done: 0, changedSincePreview: 0, skipped: 0 },
+    reasons: [
+      { reason: 'counted_by_hand_after_sent', allocations: 1 },
+      { reason: 'nothing_since_sent', allocations: 1 },
+    ],
+    ...overrides,
+  };
+}
+
+function item(id: string, overrides: Partial<StockSettlementItem> = {}): StockSettlementItem {
+  return {
+    id,
+    allocationId: id,
+    order: { id: '00000000-0000-4000-8000-00000000a001', businessId: 'ORD-1' },
+    productId: P1,
+    productName: 'Hammer',
+    productSku: 'HAM-1',
+    variantId: null,
+    warehouseId: '00000000-0000-4000-8000-00000000b001',
+    warehouseName: 'Warsaw',
+    units: 2,
+    outcome: 'consume',
+    reason: 'nothing_since_sent',
+    state: 'pending',
+    confirmedAt: null,
+    ...overrides,
+  };
+}
+
+const LISTED_A = '00000000-0000-4000-8000-00000000c001';
+const LISTED_B = '00000000-0000-4000-8000-00000000c002';
+let current: StockSettlement | null;
+
+function page(items: StockSettlementItem[]) {
+  return { data: items, total: items.length, pagination: { cursor: null, hasMore: false, limit: 50 } };
+}
+
+function serve(): void {
+  getSpy.mockImplementation((path: string) => {
+    if (path === BASE) return Promise.resolve({ data: current });
+    if (path.startsWith(`${BASE}/${ID}/items`)) {
+      const query = new URLSearchParams(path.split('?')[1]);
+      if (query.get('outcome') === 'listed') {
+        return Promise.resolve(
+          page([
+            item(LISTED_A, { outcome: 'listed', reason: 'counted_by_hand_after_sent', productName: 'Saw', productSku: 'SAW-1' }),
+            item(LISTED_B, { outcome: 'listed', reason: 'counted_by_hand_after_sent', productName: 'Drill', productSku: 'DRL-1', order: null }),
+          ]),
+        );
+      }
+      if (query.get('reason') === 'on_hand_short') return Promise.resolve(page([]));
+      return Promise.resolve(page([item('00000000-0000-4000-8000-00000000c009')]));
+    }
+    return Promise.reject(new Error(`unexpected GET ${path}`));
+  });
+}
+
+function renderPage(language: 'en' | 'pl' = 'en'): void {
+  renderWithI18n(
+    withSession(
+      <MemoryRouter initialEntries={['/orders/stock-settlement']}>
+        <Routes>
+          <Route path="/orders/stock-settlement" element={<StockSettlementPage />} />
+        </Routes>
+      </MemoryRouter>,
+      { session: adminSession({ permissions: ['*'] }), presence: modulePresence({ present: ['orders', 'inventory'] }) },
+    ),
+    { ...shippedCoreBundle(language), orders: (language === 'pl' ? pl : en) as Record<string, string> },
+    { language },
+  );
+}
+
+beforeEach(() => {
+  getSpy.mockReset();
+  postSpy.mockReset();
+  current = settlement();
+  serve();
+});
+afterEach(() => cleanup());
+
+describe('the stock settlement screen (issue #3898)', () => {
+  it('offers to prepare a preview when there is none, and queues it', async () => {
+    current = null;
+    postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'previewing' } });
+    renderPage();
+    expect(await screen.findByText(fill('stockSettlement.empty.title'))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.prepare') }));
+    expect(postSpy).toHaveBeenCalledWith(BASE);
+  });
+
+  it('shows the totals per outcome, what becomes orderable again, and the returns sentence', async () => {
+    renderPage();
+    expect(await screen.findByText(fill('stockSettlement.returns'))).toBeInTheDocument();
+    for (const outcome of ['consume', 'free', 'left_to_run', 'listed']) {
+      expect(screen.getAllByText(fill(`stockSettlement.outcome.${outcome}`)).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByText(fill('stockSettlement.card.count', { allocations: 1, units: 4 }))).toBeInTheDocument();
+    // The first table is the products whose *can be ordered* rises: the free's product only.
+    const [orderable] = screen.getAllByRole('table');
+    const saw = within(orderable!).getByText('Saw').closest('tr')!;
+    expect(within(saw).getByText(fill('stockSettlement.change', { before: 2, after: 6 }))).toBeInTheDocument();
+    expect(within(orderable!).queryByText('Hammer')).toBeNull();
+  });
+
+  it('filters the lines by outcome and by reason, and says when none match', async () => {
+    renderPage();
+    await screen.findByText(fill('stockSettlement.returns'));
+    await screen.findByText(fill('stockSettlement.filter.count', { count: 1 }));
+    await userEvent.selectOptions(screen.getByLabelText(fill('stockSettlement.filter.outcome')), 'consume');
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(expect.stringMatching(/\/items\?outcome=consume&limit=50$/)));
+    await userEvent.selectOptions(screen.getByLabelText(fill('stockSettlement.filter.reason')), 'nothing_since_sent');
+    await waitFor(() => expect(getSpy).toHaveBeenCalledWith(expect.stringMatching(/outcome=consume&reason=nothing_since_sent/)));
+    const reasons = within(screen.getByLabelText(fill('stockSettlement.filter.reason'))).getAllByRole('option').map((o) => o.textContent);
+    expect(reasons).toEqual([
+      fill('stockSettlement.filter.any'),
+      fill('stockSettlement.reason.counted_by_hand_after_sent'),
+      fill('stockSettlement.reason.nothing_since_sent'),
+    ]);
+  });
+
+  it('confirms the selected listed lines, and one line from its row', async () => {
+    postSpy.mockResolvedValue({ data: { confirmed: 1, settlement: settlement() } });
+    renderPage();
+    await screen.findByText(fill('stockSettlement.returns'));
+    await userEvent.click(screen.getByRole('tab', { name: new RegExp(fill('stockSettlement.tab.listed')) }));
+    const confirmAll = await screen.findByRole('button', { name: fill('stockSettlement.listed.confirm') });
+    expect(confirmAll).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: fill('stockSettlement.listed.select', { product: 'Drill' }) }));
+    await userEvent.click(confirmAll);
+    expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/confirm`, { itemIds: [LISTED_B] });
+    // An order is named only when the server names it.
+    expect(screen.getByText(fill('stockSettlement.orderHidden'))).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'ORD-1' }).getAttribute('href')).toBe('/orders/00000000-0000-4000-8000-00000000a001');
+
+    await userEvent.click(await screen.findByRole('button', { name: fill('stockSettlement.listed.confirmOne', { product: 'Saw' }) }));
+    expect(postSpy).toHaveBeenLastCalledWith(`${BASE}/${ID}/confirm`, { itemIds: [LISTED_A] });
+  });
+
+  it('asks before applying: names pieces and products, cannot be undone, and refuses until the box is ticked', async () => {
+    postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'applying' } });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: fill('stockSettlement.action.apply') }));
+    const dialog = screen.getByRole('dialog', { name: fill('stockSettlement.apply.title') });
+    // Pieces: the consume's 2 and the free's 4; products: both rows change.
+    expect(within(dialog).getByText(fill('stockSettlement.apply.message', { pieces: 6, products: 2 }))).toBeInTheDocument();
+    expect(within(dialog).getByText(fill('stockSettlement.apply.irreversible'))).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: fill('stockSettlement.apply.keep') })).toHaveFocus();
+    const apply = within(dialog).getByRole('button', { name: fill('stockSettlement.apply.confirm') });
+    expect(apply).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(apply);
+    expect(postSpy).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: fill('stockSettlement.apply.acknowledge') }));
+    await userEvent.click(apply);
+    expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/apply`);
+  });
+
+  it('shows how far an apply has got, and offers to continue after a failed batch', async () => {
+    current = settlement({ status: 'applying', lastError: 'deadlock detected', progress: { items: 4, pending: 1, done: 2, changedSincePreview: 1, skipped: 0 } });
+    postSpy.mockResolvedValue({ data: { settlementId: ID, status: 'applying' } });
+    renderPage();
+    const bar = await screen.findByRole('progressbar', { name: fill('stockSettlement.applying.title') });
+    expect(bar).toHaveAttribute('value', '3');
+    expect(bar).toHaveAttribute('max', '4');
+    expect(screen.getByText(fill('stockSettlement.applying.count', { done: 3, total: 4 }))).toBeInTheDocument();
+    expect(screen.getByText(fill('stockSettlement.lastError.body', { error: 'deadlock detected' }))).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: fill('stockSettlement.action.continue') }));
+    expect(postSpy).toHaveBeenCalledWith(`${BASE}/${ID}/apply`);
+  });
+
+  it('shows the result: what was written, what changed since the preview, and the e-mail', async () => {
+    current = settlement({
+      status: 'finished',
+      finishedAt: '2026-12-31T11:00:00.000Z',
+      digestSentAt: '2026-12-31T11:00:01.000Z',
+      progress: { items: 4, pending: 0, done: 2, changedSincePreview: 1, skipped: 1 },
+      applied: {
+        done: { consume: count(1, 2), free: count(0, 0) },
+        changedSincePreview: count(1, 4),
+        skipped: count(0, 0),
+        products: [{ productId: P1, name: 'Hammer', sku: 'HAM-1', onHandTaken: 2, reservedFreed: 2, orderableAdded: 0 }],
+        deltaByOutcome: { consume: { allocations: 0, units: 0 }, free: { allocations: -1, units: -4 } },
+        differsFromPreview: true,
+      },
+    });
+    renderPage();
+    expect(await screen.findByText(fill('stockSettlement.result.differs'))).toBeInTheDocument();
+    expect(screen.getByText(fill('stockSettlement.result.changed'))).toBeInTheDocument();
+    expect(screen.getByText(fill('stockSettlement.result.onHandTaken', { count: 2 }))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(fill('stockSettlement.result.digestSent', { date: 'X' }).split('X')[0]!))).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: fill('stockSettlement.action.apply') })).toBeNull();
+  });
+
+  it('ships every string of the screen in Polish too, with the same placeholders', () => {
+    const english = en as Record<string, string>;
+    const polish = pl as Record<string, string>;
+    const keys = Object.keys(english).filter((key) => key.startsWith('stockSettlement.') || key.startsWith('actions.stockSettlement.'));
+    expect(keys.length).toBeGreaterThan(50);
+    for (const key of keys) {
+      expect(polish[key], key).toBeTruthy();
+      const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+      expect(holes(polish[key]!), key).toEqual(holes(english[key]!));
+    }
+    expect(polish['stockSettlement.returns']).toBe('Towar, który wrócił i nie został przyjęty na stan, trzeba przyjąć ręcznie po rozliczeniu.');
+  });
+});

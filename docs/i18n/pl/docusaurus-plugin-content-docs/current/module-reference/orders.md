@@ -90,6 +90,7 @@ Strona wygenerowana z manifestu modułu, bez żadnych ręcznych zmian. Co moduł
 | `new-order` | `/orders/new` | `orders:write` |
 | `open-orders` | `/orders` | `orders:read` |
 | `order-statuses` | `/orders/statuses` | `orders:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Ustawienia
 

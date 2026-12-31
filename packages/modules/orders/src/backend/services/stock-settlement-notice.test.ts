@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { createStockSettlementNotice, STOCK_SETTLEMENT_NOTICE_HREF } from './stock-settlement-notice.js';
+
+/**
+ * Issue #3898, part 3 — the notice beside `orders.stock.consume_on_sent` that leads to the stock
+ * settlement screen: said while the switch is on, `inventory` is there, some order sent before the
+ * 0.118.0 upgrade exists and no settlement has finished.
+ */
+describe('the stock settlement notice on orders.stock.consume_on_sent', () => {
+  const input = (value: unknown) => ({ code: 'orders.stock.consume_on_sent', ownerModuleId: 'orders', value, language: 'en' });
+  const notice = (facts: Partial<{ inventory: boolean; sentBefore: boolean; finished: boolean }>) =>
+    createStockSettlementNotice({
+      isPresent: (moduleId) => moduleId !== 'inventory' || (facts.inventory ?? true),
+      sentBeforeUpgrade: async () => facts.sentBefore ?? true,
+      settled: async () => facts.finished ?? false,
+    });
+
+  it('answers the switch alone, for orders', () => {
+    const provider = notice({});
+    expect(provider.contributorModuleId).toBe('orders');
+    expect(provider.codes).toEqual(['orders.stock.consume_on_sent']);
+  });
+
+  it('links to the screen while orders sent before the upgrade wait for a settlement', async () => {
+    expect(await notice({}).notice(input(true))).toEqual({
+      code: 'settle_sent_before_upgrade',
+      message: expect.stringContaining('0.118.0'),
+      href: STOCK_SETTLEMENT_NOTICE_HREF,
+    });
+    expect(STOCK_SETTLEMENT_NOTICE_HREF).toBe('/orders/stock-settlement');
+  });
+
+  it('says nothing while the switch is off, inventory is off, nothing was sent before, or a settlement finished', async () => {
+    expect(await notice({}).notice(input(false))).toBeNull();
+    expect(await notice({ inventory: false }).notice(input(true))).toBeNull();
+    expect(await notice({ sentBefore: false }).notice(input(true))).toBeNull();
+    expect(await notice({ finished: true }).notice(input(true))).toBeNull();
+  });
+});

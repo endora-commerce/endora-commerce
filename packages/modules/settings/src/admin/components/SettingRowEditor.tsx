@@ -3,6 +3,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertTriangle, Check, Copy, RotateCcw } from 'lucide-react';
 import type { SettingDto } from '@endora-commerce/contracts';
 import {
@@ -301,7 +302,14 @@ export function SettingRowEditor({
                   className="flex items-start gap-1 font-medium text-amber-800"
                 >
                   <AlertTriangle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>{notice}</span>
+                  {/* Issue #3898 — a notice that names the screen resolving it is a link to it. */}
+                  {setting.notice?.href ? (
+                    <Link className="underline underline-offset-2" to={setting.notice.href}>
+                      {notice}
+                    </Link>
+                  ) : (
+                    <span>{notice}</span>
+                  )}
                 </p>
               ) : null}
               {missingWritePermission !== undefined ? (

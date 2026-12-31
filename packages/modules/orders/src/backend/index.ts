@@ -55,6 +55,7 @@ import type {
   TaxServicePort,
   ProductDisplayModePort,
   SalesChannelAttributionRegistryPort,
+  SettingNoticeRegistryPort,
   SettingWriteValidatorRegistryPort,
   ShippingEmailRendererPort,
   TransactionalEmailSender,
@@ -143,6 +144,8 @@ import { startTransitionEffectSweep } from './workers/transition-effect-sweep-wo
 import { StockSettlementQueueProducer, startStockSettlementWorker } from './workers/stock-settlement-worker.js';
 import { registerStockSettlementRoutes, type StockSettlementQueue } from './routes.stock-settlement.js';
 import { OrderStockSettlementReadService } from './services/order-stock-settlement-read-service.js';
+import { createStockSettlementNotice } from './services/stock-settlement-notice.js';
+import { settlementUpperBound } from './services/stock-settlement-orders.js';
 import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation.default.js';
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
@@ -1522,6 +1525,35 @@ export function registerModule(ctx: ModuleContext): void {
     const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
     validators.register(createMinOrderValueValidator());
     validators.register(createSentStatusValidator());
+  });
+
+  /**
+   * Issue #3898, part 3 — beside `orders.stock.consume_on_sent`, the notice that leads to the stock
+   * settlement screen while orders sent before the 0.118.0 upgrade wait for one.
+   */
+  ctx.onBoot(() => {
+    lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
+      createStockSettlementNotice({
+        isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        sentBeforeUpgrade: async () => {
+          const em = cradle().emFactory();
+          const codes = [...(await cradle().orderStockSettings.sentStatusCodes())];
+          if (codes.length === 0) return false;
+          const upperBound = await settlementUpperBound(em, new Date());
+          const [row] = await em.execute<Array<{ found: boolean }>>(
+            `select exists(select 1 from "orders" where "placed_at" < ? and "status" in (select jsonb_array_elements_text(?::jsonb))) as "found"`,
+            [upperBound, JSON.stringify(codes)],
+          );
+          return row?.found === true;
+        },
+        settled: async () => {
+          const [row] = await cradle()
+            .emFactory()
+            .execute<Array<{ found: boolean }>>(`select exists(select 1 from "order_stock_settlements" where "status" = 'finished') as "found"`);
+          return row?.found === true;
+        },
+      }),
+    );
   });
 
   ctx.onBoot(() => {

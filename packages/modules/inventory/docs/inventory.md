@@ -239,7 +239,7 @@ An order's pieces are reserved when it is placed. **When the order is sent, they
 
 **Cancelling a sent order gives nothing back to the stock.** The pieces have left the warehouse, so the cancellation adds nothing to *On hand*. The cancel dialog of a sent order says so, and lists the products and quantities. **When the parcel comes back, add them by hand**, in the product's *Inventory* tab.
 
-**An order in a sent status whose pieces were never taken off** keeps its reservation until something sends it again. That is an order sent before the upgrade, an order created straight in a sent status, and an order sent while the switch below was off. Moving it between sent statuses takes nothing off. Moving it back to a status that is not sent and sending it again takes its pieces off then, once. Cancelling it frees its reservation, as before this was introduced, and adds nothing to *On hand*. Its cancel dialog says in one sentence that the pieces do not come back by themselves, and that you should check the stock after cancelling. The orders sent before the upgrade are settled by a later release ([#3898](https://github.com/endora-commerce/endora-commerce/issues/3898)).
+**An order in a sent status whose pieces were never taken off** keeps its reservation until something sends it again. That is an order sent before the upgrade, an order created straight in a sent status, and an order sent while the switch below was off. Moving it between sent statuses takes nothing off. Moving it back to a status that is not sent and sending it again takes its pieces off then, once. Cancelling it frees its reservation, as before this was introduced, and adds nothing to *On hand*. Its cancel dialog says in one sentence that the pieces do not come back by themselves, and that you should check the stock after cancelling. The orders sent before the upgrade are settled as [described below](#settling-sent-before-upgrade).
 
 **A return does not restock.** Accepting or settling a return case changes no stock figure. Add the pieces that come back by hand, once you have checked them.
 
@@ -247,7 +247,26 @@ An order's pieces are reserved when it is placed. **When the order is sent, they
 
 **The switch.** **Take sent pieces off the stock** (`orders.stock.consume_on_sent`, on by default) turns all of this off. Off, a sent order's pieces stay in *On hand* and *Reserved* until a stock count or a synchronisation, and cancelling it gives the reservation back, as before this was introduced. Turning it off reverses nothing already taken off, and turning it on again takes nothing off an order sent meanwhile until that order is sent again. It has no effect while *Inventory* is off; an order sent meanwhile is taken off when the module is back.
 
-**Orders sent before the upgrade are not taken off in this release.** Their pieces stay in *On hand* and *Reserved*, and the stock screens count them as *Sent, not yet taken off*. Moving such an order to *Completed* takes nothing off, and cancelling it frees its reservation, as described above. A later release settles them ([#3898](https://github.com/endora-commerce/endora-commerce/issues/3898)).
+**Orders sent before the upgrade are not taken off by themselves.** Their pieces stay in *On hand* and *Reserved*, and the stock screens count them as *Sent, not yet taken off*. Moving such an order to *Completed* takes nothing off, and cancelling it frees its reservation, as described above. Settle them once, as [described below](#settling-sent-before-upgrade).
+
+### Settling the orders sent before the upgrade {#settling-sent-before-upgrade}
+
+Orders sent before 0.118.0 still hold their pieces as reserved, and *On hand* still counts them. The screen **Stock of orders sent before the upgrade** (`/orders/stock-settlement`) settles them once. It is not in the sidebar: the command palette finds it (*Settle stock of orders sent before the upgrade*), the *Sent, not yet taken off* figure in a product's *Inventory* tab links to it, and so does the notice beside **Take sent pieces off the stock** while such orders wait. It needs the **Manage stock and warehouses** permission (`inventory:write`); order numbers are shown only to roles that may also read orders. It works only while that switch is on and *Inventory* is on.
+
+**Prepare a preview.** Preparing writes no stock. For each sent order that still holds pieces, the preview decides one outcome per line, from the stock history since the order was sent:
+
+- **Taken off on hand** — nothing has counted the row since the sending: the pieces come off *On hand* and *Reserved*, as if the order had been sent today.
+- **Reservation freed** — a hand count or a stock run after the sending already left them out of *On hand*: only the reservation is freed, and *Can be ordered* rises.
+- **Left to the next stock run** — your ERP confirmed the order and synchronises that warehouse: its next run settles it.
+- **Listed for you** — the history cannot tell whether *On hand* still holds the pieces, for example because the row was counted by hand after the sending.
+
+The preview shows these totals, the products whose *Can be ordered* rises, and every line with its reason; the lines filter by outcome and by reason. On the *Listed* tab, check the shelf. Where *On hand* is already the shelf count, choose **On hand is now the shelf count: free the reservation**, for one line or for a selection. That frees the reservation and never takes anything off *On hand*.
+
+**Apply.** **Apply…** says how many pieces of how many products it writes, and that it cannot be undone; tick the box to go on. It runs in the background in batches, with a progress bar. Each line is checked again first: a line whose order was cancelled or moved back, whose row was counted or synchronised after the preview, or whose ERP confirmed the order meanwhile is left as it is and shown as *Changed since the preview*. A line you confirmed is freed only if nothing counted its row after your confirmation. If a batch fails, it is rolled back whole; **Continue applying** carries on from there. At the end, the screen shows what was written, what changed since the preview, and whether anything was written otherwise than the preview showed. One low-stock e-mail covers the whole settling, and whoever waits for a product a freed reservation made orderable again is told once.
+
+**Goods that came back and were not entered into stock have to be entered by hand after the settling.** The settling cannot see a parcel that came back: enter its pieces in the product's *Inventory* tab.
+
+Without the admin screen, `pnpm run cli orders stock-settlement` prepares the same preview, `--apply --settlement=<id>` applies it, and `--abandon` closes it.
 
 ### Counting the shelf while orders go out {#counting-the-shelf}
 
