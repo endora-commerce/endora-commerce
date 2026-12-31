@@ -112,6 +112,13 @@
  *     population. `DERIVED_FACTS_IN_PROSE` is two-way, keyed on the page and a
  *     **digest of the sentence** (R4.2), and expected to empty.
  *
+ *   * **`bare-brace-in-prose`** — a `{` in prose that MDX reads as the start of a
+ *     JavaScript expression (issue #3812). Every page the site renders is MDX, so
+ *     **Copy from {language}**, the placeholder form of the admin strings, throws
+ *     `ReferenceError: language is not defined` in the docs build and nowhere
+ *     before it. Asked of every rendered page in every locale. **No ledger**: such
+ *     a page does not build.
+ *
  * ## What it cannot see, stated here rather than discovered later
  *
  *   * **Front matter is a leading `---`-delimited block** and a value spanning
@@ -131,6 +138,10 @@
  *     and it is the *successor* address that a page will restate next.
  *   * **A path built by an expression, or broken across a line.** The matcher
  *     reads literal text with a boundary in front, in the estate's discipline.
+ *   * **A brace inside a tag, a link's address or a comment** is taken to be there
+ *     on purpose, and so is the `{#anchor}` that ends a heading. The other MDX
+ *     errors, an unclosed `<` or a stray `}`, are left to the build, which names
+ *     them clearly.
  *   * **Whether a page is good, current or complete.** It answers reachability
  *     and attribution, and nothing else.
  *
@@ -188,7 +199,8 @@ export type ModuleDocsFindingKind =
   | 'unroutable-page'
   | 'foreign-module-link'
   | 'site-tree-link'
-  | 'derived-fact-in-prose';
+  | 'derived-fact-in-prose'
+  | 'bare-brace-in-prose';
 
 /**
  * Registered modules that ship no documentation page, each with the reason.
@@ -767,6 +779,97 @@ export function derivedFactSitesOf(
   }));
 }
 
+/** A `{` in prose that MDX would evaluate. */
+export interface BareBraceSite {
+  readonly docId: string;
+  readonly path: string;
+  /** 1-based, in the file as it is on disk. */
+  readonly line: number;
+  /** From the brace to its end on that line, for the message. */
+  readonly text: string;
+}
+
+const FENCE_OPENING = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}(?!.*`)|~{3,})/;
+
+/** The source with its front matter and fenced blocks blanked, line for line. */
+function outsideFences(source: string): string {
+  const lines = source.split(/\r?\n/);
+  let from = 0;
+  if (lines[0] === '---') {
+    const end = lines.indexOf('---', 1);
+    if (end > 0) from = end + 1;
+  }
+  let fence: string | null = null;
+  return lines
+    .map((line, index) => {
+      if (index < from) return '';
+      if (fence !== null) {
+        const closing = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1];
+        if (closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length) fence = null;
+        return '';
+      }
+      fence = FENCE_OPENING.exec(line)?.[1] ?? null;
+      return fence === null ? line : '';
+    })
+    .join('\n');
+}
+
+/** What may hold a brace on purpose, matched where it begins. */
+const BRACES_ON_PURPOSE: readonly RegExp[] = [
+  /\\[^\n]/y,
+  /<!--[\s\S]*?-->/y,
+  /\{\/\*[\s\S]*?\*\/\}/y,
+  /\{#[\w-]+\}(?=[ \t]*(?:\n|$))/y,
+  /<\/?[A-Za-z][^<>]*>/y,
+  /\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?=[\s)])/y,
+];
+
+/**
+ * Every `{` of one page that opens an expression: outside front matter, fenced
+ * blocks, code spans and the constructs above. An indented block is read as
+ * prose, because MDX has no indented code.
+ */
+export function bareBracesIn(page: ProsePage, source: string): BareBraceSite[] {
+  const text = outsideFences(source);
+  const sites: BareBraceSite[] = [];
+  let at = 0;
+  while (at < text.length) {
+    const skipped = BRACES_ON_PURPOSE.reduce((length, pattern) => {
+      pattern.lastIndex = at;
+      return length > 0 ? length : (pattern.exec(text)?.[0].length ?? 0);
+    }, 0);
+    if (skipped > 0) {
+      at += skipped;
+      continue;
+    }
+    if (text[at] === '`') {
+      const run = /`+/y;
+      run.lastIndex = at;
+      const ticks = run.exec(text)![0];
+      // A code span ends at a run of the same length, in the same paragraph.
+      const span = new RegExp(`${ticks}(?:(?!\\n[ \\t]*\\n)[^])*?[^\`]${ticks}(?!\`)`, 'y');
+      span.lastIndex = at;
+      at += span.exec(text)?.[0].length ?? ticks.length;
+      continue;
+    }
+    if (text[at] === '{') {
+      const found = /\{+[^{}\n]*\}*/y;
+      found.lastIndex = at;
+      const written = found.exec(text)![0];
+      sites.push({
+        docId: page.docId,
+        path: page.path,
+        line: text.slice(0, at).split('\n').length,
+        text: written,
+      });
+      at += written.length;
+      continue;
+    }
+    at += 1;
+  }
+  return sites;
+}
+
 /**
  * Where the per-consumer foreign-link shards live.
  *
@@ -863,6 +966,8 @@ export interface ModuleDocsInput {
    * verdict would leave every one of them unproven.
    */
   readonly proseSites?: readonly DerivedFactSite[];
+  /** Every `{` that opens an expression in the prose of a rendered page, in any locale. */
+  readonly bareBraces?: readonly BareBraceSite[];
   /**
    * The two ledgers, injected.
    *
@@ -1148,6 +1253,16 @@ export function checkModuleDocs(input: ModuleDocsInput): ModuleDocsResult {
     });
   }
 
+  // — `bare-brace-in-prose`. No ledger: a page that holds one does not build.
+  for (const site of input.bareBraces ?? []) {
+    findings.push({
+      kind: 'bare-brace-in-prose',
+      moduleId: null,
+      key: `${site.path}:${site.line}`,
+      detail: `\`${site.text}\` is read as a JavaScript expression, and the docs build stops at this page`,
+    });
+  }
+
   return { findings, documented, declaringNoDocs };
 }
 
@@ -1189,6 +1304,9 @@ const REMEDIES: Readonly<Record<ModuleDocsFindingKind, string>> = {
     'needs the fact can link that instead of restating it. The ledger is ' +
     'DERIVED_FACTS_IN_PROSE, keyed on the page and a digest of the sentence, and it is ' +
     'expected to empty.',
+  'bare-brace-in-prose':
+    'Put the placeholder in backticks, or write `\\{` where it must read as plain text. The site ' +
+    'renders every page as MDX, and the type check does not see it.',
   'foreign-module-link':
     "Refer to the sibling by name, or link the module map — a sibling module may not be " +
     "installed in the reader's instance, and a relative link to a page that is not there fails " +
@@ -1273,6 +1391,12 @@ export function mapRowsIn(source: string, registered: readonly string[]): string
     if (named !== null) found.push(named);
   }
   return [...new Set(found)].sort();
+}
+
+/** The module map of one content root, which the prose walk leaves out. */
+function moduleMapOf(contentRoot: string): ProsePage[] {
+  const path = join(contentRoot, MODULES_CATEGORY, MODULE_MAP_ARTEFACT);
+  return existsSync(path) ? [{ docId: `${MODULES_CATEGORY}/README`, path }] : [];
 }
 
 function refuse(message: string): never {
@@ -1474,6 +1598,27 @@ async function main(): Promise<void> {
     derivedFactSitesOf(page, readFileSync(page.path, 'utf8'), prefixes),
   );
 
+  // — `bare-brace-in-prose` (issue #3812). Its population is everything the site
+  //   **renders**: the pages above, the generated ones too, since the build stops
+  //   at them just the same, and every locale's own copy.
+  const localesRoot = join(docs.member.dir, 'i18n');
+  const localePages = (existsSync(localesRoot) ? readdirSync(localesRoot).sort() : []).flatMap((locale) => {
+    const root = join(localesRoot, locale, 'docusaurus-plugin-content-docs', 'current');
+    return existsSync(root) ? [...collectProsePages(root), ...moduleMapOf(root)] : [];
+  });
+  const referenceRoot = join(docs.contentRoot, MODULE_REFERENCE_CATEGORY);
+  const generatedPages = [
+    ...(existsSync(referenceRoot) ? collectProsePages(referenceRoot) : []),
+    ...moduleMapOf(docs.contentRoot),
+  ];
+  const renderedPages = [...prosePages, ...generatedPages, ...localePages];
+  const bareBraces = renderedPages.flatMap((page) =>
+    bareBracesIn(page, readFileSync(page.path, 'utf8')).map((site) => ({
+      ...site,
+      path: layout.displayOf(site.path),
+    })),
+  );
+
   const result = checkModuleDocs({
     modules: loaded.modules,
     attribution,
@@ -1481,6 +1626,7 @@ async function main(): Promise<void> {
     mapRows,
     links,
     proseSites,
+    bareBraces,
     ledgers: { foreignLinks },
   });
 
@@ -1526,11 +1672,12 @@ async function main(): Promise<void> {
   // `files` counts each file **once**: the modules category's pages and the
   // module-owned sources are in both walks, so the prose half adds only the
   // site pages outside the category — the architecture guides and the
-  // deployment checklist, which is where half of § 0.3's sentences were.
-  const opened = new Set([...pages.map((page) => page.path), ...prosePages.map((page) => page.path)]);
+  // deployment checklist, which is where half of § 0.3's sentences were — and the
+  // brace walk the generated pages, the module map and the other locales.
+  const opened = new Set([mapPath, ...pages.map((page) => page.path), ...renderedPages.map((page) => page.path)]);
   reportReadSize({
     prefix: PREFIX,
-    files: opened.size + 1,
+    files: opened.size,
     sites:
       navigationEntries.length +
       mapRows.length +
