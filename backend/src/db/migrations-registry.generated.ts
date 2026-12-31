@@ -255,6 +255,7 @@ import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@en
 import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T140500CustomerAccountsValueChanges } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261231T162507CustomerAccountsConsentProofKinds } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -554,6 +555,7 @@ import { Migration20261202T082402QuoteRequestsQuoteRequestParties } from '@endor
 import { Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261216T084045QuoteRequestsBaseQuoteChain } from '@endora-commerce/mod-quote-requests/migrations';
 import { Migration20261227T191200QuoteRequestsVariantCompletedEvent } from '@endora-commerce/mod-quote-requests/migrations';
+import { Migration20261231T115417QuoteRequestsCustomerErasures } from '@endora-commerce/mod-quote-requests/migrations';
 
 // ── related_payers ──────────────────────────────────────────────────────────
 import { Migration20261118T144820RelatedPayersLinksAndRequests } from '@endora-commerce/mod-related-payers/migrations';
@@ -868,6 +870,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
   migration('customer_accounts', Migration20261228T140500CustomerAccountsValueChanges),
   migration('customer_accounts', Migration20261228T181831CustomerAccountsCommunicationConsentProofs),
+  migration('customer_accounts', Migration20261231T162507CustomerAccountsConsentProofKinds),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),
@@ -1167,6 +1170,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('quote_requests', Migration20261210T155458QuoteRequestsQuoteLineDescriptionAndSeparators),
   migration('quote_requests', Migration20261216T084045QuoteRequestsBaseQuoteChain),
   migration('quote_requests', Migration20261227T191200QuoteRequestsVariantCompletedEvent),
+  migration('quote_requests', Migration20261231T115417QuoteRequestsCustomerErasures),
 
   // ── related_payers ──────────────────────────────────────────────────────────
   migration('related_payers', Migration20261118T144820RelatedPayersLinksAndRequests),

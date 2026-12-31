@@ -78,52 +78,52 @@ import * as module16 from '@endora-commerce/mod-admin-feedback/backend';
 import { manifest as manifest16 } from '@endora-commerce/mod-admin-feedback';
 import * as module17 from '@endora-commerce/mod-admin-search/backend';
 import { manifest as manifest17 } from '@endora-commerce/mod-admin-search';
-import * as module18 from '@endora-commerce/mod-analytics/backend';
-import { manifest as manifest18 } from '@endora-commerce/mod-analytics';
-import * as module19 from '@endora-commerce/mod-credentials/backend';
-import { manifest as manifest19 } from '@endora-commerce/mod-credentials';
-import * as module20 from '@endora-commerce/mod-document-templates/backend';
-import { manifest as manifest20 } from '@endora-commerce/mod-document-templates';
-import * as module21 from '@endora-commerce/mod-erp-connector/backend';
-import { manifest as manifest21 } from '@endora-commerce/mod-erp-connector';
-import * as module22 from '@endora-commerce/mod-pim-connector/backend';
-import { manifest as manifest22 } from '@endora-commerce/mod-pim-connector';
-import * as module23 from '@endora-commerce/mod-prompt-actions/backend';
-import { manifest as manifest23 } from '@endora-commerce/mod-prompt-actions';
-import * as module24 from '@endora-commerce/mod-sales-channels/backend';
-import { manifest as manifest24 } from '@endora-commerce/mod-sales-channels';
-import * as module25 from '@endora-commerce/mod-cms/backend';
-import { manifest as manifest25 } from '@endora-commerce/mod-cms';
-import * as module26 from '@endora-commerce/mod-google-analytics/backend';
-import { manifest as manifest26 } from '@endora-commerce/mod-google-analytics';
-import * as module27 from '@endora-commerce/mod-google-tag-manager/backend';
-import { manifest as manifest27 } from '@endora-commerce/mod-google-tag-manager';
-import * as module28 from '@endora-commerce/mod-linkedin-ads/backend';
-import { manifest as manifest28 } from '@endora-commerce/mod-linkedin-ads';
-import * as module29 from '@endora-commerce/mod-meta-ads/backend';
-import { manifest as manifest29 } from '@endora-commerce/mod-meta-ads';
-import * as module30 from '@endora-commerce/mod-staff-announcements/backend';
-import { manifest as manifest30 } from '@endora-commerce/mod-staff-announcements';
-import * as module31 from '@endora-commerce/mod-taxes/backend';
-import { manifest as manifest31 } from '@endora-commerce/mod-taxes';
-import * as module32 from '@endora-commerce/mod-catalog/backend';
-import { manifest as manifest32 } from '@endora-commerce/mod-catalog';
-import * as module33 from '@endora-commerce/mod-blog/backend';
-import { manifest as manifest33 } from '@endora-commerce/mod-blog';
-import * as module34 from '@endora-commerce/mod-filter-landing-pages/backend';
-import { manifest as manifest34 } from '@endora-commerce/mod-filter-landing-pages';
-import * as module35 from '@endora-commerce/mod-seo/backend';
-import { manifest as manifest35 } from '@endora-commerce/mod-seo';
-import * as module36 from '@endora-commerce/mod-transactional-emails/backend';
-import { manifest as manifest36 } from '@endora-commerce/mod-transactional-emails';
-import * as module37 from '@endora-commerce/mod-organizations/backend';
-import { manifest as manifest37 } from '@endora-commerce/mod-organizations';
-import * as module38 from '@endora-commerce/mod-addresses/backend';
-import { manifest as manifest38 } from '@endora-commerce/mod-addresses';
-import * as module39 from '@endora-commerce/mod-customer-accounts/backend';
-import { manifest as manifest39 } from '@endora-commerce/mod-customer-accounts';
-import * as module40 from '@endora-commerce/mod-api-keys/backend';
-import { manifest as manifest40 } from '@endora-commerce/mod-api-keys';
+import * as module18 from '@endora-commerce/mod-credentials/backend';
+import { manifest as manifest18 } from '@endora-commerce/mod-credentials';
+import * as module19 from '@endora-commerce/mod-document-templates/backend';
+import { manifest as manifest19 } from '@endora-commerce/mod-document-templates';
+import * as module20 from '@endora-commerce/mod-erp-connector/backend';
+import { manifest as manifest20 } from '@endora-commerce/mod-erp-connector';
+import * as module21 from '@endora-commerce/mod-pim-connector/backend';
+import { manifest as manifest21 } from '@endora-commerce/mod-pim-connector';
+import * as module22 from '@endora-commerce/mod-prompt-actions/backend';
+import { manifest as manifest22 } from '@endora-commerce/mod-prompt-actions';
+import * as module23 from '@endora-commerce/mod-sales-channels/backend';
+import { manifest as manifest23 } from '@endora-commerce/mod-sales-channels';
+import * as module24 from '@endora-commerce/mod-cms/backend';
+import { manifest as manifest24 } from '@endora-commerce/mod-cms';
+import * as module25 from '@endora-commerce/mod-google-analytics/backend';
+import { manifest as manifest25 } from '@endora-commerce/mod-google-analytics';
+import * as module26 from '@endora-commerce/mod-google-tag-manager/backend';
+import { manifest as manifest26 } from '@endora-commerce/mod-google-tag-manager';
+import * as module27 from '@endora-commerce/mod-linkedin-ads/backend';
+import { manifest as manifest27 } from '@endora-commerce/mod-linkedin-ads';
+import * as module28 from '@endora-commerce/mod-meta-ads/backend';
+import { manifest as manifest28 } from '@endora-commerce/mod-meta-ads';
+import * as module29 from '@endora-commerce/mod-staff-announcements/backend';
+import { manifest as manifest29 } from '@endora-commerce/mod-staff-announcements';
+import * as module30 from '@endora-commerce/mod-taxes/backend';
+import { manifest as manifest30 } from '@endora-commerce/mod-taxes';
+import * as module31 from '@endora-commerce/mod-catalog/backend';
+import { manifest as manifest31 } from '@endora-commerce/mod-catalog';
+import * as module32 from '@endora-commerce/mod-blog/backend';
+import { manifest as manifest32 } from '@endora-commerce/mod-blog';
+import * as module33 from '@endora-commerce/mod-filter-landing-pages/backend';
+import { manifest as manifest33 } from '@endora-commerce/mod-filter-landing-pages';
+import * as module34 from '@endora-commerce/mod-seo/backend';
+import { manifest as manifest34 } from '@endora-commerce/mod-seo';
+import * as module35 from '@endora-commerce/mod-transactional-emails/backend';
+import { manifest as manifest35 } from '@endora-commerce/mod-transactional-emails';
+import * as module36 from '@endora-commerce/mod-organizations/backend';
+import { manifest as manifest36 } from '@endora-commerce/mod-organizations';
+import * as module37 from '@endora-commerce/mod-addresses/backend';
+import { manifest as manifest37 } from '@endora-commerce/mod-addresses';
+import * as module38 from '@endora-commerce/mod-customer-accounts/backend';
+import { manifest as manifest38 } from '@endora-commerce/mod-customer-accounts';
+import * as module39 from '@endora-commerce/mod-api-keys/backend';
+import { manifest as manifest39 } from '@endora-commerce/mod-api-keys';
+import * as module40 from '@endora-commerce/mod-analytics/backend';
+import { manifest as manifest40 } from '@endora-commerce/mod-analytics';
 import * as module41 from '@endora-commerce/mod-customer-notifications/backend';
 import { manifest as manifest41 } from '@endora-commerce/mod-customer-notifications';
 import * as module42 from '@endora-commerce/mod-delivery-methods/backend';
@@ -212,29 +212,29 @@ export const MODULES: readonly ModuleEntry[] = [
   { id: 'settings', version: manifest15.version, registerModule: module15.registerModule },
   { id: 'admin_feedback', version: manifest16.version, registerModule: module16.registerModule },
   { id: 'admin_search', version: manifest17.version, registerModule: module17.registerModule },
-  { id: 'analytics', version: manifest18.version, registerModule: module18.registerModule },
-  { id: 'credentials', version: manifest19.version, registerModule: module19.registerModule },
-  { id: 'document_templates', version: manifest20.version, registerModule: module20.registerModule },
-  { id: 'erp_connector', version: manifest21.version, registerModule: module21.registerModule },
-  { id: 'pim_connector', version: manifest22.version, registerModule: module22.registerModule },
-  { id: 'prompt_actions', version: manifest23.version, registerModule: module23.registerModule },
-  { id: 'sales_channels', version: manifest24.version, registerModule: module24.registerModule },
-  { id: 'cms', version: manifest25.version, registerModule: module25.registerModule },
-  { id: 'google_analytics', version: manifest26.version, registerModule: module26.registerModule },
-  { id: 'google_tag_manager', version: manifest27.version, registerModule: module27.registerModule },
-  { id: 'linkedin_ads', version: manifest28.version, registerModule: module28.registerModule },
-  { id: 'meta_ads', version: manifest29.version, registerModule: module29.registerModule },
-  { id: 'staff_announcements', version: manifest30.version, registerModule: module30.registerModule },
-  { id: 'taxes', version: manifest31.version, registerModule: module31.registerModule },
-  { id: 'catalog', version: manifest32.version, registerModule: module32.registerModule },
-  { id: 'blog', version: manifest33.version, registerModule: module33.registerModule },
-  { id: 'filter_landing_pages', version: manifest34.version, registerModule: module34.registerModule },
-  { id: 'seo', version: manifest35.version, registerModule: module35.registerModule },
-  { id: 'transactional_emails', version: manifest36.version, registerModule: module36.registerModule },
-  { id: 'organizations', version: manifest37.version, registerModule: module37.registerModule },
-  { id: 'addresses', version: manifest38.version, registerModule: module38.registerModule },
-  { id: 'customer_accounts', version: manifest39.version, registerModule: module39.registerModule },
-  { id: 'api_keys', version: manifest40.version, registerModule: module40.registerModule },
+  { id: 'credentials', version: manifest18.version, registerModule: module18.registerModule },
+  { id: 'document_templates', version: manifest19.version, registerModule: module19.registerModule },
+  { id: 'erp_connector', version: manifest20.version, registerModule: module20.registerModule },
+  { id: 'pim_connector', version: manifest21.version, registerModule: module21.registerModule },
+  { id: 'prompt_actions', version: manifest22.version, registerModule: module22.registerModule },
+  { id: 'sales_channels', version: manifest23.version, registerModule: module23.registerModule },
+  { id: 'cms', version: manifest24.version, registerModule: module24.registerModule },
+  { id: 'google_analytics', version: manifest25.version, registerModule: module25.registerModule },
+  { id: 'google_tag_manager', version: manifest26.version, registerModule: module26.registerModule },
+  { id: 'linkedin_ads', version: manifest27.version, registerModule: module27.registerModule },
+  { id: 'meta_ads', version: manifest28.version, registerModule: module28.registerModule },
+  { id: 'staff_announcements', version: manifest29.version, registerModule: module29.registerModule },
+  { id: 'taxes', version: manifest30.version, registerModule: module30.registerModule },
+  { id: 'catalog', version: manifest31.version, registerModule: module31.registerModule },
+  { id: 'blog', version: manifest32.version, registerModule: module32.registerModule },
+  { id: 'filter_landing_pages', version: manifest33.version, registerModule: module33.registerModule },
+  { id: 'seo', version: manifest34.version, registerModule: module34.registerModule },
+  { id: 'transactional_emails', version: manifest35.version, registerModule: module35.registerModule },
+  { id: 'organizations', version: manifest36.version, registerModule: module36.registerModule },
+  { id: 'addresses', version: manifest37.version, registerModule: module37.registerModule },
+  { id: 'customer_accounts', version: manifest38.version, registerModule: module38.registerModule },
+  { id: 'api_keys', version: manifest39.version, registerModule: module39.registerModule },
+  { id: 'analytics', version: manifest40.version, registerModule: module40.registerModule },
   { id: 'customer_notifications', version: manifest41.version, registerModule: module41.registerModule },
   { id: 'delivery_methods', version: manifest42.version, registerModule: module42.registerModule },
   { id: 'forms', version: manifest43.version, registerModule: module43.registerModule },
