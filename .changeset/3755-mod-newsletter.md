@@ -17,7 +17,8 @@ nothing is kept, and the audit entry says how many consents were not kept and wh
 says beforehand which applies (`GET /api/v1/admin/newsletter/subscribers/deletion-proof`). The audit
 entries `newsletter_subscriber.delete` and `newsletter_subscriber.erase_for_account` gain `archived`,
 `alreadyArchived`, `notArchived`, `reason` and `notices`. The manifest declares a `refuses-without` edge
-on `customer_accounts`' `consentProofArchivePort`.
+on `customer_accounts`' `consentProofArchivePort`, and `@endora-commerce/mod-customer-accounts` is a new peer
+dependency, for the port's type.
 
 **Upgrading:** subscribers deleted before this version have no proof; their consent records were
 deleted with them.
