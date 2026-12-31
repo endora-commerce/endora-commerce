@@ -28,7 +28,9 @@ import type {
   OrderReturnContextPort,
   OrganizationDetailsPort,
   ReturnableResponse,
+  ReturnAddressSnapshot,
   ReturnCaseDetail,
+  ReturnShippingCostSetting,
   ReturnCaseSummary,
   RefundDetailsAsked,
   SubmitWithdrawalRequest,
@@ -60,6 +62,8 @@ import {
   type ReturnStatusGraph,
 } from '../domain/return-status-graph.js';
 import { isWithinFreeWindow } from '../domain/free-return-window.js';
+import { returnShippingCost } from '../domain/return-cost.js';
+import { returnShippingOf } from './return-shipping.js';
 import { caseReference } from '../domain/case-reference.js';
 import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
@@ -191,6 +195,10 @@ export interface ReturnCaseServiceDeps {
    * is shown waiting for it. Absent: shown as recorded.
    */
   awaitingFirstInvoice?: (orderId: string) => Promise<boolean>;
+  /** Issue #3896 — `returns.return_shipping_cost_bearer` of a channel. Absent: nothing is stated. */
+  returnCostSetting?: (salesChannelId: string) => Promise<ReturnShippingCostSetting>;
+  /** Issue #3777 — `returns.return_address` of a channel, `null` while none is set. Absent: none. */
+  returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
 }
 
 /** The live guest session a guest filing comes from (`specs/181-guest-complaints/` research R-4). */
@@ -412,6 +420,11 @@ export class ReturnCaseService {
     });
   }
 
+  /** `returns.return_shipping_cost_bearer` of the channel; nothing stated without a reader. */
+  private async returnCostSetting(salesChannelId: string): Promise<ReturnShippingCostSetting> {
+    return this.deps.returnCostSetting ? this.deps.returnCostSetting(salesChannelId) : 'unstated';
+  }
+
   private async availabilityOf({ order, ctx }: PlacedOrder, customer: ReturnCustomerContext): Promise<WithdrawalAvailability> {
     const [facts, history, refundDetails, account, nothingPaid] = await Promise.all([
       this.withdrawalFacts(order, ctx),
@@ -431,6 +444,13 @@ export class ReturnCaseService {
       };
     });
     const reason = withdrawalRefusal(facts, this.now()) ?? (wholeOrderLines(lines).length === 0 ? 'nothing_to_withdraw' : null);
+    // Issue #3896 — what the case it files will state: on a consumer's withdrawal the setting decides.
+    const returnCostBearer = returnShippingCost({
+      kind: 'return',
+      consumerWithdrawal: true,
+      freeReturnEligible: false,
+      setting: await this.returnCostSetting(ctx.salesChannelId),
+    }).stated;
     return {
       available: reason === null,
       ...(reason === null ? {} : { reason }),
@@ -446,6 +466,7 @@ export class ReturnCaseService {
       },
       refundDetails,
       ...(nothingPaid ? { nothingPaid: true } : {}),
+      ...(returnCostBearer ? { returnCostBearer } : {}),
       lines,
     };
   }
@@ -780,6 +801,14 @@ export class ReturnCaseService {
           input.kind === 'return'
             ? await this.isWithinFreeWindow(ctx.salesChannelId, withdrawalPeriodAnchor(ctx))
             : false;
+        // Issue #3896 — what the customer is told about sending the goods back, fixed now, and the
+        // bearer the case records by the same rule.
+        const cost = returnShippingCost({
+          kind: input.kind,
+          consumerWithdrawal,
+          freeReturnEligible,
+          setting: await this.returnCostSetting(ctx.salesChannelId),
+        });
 
         // 180 FR-B30, FR-B31, D-1 — the clauses of the case's channel for its kind;
         // a consumer's withdrawal is never gated by one, and the withdrawal function shows none.
@@ -819,6 +848,8 @@ export class ReturnCaseService {
           statusCode: graph.initialCode(),
           currency: ctx.currency,
           freeReturnEligible,
+          returnCostBearer: cost.recorded,
+          statedCostBearer: cost.stated,
           submittedAt: now,
           defaultDeliveryRefund: charges.delivery.default,
           approvedDeliveryRefund: charges.delivery.default,
@@ -1694,6 +1725,8 @@ export class ReturnCaseService {
         ? { nothingToSendBack: true as const }
         : {}),
       ...(orderToCancel ? { orderToCancel: true as const } : {}),
+      // Issues #3777, #3896 — where to send the goods back, read now, and who pays, as stated at filing.
+      ...(await this.returnShipping(rc, opts.customerView && !rc.resolutionType && !graph.isTerminal(rc.statusCode))),
       ...(withdrawalMark ? { withdrawalMark } : {}),
       // Issue #2787 — the refused-parcel mark. The buyer's view has it as the
       // reason something was withheld (issue #3284), and not otherwise.
@@ -1735,6 +1768,14 @@ export class ReturnCaseService {
       contactVerifiedAt: rc.contactVerifiedAt ? rc.contactVerifiedAt.toISOString() : null,
       ...(await this.guestDates(rc, opts.customerView)),
     };
+  }
+
+  /** The buyer's `returnShipping` of an open case; `{}` when there is nothing to say, and to the operator. */
+  private async returnShipping(rc: ReturnCase, shown: boolean): Promise<Pick<ReturnCaseDetail, 'returnShipping'>> {
+    if (!shown) return {};
+    const address = this.deps.returnAddress ? await this.deps.returnAddress(rc.salesChannelId) : null;
+    const shipping = returnShippingOf(rc, address, { closed: false });
+    return shipping ? { returnShipping: shipping } : {};
   }
 
   private async guestDates(

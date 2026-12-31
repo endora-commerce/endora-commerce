@@ -42,10 +42,19 @@ describe('#3896 — retiring returns.default_cost_bearer_outside_window', () => 
 
   beforeAll(async () => {
     db = await setupTestDb();
-    channels = ((await db.em().execute('select "id" from "sales_channels" order by "code" limit 3')) as Array<{ id: string }>).map((r) => r.id);
-    expect(channels.length, 'the fixture has three sales channels').toBe(3);
   });
-  beforeEach(() => db.beginTx());
+  beforeEach(async () => {
+    await db.beginTx();
+    // Three channels of this test's own, rolled back with the rest.
+    channels = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [index, id] of channels.entries()) {
+      await db.em().execute(
+        `insert into "sales_channels" ("id", "code", "name", "default_language", "default_currency", "created_at", "updated_at")
+         values (?, ?, '{"en": "Test"}', 'en', 'PLN', now(), now())`,
+        [id, `t3896_${index}_${id.slice(0, 8)}`],
+      );
+    }
+  });
   afterEach(() => db.rollbackTx());
   afterAll(() => db.close());
 

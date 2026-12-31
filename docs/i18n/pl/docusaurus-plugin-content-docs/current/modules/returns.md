@@ -511,7 +511,8 @@ których nie wskazuje już żaden wiersz `return_case_attachments`.
 - **Uprawnienie do zwrotu i okres bezpłatnego zwrotu** — sprawę można otworzyć, gdy zamówienie
   osiągnie status kończący realizację; okres bezpłatnego zwrotu (`returns.free_return_days`,
   domyślnie **14**, ustawowy termin na odstąpienie od umowy z art. 9 dyrektywy 2011/83) liczy się
-  od tej chwili i decyduje, kto ponosi koszt przesyłki zwrotnej. Tą chwilą jest realizacja
+  od tej chwili; koszt odesłania zwrotu złożonego w tym okresie pokrywa sklep (zob. *Dokąd wraca
+  towar i kto pokrywa koszt* poniżej). Tą chwilą jest realizacja
   zamówienia zapisana przez moduł `orders` (`orders.completed_at`), której późniejsza edycja
   zamówienia nie przesuwa; we wcześniejszych wydaniach była nią ostatnia edycja zamówienia. Zob. *Liczenie
   terminów* poniżej.
@@ -1265,6 +1266,61 @@ wykonany dla sprawy. Rozliczenie ponowione po tym, jak zwrot przeszedł — na p
 się faktura korygująca — kończy się bez drugiego zwrotu (zob. *Rozliczenie rozpoczęte i
 niedokończone*). Oba przypadki opisuje strona modułu
 *Płatności*.
+
+## Dokąd wraca towar i kto pokrywa koszt {#return-shipping}
+
+Dwa ustawienia grupy **Zwroty** mówią, jak towar wraca do sklepu. Oba można ustawić dla całego sklepu
+i, na kanale sprzedaży, dla samego tego kanału.
+
+- **Adres do zwrotów** (`returns.return_address`) — adres, na który klienci odsyłają towar: nazwa,
+  opcjonalnie firma, ulica, kod pocztowy, miasto, dwuliterowy kod kraju (`PL`, `DE`) i opcjonalnie
+  telefon. To wartość JSON, na przykład
+  `{"name": "Dział zwrotów", "street": "Magazynowa 1", "postalCode": "00-001", "city": "Warszawa", "countryCode": "PL"}`.
+  Wartość z brakującym lub błędnym polem jest odrzucana przy zapisie, a komunikat podaje to pole.
+  Puste: adres nie jest nigdzie podawany. Adres jest odczytywany za każdym razem, gdy jest
+  pokazywany, więc zmiana dociera do każdej otwartej sprawy.
+- **Kto pokrywa koszt odesłania towaru** (`returns.return_shipping_cost_bearer`) — *Nie podawaj*
+  (domyślnie), *Klient* albo *Sklep*. Przy odstąpieniu konsumenta od umowy decyduje to ustawienie.
+  Przy zwykłym zwrocie koszt zwrotu złożonego w okresie bezpłatnego zwrotu pokrywa sklep, a poza nim
+  decyduje ustawienie. Reklamacja nigdy nie podaje, kto pokrywa koszt. To, co podaje sprawa, jest
+  ustalane w chwili jej złożenia: późniejsza zmiana ustawienia nie zmienia żadnej sprawy, a sprawa
+  złożona przed tym wydaniem nie podaje nic.
+
+**Gdzie są pokazywane.** Potwierdzenie odstąpienia (`return_withdrawal_acknowledgement`), e-mail o
+akceptacji zwrotu lub reklamacji (`return_authorized`, a dla gościa `return_guest_authorized`),
+strona sprawy klienta i strona śledzenia reklamacji gościa. Podsumowanie i potwierdzenie
+formularza odstąpienia podają, kto pokrywa koszt, bez adresu. Szablony e-maili mają trzy nowe
+zmienne:
+
+| Zmienna | Wartość |
+| --- | --- |
+| `returnAddress` | Adres w jednym wierszu, z nazwą kraju w języku e-maila; pusta, gdy adres nie jest podawany |
+| `costByShop` | `yes`, gdy koszt pokrywa sklep, w przeciwnym razie pusta |
+| `costByCustomer` | `yes`, gdy koszt pokrywa klient, w przeciwnym razie pusta |
+
+**Kiedy adres nie jest podawany.** Nie jest ustawiony albo zapisana wartość nie jest poprawnym
+adresem (to trafia do logu); żaden towar nie wraca (odstąpienie od towaru, który nie opuścił
+sklepu); w sprawie wybrano metodę dostawy zwrotu, bo towar odbiera kurier lub automat paczkowy;
+albo, na stronie sprawy, sprawa jest zamknięta lub rozliczona. Zdanie o koszcie nie zależy od
+metody dostawy. Widok sprawy dla operatora nie zawiera żadnego z nich.
+
+**Zapisany w sprawie ponoszący koszt** (`returnCostBearer`, obok kosztu wybranej metody dostawy)
+wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przeczy drugiemu. Jest
+zapisywany przy złożeniu sprawy i przy wyborze metody dostawy zwrotu; wtedy sprawa, która podała,
+kto pokrywa koszt, zachowuje to.
+
+### Aktualizacja do 0.119.0 {#return-shipping-upgrade}
+
+- Ustawienie **Kto ponosi koszt zwrotu po oknie bezpłatnego zwrotu**
+  (`returns.default_cost_bearer_outside_window`) zostało usunięte. Sklep, który miał w nim *Sklep*,
+  ma teraz w **Kto pokrywa koszt odesłania towaru** wartość *Sklep*, w tym samym zakresie, i podaje
+  klientom, że koszt pokrywa sklep. Wartość *Klient* nie jest przenoszona: ustaw nowe ustawienie na
+  *Klient*, aby im to podać.
+- Ustaw **Adres do zwrotów**, aby adres był podawany.
+- Szablon, który został przez Ciebie zmieniony, nie dostaje nowych bloków. Dodaj je ręcznie w
+  **Wiadomości → Maile transakcyjne**, na przykład
+  `{{if returnAddress}}Odeślij towar na adres: {{var returnAddress}}.{{/if}}` oraz
+  `{{if costByShop}}Koszt odesłania towaru pokrywa sklep.{{/if}}{{if costByCustomer}}Koszt odesłania towaru pokrywasz Ty.{{/if}}`.
 
 ## Liczenie terminów
 

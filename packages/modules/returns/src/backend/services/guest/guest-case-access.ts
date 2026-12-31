@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { isUuidShape, type GuestCaseView } from '@endora-commerce/contracts';
+import { isUuidShape, type GuestCaseView, type ReturnAddressSnapshot } from '@endora-commerce/contracts';
 import { ReturnCase } from '../../entities/return-case.entity.js';
 import { ReturnCaseAttachment } from '../../entities/return-case-attachment.entity.js';
 import { ReturnCaseComment } from '../../entities/return-case-comment.entity.js';
@@ -7,6 +7,7 @@ import { ReturnCaseItem } from '../../entities/return-case-item.entity.js';
 import { caseReference } from '../../domain/case-reference.js';
 import { resolveReturnStatusName } from '../../domain/return-status-graph.js';
 import { reasonLabelsOf } from '../case-lines.js';
+import { returnShippingOf } from '../return-shipping.js';
 import type { ReturnStatusGraphService } from '../return-status-graph-service.js';
 import type { GuestLinks } from './guest-tracking-link.js';
 
@@ -58,6 +59,8 @@ export interface GuestCaseAccessDeps {
   readonly emFactory: () => EntityManager;
   readonly links: Pick<GuestLinks, 'openTracking'>;
   readonly graphService: Pick<ReturnStatusGraphService, 'loadGraph'>;
+  /** Issue #3777 — `returns.return_address` of a channel, `null` while none is set. Absent: none. */
+  readonly returnAddress?: (salesChannelId: string) => Promise<ReturnAddressSnapshot | null>;
   readonly now?: () => Date;
 }
 
@@ -113,6 +116,12 @@ export class GuestCaseAccess {
     const lineIndex = new Map(items.map((it, index) => [it.id, index] as const));
     const status = graph.get(rc.statusCode);
     const until = trackingLinkValidUntil(rc);
+    // Issue #3777 — where to send the goods back, while the complaint is open; never who pays.
+    const closed = graph.isTerminal(rc.statusCode) || rc.resolutionType != null;
+    const shipping =
+      !closed && this.deps.returnAddress
+        ? returnShippingOf(rc, await this.deps.returnAddress(rc.salesChannelId), { closed })
+        : null;
     return {
       reference: caseReference(rc),
       kind: 'complaint',
@@ -129,6 +138,7 @@ export class GuestCaseAccess {
       purchase: { proofNumber: rc.purchaseProofNumber ?? null, date: rc.purchaseDate ?? '' },
       contact: { name: rc.contact?.name ?? '', email: rc.contact?.email ?? '', phone: rc.contact?.phone ?? null },
       returnAddress: rc.returnAddress!,
+      ...(shipping ? { returnShipping: shipping } : {}),
       rmaNumber: rc.rmaNumber ?? null,
       comments: comments.map((c) => ({
         id: c.id,

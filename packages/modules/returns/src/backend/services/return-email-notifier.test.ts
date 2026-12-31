@@ -52,7 +52,7 @@ class Sender implements TransactionalEmailSender {
   }
 }
 
-function notifier(opts: { sender?: Sender; mailer?: Mailer; address?: ReturnAddressSnapshot | null; reader?: boolean }) {
+function notifier(opts: { sender?: Sender; mailer?: Mailer; address?: ReturnAddressSnapshot | null | undefined; reader?: boolean }) {
   return new ReturnEmailNotifier(opts.mailer ?? new Mailer(), async () => 'buyer@example.com', {
     ...(opts.sender ? { getTransactionalEmailSender: () => opts.sender } : {}),
     resolveLanguage: async () => 'en-US',
@@ -62,7 +62,7 @@ function notifier(opts: { sender?: Sender; mailer?: Mailer; address?: ReturnAddr
   });
 }
 
-async function variablesOf(rc: ReturnCase, address?: ReturnAddressSnapshot | null): Promise<Record<string, string>> {
+async function variablesOf(rc: ReturnCase, address?: ReturnAddressSnapshot | null): Promise<Record<string, unknown>> {
   const sender = new Sender();
   await notifier({ sender, address }).authorized(rc);
   return sender.sent[0]!.variables;

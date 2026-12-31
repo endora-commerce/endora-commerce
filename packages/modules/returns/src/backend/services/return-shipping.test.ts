@@ -43,7 +43,8 @@ describe('the settings', () => {
 
   it('declares the return address as json, unset by default', () => {
     expect(RETURNS_SETTING_CODES.RETURN_ADDRESS).toBe('returns.return_address');
-    expect(declared('returns.return_address')).toMatchObject({ groupCode: 'returns', valueType: 'json', defaultValue: null });
+    // `{}`, not `null`: a null default does not survive the settings reconciler's round trip.
+    expect(declared('returns.return_address')).toMatchObject({ groupCode: 'returns', valueType: 'json', defaultValue: {} });
   });
 
   it('declares who pays for sending the goods back, nothing stated by default', () => {
@@ -71,6 +72,7 @@ describe('createReturnAddressReader', () => {
   });
 
   it('answers null while it is not set', async () => {
+    expect(await createReturnAddressReader(settings({ global: {} }))('ch-1')).toBeNull();
     expect(await createReturnAddressReader(settings({ global: null }))('ch-1')).toBeNull();
   });
 
@@ -122,8 +124,9 @@ describe('createReturnAddressValidator', () => {
     expect(validator).toMatchObject({ contributorModuleId: 'returns', codes: ['returns.return_address'] });
   });
 
-  it('takes an address, and null for none', async () => {
+  it('takes an address, and {} or null for none', async () => {
     await expect(validator.validate(input(ADDRESS))).resolves.toBeUndefined();
+    await expect(validator.validate(input({}))).resolves.toBeUndefined();
     await expect(validator.validate(input(null))).resolves.toBeUndefined();
   });
 

@@ -18,6 +18,7 @@ import { getMe } from '../../../../lib/api/account';
 import { filedByColleague } from '../../../../lib/returns/returnForm';
 import { FilePicker } from '../../../../components/returns/FilePicker';
 import { CaseConversation, CaseFiles, CaseItems, CaseItemFacts, CasePurchaseContact } from '../../../../components/returns/CaseSections';
+import { ReturnShippingNotice } from '../../../../components/returns/ReturnShipping';
 import { CaseSettlement } from '../../../../components/returns/CaseSettlement';
 import { NoAmount } from '../../../../components/returns/NoAmount';
 import { settlementDocuments } from '../../../../lib/returns/settlementDocuments';
@@ -176,6 +177,8 @@ export default async function ReturnDetailPage({
 
       {detail.nothingToSendBack ? <p className="b2b-auth__notice">{t('returns.case.nothingToSendBack')}</p> : null}
       {detail.nothingOwed ? <p className="b2b-auth__notice">{t('returns.case.nothingOwed')}</p> : null}
+      {/* Issues #3777, #3896 — where to send the goods back, and who pays, as the case says it. */}
+      <ReturnShippingNotice shipping={detail.returnShipping} t={t} locale={locale} />
       {/* Issue #905 — exactly while the API takes the cancel; the page derives nothing itself. */}
       {detail.customerCancellable === true ? (
         <div className="mb-4">

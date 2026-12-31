@@ -189,8 +189,12 @@ shipments and mark it as received.
   because the platform does not know the day of delivery, and are no promise to the customer.
 - Keep giving customers the statutory instruction on withdrawal and the model withdrawal form, also in the order
   confirmation. The function in the shop does not replace them.
-- Tell the customers where to send the goods back. The platform does not know the address: add it to the e-mail
-  *Withdrawal from the contract received* in **Messaging → Transactional emails**.
+- Tell the customers where to send the goods back and who pays for it. Set **Return address** and **Who pays for
+  sending the goods back** in **Settings → Returns**, for the whole shop or for a sales channel. The confirmation of
+  the withdrawal, the e-mail about an authorised return and the page of the case then say both, and the withdrawal
+  form says who pays. For a consumer's withdrawal this setting decides, also inside the free-return window. A case
+  keeps what it said when it was filed. While nothing is set, nothing is said: say it in your own terms. See [Where
+  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.119.0.
 
 ## The instruction and the model form in the order confirmation {#order-confirmation}
 
