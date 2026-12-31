@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { EventBus } from '@endora-commerce/platform/events';
 import { createRootContainer, registerValues } from '@endora-commerce/platform/composition';
-import { composeModules } from '@endora-commerce/platform/composition';
+import { FormRegistry, composeModules } from '@endora-commerce/platform/composition';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
 import { effectiveState } from '../../../src/kernel/lifecycle/effective-state.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
@@ -105,6 +105,17 @@ async function composeInventory(): Promise<Composed> {
     container,
     eventBus: new EventBus(),
     log: { info: () => {}, warn: () => {}, error: () => {} },
+    formRegistry: new FormRegistry({ permissionChecker: () => undefined }),
+    forms: {
+      fieldSets: [],
+      adminForms: [],
+      formOverrides: [],
+      inputControls: [],
+      hookableActions: [],
+      moduleDependencies: { inventory: [] },
+      permissionCodes: [],
+      erasureActions: [{ moduleId: 'inventory', action: 'availability_notification.erase_for_account' }],
+    },
   });
   return {
     runBootHooks: () => composed.runBootHooks(),
