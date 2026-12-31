@@ -136,12 +136,14 @@ describe('Proofs of e-mail consents', () => {
   it('says "not recorded" for a sender, a notice or a policy link the proof does not have', async () => {
     lookup.mockResolvedValue(found({ proofs: [NEWSLETTER_PROOF, { ...PROOF, senderName: '', notice: '', privacyPolicyUrl: '' }] }));
     await search();
-    for (const item of await screen.findAllByRole('listitem')) {
+    const items = await screen.findAllByRole('listitem');
+    for (const item of items) {
       for (const field of ['proofs.field.sender', 'proofs.field.notice', 'proofs.field.privacyPolicy'] as const) {
         expect(within(item).getByText(en[field])).toBeInTheDocument();
       }
-      expect(within(item).getAllByText(en['proofs.field.notRecorded'])).toHaveLength(3);
     }
+    // The newsletter consent's sales channel was not recorded either.
+    expect(items.map((item) => within(item).getAllByText(en['proofs.field.notRecorded']).length)).toEqual([4, 3]);
   });
 
   it('finds by the order number, and drops what was typed for the other search', async () => {

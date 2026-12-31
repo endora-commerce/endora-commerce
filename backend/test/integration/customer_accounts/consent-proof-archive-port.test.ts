@@ -23,8 +23,16 @@ describe('consentProofArchivePort (#3755)', () => {
   const inScope = <T>(work: () => Promise<T>) => withSystemScope('consent proof archive port test', work);
   const sql = async (query: string, params: unknown[] = []): Promise<Row[]> =>
     inScope(async () => (await h.em().fork().getConnection().execute(query, params)) as Row[]);
-  const proofsOf = (ids: readonly string[]) =>
-    sql(`select * from customer_communication_consent_proofs where id = any(?::uuid[]) order by id`, [`{${ids.join(',')}}`]);
+  /** The rows as stored, their times read as dates. */
+  const proofsOf = async (ids: readonly string[]) =>
+    (await sql(`select * from customer_communication_consent_proofs where id = any(?::uuid[]) order by id`, [`{${ids.join(',')}}`])).map((row) =>
+      Object.fromEntries(
+        Object.entries(row).map(([column, value]) => [
+          column,
+          /(_at|_after)$/.test(column) && typeof value === 'string' ? new Date(value) : value,
+        ]),
+      ),
+    );
 
   const newsletter = (overrides: Partial<CommunicationConsentProofRecord> = {}): CommunicationConsentProofRecord => ({
     kind: 'newsletter',
@@ -97,7 +105,14 @@ describe('consentProofArchivePort (#3755)', () => {
   it('writes a newsletter proof with all that was shown and the address only encrypted, kept as long as an account’s', async () => {
     const record = newsletter();
     const outcome = await inTransaction((em) => port.archive(em, [record]));
-    expect(outcome).toEqual({ archived: 1, alreadyArchived: 0, notArchived: 0, reason: null });
+    expect(outcome).toEqual({
+      archived: 1,
+      alreadyArchived: 0,
+      notArchived: 0,
+      reason: null,
+      proofs: [{ proofId: record.proofId, deleteAfter: new Date('2034-01-01T12:00:00Z') }],
+      latestDeleteAfter: new Date('2034-01-01T12:00:00Z'),
+    });
     const [proof] = await proofsOf([record.proofId]);
     expect(proof).toMatchObject({
       id: record.proofId,
@@ -148,10 +163,19 @@ describe('consentProofArchivePort (#3755)', () => {
     const record = newsletter();
     await inTransaction((em) => port.archive(em, [record]));
     const [first] = await proofsOf([record.proofId]);
+    const other = newsletter({ lastEmailAt: null, endedAt: new Date('2026-06-01T00:00:00Z') });
     const again = await inTransaction((em) =>
-      port.archive(em, [{ ...record, ending: 'anonymized', endedAt: new Date() }, newsletter()]),
+      port.archive(em, [{ ...record, ending: 'anonymized', endedAt: new Date('2030-01-01T00:00:00Z') }, other]),
     );
-    expect(again).toEqual({ archived: 1, alreadyArchived: 1, notArchived: 0, reason: null });
+    // The proof archived before answers the date it was stored with, not one computed from this call.
+    expect(again).toMatchObject({ archived: 1, alreadyArchived: 1, notArchived: 0, reason: null });
+    expect(new Map(again.proofs.map((proof) => [proof.proofId, proof.deleteAfter]))).toEqual(
+      new Map([
+        [record.proofId, new Date('2034-01-01T12:00:00Z')],
+        [other.proofId, new Date('2033-01-01T12:00:00Z')],
+      ]),
+    );
+    expect(again.latestDeleteAfter).toEqual(new Date('2034-01-01T12:00:00Z'));
     expect(await proofsOf([record.proofId])).toEqual([first]);
   });
 
@@ -186,7 +210,7 @@ describe('consentProofArchivePort (#3755)', () => {
     expect(port.canArchiveNewsletterProofs()).toBe(false);
     const records = [newsletter(), newsletter()];
     const outcome = await inTransaction((em) => port.archive(em, records));
-    expect(outcome).toEqual({ archived: 0, alreadyArchived: 0, notArchived: 2, reason });
+    expect(outcome).toEqual({ archived: 0, alreadyArchived: 0, notArchived: 2, reason, proofs: [], latestDeleteAfter: null });
     expect(await proofsOf(records.map((record) => record.proofId))).toEqual([]);
   });
 
@@ -200,7 +224,8 @@ describe('consentProofArchivePort (#3755)', () => {
     vi.stubEnv(KEY, '');
     const unkeyed = account();
     const outcome = await inTransaction((em) => port.archive(em, [unkeyed, newsletter()]));
-    expect(outcome).toEqual({ archived: 1, alreadyArchived: 0, notArchived: 1, reason: 'no_encryption_key' });
+    expect(outcome).toMatchObject({ archived: 1, alreadyArchived: 0, notArchived: 1, reason: 'no_encryption_key' });
+    expect(outcome.proofs.map((proof) => proof.proofId)).toEqual([unkeyed.proofId]);
     const kept = await proofsOf([keyed.proofId, unkeyed.proofId]);
     for (const [record, proof] of [keyed, unkeyed].map((record) => [record, kept.find((row) => row['id'] === record.proofId)!] as const)) {
       expect(proof).toMatchObject({
