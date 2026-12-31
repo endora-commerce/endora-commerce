@@ -244,6 +244,8 @@ export const auth = defineMessages({
     'auth.federated.error.providerUnavailable': 'Sign-in with this provider is not available.',
     'auth.federated.error.cancelled': 'Sign-in was cancelled or failed.',
     'auth.federated.error.expired': 'This sign-in attempt has expired.',
+    'auth.impersonation.linkInvalid':
+      'This support session link has expired or was already used. Start the support session again from the Admin UI.',
     'auth.federated.error.emailUnverified': 'Your provider email is not verified.',
     'auth.federated.error.noMatchingAccount': 'No account matches this provider. Please contact an administrator.',
     'auth.federated.error.registrationDisabledInChannel':
@@ -461,6 +463,8 @@ export const auth = defineMessages({
     'auth.federated.error.providerUnavailable': 'Logowanie przez tego dostawcę jest niedostępne.',
     'auth.federated.error.cancelled': 'Logowanie zostało anulowane albo się nie powiodło.',
     'auth.federated.error.expired': 'Ta próba logowania wygasła.',
+    'auth.impersonation.linkInvalid':
+      'Ten link do sesji wsparcia wygasł albo został już użyty. Rozpocznij sesję wsparcia ponownie w panelu administracyjnym.',
     'auth.federated.error.emailUnverified': 'Adres e-mail u dostawcy nie jest potwierdzony.',
     'auth.federated.error.noMatchingAccount': 'Żadne konto nie odpowiada temu dostawcy. Skontaktuj się z administratorem.',
     'auth.federated.error.registrationDisabledInChannel':
