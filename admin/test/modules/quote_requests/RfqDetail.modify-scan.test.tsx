@@ -94,7 +94,7 @@ describe('RfqDetail Modify — a scannable editor (SALES-16)', () => {
     const cell = within(panel).getByTestId('rfq-modify-reference');
     // 100.00 typed against 120.00 at request.
     expect(cell).toHaveTextContent('PLN 120.00');
-    expect(cell).toHaveTextContent('−16.67 %');
+    expect(cell).toHaveTextContent('−16.67%');
     expect(cell).toHaveTextContent('rfq.detail.reference.atRequest');
     // The difference is named for a screen reader, not only placed after a dot.
     expect(within(cell).getByText('rfq.detail.reference.column.difference')).toHaveClass('sr-only');

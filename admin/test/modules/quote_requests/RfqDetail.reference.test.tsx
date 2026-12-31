@@ -72,7 +72,7 @@ describe('RfqDetail Overview — reference, proposal, difference', () => {
     }
   });
 
-  it('shows 120.00 at request, 100.00 proposed and −PLN 20.00 / −16.67 % (US1 #1, #5)', async () => {
+  it('shows 120.00 at request, 100.00 proposed and −PLN 20.00 / −16.67% (US1 #1, #5)', async () => {
     installGet(getSpy, {}, 'reject', postSpy);
     renderRfqDetail(RfqDetail);
     const row = await lineRow();
@@ -80,7 +80,7 @@ describe('RfqDetail Overview — reference, proposal, difference', () => {
     expect(within(row).getByText('rfq.detail.reference.atRequest')).toBeInTheDocument();
     expect(row).toHaveTextContent('100.00');
     expect(row).toHaveTextContent('−PLN 20.00');
-    expect(row).toHaveTextContent('−16.67 %');
+    expect(row).toHaveTextContent('−16.67%');
     // A stored reference is the reference: the current price is not asked for.
     expect(probeCalls(postSpy)).toEqual([]);
     expect(within(row).queryByText('rfq.detail.reference.current')).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ describe('RfqDetail Overview — reference, proposal, difference', () => {
     expect(cells[2]).toHaveTextContent('120,00 zł');
     expect(cells[3]).toHaveTextContent(/^100,00$/);
     expect(cells[4]).toHaveTextContent('−20,00 zł');
-    expect(cells[4]).toHaveTextContent('−16,67 %');
+    expect(cells[4]).toHaveTextContent('−16,67%');
     expect(cells[5]).toHaveTextContent(/^110,00$/);
     expect(cells[6]).toHaveTextContent('220,00 zł');
   });
@@ -126,7 +126,7 @@ describe('RfqDetail Overview — reference, proposal, difference', () => {
     renderRfqDetail(RfqDetail);
     const row = await lineRow();
     expect(row).toHaveTextContent('+PLN 12.00');
-    expect(row).toHaveTextContent('+10.00 %');
+    expect(row).toHaveTextContent('+10%');
   });
 
   it('shows the reference and "—" for proposal and difference when the customer proposed nothing (US1 #3)', async () => {

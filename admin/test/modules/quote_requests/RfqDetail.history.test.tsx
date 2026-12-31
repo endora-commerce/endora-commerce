@@ -94,11 +94,9 @@ function tr(language: Language, key: string, params: Record<string, string | num
   return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name]));
 }
 
-function amount(language: Language, n: number): string {
-  return new Intl.NumberFormat(LOCALE[language], {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
+/** A price as the kit writes it in this language, with plain spaces as the queries read them. */
+function money(language: Language, n: number): string {
+  return language === 'en' ? `PLN ${n}.00` : `${n},00 zł`;
 }
 
 function dateTime(language: Language, iso: string): string {
@@ -242,8 +240,8 @@ function answerHistory(history: QuoteRequestHistory): void {
   });
 }
 
-function renderHistory(language: Language): ReturnType<typeof render> {
-  const bundle: Bundle = { core: ENTRIES[language], quote_requests: MODULE_ENTRIES[language] };
+function renderHistory(language: Language, overrides: Record<string, string> = {}): ReturnType<typeof render> {
+  const bundle: Bundle = { core: { ...ENTRIES[language], ...overrides }, quote_requests: MODULE_ENTRIES[language] };
   const wrapper = ({ children }: { children: ReactNode }): ReactElement => (
     <TranslationProvider language={language} initialBundle={bundle}>
       {/* The entries link the related quote by its number (spec 219): a router, as on the screen. */}
@@ -460,21 +458,19 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
       tr(language, 'change.line_added', {
         line: line(plain),
         quantity: 3,
-        price: `${amount(language, 50)} PLN`,
+        price: money(language, 50),
       }),
       tr(language, 'change.line_quantity', { line: line(blue), before: 10, after: 12 }),
       tr(language, 'change.line_quantity', { line: line(red), before: 4, after: 5 }),
       tr(language, 'change.line_agreed_unit_price', {
         line: line(blue),
-        before: amount(language, 110),
-        after: amount(language, 105),
-        currency: 'PLN',
+        before: money(language, 110),
+        after: money(language, 105),
       }),
       tr(language, 'change.line_proposed_unit_price', {
         line: line(blue),
-        before: amount(language, 100),
-        after: amount(language, 95),
-        currency: 'PLN',
+        before: money(language, 100),
+        after: money(language, 95),
       }),
       tr(language, 'change.line_note', { line: line(blue), before: 'old', after: XSS }),
       tr(language, 'change.line_removed', { line: line(red) }),
@@ -493,7 +489,13 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     answerHistory(FULL);
     renderHistory(language);
     expect(await screen.findByText('Widget (colour=Blue): quantity 10 → 12')).toBeInTheDocument();
-    expect(screen.getByText('Widget (colour=Blue): agreed price 110.00 → 105.00 PLN')).toBeInTheDocument();
+    expect(screen.getByText('Widget (colour=Blue): agreed price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
+  });
+
+  it('says the currency once where an override of the sentence still names it (#3882)', async () => {
+    answerHistory(FULL);
+    renderHistory('en', { 'rfq.detail.history.change.line_agreed_unit_price': '{line}: price {before} → {after} {currency}' });
+    expect(await screen.findByText('Widget (colour=Blue): price PLN 110.00 → PLN 105.00')).toBeInTheDocument();
   });
 
   it('says "set" and "removed" for a validity date with no other side (US2 #4)', async () => {

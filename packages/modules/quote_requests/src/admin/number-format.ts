@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { unitPriceFractionDigits } from '@endora-commerce/contracts';
 import { useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { formatMoney } from '@endora-commerce/admin-kit/lib';
+import { formatMoney, formatPercent } from '@endora-commerce/admin-kit/lib';
 
 /**
  * Feature 146, review fix round 1 (part B, N3) — the one money and percent
@@ -35,7 +35,7 @@ export interface RfqNumberFormat {
   signedUnitAmount: (n: number) => string;
   /** {@link signedUnitAmount} with the currency: `−PLN 20.00`, `+PLN 12.00`. */
   signedUnitMoney: (n: number, currency: string) => string;
-  /** `−16.67 %`, `+10.00 %`, `0.00 %`. */
+  /** `−16.67%`, `+10%`, `0%`, from a **percentage**. */
   signedPercent: (n: number) => string;
 }
 
@@ -68,7 +68,7 @@ export function rfqNumberFormat(language: string): RfqNumberFormat {
     signedAmount: signed,
     signedUnitAmount: (n) => withSign(n, unitAmount(Math.abs(n))),
     signedUnitMoney: (n, currency) => `${n > 0 ? '+' : ''}${formatMoney(n, currency, language, { unitPrice: true })}`,
-    signedPercent: (n) => `${signed(n)} %`,
+    signedPercent: (n) => `${n > 0 ? '+' : ''}${formatPercent(n / 100, language)}`,
   };
 }
 

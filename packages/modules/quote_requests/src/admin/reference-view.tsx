@@ -277,7 +277,7 @@ export function DifferenceCell({
 
 /**
  * Issue #1542 (UX audit 2026-11-17, SALES-16) — Modify's reference and the typed price's
- * difference from it in one cell ("120.00 PLN · −8.00 %" over "at request"), so a line is
+ * difference from it in one cell ("PLN 120.00 · −8%" over "at request"), so a line is
  * seven columns, not eight (Miller's Law). The percentage is the figure an operator scans;
  * the signed amount stands in only where there is no percentage (a zero reference). The
  * difference is named for a screen reader, which reads the cell without its column header.

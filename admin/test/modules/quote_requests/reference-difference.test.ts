@@ -67,9 +67,9 @@ describe('signed formatting', () => {
     expect(f.signedAmount(-20)).toBe('−20.00');
     expect(f.signedAmount(12)).toBe('+12.00');
     expect(f.signedAmount(0)).toBe('0.00');
-    expect(f.signedPercent(-16.67)).toBe('−16.67 %');
-    expect(f.signedPercent(10)).toBe('+10.00 %');
-    expect(f.signedPercent(0)).toBe('0.00 %');
+    expect(f.signedPercent(-16.67)).toBe('−16.67%');
+    expect(f.signedPercent(10)).toBe('+10%');
+    expect(f.signedPercent(0)).toBe('0%');
   });
 
   it('issue #430: a unit difference shows its significant places, up to four, never a 0.00 for a real one', () => {
@@ -89,7 +89,7 @@ describe('rfqNumberFormat', () => {
     const pl = rfqNumberFormat('pl');
     expect(pl.amount(120)).toBe('120,00');
     expect(pl.signedAmount(-20)).toBe('−20,00');
-    expect(pl.signedPercent(-16.67)).toBe('−16,67 %');
+    expect(pl.signedPercent(-16.67)).toBe('−16,67%');
     expect(pl.money(1234.5, 'PLN')).toBe('1234,50\u00a0zł');
     expect(pl.signedUnitMoney(-0.0125, 'PLN')).toBe('−0,0125\u00a0zł');
     expect(en.signedUnitMoney(12, 'PLN')).toBe('+PLN\u00a012.00');
