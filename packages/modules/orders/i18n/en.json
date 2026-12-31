@@ -10,8 +10,6 @@
   "list.search.placeholder": "Search by order ID, customer, organization",
   "list.bulk.changeStatus": "Change status",
   "list.bulk.printInvoices": "Print invoices",
-  "list.selection.selectAll": "Select all orders on this page",
-  "list.selection.selectRow": "Select order {number}",
   "statusConfig.column.actions": "Actions",
   "statusConfig.action.edit": "Edit status {name}",
   "statusConfig.action.delete": "Delete status {name}",
@@ -423,5 +421,6 @@
   "stockSettlement.result.reservedFreed": "−{count} reserved",
   "stockSettlement.result.orderableAdded": "+{count} can be ordered",
   "stockSettlement.abandon.message": "The preview is closed and nothing is written. You can prepare a new one.",
-  "settingLabels.orders.stock.consume_on_sent.notice.settle_sent_before_upgrade": "Orders sent before the 0.118.0 upgrade may still hold their pieces as reserved. Settle them."
+  "settingLabels.orders.stock.consume_on_sent.notice.settle_sent_before_upgrade": "Orders sent before the 0.118.0 upgrade may still hold their pieces as reserved. Settle them.",
+  "settingRefusals.sentStatus": "A cancelled order is not a sent one: choose the status in which the goods leave the warehouse."
 }

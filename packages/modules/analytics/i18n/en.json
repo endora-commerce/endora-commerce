@@ -22,5 +22,6 @@
   "actions.openAnalytics.keywords": "analytics, events, report",
   "settingLabels.analytics.enabled.name": "Analytics enabled",
   "module.name": "Analytics",
-  "module.description": "Server-side analytics aggregation and dashboard data feeds."
+  "module.description": "Server-side analytics aggregation and dashboard data feeds.",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw, or UTC."
 }

@@ -1,11 +1,14 @@
 import type { z } from 'zod';
 import {
+  ERROR_CODES,
   ORGANIZATION_FIELD_SET,
   adminPatchOrganizationRequestSchema,
+  definedOrderWithoutWarehouses,
   type OrganizationUpdateHookData,
   type OrganizationUpdateOutbox,
 } from '@endora-commerce/contracts';
 import type { Command } from '@endora-commerce/platform/commands';
+import { HttpError } from '@endora-commerce/platform/http';
 import { clearTaxIdRetry } from '../registry-lookup/retry-schedule.js';
 import type { Organization } from '../entities/organization.entity.js';
 import { organizationPatchAuditState, organizationPatchBaseline } from '../services/organization-audit-state.js';
@@ -118,12 +121,22 @@ export function makeAdminPatchOrganizationCommand(input: {
       const baseline = organizationPatchBaseline(org);
       const valuesBefore = organizationValues(org);
       const patch = changes as AdminOrganizationPatch;
+      const lackedWarehouses = definedOrderWithoutWarehouses(org.fulfilmentStrategy, org.fulfilmentStrategyWarehouseOrder);
       if (patch.name !== undefined) org.name = patch.name;
       if (patch.vatStatus !== undefined) org.vatStatus = patch.vatStatus;
       if (patch.orderConfirmationEmails !== undefined) org.orderConfirmationEmails = patch.orderConfirmationEmails;
       if (patch.fulfilmentStrategy !== undefined) org.fulfilmentStrategy = patch.fulfilmentStrategy;
       if (patch.fulfilmentStrategyWarehouseOrder !== undefined) {
         org.fulfilmentStrategyWarehouseOrder = patch.fulfilmentStrategyWarehouseOrder;
+      }
+      // Issue #3920 — one stored without its list before stays, so that the rest can still be saved.
+      if (!lackedWarehouses && definedOrderWithoutWarehouses(org.fulfilmentStrategy, org.fulfilmentStrategyWarehouseOrder)) {
+        throw new HttpError(
+          422,
+          ERROR_CODES.FULFILMENT_WAREHOUSE_ORDER_REQUIRED,
+          'The strategy defined_order needs at least one warehouse in its list.',
+          [{ path: 'fulfilmentStrategy' }],
+        );
       }
       if (input.mergeCustomFieldValues) await applyCustomFieldMerge(org, input.mergeCustomFieldValues);
       const stored = await recordOrganizationValueChange(em, org.id, valuesBefore, organizationValues(org));

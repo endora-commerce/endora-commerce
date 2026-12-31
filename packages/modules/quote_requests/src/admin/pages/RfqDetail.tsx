@@ -50,6 +50,7 @@ import {
   canSplitLine,
   splitLineInto,
   useBreadcrumbTrail,
+  useViewportTier,
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
@@ -327,11 +328,24 @@ const STATUS_VARIANT: Record<
   Superseded: 'secondary',
 };
 
+/** What a line says between its product and its amount, in the columns' order. */
+const LINE_FACTS = [
+  'rfq.detail.column.qty',
+  'rfq.detail.reference.column.reference',
+  'rfq.detail.reference.column.proposed',
+  'rfq.detail.reference.column.difference',
+  'rfq.detail.column.agreed',
+] as const;
+
 export function RfqDetail(): ReactNode {
   const { language, tPlural } = useTranslationContext();
   const t = useTranslation('core');
   const { confirm, confirmDialog } = useConfirmDialog();
   const format = useRfqNumberFormat();
+  // On a phone the columns beside the product stand under it as a list, so that
+  // the line's amount is on the screen (issue #3882).
+  const compactLines = useViewportTier() === 'mobile';
+  const lineLabelSpan = compactLines ? 1 : 1 + LINE_FACTS.length;
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const returnTo = readReturnTo(searchParams);
@@ -1301,11 +1315,7 @@ export function RfqDetail(): ReactNode {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('rfq.detail.column.product')}</TableHead>
-                        <TableHead>{t('rfq.detail.column.qty')}</TableHead>
-                        <TableHead>{t('rfq.detail.reference.column.reference')}</TableHead>
-                        <TableHead>{t('rfq.detail.reference.column.proposed')}</TableHead>
-                        <TableHead>{t('rfq.detail.reference.column.difference')}</TableHead>
-                        <TableHead>{t('rfq.detail.column.agreed')}</TableHead>
+                        {compactLines ? null : LINE_FACTS.map((key) => <TableHead key={key}>{t(key)}</TableHead>)}
                         <TableHead className="text-right">{t('rfq.detail.column.lineTotal')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1313,7 +1323,7 @@ export function RfqDetail(): ReactNode {
                       {overviewSections(rfq).flatMap((section) => [
                         section.heading !== null ? (
                           <TableRow key={`heading-${section.key}`}>
-                            <TableHead colSpan={7} scope="colgroup" className="font-semibold text-foreground">
+                            <TableHead colSpan={lineLabelSpan + 1} scope="colgroup" className="font-semibold text-foreground">
                               {section.heading === '' ? tPdf('lineGroups.ungrouped') : section.heading}
                             </TableHead>
                           </TableRow>
@@ -1327,6 +1337,17 @@ export function RfqDetail(): ReactNode {
                               : null;
                         const reference = referenceViewOf(it, currentPrices);
                         const proposal = proposalOf(it);
+                        // In the order of `LINE_FACTS`: columns, or on a phone a list under the product.
+                        const facts: ReactNode[] = [
+                          <>
+                            <div>{it.quantity}</div>
+                            <MinimumWarningBadge warning={it.minimumWarning} packagingUnitName={it.packagingUnitName} />
+                          </>,
+                          <ReferenceCell view={reference} perBaseUnit={Boolean(it.packagingUnitName)} />,
+                          proposal !== null ? format.unitAmount(proposal) : '—',
+                          <DifferenceCell price={proposal} currency={it.lineCurrency} reference={referencePriceOf(reference)} />,
+                          it.agreedUnitPrice !== null ? format.unitAmount(it.agreedUnitPrice) : '—',
+                        ];
                         return (
                           // Top-aligned: the minimum badge under the quantity must not lift it
                           // above the other cells' first line (U4).
@@ -1361,30 +1382,20 @@ export function RfqDetail(): ReactNode {
                               {it.lineNote ? (
                                 <div className="text-xs text-muted-foreground">{it.lineNote}</div>
                               ) : null}
+                              {compactLines ? (
+                                <dl className="mt-1 space-y-0.5 text-xs">
+                                  {facts.map((fact, index) => (
+                                    <div key={LINE_FACTS[index]} className="flex flex-wrap gap-x-2">
+                                      <dt className="text-muted-foreground">{t(LINE_FACTS[index]!)}</dt>
+                                      <dd className="tabular-nums">{fact}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : null}
                             </TableCell>
-                            <TableCell>
-                              <div className="tabular-nums">{it.quantity}</div>
-                              <MinimumWarningBadge
-                                warning={it.minimumWarning}
-                                packagingUnitName={it.packagingUnitName}
-                              />
-                            </TableCell>
-                            <TableCell>
-                              <ReferenceCell view={reference} perBaseUnit={Boolean(it.packagingUnitName)} />
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {proposal !== null ? format.unitAmount(proposal) : '—'}
-                            </TableCell>
-                            <TableCell>
-                              <DifferenceCell
-                                price={proposal}
-                                currency={it.lineCurrency}
-                                reference={referencePriceOf(reference)}
-                              />
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {it.agreedUnitPrice !== null ? format.unitAmount(it.agreedUnitPrice) : '—'}
-                            </TableCell>
+                            {compactLines ? null : facts.map((fact, index) => (
+                              <TableCell key={LINE_FACTS[index]} className="tabular-nums">{fact}</TableCell>
+                            ))}
                             <TableCell className="tabular-nums text-right">
                               {lineTotal !== null
                                 ? format.money(lineTotal, it.lineCurrency)
@@ -1395,7 +1406,7 @@ export function RfqDetail(): ReactNode {
                         }),
                         section.heading !== null ? (
                           <TableRow key={`summary-${section.key}`}>
-                            <TableCell colSpan={7}>
+                            <TableCell colSpan={lineLabelSpan + 1}>
                               <SectionSummary
                                 text={summaryText(
                                   sectionTotals(
@@ -1419,7 +1430,7 @@ export function RfqDetail(): ReactNode {
                         {vatRows.length > 0 ? (
                           <>
                             <tr>
-                              <th colSpan={6} className="text-right">
+                              <th colSpan={lineLabelSpan} className="text-right">
                                 {t('rfq.detail.netLabel')}
                               </th>
                               <td className="tabular-nums text-right">
@@ -1428,7 +1439,7 @@ export function RfqDetail(): ReactNode {
                             </tr>
                             {vatRows.map((row) => (
                               <tr key={row.rate}>
-                                <th colSpan={6} className="text-right">
+                                <th colSpan={lineLabelSpan} className="text-right">
                                   {t('rfq.detail.taxLabel', { rate: (row.rate * 100).toFixed(0) })}
                                 </th>
                                 <td className="tabular-nums text-right">
@@ -1439,7 +1450,7 @@ export function RfqDetail(): ReactNode {
                           </>
                         ) : null}
                         <tr>
-                          <th colSpan={6} className="text-right font-semibold">
+                          <th colSpan={lineLabelSpan} className="text-right font-semibold">
                             {grossTotal === null
                               ? t('rfq.detail.netLabel')
                               : vatRows.length > 0

@@ -276,5 +276,12 @@
   "import.refusals.invalid_external_id": "The external_id is missing or longer than 128 characters.",
   "import.refusals.reply_too_long": "The reply is longer than 2,000 characters.",
   "import.refusals.invalid_reply_at": "The reply date “{value}” is not a past date in the form 2024-05-31 or 2024-05-31T14:30:00Z.",
-  "import.refusals.unknown_sku": "No product has the SKU “{value}”."
+  "import.refusals.unknown_sku": "No product has the SKU “{value}”.",
+  "settingRefusals.pageSize": "Reviews per page must be a whole number from {min} to {max}.",
+  "settingRefusals.requestDelay": "The delay must be a whole number of days from 0 to {max}.",
+  "settingRefusals.statement.shape": "The verification statement must be an object of language code → text.",
+  "settingRefusals.statement.languageCode": "\"{code}\" is not a language code.",
+  "settingRefusals.statement.text": "The statement for {language} must be a text.",
+  "settingRefusals.statement.empty": "The statement for {language} is empty.",
+  "settingRefusals.statement.tooLong": "The statement for {language} is longer than {max} characters."
 }

@@ -10,8 +10,6 @@
   "list.search.placeholder": "Szukaj po numerze zamówienia, kliencie, organizacji",
   "list.bulk.changeStatus": "Zmień status",
   "list.bulk.printInvoices": "Drukuj faktury",
-  "list.selection.selectAll": "Zaznacz wszystkie zamówienia na tej stronie",
-  "list.selection.selectRow": "Zaznacz zamówienie {number}",
   "statusConfig.column.actions": "Akcje",
   "statusConfig.action.edit": "Edytuj status {name}",
   "statusConfig.action.delete": "Usuń status {name}",
@@ -427,5 +425,6 @@
   "stockSettlement.result.reservedFreed": "−{count} w rezerwacji",
   "stockSettlement.result.orderableAdded": "+{count} do zamówienia",
   "stockSettlement.abandon.message": "Podgląd zostanie zamknięty i nic nie zostanie zapisane. Możesz przygotować nowy.",
-  "settingLabels.orders.stock.consume_on_sent.notice.settle_sent_before_upgrade": "Zamówienia wysłane przed aktualizacją 0.118.0 mogą wciąż trzymać sztuki w rezerwacji. Rozlicz je."
+  "settingLabels.orders.stock.consume_on_sent.notice.settle_sent_before_upgrade": "Zamówienia wysłane przed aktualizacją 0.118.0 mogą wciąż trzymać sztuki w rezerwacji. Rozlicz je.",
+  "settingRefusals.sentStatus": "Anulowane zamówienie nie jest wysłane: wybierz status, w którym towar opuszcza magazyn."
 }

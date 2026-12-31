@@ -85,6 +85,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 const { adminSession, modulePresence, withSession } = await import(
   '../../helpers/render-with-session'
 );
+const { ApiError } = await import('@endora-commerce/admin-kit/lib');
 const { SettingsPage } = await import(
   '../../../../packages/modules/settings/src/admin/pages/SettingsPage'
 );
@@ -255,5 +256,39 @@ describe('SettingsPage — the presence payload is re-read after a write', () =>
     await switchOnAndSave();
     await answerConfirm(false);
     expect(presenceReads(fetchSpy)).toBe(0);
+  });
+});
+
+describe('SettingsPage — two settings judged together (#3920)', () => {
+  const two = (): { groups: SettingGroupDto[] } => {
+    const list = listOf(flag());
+    const second = { ...flag(), id: '00000000-0000-4000-8000-000000000351', code: 'fixture_mod.list', name: 'List' } as SettingDto;
+    list.groups[0]!.settings.push(second);
+    return list;
+  };
+  const refusal = () =>
+    new ApiError(422, { error: { code: 'FULFILMENT_WAREHOUSE_ORDER_REQUIRED', message: 'A list is needed.', requestId: 'r' } } as never);
+  const saveBoth = async () => {
+    listSpy.mockResolvedValue(two());
+    renderPage();
+    fireEvent.click(await screen.findByRole('switch', { name: 'Enforced' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'List' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'actions.saveChanges.other' }));
+  };
+  const saved = () => (setValueSpy.mock.calls as unknown[][]).map(([code]) => code);
+
+  it('tries a refused setting once more after the other one is saved', async () => {
+    setValueSpy.mockRejectedValueOnce(refusal());
+    await saveBoth();
+    await waitFor(() => expect(saved()).toEqual(['fixture_mod.enforced', 'fixture_mod.list', 'fixture_mod.enforced']));
+    await waitFor(() => expect(listSpy.mock.calls.length).toBeGreaterThan(1));
+    expect(screen.queryByText('A list is needed.')).toBeNull();
+  });
+
+  it('shows the refusal, and tries nothing again, when no other setting was saved', async () => {
+    setValueSpy.mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal());
+    await saveBoth();
+    expect((await screen.findAllByText('A list is needed.')).length).toBeGreaterThan(0);
+    expect(saved()).toHaveLength(2);
   });
 });
