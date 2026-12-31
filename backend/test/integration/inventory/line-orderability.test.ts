@@ -58,6 +58,8 @@ interface Case {
   /** The warehouses assigned to the organization, by index; `elsewhere` serves another channel. Absent: none is assigned. */
   assigned?: Array<number | 'elsewhere'>;
   allowNegativeStock?: boolean;
+  /** The list of warehouses of `defined_order`, on the product and the organization; every warehouse when absent. */
+  order?: Array<number | 'elsewhere'>;
   /** Per line: orderable, or how it is short. */
   expected: Array<null | 'out_of_stock' | 'insufficient_stock'>;
   /** The warehouse the placed order takes its pieces from, by index. */
@@ -196,6 +198,27 @@ const CASES: Case[] = [
     expected: [OK],
     takenFrom: 1,
   })),
+  // Issue #3920 — no list: as `default_first`. A list of warehouses the order may not use: refused.
+  ...(['product', 'organization'] as const).map((layer): Case => ({
+    name: `defined_order without a list, on the ${layer}`,
+    warehouses: 2,
+    rows: [
+      [null, 0, 2, 0],
+      [null, 1, 3, 0],
+    ],
+    lines: [{ quantity: 5 }],
+    [layer]: { fulfilment_strategy: 'defined_order' },
+    order: [],
+    expected: [OK],
+  })),
+  {
+    name: 'defined_order with a list that names none of the channel’s warehouses',
+    rows: [[null, 0, 9, 0]],
+    lines: [{ quantity: 1 }],
+    product: { fulfilment_strategy: 'defined_order' },
+    order: ['elsewhere'],
+    expected: ['out_of_stock'],
+  },
   // Issue #3840 — the warehouses assigned to the organization bind its orders, so they bind its basket.
   {
     name: 'pieces only in a warehouse of the channel the organization is not assigned',
@@ -372,12 +395,13 @@ describe('the basket and the placement agree on what is in stock [integration]',
     if (h) await teardownBackendServer(h);
   });
 
-  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, assigned, allowNegativeStock, expected, takenFrom }) => {
+  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, assigned, allowNegativeStock, order: listed, expected, takenFrom }) => {
     const ids = await useWarehouses(warehouses);
     const product = await createProduct(variants);
     await stock(product, ids, rows);
     // `defined_order` walks the warehouses it is given; the other strategies do not read them.
-    const order = { fulfilment_strategy_warehouse_order: JSON.stringify(ids) };
+    const list = listed?.map((index) => (index === 'elsewhere' ? elsewhere : ids[index]!)) ?? ids;
+    const order = { fulfilment_strategy_warehouse_order: JSON.stringify(list) };
     await update('products', product.id, { ...columns, ...order });
     await update('organizations', TEST_ORGANIZATION_ID, { ...organization, ...order });
     if (allowNegativeStock) await setSetting('inventory.allow_negative_stock', true);

@@ -132,6 +132,19 @@ describe('AppShell — a screen appends its own breadcrumb crumbs (issue #2629)'
     expect(trail()).toEqual([{ text: 'Acme Sp. z o.o.', href: null }]);
   });
 
+  it("names the shell's own screens by their sidebar row, and links no crumb to the screen itself (issue #3882)", () => {
+    renderAt('/platform/policy-points', <Route path="/platform/policy-points" element={<div>screen</div>} />);
+    expect(trail()).toEqual([
+      { text: 'core.appShell.section.platform', href: '/platform/modules' },
+      { text: 'core.appShell.nav.platformPolicyPoints', href: null },
+    ]);
+  });
+
+  it('links nothing on the first screen of the section', () => {
+    renderAt('/platform/modules', <Route path="/platform/modules" element={<div>screen</div>} />);
+    expect(trail().map((crumb) => crumb.href)).toEqual([null, null]);
+  });
+
   it('does not carry the crumbs over to the next screen', async () => {
     renderAt(
       `/organizations/${ORG_ID}`,

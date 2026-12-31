@@ -381,6 +381,9 @@ const COMPOSERS: Readonly<
   },
   inventory: (withOwner, ownerNames) =>
     compose('inventory', registerInventory, ownerNames, withOwner, {
+      // Issue #3920 — the write rule of `defined_order`, pushed into `settings`' registry, a module
+      // `inventory` declares in `dependencies`.
+      settingWriteValidatorRegistry: { register: () => {} },
       countryReferenceRegistry: { register: () => {} },
       auditReferenceRegistry: { register: () => {} },
       emailDefaultsPort: { register: () => {} },

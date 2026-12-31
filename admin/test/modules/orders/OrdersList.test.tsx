@@ -37,12 +37,16 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
 const { OrdersList } = await import('../../../../packages/modules/orders/src/admin/pages/OrdersList');
 
 const BUNDLE = {
-  ...passthroughBundle('core', [
-    'orders.field.search',
-    'orders.bulk.changeStatus',
-    'orders.bulk.targetStatus',
-    'orders.bulk.apply',
-  ]),
+  core: {
+    ...passthroughBundle('core', [
+      'orders.field.search',
+      'orders.bulk.changeStatus',
+      'orders.bulk.targetStatus',
+      'orders.bulk.apply',
+    ])['core'],
+    'common.rowSelection.selectAll': 'Select all rows on this page',
+    'common.rowSelection.selectRow': 'Select {label}',
+  },
   ...shippedModuleBundle('orders', 'en'),
 };
 
@@ -99,8 +103,8 @@ function renderList(language: 'en' | 'pl' = 'en'): { container: HTMLElement } {
 describe('OrdersList (desktop)', () => {
   it('names the selection checkboxes in words, not developer ids (#1475)', async () => {
     const { container } = renderList();
-    expect(await screen.findByRole('checkbox', { name: 'Select order ORD-2' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Select all orders on this page' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Select ORD-2' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select all rows on this page' })).toBeInTheDocument();
     expect(developerIdLabels(container)).toEqual([]);
   });
 
@@ -122,7 +126,7 @@ describe('OrdersList (desktop)', () => {
 
   it('selects rows and runs a bulk status change', async () => {
     renderList();
-    const first = await screen.findByRole('checkbox', { name: 'Select order ORD-1' });
+    const first = await screen.findByRole('checkbox', { name: 'Select ORD-1' });
     await userEvent.click(first);
     // Bulk bar appears; open the dialog.
     await userEvent.click(screen.getByText('orders.bulk.changeStatus'));

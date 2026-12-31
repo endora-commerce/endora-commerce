@@ -109,5 +109,7 @@
   "proofs.ending.anonymized": "when the account was anonymised",
   "proofs.page.loading": "Loading…",
   "proofs.search.address": "E-mail address",
-  "proofs.search.order": "Order number"
+  "proofs.search.order": "Order number",
+  "settingRefusals.privacyPolicyAddress": "The address of the privacy policy has to be a full web address, starting with https:// or http://.",
+  "settingRefusals.senderName": "The legal name has to fit on one line, at most {max} characters."
 }

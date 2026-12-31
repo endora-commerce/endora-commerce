@@ -1297,6 +1297,11 @@ that they were sent back, arrive (art. 13(3)).
     the order's status.
   - When a part of the order was sent, goods are expected. If the customer withdraws only from lines
     that never left, say that no goods are coming back.
+  - Such a case is settled from *Authorized*, without *Received*, whatever the workflow allows between
+    them; a plain status change still follows the workflow. The detail answers
+    `settlesWithoutGoods: true` while it can be. *Goods are coming back* closes that way until the goods
+    are received, except for a settlement already started and not finished, which is still finished
+    from *Authorized*. Goods received after the settlement are recorded, and the case keeps its status.
 - **Received before the case was filed**, for example by e-mail: *Set an earlier date received*
   asks for the date and how the withdrawal was received, and counts the deadline again. The date
   is never later than the filing (`422`, `details.code: 'received_after_submission'`).
@@ -1456,7 +1461,7 @@ follows the same rule as what the customer is told, so the two never disagree. I
 the case is filed, and when a return delivery method is chosen; there, a case that stated who pays
 keeps it.
 
-### Upgrading to 0.119.0 {#return-shipping-upgrade}
+### Upgrading to 0.118.0 {#return-shipping-upgrade}
 
 - The setting **Return cost bearer outside the free-return window**
   (`returns.default_cost_bearer_outside_window`) is removed. A shop that had it set to *The

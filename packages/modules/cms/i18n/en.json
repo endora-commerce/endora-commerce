@@ -3136,5 +3136,7 @@
   "assetReferences.page": "CMS page \"{name}\"",
   "assetReferences.pageSharingImage": "CMS page \"{name}\" (sharing image)",
   "assetReferences.block": "CMS block \"{name}\"",
-  "assetReferences.template": "CMS template \"{name}\""
+  "assetReferences.template": "CMS template \"{name}\"",
+  "settingRefusals.translationSize": "Translation size limit must be a whole number from {min} to {max}.",
+  "settingRefusals.contactRecipients": "Contact form recipients must be a list of at most {max} e-mail addresses."
 }

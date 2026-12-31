@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import type { CommunicationConsentProof, CommunicationConsentProofLookupResult } from '@endora-commerce/contracts';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import en from '../../../../packages/modules/customer_accounts/i18n/en.json';
@@ -53,7 +54,7 @@ const found = (own: Partial<CommunicationConsentProofLookupResult> = {}): Commun
   withoutAddress: 0,
   ...own,
 });
-const mount = () => renderWithI18n(<ConsentProofsPage />, { customer_accounts: en, core });
+const mount = () => renderWithI18n(<MemoryRouter><ConsentProofsPage /></MemoryRouter>, { customer_accounts: en, core });
 const button = () => screen.findByRole('button', { name: en['proofs.search.submit'] });
 
 async function search(typed = 'ada@example.com'): Promise<void> {

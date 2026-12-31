@@ -530,7 +530,7 @@ function AddressPicker(props: {
   const headingId = `${idPrefix}-heading`;
   return (
     <div className="space-y-2" role="group" aria-labelledby={headingId}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Names the group, and the saved-address picker while that is what the side shows. */}
         <Label
           id={headingId}
@@ -542,7 +542,7 @@ function AddressPicker(props: {
             saying which source is chosen (as the kit's ViewModeToggle). Pressing
             the source already chosen changes nothing, so a typed address or a
             picked one is never wiped by a second press. */}
-        <div className="flex gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
+        <div className="flex flex-wrap gap-1" role="group" aria-label={t('orderCreate.address.mode.label')}>
           <Button
             type="button"
             size="sm"

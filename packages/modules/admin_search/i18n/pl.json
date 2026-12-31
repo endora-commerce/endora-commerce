@@ -48,5 +48,9 @@
   "settingLabels.admin_search.entity_fields.name": "Przeszukiwane pola",
   "settingLabels.admin_search.entity_fields.description": "Po których polach przeszukiwany jest każdy typ rekordu. Edytowane na ekranie konfiguracji wyszukiwania globalnego.",
   "module.name": "Wyszukiwanie globalne",
-  "module.description": "Wyszukuj organizacje, klientów, zamówienia, zapytania ofertowe, szanse sprzedaży, produkty, kategorie, projekty i zadania z palety poleceń, w konfigurowalnych polach."
+  "module.description": "Wyszukuj organizacje, klientów, zamówienia, zapytania ofertowe, szanse sprzedaży, produkty, kategorie, projekty i zadania z palety poleceń, w konfigurowalnych polach.",
+  "settingRefusals.configurationMalformed": "Konfiguracja wyszukiwarki globalnej ma niewłaściwą postać.",
+  "settingRefusals.configurationUnknownField": "Konfiguracja wyszukiwarki globalnej zawiera pole, którego dany typ rekordu nie udostępnia.",
+  "settingRefusals.minimumQueryLength": "Najmniejsza długość wyszukiwanego tekstu musi być liczbą całkowitą od {min} do {max}.",
+  "settingRefusals.resultsPerEntity": "Liczba wyników na typ rekordu musi być liczbą całkowitą od {min} do {max}."
 }

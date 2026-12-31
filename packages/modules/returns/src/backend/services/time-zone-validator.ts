@@ -6,7 +6,7 @@ import {
   salesChannelTimeZoneFor,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { RETURNS_SETTING_CODES } from '../../manifest.js';
 
@@ -31,10 +31,13 @@ export function createReturnsTimeZoneValidator(): SettingWriteValidator {
     codes: [RETURNS_SETTING_CODES.TIME_ZONE],
     validate: async (input) => {
       if (input.proposedValue !== '' && !isKnownTimeZone(input.proposedValue)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The time zone must be an IANA time zone name, such as Europe/Warsaw, or empty.',
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The time zone must be an IANA time zone name, such as Europe/Warsaw, or empty.',
+          ),
+          { moduleId: 'returns', key: 'settingRefusals.timeZone' },
         );
       }
     },

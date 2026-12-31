@@ -789,6 +789,11 @@ export const returnCaseDetailSchema = returnCaseSummarySchema.extend({
    */
   returnShipping: returnShippingSchema.optional(),
   /**
+   * Issue #3824 — an authorized consumer's withdrawal no goods are expected for: the settlement takes
+   * it to `resolved` without `received`. The operator's view only.
+   */
+  settlesWithoutGoods: z.literal(true).optional(),
+  /**
    * The settled case left its order open with nothing on it to deliver: every unit is given back,
    * no goods are known to have been sent, and only cancelling the order releases what it reserves.
    * The operator's view only.

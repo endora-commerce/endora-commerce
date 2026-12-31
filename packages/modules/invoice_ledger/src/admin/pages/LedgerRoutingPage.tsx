@@ -19,11 +19,17 @@ import {
   PageHeader,
   Select,
 } from '@endora-commerce/admin-kit/ui';
+import { useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
 import { RouteTabsZone } from '@endora-commerce/admin-kit/zones';
 import { invoiceLedgerAdminClient } from '../api/ledger-client.js';
 
 export function LedgerRoutingPage(): ReactNode {
   const t = useTranslation('invoice_ledger');
+  // A tab beside the deliveries, which hold the module's one sidebar row (issue #3882).
+  useBreadcrumbTrail([
+    { label: t('nav.deliveries.label'), href: '/invoice-ledger/deliveries' },
+    { label: t('routing.page.title') },
+  ]);
   const { hasPermission } = useAuth();
   const canWrite = hasPermission('invoice_ledger:write');
   const [routing, setRouting] = useState<InvoiceLedgerRoutingDto | null>(null);

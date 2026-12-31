@@ -17,6 +17,7 @@
   "errors.WAREHOUSE_INVALID_CODE": "The warehouse code is invalid.",
   "errors.WAREHOUSE_CANNOT_DELETE_DEFAULT": "The default warehouse cannot be deleted.",
   "errors.WAREHOUSE_IS_DEFAULT_FOR_CHANNELS": "This warehouse is the default for at least one sales channel. Make another warehouse the default there first.",
+  "errors.FULFILMENT_WAREHOUSE_ORDER_REQUIRED": "The \"Defined order\" strategy needs at least one warehouse in the warehouse order. Add one, or choose another strategy.",
   "errors.WAREHOUSE_HAS_STOCK": "This warehouse holds stock. Move the stock to another warehouse first.",
   "errors.CHANNEL_NO_WAREHOUSES": "A sales channel must have at least one warehouse, one of them the default. Assign another warehouse or make it the default first.",
   "errors.CHANNEL_WAREHOUSE_NOT_FOUND": "This warehouse is not assigned to this sales channel.",

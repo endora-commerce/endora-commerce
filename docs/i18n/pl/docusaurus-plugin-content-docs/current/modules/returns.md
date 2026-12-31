@@ -1168,6 +1168,12 @@ nie dotrze towar albo dowód jego odesłania (art. 13 ust. 3).
     cofa, a także poprawia sklep, gdy paczka wyszła bez zmiany statusu zamówienia.
   - Gdy wysłano część zamówienia, towar ma wrócić. Jeśli klient odstępuje tylko od pozycji, które nie
     opuściły sklepu, zaznacz, że towar nie wróci.
+  - Taką sprawę rozlicza się ze statusu *Autoryzowane*, bez *Odebrane*, niezależnie od tego, co między
+    nimi dopuszcza przepływ pracy; zwykła zmiana statusu nadal idzie według przepływu. Szczegóły sprawy
+    zwracają `settlesWithoutGoods: true`, dopóki jest to możliwe. *Towar wróci* zamyka tę drogę, dopóki
+    towar nie zostanie odebrany, z wyjątkiem rozliczenia już rozpoczętego i niedokończonego, które nadal
+    kończy się ze statusu *Autoryzowane*. Towar odebrany po rozliczeniu zostaje zapisany, a sprawa zachowuje swój
+    status.
 - **Odstąpienie otrzymane przed zgłoszeniem sprawy**, np. e-mailem: *Ustaw wcześniejszą datę
   otrzymania* pyta o datę i o to, jak je otrzymano, i liczy termin od nowa. Data nigdy nie jest
   późniejsza niż zgłoszenie (`422`, `details.code: 'received_after_submission'`).
@@ -1324,7 +1330,7 @@ wynika z tej samej reguły co to, co słyszy klient, więc jedno nigdy nie przec
 zapisywany przy złożeniu sprawy i przy wyborze metody dostawy zwrotu; wtedy sprawa, która podała,
 kto pokrywa koszt, zachowuje to.
 
-### Aktualizacja do 0.119.0 {#return-shipping-upgrade}
+### Aktualizacja do 0.118.0 {#return-shipping-upgrade}
 
 - Ustawienie **Kto ponosi koszt zwrotu po oknie bezpłatnego zwrotu**
   (`returns.default_cost_bearer_outside_window`) zostało usunięte. Sklep, który miał w nim *Sklep*,

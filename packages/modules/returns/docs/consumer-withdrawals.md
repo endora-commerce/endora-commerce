@@ -172,16 +172,17 @@ been. After five failed tries, administrators who may view returns get a notific
 
 ### Settle a withdrawal whose goods never left {#never-sent}
 
-1. Authorize the case and set its status to *Received*. Here this is only the way to the settlement: no date of receipt
-   is recorded, and the customer is not told that goods arrived.
-2. Settle the refund.
+1. Authorize the case.
+2. Settle the refund. The settlement is offered as soon as the case is authorized: there is nothing to receive, so the
+   case never shows *Received*.
 3. Cancel the order. That releases the units held for it, and gives no money back a second time.
 
 A return never changes stock. Units that never left are released when the order is cancelled; goods that came back are
 added to the stock by you, or by your ERP system.
 
 If goods do arrive after all, choose **Goods are coming back** on the case first. Then add the parcel under the case's
-shipments and mark it as received.
+shipments and mark it as received. Before the settlement, the case then waits for the goods and is settled once they
+are received. After the settlement, the goods are recorded and the case stays settled.
 
 ### Inform the customers {#inform-customers}
 
@@ -194,7 +195,7 @@ shipments and mark it as received.
   the withdrawal, the e-mail about an authorised return and the page of the case then say both, and the withdrawal
   form says who pays. For a consumer's withdrawal this setting decides, also inside the free-return window. A case
   keeps what it said when it was filed. While nothing is set, nothing is said: say it in your own terms. See [Where
-  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.119.0.
+  the goods go back, and who pays](./returns.md#return-shipping), with what to do after an upgrade to 0.118.0.
 
 ## The instruction and the model form in the order confirmation {#order-confirmation}
 

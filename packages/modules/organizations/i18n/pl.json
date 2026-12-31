@@ -868,5 +868,6 @@
   "forms.section.fulfilment": "Strategia realizacji",
   "forms.section.identity": "Tożsamość",
   "forms.section.notifications": "Kontakt i powiadomienia",
-  "forms.section.parent": "Nadrzędna"
+  "forms.section.parent": "Nadrzędna",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

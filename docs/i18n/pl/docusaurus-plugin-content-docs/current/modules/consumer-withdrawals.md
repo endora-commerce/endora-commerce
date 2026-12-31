@@ -173,16 +173,17 @@ raz.
 
 ### Rozlicza odstąpienie, gdy towar nie opuścił sklepu {#never-sent}
 
-1. Autoryzuj sprawę i ustaw jej status *Odebrane*. Tutaj to tylko droga do rozliczenia: data odbioru nie jest
-   zapisywana, a klient nie dostaje informacji, że towar dotarł.
-2. Rozlicz zwrot pieniędzy.
+1. Autoryzuj sprawę.
+2. Rozlicz zwrot pieniędzy. Rozliczenie jest dostępne od razu po autoryzacji: nie ma czego odebrać, więc sprawa nigdy
+   nie ma statusu *Odebrane*.
 3. Anuluj zamówienie. To zwalnia sztuki dla niego zarezerwowane i nie oddaje pieniędzy drugi raz.
 
 Zwrot nigdy nie zmienia stanu magazynu. Sztuki, które nie opuściły sklepu, zwalnia anulowanie zamówienia, a towar, który
 wrócił, dodajesz do stanu samodzielnie albo robi to system ERP.
 
 Jeśli towar jednak dotrze, najpierw wybierz w sprawie **Towar wróci**. Potem dodaj paczkę w przesyłkach sprawy i oznacz ją
-jako odebraną.
+jako odebraną. Przed rozliczeniem sprawa czeka wtedy na towar i rozliczasz ją po jego odebraniu. Po rozliczeniu towar
+zostaje zapisany, a sprawa pozostaje rozliczona.
 
 ### Informuje klientów {#inform-customers}
 
@@ -195,7 +196,7 @@ jako odebraną.
   odstąpienia, e-mail o akceptacji zwrotu i strona sprawy podają wtedy jedno i drugie, a formularz odstąpienia podaje, kto
   pokrywa koszt. Przy odstąpieniu konsumenta decyduje to ustawienie, także w okresie bezpłatnego zwrotu. Sprawa zachowuje to,
   co podała w chwili złożenia. Dopóki nic nie jest ustawione, nic nie jest podawane: przekaż to klientom po swojemu. Zob.
-  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.119.0.
+  [Dokąd wraca towar i kto pokrywa koszt](./returns.md#return-shipping), wraz z tym, co zrobić po aktualizacji do 0.118.0.
 
 ## Pouczenie i wzór formularza w potwierdzeniu zamówienia {#order-confirmation}
 

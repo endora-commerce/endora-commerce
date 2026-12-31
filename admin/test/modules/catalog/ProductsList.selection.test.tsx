@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
+import { setMobileViewport } from '../../setup';
 // The session provider arrives with D-221: `ProductsList` gates its two
 // *New product* affordances on `catalog:write` through `useAuth`, which throws
 // outside `<AuthProvider>`. The wildcard is deliberate — this file's subject is
@@ -62,25 +63,30 @@ function answerList(response: unknown): void {
   );
 }
 
-const BUNDLE = passthroughBundle('catalog', [
-  'productsList.title',
-  'productsList.tab.all',
-  'productsList.tab.active',
-  'productsList.tab.archived',
-  'productsList.search.placeholder',
-  'productsList.filter.type',
-  'productsList.filter.typeAll',
-  'productsList.loading',
-  'productsList.bulk.edit',
-  'productsList.bulk.delete',
-  'productsList.selection.selected',
-  'productsList.selection.scopePage',
-  'productsList.selection.scopeCollection',
-  'productsList.selection.selectAllMatching',
-  'productsList.selection.allPageSelected',
-  'productsList.selection.bulkEditHardLimit',
-  'productsList.error.load',
-]);
+const BUNDLE = {
+  ...passthroughBundle('core', ['common.rowSelection.selectAllShort']),
+  ...passthroughBundle('catalog', [
+    'productsList.title',
+    'productsList.tab.all',
+    'productsList.tab.active',
+    'productsList.tab.archived',
+    'productsList.search.placeholder',
+    'productsList.filter.type',
+    'productsList.filter.typeAll',
+    'productsList.loading',
+    'productsList.bulk.edit',
+    'productsList.bulk.delete',
+    'productsList.selection.selected',
+    'productsList.selection.scopePage',
+    'productsList.selection.scopeCollection',
+    'productsList.selection.selectAllMatching',
+    'productsList.selection.allPageSelected',
+    'productsList.selection.bulkEditHardLimit',
+    'productsList.error.load',
+    'productsList.selection.selectPage',
+    'productsList.empty.noData.title',
+  ]),
+};
 
 const row = (id: string, name: string): unknown => ({
   id,
@@ -149,6 +155,67 @@ describe('ProductsList — collection selection (feature 033)', () => {
         'productsList.selection.scopeCollection',
       ),
     );
+  });
+
+  // Issue #3869 — cards have no header to hold the page's box.
+  describe('the page box on a phone (#3869)', () => {
+    const two = [row('00000000-0000-4000-8000-000000000001', 'Alpha'), row('00000000-0000-4000-8000-000000000002', 'Beta')];
+    const show = (data: unknown[], total: number): void => {
+      answerList({ data, pagination: { page: 0, pageSize: 2, total }, counts: { all: total, active: total, inactive: 0, archived: 0 } });
+      renderWithI18n(
+        withSession(
+          <MemoryRouter>
+            <ProductsList />
+          </MemoryRouter>,
+          { presence: PRESENCE, session: adminSession({ permissions: ['*'] }) },
+        ),
+        BUNDLE,
+      );
+    };
+    const pageBox = (): HTMLElement => screen.getByRole('checkbox', { name: 'productsList.selection.selectPage' });
+
+    it('stands above the cards before the first tick, alone with its label', async () => {
+      setMobileViewport(true);
+      show(two, 2);
+      await screen.findByText('Alpha');
+      const bar = screen.getByTestId('selection-bar');
+      expect(bar).toContainElement(pageBox());
+      expect(bar.textContent).toBe('common.rowSelection.selectAllShort');
+      expect(within(bar).queryByRole('button')).toBeNull();
+      expect(screen.queryByTestId('selection-summary')).toBeNull();
+    });
+
+    it('is absent when the list is empty', async () => {
+      setMobileViewport(true);
+      show([], 0);
+      await waitFor(() => expect(getSpy.mock.calls.length).toBeGreaterThan(0));
+      await screen.findByText('productsList.empty.noData.title');
+      expect(screen.queryByTestId('selection-bar')).toBeNull();
+    });
+
+    it('shows no bar on a wide screen until a row is ticked', async () => {
+      show(two, 2);
+      await screen.findByText('Alpha');
+      expect(screen.queryByTestId('selection-bar')).toBeNull();
+      await userEvent.click(pageBox());
+      expect(screen.getByTestId('selection-bar').textContent).not.toContain('common.rowSelection.selectAllShort');
+    });
+
+    it('ticks the page, keeps its focus, and leads to the selection across all pages, which sends the same request', async () => {
+      setMobileViewport(true);
+      show(two, 5);
+      postSpy.mockResolvedValue({ data: { productIds: [], total: 5 } });
+      await screen.findByText('Alpha');
+      await userEvent.click(pageBox());
+      expect(pageBox()).toBeChecked();
+      expect(pageBox()).toHaveFocus();
+      expect(screen.getByTestId('selection-summary').textContent).toContain('productsList.selection.scopePage');
+      await userEvent.click(screen.getByTestId('select-all-matching'));
+      expect(screen.getByTestId('selection-summary').textContent).toContain('productsList.selection.scopeCollection');
+      await userEvent.click(screen.getByRole('button', { name: 'productsList.bulk.edit' }));
+      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+      expect(postSpy.mock.calls[0]).toEqual(['/api/v1/admin/catalog/products/resolve-ids', { archived: 'exclude' }]);
+    });
   });
 
   it('page-only selection shows scopePage count without resolve on bulk edit', async () => {

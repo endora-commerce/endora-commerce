@@ -1,5 +1,5 @@
 import { ERROR_CODES, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { ORDERS_SETTING_CODES } from '../../manifest.js';
 import { SEEDED_SENT_STATUS, sentStatusCodes } from '../domain/sent-statuses.js';
 
@@ -54,7 +54,10 @@ export function createSentStatusValidator(): SettingWriteValidator {
     validate: async ({ proposedValue }): Promise<void> => {
       if (typeof proposedValue !== 'string' || proposedValue.trim() !== ORDER_STATUS_CANCELLED) return;
       const issue = 'A cancelled order is not a sent one: choose the status in which the goods leave the warehouse.';
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path: 'value', issue }]);
+      throw localizableError(
+        new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path: 'value', issue }]),
+        { moduleId: 'orders', key: 'settingRefusals.sentStatus' },
+      );
     },
   };
 }
