@@ -11,6 +11,8 @@ export interface ConsentProofLookupFacts {
   /** The orders the number names; for a search by order only. */
   readonly orderIds?: readonly string[];
   readonly proofIds: readonly string[];
+  /** Issue #3755 — how many of the proofs found are an account's, and how many a newsletter subscriber's. */
+  readonly counts: { readonly account: number; readonly newsletter: number };
   readonly truncated: boolean;
   readonly unreadable: number;
 }
@@ -33,6 +35,7 @@ export function makeRecordConsentProofLookupCommand(facts: ConsentProofLookupFac
         searchedBy: facts.searchedBy,
         ...(facts.orderIds === undefined ? {} : { orderIds: [...facts.orderIds].sort() }),
         proofIds: [...facts.proofIds].sort(),
+        counts: { account: facts.counts.account, newsletter: facts.counts.newsletter },
         truncated: facts.truncated,
         unreadable: facts.unreadable,
       },
