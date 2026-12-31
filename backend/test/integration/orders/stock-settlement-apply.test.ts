@@ -13,6 +13,7 @@ import { sentStockFixture, type SentStockFixture } from '../../helpers/sent-stoc
 import { stockSettlement } from '../../../../packages/modules/orders/dist/backend/cli/stock-settlement.js';
 import { OrderStockSettlementApplyService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlementPreviewService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-preview-service.js';
+import { runStockSettlementJob } from '../../../../packages/modules/orders/dist/backend/workers/stock-settlement-worker.js';
 
 /**
  * Issue #3898, part 2 — `orders stock-settlement --apply` executes a stored preview: what it writes,
@@ -155,7 +156,7 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
   /** The apply service as the cradle composes it, with batches of `orders` orders and the port and presence given. */
   function applyOf(
     orders: number,
-    overrides: { port?: () => Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade' | 'announceSettled'>; isPresent?: (id: string) => boolean; commandBus?: CommandBus } = {},
+    overrides: { port?: () => Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade' | 'announceSettled' | 'announceRelease'>; isPresent?: (id: string) => boolean; commandBus?: CommandBus } = {},
   ): OrderStockSettlementApplyService {
     const cradle = h.container.cradle as Record<string, unknown>;
     return new OrderStockSettlementApplyService({
@@ -178,7 +179,32 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
       },
       announceSettled: (em: Parameters<InventoryReservationApplyPort['announceSettled']>[0], input: Parameters<InventoryReservationApplyPort['announceSettled']>[1]) =>
         realPort().announceSettled(em, input),
+      announceRelease: (input: Parameters<InventoryReservationApplyPort['announceRelease']>[0]) => realPort().announceRelease(input),
     });
+  };
+  /** The port, recording what `announceRelease` was told. */
+  const recordingReleases = () => {
+    const told: string[][] = [];
+    const port = () => ({
+      settleSentBeforeUpgrade: realPort().settleSentBeforeUpgrade.bind(realPort()),
+      announceSettled: realPort().announceSettled.bind(realPort()),
+      announceRelease: async (input: { productIds: readonly string[] }) => {
+        told.push([...input.productIds]);
+      },
+    });
+    return { told, port };
+  };
+  /** The command bus, running `before(call)` ahead of each Command of the apply. */
+  const busAround = (before: (call: number) => Promise<void>): CommandBus => {
+    const bus = (h.container.cradle as Record<string, unknown>)['commandBus'] as CommandBus;
+    let calls = 0;
+    return {
+      run: async (command: Parameters<CommandBus['run']>[0]) => {
+        calls += 1;
+        await before(calls);
+        return bus.run(command);
+      },
+    } as unknown as CommandBus;
   };
 
   async function cancel(orderId: string): Promise<void> {
@@ -414,6 +440,118 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect(batches).toBe(2);
     const states = [...(await stateOf(id, orders[0]!)), ...(await stateOf(id, orders[1]!))];
     expect(states.sort()).toEqual(['changed_since_preview', 'done']);
+  });
+
+  it('leaves an order an ERP confirmed between the preview and the apply: its run owns the pieces now', async () => {
+    const s = await stocked(10);
+    const orderId = await sentOrder(s.productId, 2);
+    const id = await prepare();
+    expect((await items(id)).map((item) => item.outcome)).toEqual(['consume']);
+    await f.confirmedBy(orderId, `erp-${randomUUID().slice(0, 8)}`, s.warehouseId);
+
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['changed_since_preview']);
+    expect(await row(s.productId)).toEqual({ onHand: 10, reserved: 2 });
+  });
+
+  it('sees a confirmation landing between reading the batch and taking its locks', async () => {
+    const s = await stocked(10);
+    const orderId = await sentOrder(s.productId, 2);
+    const id = await prepare();
+    // The apply's Commands: its start, then the batch. The confirmation lands after the batch was
+    // chosen and before the batch locks the order.
+    const commandBus = busAround(async (call) => {
+      if (call === 2) await f.confirmedBy(orderId, `erp-${randomUUID().slice(0, 8)}`, s.warehouseId);
+    });
+    await inScope(() => applyOf(1, { commandBus }).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['changed_since_preview']);
+    expect(await row(s.productId)).toEqual({ onHand: 10, reserved: 2 });
+  });
+
+  it('leaves an order moved back and sent again between the preview and the apply: its sending is a window now', async () => {
+    const hourAgo = new Date(Date.now() - 60 * MINUTE);
+    const r = await stocked(10);
+    const orderId = await sentOrder(r.productId, 4, { sentAt: hourAgo });
+    // A run that read the stock after the first sending: a free.
+    await f.setOnHand(r.productId, null, r.warehouseId, 6);
+    await f.run(r.warehouseId, { snapshotAt: new Date(hourAgo.getTime() + 10 * MINUTE), completedAt: new Date(hourAgo.getTime() + 11 * MINUTE) });
+    const id = await prepare();
+    expect((await items(id)).map((item) => item.outcome)).toEqual(['free']);
+
+    // Moved back and sent again: the run's snapshot now falls inside the sending's window.
+    for (const status of ['on_hold', 'shipment_sent']) {
+      await f.audit({ action: 'order.status_transition', objectType: 'order', objectId: orderId, stateAfter: { status }, actedAt: new Date() });
+    }
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, orderId)).toEqual(['changed_since_preview']);
+    expect(await row(r.productId)).toEqual({ onHand: 6, reserved: 4 });
+  });
+
+  it('writes the sending to sent_at: the recorded moment, or the end of the window', async () => {
+    const sentAt = new Date(Date.now() - 42 * MINUTE);
+    const exact = await stocked(10);
+    const exactOrder = await sentOrder(exact.productId, 1, { sentAt });
+    // No recorded sending: a window from the placement to the upgrade, or to the preview.
+    const windowed = await stocked(10);
+    const windowOrder = await f.place(windowed.productId, [{ variantId: null, quantity: 1 }]);
+    made.push(windowOrder);
+    await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = null where "id" = ?`, [windowOrder]);
+    const id = await prepare();
+
+    await inScope(() => applyOf(10).apply(id));
+    expect(new Date((await sentAtOf(exactOrder))!).getTime()).toBe(sentAt.getTime());
+    const [bounds] = await f.sql<{ upgraded: Date | null; as_of: Date }>(
+      `select (select min("executed_at") from "mikro_orm_migrations" where "name" = 'Migration20261229T214530OrdersStockConsumeEffect') as "upgraded",
+              (select "as_of" from "order_stock_settlements" where "id" = ?) as "as_of"`,
+      [id],
+    );
+    const asOf = new Date(bounds!.as_of).getTime();
+    const bound = bounds!.upgraded ? Math.min(new Date(bounds!.upgraded).getTime(), asOf) : asOf;
+    // Never before the placement: here the upgrade predates the order, so the window is its placement.
+    const [placed] = await f.sql<{ placed_at: Date }>(`select "placed_at" from "orders" where "id" = ?`, [windowOrder]);
+    const end = Math.max(new Date(placed!.placed_at).getTime(), bound);
+    expect(new Date((await sentAtOf(windowOrder))!).getTime()).toBe(end);
+  });
+
+  it('tells who waits for a product a free made orderable again, once for the settlement; not for a consume', async () => {
+    const hourAgo = new Date(Date.now() - 60 * MINUTE);
+    const r = await stocked(10);
+    await sentOrder(r.productId, 4);
+    await f.setOnHand(r.productId, null, r.warehouseId, 6);
+    await f.run(r.warehouseId, { snapshotAt: new Date(hourAgo.getTime() + 10 * MINUTE), completedAt: new Date(hourAgo.getTime() + 11 * MINUTE) });
+    const c = await stocked(10);
+    await sentOrder(c.productId, 2);
+    await sentOrder(c.productId, 1);
+    const id = await prepare();
+
+    const { told, port } = recordingReleases();
+    await inScope(() => applyOf(1, { port }).apply(id));
+    expect(told).toEqual([[r.productId]]);
+    await inScope(() => applyOf(1, { port }).apply(id));
+    expect(told).toHaveLength(1);
+  });
+
+  it('runs the CLI and the worker on one settlement at the same moment: every item once, no deadlock', async () => {
+    const orders: string[] = [];
+    const products = [];
+    for (let n = 0; n < 4; n += 1) {
+      const product = await stocked(10);
+      products.push(product);
+      orders.push(await sentOrder(product.productId, 2));
+    }
+    const id = await prepare();
+    const settlements = (h.container.cradle as Record<string, unknown>)['orderStockSettlementApplyService'] as OrderStockSettlementApplyService;
+    const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
+    const [viaCli, viaWorker] = await Promise.allSettled([
+      cli('--apply', `--settlement=${id}`),
+      runStockSettlementJob({ settlements, log } as never, { settlementId: id }),
+    ]);
+    expect(viaCli.status).toBe('fulfilled');
+    expect(viaWorker.status).toBe('fulfilled');
+    expect((viaCli as PromiseFulfilledResult<{ exit: number }>).value.exit).toBe(0);
+    for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 8, reserved: 0 });
+    for (const orderId of orders) expect(await repairs(orderId)).toHaveLength(1);
+    expect((await settlement(id)).status).toBe('finished');
   });
 
   it('resumes after a batch failed: the failed batch rolled back whole, and the totals equal a single run', async () => {

@@ -5,7 +5,6 @@ import type {
   InventoryReservationApplyPort,
   SentStockSettlementApplyAnswer,
   SentStockSettlementItem,
-  SentStockSettlementOrder,
   SentStockSettlementOutcome,
   SentStockSettlementProduct,
   SentStockSettlementState,
@@ -17,10 +16,11 @@ import {
   type OrderStockSettlementStatus,
   type OrderStockSettlementTotals,
   type StockSettlementCount,
-  type StockSettlementProductChange,
 } from '../entities/order-stock-settlement.entity.js';
 import { OrderStockSettlementItem } from '../entities/order-stock-settlement-item.entity.js';
 import { OrderTransitionEffect } from '../entities/order-transition-effect.entity.js';
+import { describeSettlementOrders, readSettlementOrders } from '../services/stock-settlement-orders.js';
+import type { OrderTransitionHistoryReader } from '../services/order-transition-history.js';
 
 /**
  * Issue #3898 — the Commands of a settlement: of its preview — starting it, recording one batch of
@@ -246,14 +246,6 @@ export function makeAbandonStockSettlementCommand(settlementId: string): Command
 const WRITTEN: ReadonlyArray<'consume' | 'free'> = ['consume', 'free'];
 const NONE: StockSettlementCount = { allocations: 0, units: 0 };
 
-function emptyApplied(): OrderStockSettlementApplied {
-  return { done: { consume: NONE, free: NONE }, changedSincePreview: NONE, skipped: NONE, products: {} };
-}
-
-const add = (count: StockSettlementCount, units: number): StockSettlementCount => ({
-  allocations: count.allocations + 1,
-  units: count.units + units,
-});
 
 /** `order.stock_settlement.apply` — a `previewed` settlement starts being applied. */
 export function makeStartStockSettlementApplyCommand(
@@ -270,7 +262,6 @@ export function makeStartStockSettlementApplyCommand(
       }
       settlement.status = 'applying';
       settlement.startedAt = new Date();
-      settlement.totals = { ...(settlement.totals as OrderStockSettlementTotals), applied: emptyApplied() };
       await em.flush();
       return { result: { started: true }, before: { status: 'previewed' }, after: { status: settlement.status } };
     },
@@ -294,12 +285,16 @@ export interface StockSettlementBatchResult {
  * 2. The orders, `for update`, by id — first among the stock's locks, as a sending's consume and a
  *    cancellation's release take them. An order no longer in a sent status, or whose own
  *    `stock.consume` is owed, is not settled here: its items are `changed_since_preview`.
+ *    The orders are read and described — their lines, the systems that confirmed them, when they
+ *    were sent — on this transaction, after their locks: a confirmation or a resending takes the
+ *    order's lock too, so nothing the classification reads predates the batch.
  * 3. `inventory`'s port, which takes the products' stock mode, the allocations and the stock rows in
  *    that order, classifies again and writes what it finds.
  * 4. Each item's state; per order it settled, a completed `stock.consume` row of origin `repair`
  *    with the lines it took and the settlement's id; `sent_at` — never overwritten — once the order
- *    has no open allocation left but those left to a stock run; and what was written, added to the
- *    settlement's totals.
+ *    has no open allocation left but those left to a stock run; and per product what it changed,
+ *    added to `order_stock_settlement_products`. The settlement's own totals are left alone: the
+ *    finish counts what was written from the items.
  *
  * All of it commits together, or none of it does.
  */
@@ -307,9 +302,11 @@ export function makeApplyStockSettlementBatchCommand(input: {
   readonly settlementId: string;
   /** The batch: the orders whose stored items it executes. One that no longer exists has its items `skipped`. */
   readonly orderIds: readonly string[];
-  /** Those orders as the sent moment reads them. */
-  readonly orders: readonly SentStockSettlementOrder[];
   readonly sentCodes: ReadonlySet<string>;
+  /** The latest moment an order without a recorded sending can have been sent (`settlementUpperBound`). */
+  readonly upperBound: Date;
+  /** Where the orders' sendings are recorded. */
+  readonly history: OrderTransitionHistoryReader;
   readonly port: Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade'>;
 }): Command<StockSettlementBatchResult | StockSettlementStepRefusal> {
   return {
@@ -340,7 +337,9 @@ export function makeApplyStockSettlementBatchCommand(input: {
 
       const lockedById = new Map(locked.map((row) => [row.id.toLowerCase(), row]));
       const owedIds = new Set(owed.map((row) => row.order_id.toLowerCase()));
-      const settling = input.orders.filter((order) => {
+      const read = await readSettlementOrders(em, locked.map((row) => row.id));
+      const described = await describeSettlementOrders(input.history, em, read.orders, read.linesOf, input.sentCodes, input.upperBound);
+      const settling = described.filter((order) => {
         const row = lockedById.get(order.orderId.toLowerCase());
         return row !== undefined && input.sentCodes.has(row.status) && !owedIds.has(order.orderId.toLowerCase());
       });
@@ -364,11 +363,6 @@ export function makeApplyStockSettlementBatchCommand(input: {
           : { items: [], orders: [], products: [] };
       const appliedById = new Map(answer.items.map((applied) => [applied.allocationId.toLowerCase(), applied]));
 
-      const totals = settlement.totals as OrderStockSettlementTotals;
-      const was = totals.applied ?? emptyApplied();
-      const done = { ...was.done };
-      let changedSincePreview = was.changedSincePreview;
-      let skipped = was.skipped;
       const counts = { done: 0, changedSincePreview: 0, skipped: 0 };
       const linesOf = new Map<string, Map<string, number>>();
       const consumedOf = new Map<string, { consumed: number; freed: number; units: number }>();
@@ -383,7 +377,6 @@ export function makeApplyStockSettlementBatchCommand(input: {
         const writes = item.outcome === 'consume' || item.outcome === 'free';
         if (state === 'done' && writes) {
           const outcome = item.outcome as 'consume' | 'free';
-          done[outcome] = add(done[outcome], item.units);
           counts.done += 1;
           const orderKey = item.orderId.toLowerCase();
           const lines = linesOf.get(orderKey) ?? new Map<string, number>();
@@ -396,11 +389,7 @@ export function makeApplyStockSettlementBatchCommand(input: {
             units: taken.units + item.units,
           });
         } else if (state === 'changed_since_preview') {
-          changedSincePreview = add(changedSincePreview, item.units);
           counts.changedSincePreview += 1;
-        } else if (writes) {
-          skipped = add(skipped, item.units);
-          counts.skipped += 1;
         } else {
           counts.skipped += 1;
         }
@@ -445,22 +434,31 @@ export function makeApplyStockSettlementBatchCommand(input: {
         }
       }
 
-      const products: Record<string, StockSettlementProductChange> = { ...was.products };
-      for (const product of answer.products) {
+      const changed = answer.products
         // A product the batch changed nothing of is left out.
-        if (product.onHandBefore === product.onHandAfter && product.reservedBefore === product.reservedAfter) continue;
-        const key = product.productId.toLowerCase();
-        const before = products[key] ?? { productId: key, onHandTaken: 0, reservedFreed: 0, orderableAdded: 0 };
-        products[key] = {
-          productId: key,
-          onHandTaken: before.onHandTaken + (product.onHandBefore - product.onHandAfter),
-          reservedFreed: before.reservedFreed + (product.reservedBefore - product.reservedAfter),
-          orderableAdded: before.orderableAdded + (product.orderableAfter - product.orderableBefore),
-        };
-      }
-      settlement.totals = { ...totals, applied: { ...was, done, changedSincePreview, skipped, products } };
-      settlement.lastError = null;
+        .filter((product) => product.onHandBefore !== product.onHandAfter || product.reservedBefore !== product.reservedAfter)
+        .map((product) => [
+          product.productId.toLowerCase(),
+          product.onHandBefore - product.onHandAfter,
+          product.reservedBefore - product.reservedAfter,
+          product.orderableAfter - product.orderableBefore,
+        ]);
       await em.flush();
+      if (changed.length > 0) {
+        await em.execute(
+          `insert into "order_stock_settlement_products" ("settlement_id", "product_id", "on_hand_taken", "reserved_freed", "orderable_added")
+           select ?, (c->>0)::uuid, (c->>1)::int, (c->>2)::int, (c->>3)::int from jsonb_array_elements(?::jsonb) c
+           on conflict ("settlement_id", "product_id") do update set
+             "on_hand_taken" = "order_stock_settlement_products"."on_hand_taken" + excluded."on_hand_taken",
+             "reserved_freed" = "order_stock_settlement_products"."reserved_freed" + excluded."reserved_freed",
+             "orderable_added" = "order_stock_settlement_products"."orderable_added" + excluded."orderable_added"`,
+          [settlement.id, JSON.stringify(changed)],
+        );
+      }
+      if (settlement.lastError !== null && settlement.lastError !== undefined) {
+        settlement.lastError = null;
+        await em.flush();
+      }
       return { result: { applied: true, items: items.length, ...counts }, skipAudit: true };
     },
   };
@@ -493,7 +491,7 @@ export function makeFinishStockSettlementApplyCommand(
       );
 
       const totals = settlement.totals as OrderStockSettlementTotals;
-      const was = totals.applied ?? emptyApplied();
+      const was = await appliedOf(em, settlement.id);
       const deltaByOutcome = Object.fromEntries(
         WRITTEN.map((outcome) => [
           outcome,
@@ -524,8 +522,49 @@ export function makeFinishStockSettlementApplyCommand(
   };
 }
 
-/** Stamps `digest_sent_at` on a finished settlement once its digest went out; answers whether it stamped. */
-export function makeStampStockSettlementDigestCommand(settlementId: string): Command<boolean> {
+/** What an apply wrote, counted from its items and its products. */
+async function appliedOf(em: EntityManager, settlementId: string): Promise<OrderStockSettlementApplied> {
+  const rows = await em.execute<Array<{ state: SentStockSettlementState; outcome: SentStockSettlementOutcome; allocations: number; units: number }>>(
+    `select "state", "outcome", count(*)::int as "allocations", coalesce(sum("units"), 0)::int as "units"
+       from "order_stock_settlement_items" where "settlement_id" = ? group by "state", "outcome"`,
+    [settlementId],
+  );
+  const sum = (match: (row: (typeof rows)[number]) => boolean): StockSettlementCount =>
+    rows.filter(match).reduce((total, row) => ({ allocations: total.allocations + Number(row.allocations), units: total.units + Number(row.units) }), NONE);
+  const products = await em.execute<Array<{ product_id: string; on_hand_taken: number; reserved_freed: number; orderable_added: number }>>(
+    `select "product_id", "on_hand_taken", "reserved_freed", "orderable_added" from "order_stock_settlement_products"
+      where "settlement_id" = ? order by "product_id"`,
+    [settlementId],
+  );
+  return {
+    done: {
+      consume: sum((row) => row.state === 'done' && row.outcome === 'consume'),
+      free: sum((row) => row.state === 'done' && row.outcome === 'free'),
+    },
+    changedSincePreview: sum((row) => row.state === 'changed_since_preview'),
+    // An item that writes nothing is skipped by design; one that would have written was no longer open.
+    skipped: sum((row) => row.state === 'skipped' && (row.outcome === 'consume' || row.outcome === 'free')),
+    products: Object.fromEntries(
+      products.map((row) => [
+        row.product_id.toLowerCase(),
+        {
+          productId: row.product_id.toLowerCase(),
+          onHandTaken: Number(row.on_hand_taken),
+          reservedFreed: Number(row.reserved_freed),
+          orderableAdded: Number(row.orderable_added),
+        },
+      ]),
+    ),
+  };
+}
+
+/**
+ * Announces a finished settlement once: `announce` runs under the settlement's row lock and
+ * `digest_sent_at` is stamped in the same transaction. A second run — the CLI and the worker at once —
+ * waits for the lock and finds it stamped; an announcement that throws rolls the stamp back, and the
+ * next run tries again. Answers whether this run announced.
+ */
+export function makeAnnounceStockSettlementCommand(settlementId: string, announce: () => Promise<void>): Command<boolean> {
   return {
     action: STOCK_SETTLEMENT_APPLY_ACTION,
     objectType: STOCK_SETTLEMENT_OBJECT_TYPE,
@@ -533,6 +572,7 @@ export function makeStampStockSettlementDigestCommand(settlementId: string): Com
     run: async ({ em }) => {
       const settlement = await lockSettlement(em, settlementId);
       if (!settlement || settlement.status !== 'finished' || settlement.digestSentAt) return { result: false, skipAudit: true };
+      await announce();
       settlement.digestSentAt = new Date();
       await em.flush();
       return { result: true, skipAudit: true };

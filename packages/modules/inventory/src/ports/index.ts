@@ -593,7 +593,8 @@ export interface InventoryReservationApplyPort {
    * allocation is still open, the rules give the stored outcome on the same rows, no count write and no
    * run reached the row after `asOf`, and a consume's row still holds the pieces. A consume takes
    * `on_hand` and `reserved`, clamped at 0; a free takes `reserved` only; both end the allocation. Emits
-   * nothing: see {@link announceSettled}.
+   * nothing: the caller announces once for the whole settlement, with {@link announceSettled} and, for
+   * the products a free made orderable again, {@link announceRelease}.
    */
   settleSentBeforeUpgrade(
     em: EntityManager,
