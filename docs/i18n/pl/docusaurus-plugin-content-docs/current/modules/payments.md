@@ -76,7 +76,7 @@ decyduje bramka.
 ### Zamknięcie próby, która pozostaje otwarta {#closing-an-attempt}
 
 Strona bramki może przestać działać, choć próba jest nadal otwarta. Operator z uprawnieniem
-`payments:write` zamyka taką próbę na karcie **Płatność** zamówienia, a następna próba klienta
+`payments:write` zamyka taką próbę na karcie **Płatności i faktury** zamówienia, a następna próba klienta
 rozpoczyna nową płatność. Przycisk ma tylko próba płatności przez bramkę.
 
 - Bramka nie dostaje o tym informacji. Klient może jeszcze dokończyć płatność na jej stronie, a
@@ -93,7 +93,7 @@ Każda osoba, której rola ma uprawnienie `payments:write`, dostaje jeden wpis w
 o każdej takiej płatności, bez względu na przyczynę: zamkniętą próbę, próbę wcześniej nieudaną albo
 zamówienie, które operator oznaczył jako opłacone.
 
-Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty **Płatność** i **Przegląd**
+Dopóki z płatności zamówienia wpłynęło więcej, niż ono kosztuje, karty **Płatności i faktury** i **Przegląd**
 mówią, ile wpłynęło, ile było do zapłaty i ile należy się klientowi. Znika to na dwa sposoby:
 
 - Zwracasz nadmiarową płatność w bramce. Zamówienie pozostaje opłacone, bo pieniądze z drugiej
