@@ -838,6 +838,7 @@ export const manifest = defineModuleManifest({
     { code: 'STOCK_SETTLEMENT_OPEN' },
     { code: 'STOCK_SETTLEMENT_NOT_PREVIEWED' },
     { code: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE' },
+    { code: 'STOCK_SETTLEMENT_SCOPE_REFUSED' },
   ],
   settings,
   // Feature 074 (Constitution XVII), test C2 — functional base. This module had

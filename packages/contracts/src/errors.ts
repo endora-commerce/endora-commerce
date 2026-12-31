@@ -642,6 +642,8 @@ export const ERROR_CODES = {
   STOCK_SETTLEMENT_NOT_PREVIEWED: 'STOCK_SETTLEMENT_NOT_PREVIEWED',
   /** 503 — this deployment runs no queue, so a stock settlement cannot be started from the screen; the CLI can. */
   STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE',
+  /** 403 — the stock settlement covers every customer's orders, so it is refused to an administrator who sees only some. */
+  STOCK_SETTLEMENT_SCOPE_REFUSED: 'STOCK_SETTLEMENT_SCOPE_REFUSED',
   /** 422 — the basket handed to placement belongs to another sales channel (feature 154). */
   ORDER_SALES_CHANNEL_MISMATCH: 'ORDER_SALES_CHANNEL_MISMATCH',
   /**

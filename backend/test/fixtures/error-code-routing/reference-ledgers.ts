@@ -2656,6 +2656,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
       '0.118.0 upgrade: no queue runs in this deployment, so nothing would run a start. New surface, no earlier code.',
   },
+  STOCK_SETTLEMENT_SCOPE_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: it covers every customer, so an administrator who sees only some is refused. New surface, no earlier code.',
+  },
   SHIPMENT_ALREADY_GENERATED: {
     to: 'shipments',
     reason:

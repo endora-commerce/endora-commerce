@@ -8,11 +8,19 @@ import { createStockSettlementNotice, STOCK_SETTLEMENT_NOTICE_HREF } from './sto
  */
 describe('the stock settlement notice on orders.stock.consume_on_sent', () => {
   const input = (value: unknown) => ({ code: 'orders.stock.consume_on_sent', ownerModuleId: 'orders', value, language: 'en' });
-  const notice = (facts: Partial<{ inventory: boolean; sentBefore: boolean; finished: boolean }>) =>
+  const asked: string[] = [];
+  const notice = (facts: Partial<{ inventory: boolean; sentBefore: boolean; finished: boolean; everyCustomer: boolean }>) =>
     createStockSettlementNotice({
       isPresent: (moduleId) => moduleId !== 'inventory' || (facts.inventory ?? true),
-      sentBeforeUpgrade: async () => facts.sentBefore ?? true,
-      settled: async () => facts.finished ?? false,
+      seesEveryCustomer: () => facts.everyCustomer ?? true,
+      sentBeforeUpgrade: async () => {
+        asked.push('sentBefore');
+        return facts.sentBefore ?? true;
+      },
+      settled: async () => {
+        asked.push('finished');
+        return facts.finished ?? false;
+      },
     });
 
   it('answers the switch alone, for orders', () => {
@@ -35,5 +43,17 @@ describe('the stock settlement notice on orders.stock.consume_on_sent', () => {
     expect(await notice({ inventory: false }).notice(input(true))).toBeNull();
     expect(await notice({ sentBefore: false }).notice(input(true))).toBeNull();
     expect(await notice({ finished: true }).notice(input(true))).toBeNull();
+  });
+
+  it('says nothing to an administrator who sees only some customers: the screen would refuse them', async () => {
+    asked.length = 0;
+    expect(await notice({ everyCustomer: false }).notice(input(true))).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it('asks whether a settlement finished before it reads the orders, and stops there once one has', async () => {
+    asked.length = 0;
+    await notice({ finished: true }).notice(input(true));
+    expect(asked).toEqual(['finished']);
   });
 });

@@ -1535,6 +1535,7 @@ export function registerModule(ctx: ModuleContext): void {
     lazyPort<SettingNoticeRegistryPort>(ctx, 'settingNoticeRegistry').register(
       createStockSettlementNotice({
         isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+        seesEveryCustomer: () => orgConstraintFor().kind === 'all',
         sentBeforeUpgrade: async () => {
           const em = cradle().emFactory();
           const codes = [...(await cradle().orderStockSettings.sentStatusCodes())];

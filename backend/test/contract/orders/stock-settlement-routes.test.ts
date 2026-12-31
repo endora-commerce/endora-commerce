@@ -9,9 +9,9 @@ import {
   StockSettlementQueuedResponseSchema,
   StockSettlementResponseSchema,
 } from '@endora-commerce/contracts';
-import { AdminRole, AdminUser } from '../../helpers/package-entities.js';
+import { AdminRole, AdminUser, OrganizationSalesRepAssignment } from '../../helpers/package-entities.js';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
-import { ADMIN_COOKIES } from '../../helpers/test-actors.js';
+import { ADMIN_COOKIES, TEST_ORGANIZATION_ID } from '../../helpers/test-actors.js';
 import { withModuleOff } from '../../helpers/off-state.js';
 import { sentStockFixture, type SentStockFixture } from '../../helpers/sent-stock-settlement-fixture.js';
 import { runStockSettlementJob, type StockSettlementJobData } from '../../../../packages/modules/orders/dist/backend/workers/stock-settlement-worker.js';
@@ -242,6 +242,56 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       expect(anonymous.statusCode, `${route.method} ${route.url}`).toBe(401);
     }
     expect((await h.app.inject({ method: 'GET', url: `${BASE}/${randomUUID()}`, cookies: STOCK_ONLY })).statusCode).toBe(404);
+  });
+
+  it('is refused, in words, to an administrator who sees only some customers, whatever they are allowed', async () => {
+    // The settlement covers every customer's orders: a reach limited to some of them reaches none of it.
+    const { listedOrder } = await twoOrders();
+    const id = await prepare();
+    const cookie = `stub-settle-rep-${run}`;
+    const em = h.em().fork();
+    const role =
+      (await em.findOne(AdminRole, { code: 'sales_representative' })) ??
+      em.create(AdminRole, { code: 'sales_representative', name: 'Sales Representative', permissions: [] });
+    role.permissions = [...new Set([...role.permissions, 'inventory:write', 'orders:read'])];
+    await em.persist(role).flush();
+    const rep = em.create(AdminUser, {
+      email: `settle-rep-${run}@orders.local`,
+      passwordHash: 'x'.repeat(60),
+      adminRoleId: role.id,
+      firstName: 'Stock',
+      lastName: 'Rep',
+    });
+    await em.persist(rep).flush();
+    await em.persist(em.create(OrganizationSalesRepAssignment, { organizationId: TEST_ORGANIZATION_ID, adminUserId: rep.id })).flush();
+    ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
+    const listedId = (await f.sql<{ id: string }>(`select "id" from "order_stock_settlement_items" where "settlement_id" = ? and "order_id" = ?`, [id, listedOrder]))[0]!.id;
+    try {
+      const routes: Array<{ method: 'GET' | 'POST'; url: string; payload?: unknown }> = [
+        { method: 'GET', url: BASE },
+        { method: 'POST', url: BASE },
+        { method: 'GET', url: `${BASE}/${id}` },
+        { method: 'GET', url: `${BASE}/${id}/items` },
+        { method: 'POST', url: `${BASE}/${id}/confirm`, payload: { itemIds: [listedId] } },
+        { method: 'POST', url: `${BASE}/${id}/apply` },
+        { method: 'POST', url: `${BASE}/${id}/abandon` },
+      ];
+      for (const route of routes) {
+        const refused = await h.app.inject({ ...route, cookies: { b2b_session: cookie } } as never);
+        expect(refused.statusCode, `${route.method} ${route.url}: ${refused.body}`).toBe(403);
+        const body = refused.json() as { error: { code: string; message: string } };
+        expect(body.error.code).toBe(ERROR_CODES.STOCK_SETTLEMENT_SCOPE_REFUSED);
+        expect(body.error.message).toMatch(/every customer/);
+      }
+      // Nothing was written: the line is still listed and the settlement still a preview.
+      const [item] = await f.sql<{ outcome: string }>(`select "outcome" from "order_stock_settlement_items" where "id" = ?`, [listedId]);
+      expect(item!.outcome).toBe('listed');
+      const [row] = await f.sql<{ status: string }>(`select "status" from "order_stock_settlements" where "id" = ?`, [id]);
+      expect(row!.status).toBe('previewed');
+    } finally {
+      delete ADMIN_COOKIES[cookie];
+      await f.sql(`delete from "organization_sales_rep_assignments" where "admin_user_id" = ?`, [rep.id]);
+    }
   });
 
   it('confirms listed items as frees for the operator, and leaves every other item', async () => {

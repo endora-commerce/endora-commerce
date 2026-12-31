@@ -8,6 +8,7 @@ import {
 } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { ModuleDisabledError, type RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { orgConstraintFor } from '@endora-commerce/platform/tenancy';
 import { resolveAdminUserId } from './admin-operator.js';
 import type { OrderStockSettlementApplyService } from './services/order-stock-settlement-apply-service.js';
 import type { OrderStockSettlementPreviewService, StockSettlementRefusal } from './services/order-stock-settlement-preview-service.js';
@@ -27,7 +28,9 @@ import type { StockSettlementJobData } from './workers/stock-settlement-worker.j
  *   - POST /admin/orders/stock-settlement/:id/abandon closes a preview
  *
  * **Who.** Every route is gated by `inventory:write`: settling writes stock. This module co-declares
- * the code (D-173). An item names its order only for a reader who also holds `orders:read`.
+ * the code (D-173). An item names its order only for a reader who also holds `orders:read`. A
+ * settlement covers the orders of every customer, so every route answers 403
+ * `STOCK_SETTLEMENT_SCOPE_REFUSED` to an administrator who sees only some of them, whatever they hold.
  *
  * **Off.** Every route answers 503 `MODULE_DISABLED` while `inventory` is off; a start, a confirm and
  * an apply answer 409 `STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF` while the switch is off. A start asked
@@ -77,8 +80,16 @@ function refusalError(refusal: StockSettlementRefusal): HttpError {
 export async function registerStockSettlementRoutes(app: FastifyInstance, deps: StockSettlementRoutesDeps): Promise<void> {
   const gate = deps.requireAdmin('inventory:write');
 
-  const inventoryPresent = (): void => {
+  // Asked first by every route: inventory there, and the whole shop in the administrator's reach.
+  const settlementReachable = (): void => {
     if (!deps.isPresent('inventory')) throw new ModuleDisabledError('inventory');
+    if (orgConstraintFor().kind !== 'all') {
+      throw new HttpError(
+        403,
+        ERROR_CODES.STOCK_SETTLEMENT_SCOPE_REFUSED,
+        'The stock settlement covers the orders of every customer, so only an administrator who sees every customer can open it.',
+      );
+    }
   };
   const settlementOf = async (id: string): Promise<StockSettlement> => {
     const settlement = await deps.reads().byId(id);
@@ -93,12 +104,12 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
   };
 
   app.get('/api/v1/admin/orders/stock-settlement', { preHandler: gate }, async () => {
-    inventoryPresent();
+    settlementReachable();
     return { data: await deps.reads().current() };
   });
 
   app.post('/api/v1/admin/orders/stock-settlement', { preHandler: gate }, async (request, reply) => {
-    inventoryPresent();
+    settlementReachable();
     const queue = deps.queue();
     if (!queue.available()) {
       throw new HttpError(503, ERROR_CODES.STOCK_SETTLEMENT_QUEUE_UNAVAILABLE, 'No queue runs in this deployment.');
@@ -110,7 +121,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
   });
 
   app.get('/api/v1/admin/orders/stock-settlement/:id', { preHandler: gate, schema: { params: StockSettlementIdParamsSchema } }, async (request) => {
-    inventoryPresent();
+    settlementReachable();
     const { id } = StockSettlementIdParamsSchema.parse(request.params);
     return { data: await settlementOf(id) };
   });
@@ -119,7 +130,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     '/api/v1/admin/orders/stock-settlement/:id/items',
     { preHandler: gate, schema: { params: StockSettlementIdParamsSchema, querystring: StockSettlementItemsQuerySchema } },
     async (request) => {
-      inventoryPresent();
+      settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
       const query = StockSettlementItemsQuerySchema.parse(request.query);
       await settlementOf(id);
@@ -132,7 +143,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     '/api/v1/admin/orders/stock-settlement/:id/confirm',
     { preHandler: gate, schema: { params: StockSettlementIdParamsSchema, body: StockSettlementConfirmBodySchema } },
     async (request) => {
-      inventoryPresent();
+      settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
       const { itemIds } = StockSettlementConfirmBodySchema.parse(request.body);
       const confirmed = await deps.previews().confirm(id, itemIds);
@@ -145,7 +156,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     '/api/v1/admin/orders/stock-settlement/:id/apply',
     { preHandler: gate, schema: { params: StockSettlementIdParamsSchema } },
     async (request, reply) => {
-      inventoryPresent();
+      settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
       const queue = deps.queue();
       if (!queue.available()) {
@@ -162,7 +173,7 @@ export async function registerStockSettlementRoutes(app: FastifyInstance, deps: 
     '/api/v1/admin/orders/stock-settlement/:id/abandon',
     { preHandler: gate, schema: { params: StockSettlementIdParamsSchema } },
     async (request) => {
-      inventoryPresent();
+      settlementReachable();
       const { id } = StockSettlementIdParamsSchema.parse(request.params);
       await settlementOf(id);
       const abandoned = await deps.previews().abandon(id);

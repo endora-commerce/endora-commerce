@@ -139,6 +139,18 @@ describe('the reserved pieces of sent orders (issue #3841)', () => {
     expect(within(row(table, 'Berlin')).queryByRole('link')).toBeNull();
   });
 
+  it('shows the sent figure without a link to an administrator who sees only some customers: the screen would refuse them', async () => {
+    renderEditor(ProductEditor, {
+      url: AT_INVENTORY,
+      permissions: ['catalog:read', 'catalog:write', 'inventory:write'],
+      roleCode: 'sales_representative',
+    });
+    await screen.findByText(en['inventoryTab.stockMgmt.title']!);
+    const table = screen.getByRole('table');
+    expect(within(row(table, 'Warsaw')).queryByRole('link')).toBeNull();
+    expect(within(row(table, 'Warsaw')).getAllByRole('cell')[4]).toHaveTextContent('2');
+  });
+
   it('shows the sent figure without a link to a role that may not settle', async () => {
     const table = await stockTable();
     expect(within(row(table, 'Warsaw')).queryByRole('link')).toBeNull();

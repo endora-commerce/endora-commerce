@@ -7,7 +7,7 @@ import type {
   StockLevelRow,
   Warehouse,
 } from '@endora-commerce/contracts';
-import { ApiError, apiClient, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, useAuth, useSurfaceVisibility } from '@endora-commerce/admin-kit/lib';
 import { FulfilmentStrategyPicker, ImmediateBadge } from '@endora-commerce/admin-kit/components';
 import type { FulfilmentStrategyValue } from '@endora-commerce/admin-kit/components';
 import {
@@ -96,6 +96,9 @@ function sameValue(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
+/** The role whose reach is some of the customers (`organizations`' admin tenant scope). */
+const SCOPED_ROLE_CODE = 'sales_representative';
+
 /**
  * Per-product Inventory tab — feature 010 / US2.
  *
@@ -126,7 +129,10 @@ export function ProductInventoryTab({ productId, editable = true }: { productId:
   const t = useTranslation('catalog');
   const isVisible = useSurfaceVisibility();
   // Issue #3898 — whoever may settle orders sent before the upgrade is led there from the sent figure.
-  const canSettle = isVisible({ requiredPermission: 'inventory:write' });
+  // The settlement covers every customer, so an administrator who sees only some is refused there,
+  // and is not led there: the backend's rule (`organizations`' admin tenant scope) by its role code.
+  const seesEveryCustomer = (useAuth().me?.role?.code ?? SCOPED_ROLE_CODE) !== SCOPED_ROLE_CODE;
+  const canSettle = isVisible({ requiredPermission: 'inventory:write' }) && seesEveryCustomer;
   const editor = useProductEditor();
   const saved = editor.state.data?.product ?? null;
   /** The value a product-row setting has on the page: staged, else saved. */
