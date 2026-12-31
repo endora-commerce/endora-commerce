@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 // and it is a pure function over its arguments.
 import {
   resolveSettingDescription,
+  resolveModuleGroupName,
   resolveSettingGroupName,
   resolveSettingName,
   resolveSettingOption,
@@ -159,6 +160,15 @@ describe('setting label resolution', () => {
         }),
       ).toBe('Search engines');
       expect(resolveSettingGroupName(GROUP, { language: 'pl', bundle: {} })).toBe('SEO');
+    });
+
+    // Issue #3869 — the API sends `declaredName` only while an operator's name stands.
+    it("shows an operator's name for a module's group in every language, and still knows the module's", () => {
+      const renamed = { ...GROUP, name: 'Our search', declaredName: 'SEO' };
+      const source = { language: 'pl' as const, bundle: { seo: { [GROUP_KEY]: 'Pozycjonowanie' } } };
+      expect(resolveSettingGroupName(renamed, source)).toBe('Our search');
+      expect(resolveModuleGroupName(renamed, source)).toBe('Pozycjonowanie');
+      expect(resolveModuleGroupName(renamed, { language: 'pl', bundle: {} })).toBe('SEO');
     });
 
     it('leaves an operator-created group alone — its owner is not a module', () => {
