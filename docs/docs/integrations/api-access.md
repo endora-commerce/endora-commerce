@@ -110,6 +110,9 @@ items additionally carry:
 - `priceUnavailable: true` — marker when the org price could not be resolved;
 - `availability` — `{ band, inStock }`, by the pieces an order on the bound channel
   can still take: on hand less reserved, in the warehouses the Organization's orders take stock from.
+  `inStock` says whether pieces are there. When none is left and the product can be ordered all the
+  same (its **Allow ordering below stock (backorder)** and the channel's *Allow ordering below stock (negative stock)* are both on),
+  `availability` also carries `backorder: true`; without it the product is sold out.
 
 ### Incremental sync with `changedSince`
 

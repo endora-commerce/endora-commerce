@@ -3,6 +3,7 @@ import type {
   FeedFieldSourceKind,
   FeedFieldTransform,
   FeedPricePresentation,
+  FeedProviderCode,
   FeedRunIssueReason,
 } from '@endora-commerce/contracts';
 import type { FeedItemField } from './serializers/serializer.interface.js';
@@ -88,6 +89,8 @@ export interface FeedItemSource {
   readonly price: FeedItemPrice | null;
   readonly salePrice: FeedItemPrice | null;
   readonly inStock: boolean | null;
+  /** Issue #3884 — nothing is left, and the item can be ordered all the same. */
+  readonly backorder?: boolean | undefined;
   readonly stockQuantity: number | null;
   /**
    * Publicly reachable image URLs only. The hydrator drops anything that is not
@@ -134,6 +137,8 @@ export interface FeedResolutionContext {
   readonly channelUrl: ChannelUrlFacts;
   readonly salesChannelId: string;
   readonly priceListId: string | null;
+  /** Whose file it is; left out, a file of nobody in particular. */
+  readonly providerCode?: FeedProviderCode | undefined;
 }
 
 export interface ResolvedItemIssue {
@@ -163,6 +168,8 @@ export interface ResolveFeedItemInput {
   readonly templateFields?: readonly ResolvableTemplateField[];
   readonly item: FeedItemSource;
   readonly context: FeedResolutionContext;
+  /** The moment a shipping date is judged against; now, when left out. */
+  readonly now?: Date | undefined;
 }
 
 export interface ItemFieldResolverPort {

@@ -546,3 +546,70 @@ describe('feedLinkLanguage (feature 167)', () => {
     expect(feedLinkLanguage({ ...CONTEXT, languageCode: 'de-DE' })).toBe('pl-PL');
   });
 });
+
+describe('resolveFeedItem — ordered below zero (issue #3884)', () => {
+  const NOW = new Date('2027-01-01T12:00:00Z');
+  const AVAILABILITY = field({ outputName: 'g:availability', sourceKind: 'availability', providerRequired: true });
+  const SHIPS = field({ outputName: 'g:availability_date', sourceKind: 'attribute', sourceKey: 'ships_on' });
+  const resolved = (
+    { ships, fields = [AVAILABILITY, SHIPS], context = {}, ...item }: Partial<FeedItemSource> & {
+      ships?: string;
+      fields?: ResolvableTemplateField[];
+      context?: Partial<FeedResolutionContext>;
+    } = {},
+  ) =>
+    resolveFeedItem({
+      fields,
+      item: { ...ITEM, inStock: false, backorder: true, attributes: { ships_on: ships ?? null }, ...item },
+      context: { ...CONTEXT, providerCode: 'google_merchant', ...context },
+      now: NOW,
+    }).fields.map(({ name, value }) => `${name}=${value}`);
+  const SOLD_OUT = ['g:availability=out_of_stock'];
+
+  it.each(['2027-01-02', '2027-01-01T13:00Z', '2027-01-01T13:30+0100', '2028-01-01'])('is `backorder` with the shipping date %s', (ships) => {
+    expect(resolved({ ships })).toEqual(['g:availability=backorder', `g:availability_date=${ships}`]);
+  });
+
+  it.each([
+    ['no date', undefined],
+    ['today', '2027-01-01'],
+    ['a date gone by', '2026-12-31'],
+    ['more than a year ahead', '2028-01-02'],
+    ['a day that does not exist', '2027-02-31'],
+    ['no ISO date', '15.02.2027'],
+    ['a range', '2027-02-10/2027-02-20'],
+  ])('is out of stock, without the date, with %s', (_name, ships) => {
+    expect(resolved(ships === undefined ? {} : { ships })).toEqual(SOLD_OUT);
+  });
+
+  it('leaves the date out of an item in stock and of one that cannot be ordered', () => {
+    expect(resolved({ ships: '2027-01-10', inStock: true, backorder: false })).toEqual(['g:availability=in_stock']);
+    expect(resolved({ ships: '2027-01-10', backorder: false })).toEqual(SOLD_OUT);
+  });
+
+  it('is out of stock in a template without the date, and in a file for Meta', () => {
+    expect(resolved({ ships: '2027-01-10', fields: [AVAILABILITY] })).toEqual(SOLD_OUT);
+    expect(resolved({ ships: '2027-01-10', context: { providerCode: 'meta' } })[0]).toBe(SOLD_OUT[0]);
+  });
+
+  it('takes the date from the fallback, and judges one field of the preview by the whole template', () => {
+    const fallback = { ...SHIPS, fallbackValue: '2027-01-20' };
+    expect(resolved({ fields: [AVAILABILITY, fallback] })).toEqual(['g:availability=backorder', 'g:availability_date=2027-01-20']);
+    const one = resolveFeedItem({
+      fields: [AVAILABILITY],
+      templateFields: [AVAILABILITY, fallback],
+      item: { ...ITEM, inStock: false, backorder: true },
+      context: CONTEXT,
+      now: NOW,
+    });
+    expect(one.fields).toEqual([{ name: 'g:availability', value: 'backorder' }]);
+  });
+
+  it('leaves the date alone in a template that writes its own availability', () => {
+    const preorder = field({ outputName: 'g:availability', sourceKind: 'constant', constantValue: 'preorder' });
+    expect(resolved({ ships: '2027-01-10', inStock: true, fields: [preorder, SHIPS] })).toEqual([
+      'g:availability=preorder',
+      'g:availability_date=2027-01-10',
+    ]);
+  });
+});

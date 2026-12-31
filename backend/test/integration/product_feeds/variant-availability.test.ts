@@ -14,7 +14,7 @@ import { FeedTemplate } from '../../helpers/package-entities.js';
 describe('product feeds — the availability of a variant [integration]', () => {
   let h: BackendServerHandle;
   let f: PricingFixture;
-  let templateId: string;
+  let googleTemplateId: string;
   let sku: { red: string; blue: string };
   let served: string;
   let elsewhere: string;
@@ -34,7 +34,7 @@ describe('product feeds — the availability of a variant [integration]', () => 
     ]);
     const skuOf = (id: string) => rows.find((row) => row.id === id)!.sku;
     sku = { red: skuOf(f.variants.P5r), blue: skuOf(f.variants.P5b) };
-    templateId = (await h.em().findOneOrFail(FeedTemplate, { systemCode: 'google_merchant_v1' })).id;
+    googleTemplateId = (await h.em().findOneOrFail(FeedTemplate, { systemCode: 'google_merchant_v1' })).id;
     served = await warehouse();
     elsewhere = await warehouse();
     await sql(`delete from "warehouse_channel_assignments" where "sales_channel_id" = ?`, [f.channels.CH1.id]);
@@ -76,7 +76,7 @@ describe('product feeds — the availability of a variant [integration]', () => 
   }
 
   /** The availability of both variants' items in a file generated now. */
-  async function published(): Promise<{ red: string | undefined; blue: string | undefined }> {
+  async function published(templateId = googleTemplateId): Promise<{ red: string | undefined; blue: string | undefined }> {
     const created = await h.app.inject({
       method: 'POST',
       url: '/api/v1/admin/product-feeds',
@@ -100,7 +100,10 @@ describe('product feeds — the availability of a variant [integration]', () => 
     const items = new Map(
       [...file.body.matchAll(/<item>(.*?)<\/item>/gs)].map(([, item]) => [
         /<g:id>(.*?)<\/g:id>/.exec(item!)![1]!,
-        /<g:availability>(.*?)<\/g:availability>/.exec(item!)![1]!,
+        [
+          /<g:availability>(.*?)<\/g:availability>/.exec(item!)![1]!,
+          ...[...item!.matchAll(/<g:availability_date>(.*?)<\/g:availability_date>/g)].map(([, date]) => date),
+        ].join(' '),
       ]),
     );
     return { red: items.get(sku.red), blue: items.get(sku.blue) };
@@ -132,5 +135,44 @@ describe('product feeds — the availability of a variant [integration]', () => 
     await stock(served, f.variants.P5r, 0);
     await sql(`update "products" set "manage_stock" = false where "id" = ?`, [f.products.P5.id]);
     expect(await published()).toEqual({ red: 'in_stock', blue: 'in_stock' });
+  });
+
+  it('is `backorder` with a shipping date when nothing is left and the variant can be ordered below zero (#3884)', async () => {
+    const ALLOW_NEGATIVE = 'inventory.allow_negative_stock';
+    const allowNegative = async (allowed: boolean) => {
+      await h.settings.adminService.setValueForAllChannels(ALLOW_NEGATIVE, allowed, null, { actorAdminUserId: null });
+      await h.settings.cache.invalidate(ALLOW_NEGATIVE);
+    };
+    const ships = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+    const copy = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/admin/feed-templates/${googleTemplateId}/duplicate`,
+      ...ADMIN,
+      payload: { name: `Shipping date ${randomUUID().slice(0, 8)}` },
+    });
+    expect(copy.statusCode, copy.body).toBe(201);
+    const { id } = (copy.json() as { data: { id: string } }).data;
+    await sql(
+      `insert into "product_feed_template_fields" ("id", "feed_template_id", "sort_order", "output_name", "source_kind", "constant_value", "created_at", "updated_at")
+       values (?, ?, 900, 'g:availability_date', 'constant', ?, now(), now())`,
+      [randomUUID(), id, ships],
+    );
+    await stock(served, f.variants.P5r, 2);
+    await stock(served, f.variants.P5b, 0);
+    try {
+      await allowNegative(true);
+      expect(await published(id)).toEqual({ red: 'in_stock', blue: 'out_of_stock' });
+      await sql(`update "products" set "backorder_enabled" = true where "id" = ?`, [f.products.P5.id]);
+      expect(await published(id)).toEqual({ red: 'in_stock', blue: `backorder ${ships}` });
+      // The shipped template gives no date.
+      expect(await published()).toEqual({ red: 'in_stock', blue: 'out_of_stock' });
+      await allowNegative(false);
+      expect(await published(id)).toEqual({ red: 'in_stock', blue: 'out_of_stock' });
+    } finally {
+      await allowNegative(false);
+      await sql(`update "products" set "backorder_enabled" = false where "id" = ?`, [f.products.P5.id]);
+      await sql(`delete from "product_feeds" where "feed_template_id" = ?`, [id]);
+      await sql(`delete from "product_feed_templates" where "id" = ?`, [id]);
+    }
   });
 });

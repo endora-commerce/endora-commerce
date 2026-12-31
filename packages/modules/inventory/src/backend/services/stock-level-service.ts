@@ -6,7 +6,7 @@ import type {
   OrderReadPort,
 } from '@endora-commerce/contracts';
 import type { ProductVariantLevelsResponse, ShareProductStockResponse, SplitProductStockResponse } from '@endora-commerce/contracts';
-import { escapeLikePattern } from '@endora-commerce/contracts';
+import { escapeLikePattern, mayOrderBelowZero } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { makeAdjustStockLevelCommand, makeShareProductStockCommand, makeSplitProductStockCommand } from '../commands/stock-level.commands.js';
@@ -718,8 +718,10 @@ export class StockLevelService {
   async resolveAvailabilityBands(
     productIds: string[],
     warehouseIds: readonly string[],
-  ): Promise<Map<string, { band: DisplayBand; inStock: boolean }>> {
-    const out = new Map<string, { band: DisplayBand; inStock: boolean }>();
+    /** The channel's `inventory.allow_negative_stock`. */
+    allowNegativeStock: boolean,
+  ): Promise<Map<string, { band: DisplayBand; inStock: boolean; backorder?: true }>> {
+    const out = new Map<string, { band: DisplayBand; inStock: boolean; backorder?: true }>();
     if (productIds.length === 0) return out;
     const em = this.emFactory();
 
@@ -776,10 +778,10 @@ export class StockLevelService {
       });
       const manageStock = product.manageStock;
       const band = resolveDisplayBand({ manageStock, cumulativeOnHand, thresholds });
-      out.set(product.id, {
-        band,
-        inStock: !(manageStock && cumulativeOnHand <= 0),
-      });
+      const inStock = !(manageStock && cumulativeOnHand <= 0);
+      // Without a warehouse there is nothing to order from, below zero either.
+      const backorder = !inStock && warehouseIds.length > 0 && mayOrderBelowZero(product, allowNegativeStock);
+      out.set(product.id, { band, inStock, ...(backorder ? { backorder } : {}) });
     }
     return out;
   }
@@ -792,21 +794,25 @@ export class StockLevelService {
   async resolveVariantAvailability(
     variants: ReadonlyArray<{ productId: string; variantId: string }>,
     warehouseIds: readonly string[],
-  ): Promise<Map<string, { inStock: boolean }>> {
+    allowNegativeStock: boolean,
+  ): Promise<Map<string, { inStock: boolean; backorder?: true }>> {
     if (variants.length === 0) return new Map();
     const productIds = [...new Set(variants.map((v) => v.productId))];
     const products = await this.catalogProducts.findByIds(productIds);
     const unmanaged = new Set(products.filter((product) => !product.manageStock).map((product) => product.id));
+    const belowZero = new Set(
+      warehouseIds.length > 0 ? products.filter((p) => mayOrderBelowZero(p, allowNegativeStock)).map((p) => p.id) : [],
+    );
     // A shared stock answers for the product, an own one for its variant.
     const orderable = new Set<string>();
     for (const row of await orderableStockRows(this.emFactory(), productIds, warehouseIds)) {
       if (row.available > 0) orderable.add(row.variantId ?? row.productId);
     }
     return new Map(
-      variants.map((v) => [
-        v.variantId,
-        { inStock: unmanaged.has(v.productId) || orderable.has(v.variantId) || orderable.has(v.productId) },
-      ]),
+      variants.map((v) => {
+        const inStock = unmanaged.has(v.productId) || orderable.has(v.variantId) || orderable.has(v.productId);
+        return [v.variantId, { inStock, ...(!inStock && belowZero.has(v.productId) ? { backorder: true as const } : {}) }];
+      }),
     );
   }
 

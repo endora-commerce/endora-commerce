@@ -175,14 +175,14 @@ type ModuleAttach = (app: FastifyInstance) => Promise<void>;
 
 /**
  * Availability indication, injected as a lambda — never a raw `stock_levels`
- * read. Only `inStock` is consumed: a feed's `availability` field is a binary
- * in-stock / out-of-stock signal, not a quantity, so the module deliberately
- * asks for less than the inventory service returns.
+ * read. Only `inStock` and `backorder` are consumed: a feed's `availability` field
+ * is a signal, not a quantity, so the module deliberately asks for less than the
+ * inventory service returns.
  */
 export type FeedAvailabilityResolver = (
   productIds: string[],
   salesChannelId: string,
-) => Promise<Map<string, { inStock: boolean }>>;
+) => Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 
 /**
  * Category-subtree expansion, injected as a lambda for the same reason
