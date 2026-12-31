@@ -121,7 +121,7 @@ export function outsideGuard<T>(work: () => T): T {
   return storage.getStore() === undefined ? work() : storage.run(undefined, work);
 }
 
-function refuse({ unit }: Guarded, refusal: ModuleWriteRefusedError): never {
+function refuseWrite({ unit }: Guarded, refusal: ModuleWriteRefusedError): never {
   unit.refusal ??= refusal;
   unit.onRefusal(refusal);
   throw refusal;
@@ -145,7 +145,7 @@ function guardClient(client: Client): void {
     if (guarded !== undefined && guarded.sending !== true) {
       const text = typeof args[0] === 'string' ? args[0] : (args[0] as { text?: unknown } | undefined)?.text;
       const word = typeof text === 'string' ? /^\s*([a-z]+)/i.exec(text)?.[1]?.toLowerCase() : undefined;
-      refuse(guarded, new ModuleWriteRefusedError(guarded.writer, '(raw connection)', word ?? 'a statement'));
+      refuseWrite(guarded, new ModuleWriteRefusedError(guarded.writer, '(raw connection)', word ?? 'a statement'));
     }
     return query.apply(client, args);
   };
@@ -228,7 +228,7 @@ export function installModuleWriteGuard(orm: { readonly em: { getDriver(): unkno
       } catch {
         refusal = new ModuleWriteRefusedError(guarded.writer, '(not readable)', 'a statement');
       }
-      if (refusal !== null) refuse(guarded, refusal);
+      if (refusal !== null) refuseWrite(guarded, refusal);
       return send(guarded, () => original(...args));
     });
     wrap('begin', (original, guarded, [options, ...rest]) => {
@@ -241,9 +241,9 @@ export function installModuleWriteGuard(orm: { readonly em: { getDriver(): unkno
       if (guarded.unit.refusal !== null) throw guarded.unit.refusal;
       return send(guarded, () => original(trx, judged(guarded, broadcaster), ...rest));
     });
-    // What reaches SQL past `execute`; the pool's clients refuse the rest.
+    // What reaches SQL past `execute`; the pool's clients refuseWrite the rest.
     for (const name of ['getClient', 'getNativeClient', 'stream', 'executeDump', 'loadFile']) {
-      wrap(name, (_original, guarded) => refuse(guarded, asRaw(guarded, name)));
+      wrap(name, (_original, guarded) => refuseWrite(guarded, asRaw(guarded, name)));
     }
   }
 }

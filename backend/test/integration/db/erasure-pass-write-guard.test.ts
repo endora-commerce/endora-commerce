@@ -151,7 +151,7 @@ describe('the writes of an erasure pass (#3915)', () => {
 
   it('refuses what it cannot read, and the raw client', async () => {
     expect((await asPass(() => em().execute('do $$ begin perform 1; end $$')))[0]).toEqual(refusalOf('(not readable)', 'do'));
-    expect((await asPass(() => em().execute(`update "forms" set "name" = 'one'; update "forms" set "name" = 'two'`)))[0]).toEqual(
+    expect((await asPass(() => em().execute(`select 1; update "forms" set "name" = 'two' where "id" = ?`, [form])))[0]).toEqual(
       refusalOf('(not readable)', 'more than one statement'),
     );
     expect((await asPass(async () => em().getKysely()))[0]).toEqual(refusalOf('(raw connection)', 'getClient'));
