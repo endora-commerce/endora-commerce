@@ -94,6 +94,9 @@ const LEDGERED: Readonly<
 /** List 3 — the Commands that write no field of the set, each with its reason. */
 const NOT_A_WRITE: Readonly<Record<string, string>> = {
   'crm.opportunity.delete': 'Removes the Opportunity with its children; writes no value.',
+  // Issue #3914 — an erasure enters no value, so a rule on an entered value has nothing to judge, and none may refuse it.
+  'crm.opportunity.erase_personal_texts': 'Clears the description, and cuts an automatic title to the document number, after an anonymisation.',
+  'crm.opportunity.erase_decline_reasons': 'Clears reasons in the status history, no field of the set.',
   'crm.opportunity.transition': 'Moves `statusCode`, which is the workflow’s and no field of the set.',
   'crm.opportunity.value_recalculate': 'Writes the derived `computedValue`, no field of the set.',
   'crm.opportunity.propagation_echo': 'A linked Order’s status echoed onto the workflow; `statusCode` only.',

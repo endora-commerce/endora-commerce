@@ -38,14 +38,17 @@ import type {
 import { withSystemScopeActingFor } from '@endora-commerce/platform/tenancy';
 import {
   CRM_WEBHOOK_EVENT_TYPES,
+  CUSTOMER_ACCOUNT_ANONYMIZED_EVENT,
   PROJECTS_EVENTS,
   RFQ_ASSIGNED_EVENT,
   RFQ_PARTIES_CHANGED_EVENT,
   RFQ_RESUBMITTED_EVENT,
   type AdminI18nTranslatePort,
+  type CustomerAccountAnonymizedEventV1,
   type LanguageReadPort,
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
+import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { Redis } from 'ioredis';
@@ -58,6 +61,7 @@ import {
   type EntityExtensionReads,
   type ModuleContext,
   type AuditPort,
+  type AuditRedactionPort,
   type RequireAdminFactory,
   type SchemaExtensionReads,
   type SettingsReadPort,
@@ -172,6 +176,10 @@ import {
 } from './workers/value-recalculation-worker.js';
 import { CRM_MERGE_PARTICIPATION_KEY, CrmOpportunityMergeParticipant } from './merge/organization-merge-participant.js';
 import { CRM_PROJECT_MERGE_PARTICIPATION_KEY, CrmProjectReferenceMergeParticipant } from './merge/project-merge-participant.js';
+import { CRM_ERASE_DECLINE_REASONS_ACTION } from './commands/erase-decline-reasons.command.js';
+import { CRM_ERASE_PERSONAL_TEXTS_ACTION } from './commands/erase-personal-opportunity-texts.command.js';
+import { OpportunityTextErasureService } from './services/opportunity-text-erasure-service.js';
+import { startOpportunityTextErasure } from './workers/opportunity-text-erasure-worker.js';
 import { CrmOpportunity } from './entities/crm-opportunity.entity.js';
 import { CrmOpportunityAttachment } from './entities/crm-opportunity-attachment.entity.js';
 import { CrmOpportunityValueChange } from './entities/crm-opportunity-value-change.entity.js';
@@ -238,6 +246,12 @@ interface CrmCradle {
    * attachment, registered by the composition root; read at the point of use.
    */
   readonly schemaExtensionReads: SchemaExtensionReads;
+}
+
+/** What the removal of texts after an anonymisation reads (issue #3914). */
+interface TextErasureCradle extends CrmCradle, ValueCradle {
+  readonly auditRedactionService: AuditRedactionPort;
+  readonly crmOpportunityTextErasure: OpportunityTextErasureService;
 }
 
 export function registerModule(ctx: ModuleContext): void {
@@ -1721,6 +1735,55 @@ export function registerModule(ctx: ModuleContext): void {
     });
   });
   // --- end of Stalled opportunities ------------------------------------------------
+
+  // --- Texts after an anonymisation (issue #3914) -------------------------------------
+  // The grants are closed over here and never registered: the bus runs an erasure only with its own
+  // (`specs/189-command-middleware/` D-296.13). The subscriber stops with the module; the daily
+  // pass finds what it missed.
+  const erasures = {
+    personalTexts: ctx.erasureGrant(CRM_ERASE_PERSONAL_TEXTS_ACTION),
+    declineReasons: ctx.erasureGrant(CRM_ERASE_DECLINE_REASONS_ACTION),
+  };
+  ctx.di.register({
+    crmOpportunityTextErasure: ctx
+      .asFunction(
+        ({ emFactory, commandBus, auditRedactionService, crmQuoteRequests }: TextErasureCradle) =>
+          new OpportunityTextErasureService({
+            emFactory,
+            commandBus,
+            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            organizationRows: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
+            orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            quoteRequests: crmQuoteRequests,
+            auditRedaction: auditRedactionService,
+            defaultLanguage: async () =>
+              (await lazyPort<LanguageReadPort>(ctx, 'languageReadPort').getDefault())?.code ?? null,
+            translate: (moduleId, key, language) =>
+              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
+            erasures,
+            log: ctx.log,
+          }),
+      )
+      .singleton(),
+  });
+  ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
+    await ctx
+      .cradle<TextErasureCradle>()
+      .crmOpportunityTextErasure.eraseForAccount(payload as CustomerAccountAnonymizedEventV1);
+  });
+  ctx.routes(async (app) => {
+    const cradle = ctx.cradle<TextErasureCradle>();
+    await startOpportunityTextErasure({
+      erasure: cradle.crmOpportunityTextErasure,
+      log: ctx.log,
+      processRunsWorkers: cradle.processRunsWorkers,
+      moduleQueueRedis: cradle.moduleQueueRedis,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
+      onClose: (close) => app.addHook('onClose', close),
+    });
+  });
+  // --- end of Texts after an anonymisation --------------------------------------------
 
   /**
    * The Sales Opportunity record type for admin global search

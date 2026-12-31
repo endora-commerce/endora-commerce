@@ -373,7 +373,14 @@ export const manifest = defineModuleManifest({
   ],
   settings,
   // Constitution XVII — the operator's activation control.
-  activation: { settingCode: 'crm.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass stop with the module (issue #3914).
+  activation: { settingCode: 'crm.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /**
+   * `specs/189-command-middleware/` D-296.13 — the removal of texts after a customer's
+   * anonymisation (issue #3914), run from `customer_account.anonymized.v1` and the daily pass.
+   */
+  erasureActions: ['crm.opportunity.erase_personal_texts', 'crm.opportunity.erase_decline_reasons'],
   /**
    * `requires` is advisory: the Opportunity screen shows the Orders linked to
    * it and searches Orders to link one, through `orders`' own admin endpoints,

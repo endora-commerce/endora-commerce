@@ -3019,6 +3019,46 @@ The admin's global search (the command palette, ⌘K / Ctrl+K) finds sales oppor
 
 A result shows the number and title, the organization and the status, and opens the opportunity. Opportunities appear for a role holding `crm:read`, within the admin's organization scope. While CRM is switched off they are not searched and are not offered on the configuration screen; their configuration is kept.
 
+## When a customer account is anonymised {#when-a-customer-is-anonymised}
+
+The anonymisation of a customer account also removes texts from opportunities. The opportunities, their
+statuses, values, dates and links stay.
+
+**On the opportunities of a personal organization**, once every account in it is anonymised, the texts
+administrators wrote about the person go:
+
+- notes and internal messages, with the records they refer to;
+- the opportunity's description;
+- the names and descriptions of events; the event stays under a neutral name;
+- the reasons typed at a status change, by an administrator or by the customer who declined an offer;
+- in a title that starts with the number of a linked order or quote request and a dash, everything after
+  the number, because an automatically created opportunity takes the organization's name there. What an
+  administrator changed in that part goes too.
+
+**On the opportunities of a company** one text goes: the reason the anonymised customer gave when declining
+an offer. Everything else stays.
+
+**Kept, so check them yourself when a person asks for their data to be removed:**
+
+- files attached to an opportunity;
+- titles typed by hand;
+- tags and [custom fields](#custom-fields);
+- webhook deliveries already made, which carry the title and a reason an administrator typed. They are kept
+  for 365 days by default; the `webhooks.delivery_retention_days` setting shortens that;
+- event reminders already sent.
+
+An organization whose only account is deleted but not anonymised keeps its texts, because the account can
+still be restored.
+
+A removed text reads as if none had been given, in the change history as well. An edit form an administrator
+had open is refused with `409`, so the text cannot be saved back.
+
+It happens when the account is anonymised. A daily pass does the same for accounts anonymised before this
+existed, and for the ones anonymised while this module or Quote Requests was switched off; see *Personal
+data in a switched-off module* in the module lifecycle documentation. The audit log records
+`crm.opportunity.erase_personal_texts` on the organization and `crm.opportunity.erase_decline_reasons` on the
+account, with counts and none of the texts.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 The duplicate's opportunities move to the organization that stays. If the CRM module is switched

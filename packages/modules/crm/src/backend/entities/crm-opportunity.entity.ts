@@ -47,6 +47,7 @@ export class CrmOpportunity {
     | 'closedKind'
     | 'createdByAdminUserId'
     | 'payerOrganizationId'
+    | 'personalTextsErasedVersion'
     | 'version'
     | 'createdAt'
     | 'updatedAt';
@@ -134,6 +135,13 @@ export class CrmOpportunity {
    */
   @Property({ type: 'json' })
   customFieldValues: Record<string, unknown> = {};
+
+  /**
+   * Issue #3914 — the version of the rules under which the texts about an anonymised person were
+   * removed (`commands/erase-personal-opportunity-texts.command.ts`); `null` when they never were.
+   */
+  @Property({ type: 'integer', nullable: true })
+  personalTextsErasedVersion?: number | null;
 
   /** Optimistic concurrency on PATCH (`If-Match`). */
   @Property({ type: 'integer' })

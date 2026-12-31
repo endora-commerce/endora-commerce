@@ -94,7 +94,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
       ...(visible !== null ? { $and: [visible] } : {}),
     });
     // Open quotes are never cancelled: `canceledBy` is `null` without a read.
-    return quotes.map((quote) => toQuoteRequestRecord(quote, null));
+    return quotes.map((quote) => toQuoteRequestRecord(quote, NOBODY));
   }
 
   /**
@@ -185,7 +185,7 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
    */
   async #records(em: EntityManager, quotes: readonly QuoteRequest[]): Promise<QuoteRequestRecord[]> {
     const canceled = quotes.filter((quote) => quote.canceledAt != null).map((quote) => quote.id);
-    const by = new Map<string, 'customer' | 'admin'>();
+    const by = new Map<string, QuoteCanceller>();
     if (canceled.length > 0) {
       const entries = await em.find(
         QuoteRequestEvent,
@@ -194,13 +194,13 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
       );
       for (const entry of entries) {
         const declared = entry.payload['canceledBy'];
-        by.set(
-          entry.quoteRequestId,
-          declared === 'customer' || declared === 'admin' ? declared : entry.actorCustomerAccountId ? 'customer' : 'admin',
-        );
+        by.set(entry.quoteRequestId, {
+          canceledBy: declared === 'customer' || declared === 'admin' ? declared : entry.actorCustomerAccountId ? 'customer' : 'admin',
+          canceledByCustomerAccountId: entry.actorCustomerAccountId ?? null,
+        });
       }
     }
-    return quotes.map((quote) => toQuoteRequestRecord(quote, quote.canceledAt != null ? (by.get(quote.id) ?? null) : null));
+    return quotes.map((quote) => toQuoteRequestRecord(quote, quote.canceledAt != null ? (by.get(quote.id) ?? NOBODY) : NOBODY));
   }
 
   async #attachOne(
@@ -234,13 +234,17 @@ export class QuoteRequestReadService implements QuoteRequestReadPort {
   }
 }
 
+/** Who cancelled a quote, from its history entry. */
+export type QuoteCanceller = Required<Pick<QuoteRequestRecord, 'canceledBy' | 'canceledByCustomerAccountId'>>;
+const NOBODY: QuoteCanceller = { canceledBy: null, canceledByCustomerAccountId: null };
+
 /**
  * The published row. `canceledBy` is the caller's to resolve (it lives on the history entry);
  * a caller that did not resolve it leaves it out rather than answering a wrong `null`.
  */
 export function toQuoteRequestRecord(
   quote: QuoteRequest,
-  canceledBy?: 'customer' | 'admin' | null,
+  canceller?: QuoteCanceller,
 ): QuoteRequestRecord {
   return {
     id: quote.id,
@@ -268,7 +272,7 @@ export function toQuoteRequestRecord(
     payerOrganizationId: quote.payerOrganizationId ?? null,
     payerFixedAt: quote.payerFixedAt ?? null,
     sharedAt: quote.sharedAt ?? null,
-    ...(canceledBy !== undefined ? { canceledBy } : quote.canceledAt == null ? { canceledBy: null } : {}),
+    ...(canceller ?? (quote.canceledAt == null ? NOBODY : {})),
     currency: quote.currency,
     version: quote.version,
     createdAt: quote.createdAt,

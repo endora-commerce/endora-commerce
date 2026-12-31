@@ -3128,6 +3128,46 @@ Wyszukiwanie globalne w panelu administracyjnym (paleta poleceń, ⌘K / Ctrl+K)
 
 Wynik pokazuje numer i tytuł, organizację oraz status, a jego wybranie otwiera szansę sprzedażową. Szanse sprzedażowe pojawiają się dla roli z uprawnieniem `crm:read`, w zakresie organizacji administratora. Gdy CRM jest wyłączony, nie są przeszukiwane ani widoczne na ekranie konfiguracji; ich konfiguracja zostaje zachowana.
 
+## Gdy konto klienta zostaje zanonimizowane {#when-a-customer-is-anonymised}
+
+Anonimizacja konta klienta usuwa też teksty z szans sprzedażowych. Szanse, ich statusy, wartości, daty
+i powiązania zostają.
+
+**W szansach organizacji osobistej**, gdy wszystkie jej konta są zanonimizowane, znikają teksty, które
+administratorzy napisali o tej osobie:
+
+- notatki i wiadomości wewnętrzne wraz z rekordami, do których się odwołują;
+- opis szansy;
+- nazwy i opisy wydarzeń; wydarzenie zostaje pod neutralną nazwą;
+- powody wpisane przy zmianie statusu przez administratora albo przez klienta, który odrzucił ofertę;
+- w tytule, który zaczyna się od numeru powiązanego zamówienia lub zapytania ofertowego i myślnika,
+  wszystko po numerze, bo automatycznie utworzona szansa ma tam nazwę organizacji. Znika też to, co
+  administrator zmienił w tej części.
+
+**W szansach firmy** znika jeden tekst: powód, który zanonimizowany klient podał, odrzucając ofertę.
+Reszta zostaje.
+
+**Zostają, więc sprawdź je samodzielnie, gdy ktoś prosi o usunięcie swoich danych:**
+
+- pliki załączone do szansy;
+- tytuły wpisane ręcznie;
+- tagi i [pola niestandardowe](#pola-niestandardowe);
+- wykonane już dostarczenia webhooków, które zawierają tytuł i powód wpisany przez administratora. Są
+  przechowywane domyślnie przez 365 dni; skraca to ustawienie `webhooks.delivery_retention_days`;
+- wysłane już przypomnienia o wydarzeniach.
+
+Organizacja, której jedyne konto jest usunięte, ale niezanonimizowane, zachowuje teksty, bo konto można
+jeszcze przywrócić.
+
+Usunięty tekst wygląda tak, jakby go nie podano, także w historii zmian. Formularz edycji, który
+administrator miał otwarty, zostaje odrzucony z kodem `409`, więc tekstu nie da się zapisać z powrotem.
+
+Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych, zanim ta
+funkcja powstała, oraz wtedy, gdy ten moduł albo Zapytania ofertowe były wyłączone; zob. *Dane osobowe
+w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik audytu zapisuje
+`crm.opportunity.erase_personal_texts` na organizacji i `crm.opportunity.erase_decline_reasons` na koncie,
+z samymi liczbami, bez tekstów.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Szanse sprzedaży duplikatu przechodzą do organizacji, która zostaje. Jeśli moduł CRM jest
