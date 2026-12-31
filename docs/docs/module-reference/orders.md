@@ -112,5 +112,5 @@ Run these in the root of an instance. In a checkout of the Endora Commerce repos
 
 | Command | What it does |
 | --- | --- |
-| `pnpm run cli orders stock-settlement` | Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --abandon closes it. |
+| `pnpm run cli orders stock-settlement` | Prepare and print the preview of settling the stock of orders sent before their pieces were taken off; --apply with --settlement applies it; --abandon closes it. |
 | `pnpm run cli orders transition-effects-repair` | List cancelled or paid orders still holding stock or credit; with --apply, release it. |

@@ -1,0 +1,623 @@
+import { randomUUID } from 'crypto';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ModuleContext } from '@endora-commerce/platform/kernel';
+import { effectiveState } from '@endora-commerce/platform/kernel';
+import type { CommandBus } from '@endora-commerce/platform/commands';
+import type { InventoryStockImportPort } from '@endora-commerce/contracts';
+import type { InventoryReservationApplyPort } from '@endora-commerce/mod-inventory/ports';
+import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
+import { withModuleOff } from '../../helpers/off-state.js';
+import { enterSystemScope } from '../../../src/kernel/scope.js';
+import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import { sentStockFixture, type SentStockFixture } from '../../helpers/sent-stock-settlement-fixture.js';
+import { stockSettlement } from '../../../../packages/modules/orders/dist/backend/cli/stock-settlement.js';
+import { OrderStockSettlementApplyService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-apply-service.js';
+import { OrderStockSettlementPreviewService } from '../../../../packages/modules/orders/dist/backend/services/order-stock-settlement-preview-service.js';
+
+/**
+ * Issue #3898, part 2 — `orders stock-settlement --apply` executes a stored preview: what it writes,
+ * that it writes it once however it is run, and that it writes what it finds under the locks rather
+ * than what the preview stored (design §2, §3; §5 C1, C2, C3, off states, digest).
+ *
+ * Orders are made as an older version left them — placed through the storefront, so that they hold
+ * their allocations, then moved to a sent status by writing the row, with an audited sending — and
+ * the preview is prepared by the command, as an operator prepares it.
+ */
+const MINUTE = 60_000;
+const ADMIN = { cookies: { b2b_session: 'stub-admin-session' } };
+
+interface Applied {
+  done: Record<'consume' | 'free', { allocations: number; units: number }>;
+  changedSincePreview: { allocations: number; units: number };
+  skipped: { allocations: number; units: number };
+  products: Record<string, { productId: string; onHandTaken: number; reservedFreed: number; orderableAdded: number }>;
+  deltaByOutcome?: Record<'consume' | 'free', { allocations: number; units: number }>;
+  differsFromPreview?: boolean;
+}
+
+interface SettlementRow {
+  id: string;
+  status: string;
+  digest_sent_at: Date | null;
+  last_error: string | null;
+  totals: {
+    byOutcome: Record<string, { allocations: number; units: number }>;
+    products: Array<{ productId: string; onHandBefore: number; onHandAfter: number; reservedBefore: number; reservedAfter: number; orderableBefore: number; orderableAfter: number }>;
+    applied?: Applied;
+  };
+}
+
+describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
+  let h: BackendServerHandle;
+  let f: SentStockFixture;
+
+  beforeAll(async () => {
+    h = await setupBackendServer();
+    f = await sentStockFixture(h);
+  });
+
+  afterAll(async () => {
+    if (h) await teardownBackendServer(h);
+  });
+
+  async function setSetting(code: string, value: unknown): Promise<void> {
+    await f.sql(`update "settings" set "global_value" = ?::jsonb where "code" = ?`, [JSON.stringify(value), code]);
+    await h.settings.cache.invalidate(code);
+  }
+
+  const made: string[] = [];
+
+  beforeEach(async () => {
+    vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+    await setSetting('orders.stock.consume_on_sent', true);
+    await setSetting('orders.stock.sent_status', 'shipment_sent');
+    // Each case settles the orders it makes: the earlier cases' leave the sent statuses, and their
+    // settlements are closed.
+    if (made.length > 0) {
+      await f.sql(`update "orders" set "status" = 'on_hold' where "id" = any(?::uuid[])`, [`{${made.join(',')}}`]);
+    }
+    await f.sql(`update "order_stock_settlements" set "status" = 'abandoned' where "status" in ('previewing', 'previewed', 'applying')`);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  async function cli(...argv: string[]): Promise<{ exit: number; out: string[] }> {
+    const out: string[] = [];
+    const ctx = { cradle: () => h.container.cradle } as unknown as ModuleContext;
+    const exit = await enterSystemScope('cli: orders stock-settlement', () =>
+      stockSettlement({ ctx, argv, out: (line) => out.push(line), err: (line) => out.push(line) }),
+    );
+    return { exit, out };
+  }
+  const inScope = <T>(run: () => Promise<T>): Promise<T> => enterSystemScope('issue 3898 test — apply', run);
+
+  /** An order of `quantity` pieces sent the way an older version left it, with an audited sending an hour ago. */
+  async function sentOrder(productId: string, quantity: number, options: { sentAt?: Date; stampSentAt?: Date } = {}): Promise<string> {
+    const orderId = await f.place(productId, [{ variantId: null, quantity }]);
+    made.push(orderId);
+    await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = ? where "id" = ?`, [options.stampSentAt ?? null, orderId]);
+    await f.audit({
+      action: 'order.status_transition',
+      objectType: 'order',
+      objectId: orderId,
+      stateAfter: { status: 'shipment_sent' },
+      actedAt: options.sentAt ?? new Date(Date.now() - 60 * MINUTE),
+    });
+    return orderId;
+  }
+
+  /** A product in a warehouse of its own, `onHand` pieces on its row, and a low-stock threshold when given. */
+  async function stocked(onHand: number, threshold?: number): Promise<{ productId: string; sku: string; warehouseId: string }> {
+    const warehouseId = await f.warehouse();
+    const product = await f.product();
+    await f.setOnHand(product.id, null, warehouseId, onHand);
+    if (threshold !== undefined) {
+      await f.sql(`update "products" set "manage_stock" = true, "low_stock_threshold" = ? where "id" = ?`, [threshold, product.id]);
+    }
+    return { productId: product.id, sku: product.sku, warehouseId };
+  }
+
+  async function prepare(): Promise<string> {
+    const { exit, out } = await cli();
+    expect(exit, out.join('\n')).toBe(0);
+    const [row] = await f.sql<{ id: string }>(`select "id" from "order_stock_settlements" where "status" = 'previewed'`);
+    return row!.id;
+  }
+
+  const settlement = async (id: string) =>
+    (await f.sql<SettlementRow>(`select "id", "status", "digest_sent_at", "last_error", "totals" from "order_stock_settlements" where "id" = ?`, [id]))[0]!;
+  const items = (id: string) =>
+    f.sql<{ order_id: string; allocation_id: string; outcome: string; reason: string; state: string; units: number }>(
+      `select "order_id", "allocation_id", "outcome", "reason", "state", "units" from "order_stock_settlement_items" where "settlement_id" = ? order by "allocation_id"`,
+      [id],
+    );
+  const stateOf = async (id: string, orderId: string) => (await items(id)).filter((item) => item.order_id === orderId).map((item) => item.state);
+  const row = async (productId: string) => {
+    const [level] = await f.levels(productId);
+    return { onHand: level!.on_hand, reserved: level!.reserved };
+  };
+  const repairs = (orderId: string) =>
+    f.sql<{ origin: string; completed: boolean; result: Record<string, unknown> }>(
+      `select "origin", ("completed_at" is not null) as "completed", "result" from "order_transition_effects"
+        where "order_id" = ? and "effect" = 'stock.consume' order by "created_at"`,
+      [orderId],
+    );
+  const sentAtOf = async (orderId: string) => (await f.sql<{ sent_at: Date | null }>(`select "sent_at" from "orders" where "id" = ?`, [orderId]))[0]!.sent_at;
+  const digests = () =>
+    f.sql<{ kind: string; message_id: string }>(`select "kind", "message_id" from "email_deliveries" where "recipient" = ? order by "created_at"`, [
+      process.env['INVENTORY_LOW_STOCK_RECIPIENT']!,
+    ]);
+
+  const realPort = () => h.container.resolve('inventoryReservationApplyPort') as InventoryReservationApplyPort;
+
+  /** The apply service as the cradle composes it, with batches of `orders` orders and the port and presence given. */
+  function applyOf(
+    orders: number,
+    overrides: { port?: () => Pick<InventoryReservationApplyPort, 'settleSentBeforeUpgrade' | 'announceSettled'>; isPresent?: (id: string) => boolean; commandBus?: CommandBus } = {},
+  ): OrderStockSettlementApplyService {
+    const cradle = h.container.cradle as Record<string, unknown>;
+    return new OrderStockSettlementApplyService({
+      emFactory: cradle['emFactory'] as never,
+      commandBus: overrides.commandBus ?? (cradle['commandBus'] as never),
+      history: cradle['auditLogService'] as never,
+      stockSettings: cradle['orderStockSettings'] as never,
+      isPresent: overrides.isPresent ?? ((id: string) => effectiveState.isPresent(id)),
+      reservationApply: overrides.port ?? realPort,
+      batch: { orders, allocations: 2000 },
+    });
+  }
+  /** The port, with `around` run around each batch. */
+  const portAround = (around: (call: number, settle: () => ReturnType<InventoryReservationApplyPort['settleSentBeforeUpgrade']>) => ReturnType<InventoryReservationApplyPort['settleSentBeforeUpgrade']>) => {
+    let calls = 0;
+    return () => ({
+      settleSentBeforeUpgrade: (em: Parameters<InventoryReservationApplyPort['settleSentBeforeUpgrade']>[0], input: Parameters<InventoryReservationApplyPort['settleSentBeforeUpgrade']>[1]) => {
+        calls += 1;
+        return around(calls, () => realPort().settleSentBeforeUpgrade(em, input));
+      },
+      announceSettled: (em: Parameters<InventoryReservationApplyPort['announceSettled']>[0], input: Parameters<InventoryReservationApplyPort['announceSettled']>[1]) =>
+        realPort().announceSettled(em, input),
+    });
+  };
+
+  async function cancel(orderId: string): Promise<void> {
+    const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${orderId}/status`, payload: { to: 'cancelled' }, ...ADMIN });
+    expect(res.statusCode, res.body).toBe(200);
+    await withSystemScope('issue 3898 test — one sweep pass', () =>
+      (h.container.resolve('orderTransitionEffectService') as { sweep(now: Date): Promise<unknown> }).sweep(new Date(Date.now() + 2 * 60 * 60 * 1000)),
+    );
+  }
+  async function handCount(productId: string, warehouseId: string, onHand: number): Promise<void> {
+    const put = await h.app.inject({ method: 'PUT', url: '/api/v1/admin/inventory/levels', payload: { productId, warehouseId, onHand }, ...ADMIN });
+    expect(put.statusCode, put.body).toBe(200);
+  }
+
+  it('writes each outcome as the preview said, once: the stock diff is the preview, a rerun changes nothing', async () => {
+    const hourAgo = new Date(Date.now() - 60 * MINUTE);
+    // Consume: nothing written since the sending.
+    const c = await stocked(10);
+    const consumed = await sentOrder(c.productId, 3);
+    // Already stamped `sent_at` (sent with the switch off): consumed, its `sent_at` kept.
+    const stamped = new Date(Date.now() - 50 * MINUTE);
+    const keptSentAt = await sentOrder(c.productId, 1, { sentAt: stamped, stampSentAt: stamped });
+    // Consume: the run read the stock before the sending.
+    const b = await stocked(10);
+    const before = await sentOrder(b.productId, 2);
+    await f.run(b.warehouseId, { snapshotAt: new Date(hourAgo.getTime() - 5 * MINUTE), completedAt: new Date(hourAgo.getTime() + 5 * MINUTE) });
+    // Free: the run read the stock after the parcel left.
+    const r = await stocked(10);
+    const freed = await sentOrder(r.productId, 4);
+    await f.setOnHand(r.productId, null, r.warehouseId, 6);
+    await f.run(r.warehouseId, { snapshotAt: new Date(hourAgo.getTime() + 10 * MINUTE), completedAt: new Date(hourAgo.getTime() + 11 * MINUTE) });
+    // Listed: counted by hand after the sending.
+    const l = await stocked(10);
+    const listed = await sentOrder(l.productId, 2);
+    await f.audit({ action: 'stock_level.adjust', objectType: 'stock_level', objectId: `${l.productId}:${l.warehouseId}`, stateAfter: { onHand: 8 }, actedAt: new Date(hourAgo.getTime() + 5 * MINUTE) });
+    // Left to the ERP's run.
+    const e = await stocked(10);
+    const leftToRun = await sentOrder(e.productId, 2);
+    await f.confirmedBy(leftToRun, `erp-${randomUUID().slice(0, 8)}`, e.warehouseId);
+
+    const id = await prepare();
+    const preview = await settlement(id);
+    const rows = async () => Promise.all([c, b, r, l, e].map((s) => row(s.productId)));
+    const stockBefore = await rows();
+
+    const applied = await cli('--apply', `--settlement=${id}`);
+    expect(applied.exit, applied.out.join('\n')).toBe(0);
+    expect(applied.out).toContain('[orders stock-settlement] the result equals the preview.');
+
+    // C2: the stock is what the preview said it would be.
+    const after = await rows();
+    for (const [index, s] of [c, b, r, l, e].entries()) {
+      const figures = preview.totals.products.find((product) => product.productId === s.productId);
+      if (figures) expect(after[index], s.productId).toEqual({ onHand: figures.onHandAfter, reserved: figures.reservedAfter });
+      else expect(after[index]).toEqual(stockBefore[index]);
+    }
+    expect(after).toEqual([
+      { onHand: 6, reserved: 0 },
+      { onHand: 8, reserved: 0 },
+      { onHand: 6, reserved: 0 },
+      { onHand: 10, reserved: 2 },
+      { onHand: 10, reserved: 2 },
+    ]);
+
+    // C3: each outcome's state, record and `sent_at`.
+    expect(await stateOf(id, consumed)).toEqual(['done']);
+    expect(await stateOf(id, before)).toEqual(['done']);
+    expect(await stateOf(id, freed)).toEqual(['done']);
+    expect(await stateOf(id, listed)).toEqual(['skipped']);
+    expect(await stateOf(id, leftToRun)).toEqual(['skipped']);
+    const [repair] = await repairs(consumed);
+    expect(repair).toMatchObject({ origin: 'repair', completed: true, result: { consumed: 1, units: 3, settlementId: id } });
+    expect(repair!.result['lines']).toEqual([{ orderItemId: (await f.items(consumed))[0]!.orderItemId, units: 3 }]);
+    expect(await repairs(freed)).toMatchObject([{ origin: 'repair', result: { consumed: 0, freed: 1, units: 4 } }]);
+    expect(await repairs(listed)).toEqual([]);
+    expect(await sentAtOf(consumed)).not.toBeNull();
+    expect(await sentAtOf(freed)).not.toBeNull();
+    // Its only open allocation is the run's.
+    expect(await sentAtOf(leftToRun)).not.toBeNull();
+    expect(await sentAtOf(listed)).toBeNull();
+    expect(new Date((await sentAtOf(keptSentAt))!).getTime()).toBe(stamped.getTime());
+    expect((await f.allocations(consumed)).every((allocation) => allocation.released && allocation.consumed)).toBe(true);
+    expect((await f.allocations(listed)).every((allocation) => !allocation.released)).toBe(true);
+
+    const finished = await settlement(id);
+    expect(finished.status).toBe('finished');
+    expect(finished.totals.applied).toMatchObject({
+      done: { consume: { allocations: 3, units: 6 }, free: { allocations: 1, units: 4 } },
+      changedSincePreview: { allocations: 0, units: 0 },
+      skipped: { allocations: 0, units: 0 },
+      differsFromPreview: false,
+    });
+
+    // C1: run again, nothing changes.
+    const again = await cli('--apply', `--settlement=${id}`);
+    expect(again.exit, again.out.join('\n')).toBe(0);
+    expect(again.out).toEqual(applied.out);
+    expect(await rows()).toEqual(after);
+    expect(await repairs(consumed)).toHaveLength(1);
+  });
+
+  it('sends one digest at the finish, and none on a rerun; a free alone sends none', async () => {
+    const low = await stocked(7, 5);
+    const order = await sentOrder(low.productId, 3);
+    const id = await prepare();
+
+    await cli('--apply', `--settlement=${id}`);
+    const sent = await digests();
+    expect(sent).toEqual([{ kind: 'low_stock_digest', message_id: `inventory.low-stock-digest:${id}` }]);
+    expect((await settlement(id)).digest_sent_at).not.toBeNull();
+    expect(await stateOf(id, order)).toEqual(['done']);
+
+    const again = await cli('--apply', `--settlement=${id}`);
+    expect(again.out.at(-1)).toBe('[orders stock-settlement] low-stock digest: sent.');
+    expect(await digests()).toHaveLength(1);
+
+    // A free takes nothing off on hand: nothing to announce.
+    vi.stubEnv('INVENTORY_LOW_STOCK_RECIPIENT', `stock-${randomUUID()}@example.test`);
+    const r = await stocked(10, 5);
+    const hourAgo = new Date(Date.now() - 60 * MINUTE);
+    await sentOrder(r.productId, 4);
+    await f.setOnHand(r.productId, null, r.warehouseId, 6);
+    await f.run(r.warehouseId, { snapshotAt: new Date(hourAgo.getTime() + 10 * MINUTE), completedAt: new Date(hourAgo.getTime() + 11 * MINUTE) });
+    const freeOnly = await prepare();
+    await cli('--apply', `--settlement=${freeOnly}`);
+    expect(await digests()).toEqual([]);
+  });
+
+  it('writes what it finds under the locks: a count after the preview and a cancel are left, and the result says how it differs', async () => {
+    const counted = await stocked(10);
+    const countedOrder = await sentOrder(counted.productId, 3);
+    const cancelled = await stocked(10);
+    const cancelledOrder = await sentOrder(cancelled.productId, 2);
+    const kept = await stocked(10);
+    const keptOrder = await sentOrder(kept.productId, 1);
+    const id = await prepare();
+
+    await handCount(counted.productId, counted.warehouseId, 9);
+    await cancel(cancelledOrder);
+    const afterCancel = await row(cancelled.productId);
+
+    const { exit, out } = await cli('--apply', `--settlement=${id}`);
+    expect(exit, out.join('\n')).toBe(0);
+    expect(await stateOf(id, countedOrder)).toEqual(['changed_since_preview']);
+    expect(await stateOf(id, cancelledOrder)).toEqual(['changed_since_preview']);
+    expect(await stateOf(id, keptOrder)).toEqual(['done']);
+    expect(await row(counted.productId)).toEqual({ onHand: 9, reserved: 3 });
+    expect(await row(cancelled.productId)).toEqual(afterCancel);
+    expect(await row(kept.productId)).toEqual({ onHand: 9, reserved: 0 });
+
+    const { totals } = await settlement(id);
+    expect(totals.applied).toMatchObject({
+      done: { consume: { allocations: 1, units: 1 } },
+      changedSincePreview: { allocations: 2, units: 5 },
+      deltaByOutcome: { consume: { allocations: -2, units: -5 }, free: { allocations: 0, units: 0 } },
+      differsFromPreview: true,
+    });
+    expect(totals.applied!.products[kept.productId]).toEqual({ productId: kept.productId, onHandTaken: 1, reservedFreed: 1, orderableAdded: 0 });
+    expect(totals.applied!.products[counted.productId]).toBeUndefined();
+    expect(out).toContain('[orders stock-settlement] consumed: 1 allocation(s), 1 piece(s) (preview -2 allocation(s), -5 piece(s))');
+    expect(out).toContain('[orders stock-settlement] changed since preview, left as it is: 2 allocation(s), 5 piece(s)');
+    expect(out).toContain('[orders stock-settlement] the result differs from the preview: the figures above are the ones written.');
+  });
+
+  it('lists a row whose consumes in different batches take more than it holds, and takes none of them', async () => {
+    // Placed while the row held enough; lowered since, with no count recorded.
+    const shared = await stocked(10);
+    const orders = [await sentOrder(shared.productId, 2), await sentOrder(shared.productId, 2)];
+    await f.setOnHand(shared.productId, null, shared.warehouseId, 3);
+    // A preview in batches of one order: the guard weighs every batch's consumes together.
+    const cradle = h.container.cradle as Record<string, unknown>;
+    const preview = new OrderStockSettlementPreviewService({
+      emFactory: cradle['emFactory'] as never,
+      commandBus: cradle['commandBus'] as never,
+      history: cradle['auditLogService'] as never,
+      stockSettings: cradle['orderStockSettings'] as never,
+      isPresent: (moduleId: string) => effectiveState.isPresent(moduleId),
+      reservationApply: realPort,
+      batch: { orders: 1, lines: 2000 },
+    });
+    const prepared = await inScope(() => preview.preview());
+    expect('settlementId' in prepared && !('refused' in prepared)).toBe(true);
+    const id = (prepared as { settlementId: string }).settlementId;
+    expect((await items(id)).map((item) => [item.outcome, item.reason])).toEqual([
+      ['listed', 'on_hand_short'],
+      ['listed', 'on_hand_short'],
+    ]);
+
+    const result = await inScope(() => applyOf(1).apply(id));
+    expect('refused' in result).toBe(false);
+    expect(await row(shared.productId)).toEqual({ onHand: 3, reserved: 4 });
+    for (const orderId of orders) expect(await stateOf(id, orderId)).toEqual(['skipped']);
+
+    // And at the apply: two consumes the row held at the preview, one batch each, and the row lower
+    // by then — the second batch finds too few pieces and leaves its item.
+    const lowered = await stocked(5);
+    const first = await sentOrder(lowered.productId, 2);
+    const second = await sentOrder(lowered.productId, 2);
+    await f.sql(`update "orders" set "status" = 'on_hold' where "id" = any(?::uuid[])`, [`{${orders.join(',')}}`]);
+    const next = await prepare();
+    await f.setOnHand(lowered.productId, null, lowered.warehouseId, 3);
+    await inScope(() => applyOf(1).apply(next));
+    // Batches go by order id: whichever comes first is taken.
+    expect([...(await stateOf(next, first)), ...(await stateOf(next, second))].sort()).toEqual(['changed_since_preview', 'done']);
+    expect(await row(lowered.productId)).toEqual({ onHand: 1, reserved: 2 });
+  });
+
+  it('sees a stock file written during the run: the history kept between batches hides nothing written after it was read', async () => {
+    const warehouseId = await f.warehouse();
+    const [a, b, untouched] = [await f.product(), await f.product(), await f.product()];
+    for (const product of [a, b, untouched]) await f.setOnHand(product.id, null, warehouseId, 10);
+    const orders = [await sentOrder(a.id, 1), await sentOrder(b.id, 1)];
+    const id = await prepare();
+    const [code] = (await f.sql<{ code: string }>(`select "code" from "warehouses" where "id" = ?`, [warehouseId])).map((r) => r.code);
+
+    // After the first batch commits, a stock file of the warehouse, naming neither ordered product.
+    const bus = (h.container.cradle as Record<string, unknown>)['commandBus'] as CommandBus;
+    let batches = 0;
+    const commandBus = {
+      run: async (command: Parameters<CommandBus['run']>[0]) => {
+        const result = await bus.run(command);
+        if (result && typeof result === 'object' && 'items' in result && ++batches === 1) {
+          const report = await (h.container.resolve('inventoryStockImportPort') as InventoryStockImportPort).importStockLevels([
+            { productSku: untouched.sku, onHand: 7, warehouseCode: code! },
+          ]);
+          expect(report).toMatchObject({ imported: 1, errors: [] });
+        }
+        return result;
+      },
+    } as unknown as CommandBus;
+    await inScope(() => applyOf(1, { commandBus }).apply(id));
+
+    expect(batches).toBe(2);
+    const states = [...(await stateOf(id, orders[0]!)), ...(await stateOf(id, orders[1]!))];
+    expect(states.sort()).toEqual(['changed_since_preview', 'done']);
+  });
+
+  it('resumes after a batch failed: the failed batch rolled back whole, and the totals equal a single run', async () => {
+    // Each order is placed right after its product: a new warehouse becomes the only one sold from.
+    const products = [];
+    const orders = [];
+    for (let n = 0; n < 3; n += 1) {
+      const product = await stocked(10);
+      products.push(product);
+      orders.push(await sentOrder(product.productId, 2));
+    }
+    const id = await prepare();
+
+    // The second batch writes, then fails before it commits.
+    const failing = applyOf(1, {
+      port: portAround(async (call, settle) => {
+        const answer = await settle();
+        if (call === 2) throw new Error('injected after the write');
+        return answer;
+      }),
+    });
+    await expect(inScope(() => failing.apply(id))).rejects.toThrow('injected after the write');
+    const states = await Promise.all(orders.map((orderId) => stateOf(id, orderId)));
+    expect(states.flat().sort()).toEqual(['done', 'pending', 'pending']);
+    const failedProduct = products[states.findIndex((state) => state[0] === 'pending')]!;
+    expect(await row(failedProduct.productId)).toEqual({ onHand: 10, reserved: 2 });
+    expect((await settlement(id)).last_error).toBe('injected after the write');
+    expect((await settlement(id)).status).toBe('applying');
+
+    const resumed = await inScope(() => applyOf(1).apply(id));
+    expect('refused' in resumed).toBe(false);
+    for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 8, reserved: 0 });
+    for (const orderId of orders) expect(await repairs(orderId)).toHaveLength(1);
+    expect((await settlement(id)).totals.applied).toMatchObject({ done: { consume: { allocations: 3, units: 6 } }, differsFromPreview: false });
+    expect((await settlement(id)).last_error).toBeNull();
+  });
+
+  it('races a live cancel, a live consume and a stock file on the same rows without taking anything twice or deadlocking', async () => {
+    const shared = await stocked(20);
+    const settled = await sentOrder(shared.productId, 2);
+    const toCancel = await sentOrder(shared.productId, 3);
+    const id = await prepare();
+    // An order of this version, sent while the batch holds its locks.
+    const live = await f.place(shared.productId, [{ variantId: null, quantity: 4 }]);
+    made.push(live);
+
+    let entered!: () => void;
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    const slow = applyOf(10, {
+      port: portAround(async (_call, settle) => {
+        const answer = await settle();
+        entered();
+        // Hold the locks while the others queue on them.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return answer;
+      }),
+    });
+    const [code] = (await f.sql<{ code: string }>(`select "code" from "warehouses" where "id" = ?`, [shared.warehouseId])).map((r) => r.code);
+    const racing = inScope(() => slow.apply(id));
+    await inside;
+    const results = await Promise.allSettled([
+      racing,
+      cancel(toCancel),
+      (async () => {
+        for (const to of ['on_hold', 'shipment_sent']) {
+          const res = await h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${live}/status`, payload: { to }, ...ADMIN });
+          expect(res.statusCode, res.body).toBe(200);
+        }
+      })(),
+      (h.container.resolve('inventoryStockImportPort') as InventoryStockImportPort).importStockLevels([{ productSku: shared.sku, onHand: 20, warehouseCode: code! }]),
+    ]);
+    expect(results.filter((result) => result.status === 'rejected')).toEqual([]);
+    await withSystemScope('issue 3898 test — one sweep pass', () =>
+      (h.container.resolve('orderTransitionEffectService') as { sweep(now: Date): Promise<unknown> }).sweep(new Date(Date.now() + 2 * 60 * 60 * 1000)),
+    );
+
+    // Both settlement orders were taken once, by the batch: it held their rows, so the cancel waited
+    // for it and then found nothing open to give back.
+    expect(await stateOf(id, settled)).toEqual(['done']);
+    expect(await stateOf(id, toCancel)).toEqual(['done']);
+    expect(await repairs(toCancel)).toHaveLength(1);
+    for (const orderId of [settled, toCancel, live]) {
+      expect((await f.allocations(orderId)).every((allocation) => allocation.released)).toBe(true);
+    }
+    expect(await repairs(settled)).toHaveLength(1);
+    const [liveConsume] = await repairs(live);
+    expect(liveConsume).toMatchObject({ origin: 'transition', completed: true });
+    // The file set on hand to 20 after the batch and the live consume, or before the live consume.
+    expect((await row(shared.productId)).reserved).toBe(0);
+    expect([20, 16]).toContain((await row(shared.productId)).onHand);
+  });
+
+  it('a cancel and a hand count between the preview`s last batch and its finish are left by the apply', async () => {
+    const counted = await stocked(10);
+    const countedOrder = await sentOrder(counted.productId, 3);
+    const cancelled = await stocked(10);
+    const cancelledOrder = await sentOrder(cancelled.productId, 2);
+    const cradle = h.container.cradle as Record<string, unknown>;
+    const bus = cradle['commandBus'] as CommandBus;
+    let once = false;
+    const preview = new OrderStockSettlementPreviewService({
+      emFactory: cradle['emFactory'] as never,
+      commandBus: {
+        run: async (command: Parameters<CommandBus['run']>[0]) => {
+          if (command.action === 'order.stock_settlement.preview' && !once && (command as { objectId: string }).objectId) {
+            // Only before the finish, which is the step whose totals read every item.
+            const pending = await f.sql<{ n: number }>(`select count(*)::int as "n" from "order_stock_settlement_items" where "order_id" = any(?::uuid[])`, [
+              `{${countedOrder},${cancelledOrder}}`,
+            ]);
+            if (pending[0]!.n === 2) {
+              once = true;
+              await cancel(cancelledOrder);
+              await handCount(counted.productId, counted.warehouseId, 9);
+            }
+          }
+          return bus.run(command);
+        },
+      } as unknown as CommandBus,
+      history: cradle['auditLogService'] as never,
+      stockSettings: cradle['orderStockSettings'] as never,
+      isPresent: (moduleId: string) => effectiveState.isPresent(moduleId),
+      reservationApply: realPort,
+      batch: { orders: 1, lines: 2000 },
+    });
+    const prepared = (await inScope(() => preview.preview())) as { settlementId: string };
+    expect(once).toBe(true);
+    const id = prepared.settlementId;
+    expect((await items(id)).map((item) => item.outcome)).toEqual(['consume', 'consume']);
+    const cancelledStock = await row(cancelled.productId);
+
+    await inScope(() => applyOf(1).apply(id));
+    expect(await stateOf(id, countedOrder)).toEqual(['changed_since_preview']);
+    expect(await stateOf(id, cancelledOrder)).toEqual(['changed_since_preview']);
+    expect(await row(counted.productId)).toEqual({ onHand: 9, reserved: 3 });
+    expect(await row(cancelled.productId)).toEqual(cancelledStock);
+    expect((await settlement(id)).totals.applied).toMatchObject({ done: { consume: { allocations: 0, units: 0 } }, differsFromPreview: true });
+  });
+
+  it('settles a shared product`s variant line off the product`s row: what can be ordered is unchanged', async () => {
+    const warehouseId = await f.warehouse();
+    const product = await f.product(2);
+    await f.setOnHand(product.id, null, warehouseId, 10);
+    const orderId = await f.place(product.id, [{ variantId: product.variants[0]!, quantity: 3 }]);
+    made.push(orderId);
+    await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = null where "id" = ?`, [orderId]);
+    await f.audit({ action: 'order.status_transition', objectType: 'order', objectId: orderId, stateAfter: { status: 'shipment_sent' }, actedAt: new Date(Date.now() - 60 * MINUTE) });
+    const id = await prepare();
+    const before = await row(product.id);
+
+    await cli('--apply', `--settlement=${id}`);
+    const after = await row(product.id);
+    expect(await stateOf(id, orderId)).toEqual(['done']);
+    expect(after).toEqual({ onHand: before.onHand - 3, reserved: before.reserved - 3 });
+    expect(after.onHand - after.reserved).toBe(before.onHand - before.reserved);
+  });
+
+  it('refuses while the switch or inventory is off, and pauses before the next batch when either turns off', async () => {
+    const products = [];
+    for (let n = 0; n < 2; n += 1) {
+      const product = await stocked(10);
+      products.push(product);
+      await sentOrder(product.productId, 1);
+    }
+    const id = await prepare();
+
+    await setSetting('orders.stock.consume_on_sent', false);
+    const off = await cli('--apply', `--settlement=${id}`);
+    expect(off.exit).toBe(1);
+    expect(off.out[0]).toMatch(/consume_on_sent is off: sent orders keep their stock/);
+    await setSetting('orders.stock.consume_on_sent', true);
+    const inventoryOff = await withModuleOff('inventory', 'deactivated', () => cli('--apply', `--settlement=${id}`));
+    expect(inventoryOff.exit).toBe(1);
+    expect(inventoryOff.out[0]).toMatch(/inventory is switched off/);
+    expect((await settlement(id)).status).toBe('previewed');
+    for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 10, reserved: 1 });
+
+    // The switch turns off after the first batch.
+    const switching = applyOf(1, {
+      port: portAround(async (call, settle) => {
+        const answer = await settle();
+        if (call === 1) await setSetting('orders.stock.consume_on_sent', false);
+        return answer;
+      }),
+    });
+    expect(await inScope(() => switching.apply(id))).toEqual({ refused: 'consume_on_sent_off', settlementId: id, paused: true });
+    expect((await settlement(id)).status).toBe('applying');
+    expect((await items(id)).map((item) => item.state).sort()).toEqual(['done', 'pending']);
+    const paused = await cli('--apply', `--settlement=${id}`);
+    expect(paused.out[0]).toBe(
+      `[orders stock-settlement] orders.stock.consume_on_sent is off: settlement ${id} is paused before its next batch. Switch it on and run --apply again to carry on.`,
+    );
+
+    // Inventory turns off: the same pause.
+    await setSetting('orders.stock.consume_on_sent', true);
+    let present = false;
+    expect(await inScope(() => applyOf(1, { isPresent: (moduleId) => (moduleId === 'inventory' ? present : true) }).apply(id))).toEqual({
+      refused: 'inventory_off',
+      settlementId: id,
+      paused: true,
+    });
+    present = true;
+    const carried = await cli('--apply', `--settlement=${id}`);
+    expect(carried.exit, carried.out.join('\n')).toBe(0);
+    expect((await settlement(id)).status).toBe('finished');
+    for (const product of products) expect(await row(product.productId)).toEqual({ onHand: 9, reserved: 0 });
+  });
+});

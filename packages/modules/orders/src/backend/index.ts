@@ -132,11 +132,13 @@ import { createOrderTransitionEffectHandlers } from './services/order-transition
 import { OrderTransitionEffectService } from './services/order-transition-effect-service.js';
 import { OrderTransitionEffectRepairService } from './services/order-transition-effect-repair-service.js';
 import { OrderStockSettlementPreviewService } from './services/order-stock-settlement-preview-service.js';
+import { OrderStockSettlementApplyService } from './services/order-stock-settlement-apply-service.js';
 import { OrderStockSettlement } from './entities/order-stock-settlement.entity.js';
 import { OrderStockSettlementItem } from './entities/order-stock-settlement-item.entity.js';
 import { OrderPaymentSettlementEffectsService } from './services/order-payment-settlement-effects-port.js';
 import type { OrderPaymentSettlementEffectsPort } from '../ports/index.js';
 import { startTransitionEffectSweep } from './workers/transition-effect-sweep-worker.js';
+import { startStockSettlementWorker } from './workers/stock-settlement-worker.js';
 import { ORDER_CONFIRMATION_DEFAULT } from './email-templates/order-confirmation.default.js';
 import { ADMIN_CREATED_ORDER_DEFAULT, ORDER_COMMENT_DEFAULT, REORDER_CREATED_DEFAULT } from './email-templates/secondary-defaults.js';
 import { ordersPromptTools } from './prompt-tools.js';
@@ -304,6 +306,7 @@ export interface OrdersCradle {
   readonly orderStockSettings: OrderStockSettings;
   readonly orderTransitionEffectRepairService: OrderTransitionEffectRepairService;
   readonly orderStockSettlementPreviewService: OrderStockSettlementPreviewService;
+  readonly orderStockSettlementApplyService: OrderStockSettlementApplyService;
   /**
    * Whether this process runs queue consumers (Principle X) — the platform's
    * one module-agnostic answer, `false` in the test kit.
@@ -603,6 +606,21 @@ export function registerModule(ctx: ModuleContext): void {
       .asFunction(({ emFactory, commandBus, auditLogService, orderStockSettings }: OrdersCradle) => {
         const reservationApply = lazyPort<InventoryReservationApplyPort>(ctx, 'inventoryReservationApplyPort');
         return new OrderStockSettlementPreviewService({
+          emFactory,
+          commandBus,
+          history: auditLogService,
+          stockSettings: orderStockSettings,
+          isPresent: (moduleId) => effectiveState.isPresent(moduleId),
+          reservationApply: () => reservationApply,
+        });
+      })
+      .singleton(),
+    // Issue #3898, part 2 — applying that preview, by the command's `--apply` and the
+    // `orders.stock_settlement` worker; gated on `inventory` the same way.
+    orderStockSettlementApplyService: ctx
+      .asFunction(({ emFactory, commandBus, auditLogService, orderStockSettings }: OrdersCradle) => {
+        const reservationApply = lazyPort<InventoryReservationApplyPort>(ctx, 'inventoryReservationApplyPort');
+        return new OrderStockSettlementApplyService({
           emFactory,
           commandBus,
           history: auditLogService,
@@ -1345,6 +1363,16 @@ export function registerModule(ctx: ModuleContext): void {
       onClose: (close) => {
         app.addHook('onClose', close);
       },
+    });
+
+    // Issue #3898 — the consumer that applies a stock settlement started from the screen; attached
+    // here for the same reasons as the sweep above.
+    startStockSettlementWorker({
+      processRunsWorkers: cradle().processRunsWorkers,
+      moduleQueueRedis: cradle().moduleQueueRedis,
+      settlements: cradle().orderStockSettlementApplyService,
+      log: ctx.log,
+      attach: (worker) => ctx.worker(worker, { logger: app.log }),
     });
   });
 
