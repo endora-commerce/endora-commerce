@@ -16,6 +16,7 @@ import {
   type ReturnStatusDef,
   type ReturnTransitionDef,
 } from '../domain/return-status-graph.js';
+import { settlesWithoutReceipt } from '../domain/settlement-source.js';
 
 /**
  * ReturnStatusGraphService — feature 046 (US3).
@@ -264,10 +265,13 @@ export class ReturnStatusGraphService {
     }
     await this.#write('return_status.replace_transitions', 'graph', async (em) => {
       // Issue #2903 — a settlement started and not finished ends in `resolved`,
-      // so the way there stays until it is.
+      // so the way there stays until it is. Issue #3824 — a withdrawal no goods
+      // are expected for has its way without an edge.
       await lockReturnWorkflow(em, 'write');
       const waiting = (await em.find(ReturnCase, { settlementDecidedAt: { $ne: null } }, EVERY_CASE)).find(
-        (rc) => !pairs.some((e) => e.fromStatusCode === rc.statusCode && e.toStatusCode === RETURN_STATUS_RESOLVED),
+        (rc) =>
+          !settlesWithoutReceipt(rc, graph) &&
+          !pairs.some((e) => e.fromStatusCode === rc.statusCode && e.toStatusCode === RETURN_STATUS_RESOLVED),
       );
       if (waiting) throw settlementUnfinished(waiting);
       const existing = await em.find(ReturnStatusTransition, {});

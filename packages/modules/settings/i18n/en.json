@@ -61,6 +61,7 @@
   "groups.deleteConfirm": "Delete group “{code}”? Its settings move to “general”; their values are kept.",
   "groups.renameDialog.title": "Rename group “{code}”",
   "groups.renameDialog.name": "Display name",
+  "groups.renameDialog.allLanguages": "A name you give here is shown in every language. Leave it empty to go back to “{name}” and the names in the other languages.",
   "groups.renameDialog.nameMissing": "Enter a display name.",
   "groups.renameDialog.failed": "The group could not be renamed.",
   "table.column.code": "Code",
@@ -229,5 +230,7 @@
   "settingReference.count": "Chosen: {count}",
   "settingReference.none": "None",
   "settingReference.unavailableReason": "The list to choose from is not available to you.",
-  "settingReference.readOnlyNoWrite": "You can view this setting; changing it needs permission to edit settings."
+  "settingReference.readOnlyNoWrite": "You can view this setting; changing it needs permission to edit settings.",
+  "settingRefusals.socialProfiles": "Every social profile must be a full https:// address.",
+  "settingRefusals.moduleOff": "Module \"{module}\" is switched off, so \"{setting}\" cannot be changed. Its stored value is preserved and becomes editable again when the module is switched on."
 }

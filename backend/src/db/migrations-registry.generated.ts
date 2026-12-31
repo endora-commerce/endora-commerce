@@ -195,6 +195,7 @@ import { Migration20261125T082017CoreRecordMerges } from '@endora-commerce/platf
 import { Migration20261210T155304CoreSettingsReferenceSource } from '@endora-commerce/platform/migrations';
 import { Migration20261217T194428CoreAuditCallerSource } from '@endora-commerce/platform/migrations';
 import { Migration20261228T065950CoreAuditCustomerNetworkIndex } from '@endora-commerce/platform/migrations';
+import { Migration20261231T114116CoreSettingGroupCustomName } from '@endora-commerce/platform/migrations';
 
 // ── credentials ─────────────────────────────────────────────────────────────
 import { Migration20260721T011509CredentialsInit } from '@endora-commerce/mod-credentials/migrations';
@@ -255,6 +256,7 @@ import { Migration20261225T024500CustomerAccountsResetTokenRecipient } from '@en
 import { Migration20261228T081830CustomerAccountsHistoryRedactionVersion } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T140500CustomerAccountsValueChanges } from '@endora-commerce/mod-customer-accounts/migrations';
 import { Migration20261228T181831CustomerAccountsCommunicationConsentProofs } from '@endora-commerce/mod-customer-accounts/migrations';
+import { Migration20261231T162507CustomerAccountsConsentProofKinds } from '@endora-commerce/mod-customer-accounts/migrations';
 
 // ── customer_notifications ──────────────────────────────────────────────────
 import { Migration20261113T082045CustomerNotificationsInit } from '@endora-commerce/mod-customer-notifications/migrations';
@@ -809,6 +811,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('core', Migration20261210T155304CoreSettingsReferenceSource),
   migration('core', Migration20261217T194428CoreAuditCallerSource),
   migration('core', Migration20261228T065950CoreAuditCustomerNetworkIndex),
+  migration('core', Migration20261231T114116CoreSettingGroupCustomName),
 
   // ── credentials ─────────────────────────────────────────────────────────────
   migration('credentials', Migration20260721T011509CredentialsInit),
@@ -869,6 +872,7 @@ export const MIGRATION_REGISTRY: readonly MigrationRegistryEntry[] = [
   migration('customer_accounts', Migration20261228T081830CustomerAccountsHistoryRedactionVersion),
   migration('customer_accounts', Migration20261228T140500CustomerAccountsValueChanges),
   migration('customer_accounts', Migration20261228T181831CustomerAccountsCommunicationConsentProofs),
+  migration('customer_accounts', Migration20261231T162507CustomerAccountsConsentProofKinds),
 
   // ── customer_notifications ──────────────────────────────────────────────────
   migration('customer_notifications', Migration20261113T082045CustomerNotificationsInit),

@@ -3,7 +3,7 @@ import {
   ERROR_CODES,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { validateStoredEntries } from './configuration-resolver.js';
 import type { AdminSearchProviderRegistry } from './provider-registry.js';
 
@@ -15,9 +15,9 @@ export const ADMIN_SEARCH_SETTING_CODES = {
   ENTITY_FIELDS: 'admin_search.entity_fields',
 } as const;
 
-const RANGES: Record<string, { min: number; max: number; label: string }> = {
-  [ADMIN_SEARCH_SETTING_CODES.MINIMUM_QUERY_LENGTH]: { min: 2, max: 10, label: 'Minimum search length' },
-  [ADMIN_SEARCH_SETTING_CODES.RESULTS_PER_ENTITY]: { min: 1, max: 10, label: 'Results per record type' },
+const RANGES: Record<string, { min: number; max: number; label: string; key: string }> = {
+  [ADMIN_SEARCH_SETTING_CODES.MINIMUM_QUERY_LENGTH]: { min: 2, max: 10, label: 'Minimum search length', key: 'settingRefusals.minimumQueryLength' },
+  [ADMIN_SEARCH_SETTING_CODES.RESULTS_PER_ENTITY]: { min: 1, max: 10, label: 'Results per record type', key: 'settingRefusals.resultsPerEntity' },
 };
 
 /**
@@ -46,11 +46,14 @@ export function createAdminSearchSettingsValidator(
           proposedValue < range.min ||
           proposedValue > range.max
         ) {
-          throw new HttpError(
-            422,
-            ERROR_CODES.VALIDATION_FAILED,
-            `${range.label} must be a whole number from ${range.min} to ${range.max}.`,
-            [{ path: 'value', issue: `Expected an integer from ${range.min} to ${range.max}` }],
+          throw localizableError(
+            new HttpError(
+              422,
+              ERROR_CODES.VALIDATION_FAILED,
+              `${range.label} must be a whole number from ${range.min} to ${range.max}.`,
+              [{ path: 'value', issue: `Expected an integer from ${range.min} to ${range.max}` }],
+            ),
+            { moduleId: 'admin_search', key: range.key, params: { min: range.min, max: range.max } },
           );
         }
         return;
@@ -58,23 +61,29 @@ export function createAdminSearchSettingsValidator(
       if (code !== ADMIN_SEARCH_SETTING_CODES.ENTITY_FIELDS) return;
       const parsed = AdminSearchStoredConfigurationSchema.safeParse(proposedValue);
       if (!parsed.success) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The global search configuration is malformed.',
-          parsed.error.issues.map((issue) => ({
-            path: ['value', ...issue.path.map(String)].join('.'),
-            issue: issue.message,
-          })),
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The global search configuration is malformed.',
+            parsed.error.issues.map((issue) => ({
+              path: ['value', ...issue.path.map(String)].join('.'),
+              issue: issue.message,
+            })),
+          ),
+          { moduleId: 'admin_search', key: 'settingRefusals.configurationMalformed' },
         );
       }
       const issues = validateStoredEntries(parsed.data.entities, registry.listPresent());
       if (issues.length > 0) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The global search configuration names a field a record type does not offer.',
-          issues.map((i) => ({ path: i.path, issue: i.issue })),
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The global search configuration names a field a record type does not offer.',
+            issues.map((i) => ({ path: i.path, issue: i.issue })),
+          ),
+          { moduleId: 'admin_search', key: 'settingRefusals.configurationUnknownField' },
         );
       }
     },

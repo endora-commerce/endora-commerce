@@ -169,5 +169,6 @@
   "settingLabels.sales_channels.time_zone.description": "Strefa czasowa IANA dat dla klientów i dat faktur. Nie zmieniaj jej w dniu, w którym wystawiono dokumenty.",
   "module.name": "Kanały sprzedaży",
   "module.description": "Rozpoznawanie kanału sklepu i rejestr kanałów sprzedaży.",
-  "module.nonDeactivatableReason": "Zakres kanału jest częścią struktury: każdy odczyt w kanale rozpoznaje kanał żądania i nie ma ścieżki bez kanału, na którą można by się cofnąć."
+  "module.nonDeactivatableReason": "Zakres kanału jest częścią struktury: każdy odczyt w kanale rozpoznaje kanał żądania i nie ma ścieżki bez kanału, na którą można by się cofnąć.",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

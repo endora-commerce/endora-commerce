@@ -11,8 +11,6 @@
   "list.title": "Returns",
   "list.search.placeholder": "RMA number, case reference or full e-mail",
   "list.search.label": "Search returns and complaints",
-  "list.selection.selectAll": "Select all returns on this page",
-  "list.selection.selectRow": "Select return {number}",
   "statusConfig.title": "Return status configuration",
   "statusConfig.addStatus": "Add status",
   "statusConfig.terminal": "Terminal status",
@@ -851,5 +849,6 @@
   "customerDelete.refundAccountKept": "Tell the customer that the bank account number for the refund still owed to them is kept until 30 days after it is paid out.",
   "customerDelete.refundAccountPart": "The bank account number of a refund still owed",
   "customerDelete.refundAccountFound": "A refund is still owed to this customer. Tell them that its bank account number is kept until 30 days after it is paid out, then confirm again.",
-  "customerDelete.refundAccountReadFailed": "Could not check whether a refund is still owed to this customer. If you delete the account now, check the customer's cases under Returns: the bank account number of a refund still owed is kept until 30 days after it is paid out."
+  "customerDelete.refundAccountReadFailed": "Could not check whether a refund is still owed to this customer. If you delete the account now, check the customer's cases under Returns: the bank account number of a refund still owed is kept until 30 days after it is paid out.",
+  "settingRefusals.timeZone": "The time zone must be an IANA time zone name, such as Europe/Warsaw, or empty."
 }

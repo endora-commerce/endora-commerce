@@ -7,6 +7,7 @@ import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { registerAnalyticsRoutes } from './routes.js';
 import { AnalyticsIngestService } from './services/analytics-ingest.service.js';
 import { AnalyticsQueryService } from './services/analytics-query.service.js';
@@ -39,6 +40,8 @@ export interface AnalyticsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ analyticsCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // `specs/192-organization-merge/` T056 — this module's part of an
   // Organization merge, under the key its manifest declares.
   const mergeDeps = (): AnalyticsEventMergeParticipantDeps => ctx.cradle<AnalyticsEventMergeParticipantDeps>();

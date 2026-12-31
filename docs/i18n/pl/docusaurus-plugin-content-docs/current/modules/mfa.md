@@ -175,6 +175,18 @@ w ten sam sposób.
   zawodzi tak samo jak uszkodzony. Sekret zapisany przez wcześniejsze wydanie nadal jest
   odczytywany, a `mfa reencrypt-secrets` przenosi go na bieżący format.
 
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta usuwane są jego powiązania z Google i Microsoft wraz z adresem e-mail
+podanym przez dostawcę, a także rejestracje aplikacji uwierzytelniającej i kody odzyskiwania.
+Codzienny przebieg (kolejka `mfa.customer-erasure`) robi to samo dla kont zanonimizowanych wcześniej
+i dla kont, które już nie istnieją. Historia audytu dostaje jeden wpis na konto, z samymi liczbami
+wierszy. Powiązania i rejestracje administratorów pozostają bez zmian.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Wygrywa surowsza zasada: jeśli duplikat wymagał drugiego składnika, a organizacja, która

@@ -4,7 +4,7 @@ import {
   ERROR_CODES,
   type SettingWriteValidator,
 } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import type { SalesChannelResolutionPort, SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { z } from 'zod';
 import { CUSTOMER_ACCOUNTS_SETTING_CODES as CODES } from '../../manifest.js';
@@ -74,14 +74,20 @@ export function createConsentSenderSettingValidator(): SettingWriteValidator {
       if (typeof proposedValue !== 'string' || proposedValue.trim() === '') return;
       const value = proposedValue.trim();
       if (code === CODES.CONSENT_PRIVACY_POLICY_URL) {
-        if (!isWebAddress(value)) refuse(code, 'The address of the privacy policy has to be a full web address, starting with https:// or http://.');
+        if (!isWebAddress(value)) refuse(code, 'settingRefusals.privacyPolicyAddress', 'The address of the privacy policy has to be a full web address, starting with https:// or http://.');
       } else if (value.length > COMMUNICATION_CONSENT_SENDER_NAME_MAX_LENGTH || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
-        refuse(code, `The legal name has to fit on one line, at most ${COMMUNICATION_CONSENT_SENDER_NAME_MAX_LENGTH} characters.`);
+        refuse(code, 'settingRefusals.senderName', `The legal name has to fit on one line, at most ${COMMUNICATION_CONSENT_SENDER_NAME_MAX_LENGTH} characters.`, {
+          max: COMMUNICATION_CONSENT_SENDER_NAME_MAX_LENGTH,
+        });
       }
     },
   };
 }
 
-function refuse(setting: string, message: string): never {
-  throw new HttpError(422, ERROR_CODES.VALIDATION_FAILED, message, { setting });
+function refuse(setting: string, key: string, message: string, params?: Record<string, number>): never {
+  throw localizableError(new HttpError(422, ERROR_CODES.VALIDATION_FAILED, message, { setting }), {
+    moduleId: 'customer_accounts',
+    key,
+    ...(params ? { params } : {}),
+  });
 }

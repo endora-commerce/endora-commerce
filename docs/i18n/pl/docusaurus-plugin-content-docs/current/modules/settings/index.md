@@ -295,6 +295,19 @@ ctx.onBoot(() => {
 });
 ```
 
+Odmowa walidatora z kodem `VALIDATION_FAILED` jest pokazywana w języku panelu, gdy wskazuje zdanie z
+Twojego pakietu tłumaczeń: opakuj `HttpError` w `localizableError` z `@endora-commerce/platform/http`.
+Bez tego oznaczenia, albo gdy w pakiecie nie ma zdania, komunikat jest pokazywany tak, jak go
+napisano. Wartości z `params` uzupełniają zdanie i trafiają do klienta, więc nigdy nie umieszczaj tam
+wartości ustawienia typu `secret`. Na każdy inny kod odpowiada zdanie zarejestrowane dla tego kodu.
+
+```ts
+throw localizableError(
+  new HttpError(422, ERROR_CODES.VALIDATION_FAILED, `Enter at most ${max} characters.`),
+  { moduleId: 'your_module', key: 'settingRefusals.tooLong', params: { max } },
+);
+```
+
 ## Dla administratorów platformy — edycja wartości
 
 Otwórz `Admin → Operations → Settings`. Ustawienia są pogrupowane według sekcji, do której należą.
@@ -313,7 +326,10 @@ Ekran ustawień ma trzy karty pod jedną pozycją *Ustawienia* w sekcji *Platfor
 administratorów z uprawnieniem `settings:write`). Każdą kartę otworzysz też bezpośrednio z palety
 poleceń (⌘K / CTRL+K): *Otwórz ustawienia platformy*, *Grupy ustawień* i *Wyczyść cache*.
 
-Grupami ustawień zarządzasz na karcie **Grupy**. Grupa `general` jest chroniona
+Grupami ustawień zarządzasz na karcie **Grupy**. Lista pokazuje każdą grupę pod nazwą, której
+używa strona Ustawienia. Nowa nazwa nadana grupie modułu jest widoczna na obu stronach, we
+wszystkich językach, i zostaje po aktualizacji. Aby przywrócić nazwy modułu, wyczyść nazwę
+i zapisz. Grupa `general` jest chroniona
 przez system i platforma odmawia jej usunięcia. Usunięcie dowolnej innej grupy przenosi jej
 ustawienia do `general` i zachowuje wartości ustawione dla kanałów.
 

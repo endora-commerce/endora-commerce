@@ -1,5 +1,5 @@
 import { ERROR_CODES, isIanaTimeZone, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /** The calendar of Tasks: date-only due dates, relative reminders and the digest hour (research R-17). */
 export const TASK_TIME_ZONE_SETTING = 'tasks.time_zone';
@@ -23,10 +23,13 @@ export function createTaskTimeZoneValidator(): SettingWriteValidator {
     codes: [TASK_TIME_ZONE_SETTING],
     validate: async (input) => {
       if (!isKnownTimeZone(input.proposedValue)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+          ),
+          { moduleId: 'tasks', key: 'settingRefusals.timeZone' },
         );
       }
     },

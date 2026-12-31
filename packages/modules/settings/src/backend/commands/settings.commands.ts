@@ -457,7 +457,7 @@ export function makeCreateSettingGroupCommand(
         id: groupId,
         code: input.code,
         name: input.name,
-        ownerModule: 'manual',
+        ownerModule: OPERATOR_GROUP_OWNER,
         isSystemProtected: false,
       });
       if (input.salesChannelCodes && input.salesChannelCodes.length > 0) {
@@ -476,6 +476,14 @@ export function makeCreateSettingGroupCommand(
       };
     },
   };
+}
+
+/** The owner of a group an operator created; no module has this id. */
+const OPERATOR_GROUP_OWNER = 'manual';
+
+/** What a group is called now, and the module's own name while an operator's stands in its place. */
+export function groupNames(group: Pick<SettingGroup, 'name' | 'customName'>): { name: string; declaredName?: string } {
+  return group.customName ? { name: group.customName, declaredName: group.name } : { name: group.name };
 }
 
 export interface UpdateSettingGroupResult {
@@ -508,14 +516,23 @@ export function makeUpdateSettingGroupCommand(
       }
       assertVersion(group.updatedAt.toISOString(), expectedVersion);
 
-      const nameBefore = group.name;
+      const nameBefore = groupNames(group).name;
       const channelCodesBefore = group.salesChannels.getItems().map((c) => c.code);
       let renamed = false;
       let rescoped = false;
 
-      if (patch.name && patch.name !== group.name) {
-        group.name = patch.name;
-        renamed = true;
+      if (patch.name !== undefined) {
+        // A module's group keeps its declared name, which every boot writes back (issue #3869).
+        if (group.ownerModule !== OPERATOR_GROUP_OWNER) {
+          group.customName = patch.name === '' || patch.name === group.name ? null : patch.name;
+        } else if (patch.name === '') {
+          throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'A setting group needs a name.', [
+            { path: 'name', issue: 'Required' },
+          ]);
+        } else {
+          group.name = patch.name;
+        }
+        renamed = groupNames(group).name !== nameBefore;
       }
       if (patch.salesChannelCodes !== undefined) {
         const allChannels = await em.find(SalesChannel, {});
@@ -534,7 +551,7 @@ export function makeUpdateSettingGroupCommand(
 
       if (renamed) {
         await run(
-          entryOf(SETTING_GROUP_ACTIONS.renamed, SETTING_GROUP_OBJECT_TYPE, group.id, { name: nameBefore }, { name: group.name }),
+          entryOf(SETTING_GROUP_ACTIONS.renamed, SETTING_GROUP_OBJECT_TYPE, group.id, { name: nameBefore }, { name: groupNames(group).name }),
         );
       }
       if (rescoped) {
@@ -580,7 +597,7 @@ export function makeDeleteSettingGroupCommand(groupId: string): Command<void> {
       }
       const ownedSettings = await em.find(Setting, { group });
       for (const s of ownedSettings) s.group = general;
-      const before = { code: group.code, name: group.name };
+      const before = { code: group.code, name: groupNames(group).name };
       em.remove(group);
       await em.flush();
       return {
