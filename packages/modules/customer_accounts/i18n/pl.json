@@ -115,7 +115,6 @@
   "proofs.field.confirmed": "Potwierdzona",
   "proofs.field.notConfirmed": "Niepotwierdzona",
   "proofs.field.notRecorded": "Nie zapisano",
-  "proofs.field.noneShown": "Nie pokazano",
   "proofs.kind.account": "Zgoda na koncie klienta",
   "proofs.kind.newsletter": "Zgoda newslettera",
   "proofs.type.privacy": "Prywatność",
