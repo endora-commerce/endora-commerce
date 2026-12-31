@@ -88,15 +88,17 @@ buyer's next try starts a new one. Only an attempt at a gateway has the button.
   the platform then records it: the attempt becomes `paid`, and so does the order.
 - The order keeps its payment status, and the buyer gets no e-mail. A decline
   reported after the close is kept on the attempt and changes nothing else.
-- An attempt that already has a result is refused with `PAYMENT_ATTEMPT_ENDED`.
+- An attempt that already has a result is refused with `PAYMENT_ATTEMPT_ENDED`, one of a
+  method without a gateway with `PAYMENT_ATTEMPT_NOT_AT_GATEWAY`.
 - The audit log records the close on the order (`order.payment_attempt.close`).
 
 ### When an order is paid twice {#paid-twice}
 
 A payment reported for an order that was already paid is recorded on its attempt.
 Everybody whose role has `payments:write` gets one entry in the bell for each such
-payment, whatever the reason: a closed attempt, one that failed first, or an order an
-operator had marked as paid.
+payment. The entry says which it is: another payment of the order holds money, the order
+was cancelled or refunded before, or an operator had marked it as paid by hand. One
+payment reported twice makes no entry.
 
 While more came in from the order's payments than it comes to, the **Payment & invoices** and
 **Overview** tabs say how much was received, how much was to pay and how much is owed
@@ -110,8 +112,9 @@ to the customer. That goes away in either of two ways:
   order's status (`orders:write`). An invoice counts a recorded return as money given back.
 
 A sum that a settled return took off the order is shown apart, so each is said once; the
-record covers that sum first. An order an operator had marked as paid by hand has one
-payment on it, so only the bell tells of the second one. With the
+record covers that sum first. For a payment that arrives after the order was refunded, the
+tabs say how much came in since and is owed. An order an operator had marked as paid by
+hand has one payment on it, so only the bell tells of the second one. With the
 `admin_notifications` module off, only the two tabs say it.
 
 ## Refusals
@@ -125,6 +128,7 @@ status is unchanged.
 | --- | --- | --- | --- |
 | `PAYMENT_ALREADY_PAID` | `409` | a retry of a paid order (`code` `retry`), or `POST /api/v1/payments/receive` with `outcome: "failure"` for a paid payment (`code` `mark_failed`; nothing is downgraded) | `orderId`, `paymentId`, `status` |
 | `PAYMENT_ATTEMPT_ENDED` | `409` | an operator closes an attempt that is paid, failed or refunded already | `orderId`, `paymentId`, `status` |
+| `PAYMENT_ATTEMPT_NOT_AT_GATEWAY` | `409` | an operator closes an attempt of a method without a gateway, such as a bank transfer | `orderId`, `paymentId` |
 | `PAYMENT_REFUNDED` | `409` | a retry of a refunded or partially refunded payment | `orderId`, `paymentId`, `status` |
 | `PAYMENT_SETTLED_OUT_OF_BAND` | `409` | a retry of an order settled out of band (`deferred`) | `orderId`, `paymentId` |
 | `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |

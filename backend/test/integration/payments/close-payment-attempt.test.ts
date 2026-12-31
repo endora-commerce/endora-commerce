@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PaymentAdapter, PaymentAdapterRegistryPort, OrderAmountDueReadPort } from '@endora-commerce/contracts';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
@@ -234,6 +234,91 @@ describe('closing an open payment attempt', () => {
     await refundInFull(ids[goesBack]!, amounts[goesBack]!);
     expect(await second(orderId)).toBeUndefined();
     expect((await list(orderId)).order.paymentStatus).toBe('paid');
+  });
+
+  /** What the payments module announced about an order while `act` ran. */
+  const announced = async (orderId: string, act: () => Promise<unknown>): Promise<string[]> => {
+    const names: string[] = [];
+    const emit = vi.spyOn(h.eventBus, 'emit');
+    await act();
+    for (const [name, payload] of emit.mock.calls as unknown as [string, { orderId?: string } | undefined][]) {
+      if (name.startsWith('payment.') && payload?.orderId === orderId) names.push(name);
+    }
+    emit.mockRestore();
+    return names;
+  };
+
+  it('takes one success reported twice at once for one payment: no bell, one event', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const orderId = await place();
+      const { id } = (await list(orderId)).data[0]!;
+      const events = await announced(orderId, () => Promise.all([report(id), report(id), report(id)]));
+      expect(events).toEqual(['payment.received.v1']);
+      expect(await bells(orderId)).toEqual([]);
+      expect((await list(orderId)).order.paymentStatus).toBe('paid');
+    }
+  });
+
+  it('says that money is held when a payment arrives after the order was refunded, until it goes back', async () => {
+    const orderId = await place();
+    const closed = await closeLatest(orderId);
+    const newer = (await payAgain(orderId)).paymentId;
+    await report(newer);
+    const total = Number((await h.em().fork().findOneOrFail(Payment, { id: newer })).amount);
+    await refundInFull(newer, total);
+    await report(closed);
+    expect(await second(orderId)).toEqual({ paid: total, due: 0, owed: total, afterRefund: true });
+    expect(await bells(orderId)).toMatchObject([{ title: expect.stringContaining('paid after the refund') as string }]);
+    expect((await list(orderId)).order.paymentStatus).toBe('refunded');
+
+    const url = `/api/v1/admin/orders/${orderId}/overpayment-returns`;
+    const recorded = await h.app.inject({ method: 'POST', url, payload: { amount: 1, returnedOn: '2026-12-01' }, ...ADMIN });
+    expect(recorded.statusCode, recorded.body).toBe(200);
+    expect(await second(orderId)).toMatchObject({ owed: Number((total - 1).toFixed(2)) });
+    await refundInFull(closed, total);
+    expect(await second(orderId)).toBeUndefined();
+    // The success reported again changes nothing.
+    await report(closed);
+    expect(await statuses(orderId)).toEqual(['refunded', 'refunded']);
+    expect(await bells(orderId)).toHaveLength(1);
+  });
+
+  it('rings for a payment that arrives after the cancellation, and after a mark by hand', async () => {
+    const cancelled = await place();
+    const closed = await closeLatest(cancelled);
+    await h.em().execute(`update "orders" set "status" = 'cancelled' where "id" = ?`, [cancelled]);
+    await report(closed);
+    expect(await bells(cancelled)).toMatchObject([{ title: expect.stringContaining('paid after the cancellation') as string }]);
+
+    const byHand = await place();
+    const waiting = await closeLatest(byHand);
+    await h.em().execute(`update "orders" set "payment_status" = 'paid' where "id" = ?`, [byHand]);
+    await report(waiting);
+    expect(await bells(byHand)).toMatchObject([{ title: expect.stringContaining('marked as paid by hand') as string }]);
+  });
+
+  it('keeps the order waiting when a decline crosses a close', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const orderId = await place();
+      const { id } = (await list(orderId)).data[0]!;
+      const [closing] = await Promise.all([close(orderId, id), report(id, 'failure')]);
+      const { order, data } = await list(orderId);
+      expect(data).toMatchObject([{ status: 'failed' }]);
+      // The close came first: the decline moved nothing. Else the attempt had its result, and the close was refused.
+      if (closing.statusCode === 200) expect(order.paymentStatus).toBe('awaiting_payment');
+      else expect([closing.statusCode, order.paymentStatus]).toEqual([409, 'failed']);
+    }
+  });
+
+  it('refuses to close an attempt of a method without a gateway', async () => {
+    const orderId = await place();
+    const { id } = (await list(orderId)).data[0]!;
+    const transfer = await h.em().fork().findOneOrFail(PaymentMethod, { kind: 'bank_transfer' });
+    await h.em().execute(`update "payments" set "payment_method_id" = ? where "id" = ?`, [transfer.id, id]);
+    const res = await close(orderId, id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ error: { code: 'PAYMENT_ATTEMPT_NOT_AT_GATEWAY', details: { orderId, paymentId: id } } });
+    expect((await list(orderId)).data).toMatchObject([{ status: 'awaiting_payment', closable: false }]);
   });
 
   it('stops saying it once the return by hand is recorded, and says it again when the record is withdrawn', async () => {

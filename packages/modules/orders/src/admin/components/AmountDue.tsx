@@ -125,7 +125,7 @@ export function Overpayment({
       {secondPayment?.owed ? (
         <Alert variant="warning">
           <AlertDescription>
-            {t('secondPayment.owed', {
+            {t(secondPayment.afterRefund ? 'secondPayment.afterRefund' : 'secondPayment.owed', {
               paid: formatMoney(secondPayment.paid, currency),
               due: formatMoney(secondPayment.due, currency),
               owed: formatMoney(secondPayment.owed, currency),

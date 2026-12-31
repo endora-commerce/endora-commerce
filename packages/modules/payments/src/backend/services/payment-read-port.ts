@@ -5,6 +5,9 @@ import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 import { PAID_STATUSES } from './refund-evidence.js';
 
+/** On `providerDetails`: the payment arrived when the order was refunded already (issue #3807). */
+export const RECEIVED_AFTER_REFUND_KEY = 'receivedAfterRefund';
+
 /**
  * The row-level read model `payments` publishes (feature 075, Phase P).
  *
@@ -95,5 +98,6 @@ export function toPaymentRecord(payment: Payment): PaymentRecord {
     attemptNo: payment.attemptNo,
     createdAt: payment.createdAt,
     updatedAt: payment.updatedAt,
+    ...(payment.providerDetails?.[RECEIVED_AFTER_REFUND_KEY] === true ? { receivedAfterRefund: true as const } : {}),
   };
 }

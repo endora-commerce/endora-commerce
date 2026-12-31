@@ -138,7 +138,20 @@ describe('secondPaymentOf', () => {
     expect(both([400])).toEqual([undefined, undefined]);
   });
 
-  it('owes nothing on an order marked as refunded', () => {
+  it('owes nothing on an order marked as refunded, but what arrived after the refund', () => {
     expect(second(twice, { paymentStatus: 'refunded' })).toBeNull();
+    const late = (refundedAmount = '0.00', status = 'paid') => ({ ...(paid('300.00', refundedAmount, status) as object), receivedAfterRefund: true }) as never;
+    const first = paid('300.00', '300.00', 'refunded');
+    expect(second([first, late()], { paymentStatus: 'refunded' })).toEqual({ paid: 300, due: 0, owed: 300, afterRefund: true });
+    // Marked as refunded by hand, with no other payment.
+    expect(second([late()], { paymentStatus: 'refunded' })?.owed).toBe(300);
+    expect(second([first, late('100.00', 'partially_refunded')], { paymentStatus: 'refunded' })?.owed).toBe(200);
+    expect(second([first, late('300.00', 'refunded')], { paymentStatus: 'refunded' })).toBeNull();
+    // Given back by hand: only what was recorded since counts.
+    const byHand = (returnedSince: string) =>
+      secondPaymentOf({ total: '300.00', paymentStatus: 'refunded', payments: [first, late()], refunds: [], returns: [{ id: 'r', amount: 300, returnedOn: '2026-12-29' }], returnedSince });
+    expect(byHand('0.00')?.owed).toBe(300);
+    expect(byHand('300.00')).toMatchObject({ returnedOutside: 300 });
+    expect(byHand('300.00')?.owed).toBeUndefined();
   });
 });

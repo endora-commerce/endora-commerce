@@ -142,7 +142,7 @@ function toLedger(payments: PaymentRow[]): LedgerEntry[] {
 interface PaymentsReply {
   data: PaymentRow[];
   order?: OrderPaymentState;
-  secondPayment?: { paid: number; due: number; owed: number };
+  secondPayment?: { paid: number; due: number; owed: number; afterRefund?: true };
 }
 
 interface InvoiceRow {
@@ -323,7 +323,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
         {second && payments[0] ? (
           <Alert variant="warning" className="mb-4">
             <AlertDescription>
-              {tp('orderPayments.paidMoreThanOnce', {
+              {tp(second.afterRefund ? 'orderPayments.paidAfterRefund' : 'orderPayments.paidMoreThanOnce', {
                 paid: money(second.paid, payments[0].currency),
                 due: money(second.due, payments[0].currency),
                 owed: money(second.owed, payments[0].currency),

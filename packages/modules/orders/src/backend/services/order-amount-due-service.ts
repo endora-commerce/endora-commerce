@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { isUuidShape, unmatchedPaymentsOf, type OrderAmountDue, type OrderAmountDueReadPort, type OrderSecondPayment, type UnmatchedPayment } from '@endora-commerce/contracts';
+import { isUuidShape, moneySum, unmatchedPaymentsOf, type OrderAmountDue, type OrderAmountDueReadPort, type OrderSecondPayment, type UnmatchedPayment } from '@endora-commerce/contracts';
 import { amountDueOf, secondPaymentOf } from '../domain/amount-due.js';
 import { Order } from '../entities/order.entity.js';
 import { OrderOverpaymentReturn } from '../entities/order-overpayment-return.entity.js';
@@ -26,9 +26,18 @@ export class OrderAmountDueService implements OrderAmountDueReadPort {
   /** Issue #3807 — what is said of an order that more than one payment paid. */
   async secondPayment(order: Pick<Order, 'id' | 'total' | 'paymentStatus'>): Promise<OrderSecondPayment | null> {
     const payments = (await this.deps.facts.payments()?.listByOrderId(order.id)) ?? [];
-    if (payments.length < 2) return null;
+    if (payments.length < 2 && !payments.some((payment) => payment.receivedAfterRefund)) return null;
     const refunds = (await this.deps.facts.returns()?.listForOrder(order.id)) ?? [];
-    return secondPaymentOf({ total: order.total, paymentStatus: order.paymentStatus, payments, refunds, returns: await this.#returnsOf(order.id) });
+    const since = payments.flatMap((payment) => (payment.receivedAfterRefund && payment.paidAt ? [payment.paidAt.getTime()] : []));
+    const rows = await this.#returnRowsOf(order.id);
+    return secondPaymentOf({
+      total: order.total,
+      paymentStatus: order.paymentStatus,
+      payments,
+      refunds,
+      returns: rows.map(toOverpaymentReturn),
+      returnedSince: moneySum(rows.filter((row) => row.createdAt.getTime() >= Math.min(...since)).map((row) => row.amount)),
+    });
   }
 
   /** Issue #3765 — money reported for an order with no recorded payment that matched no amount due. */
@@ -51,10 +60,19 @@ export class OrderAmountDueService implements OrderAmountDueReadPort {
     return isUuidShape(orderId) ? this.deps.emFactory().findOne(Order, { id: orderId }) : null;
   }
 
-  async #returnsOf(orderId: string): Promise<{ id: string; amount: number; returnedOn: string }[]> {
-    const rows = await this.deps
+  async #returnsOf(orderId: string): Promise<ReturnType<typeof toOverpaymentReturn>[]> {
+    return (await this.#returnRowsOf(orderId)).map(toOverpaymentReturn);
+  }
+
+  #returnRowsOf(orderId: string): Promise<OrderOverpaymentReturn[]> {
+    return this.deps
       .emFactory()
       .find(OrderOverpaymentReturn, { orderId, withdrawnAt: null }, { orderBy: { createdAt: 'asc', id: 'asc' } });
-    return rows.map((row) => ({ id: row.id, amount: Number(row.amount), returnedOn: row.returnedOn }));
   }
 }
+
+const toOverpaymentReturn = (row: OrderOverpaymentReturn): { id: string; amount: number; returnedOn: string } => ({
+  id: row.id,
+  amount: Number(row.amount),
+  returnedOn: row.returnedOn,
+});

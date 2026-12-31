@@ -28,6 +28,7 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   // admin retry (`PaymentService.openRetry`) and the `receive_payment` ingress.
   'PAYMENT_ALREADY_PAID',
   'PAYMENT_ATTEMPT_ENDED',
+  'PAYMENT_ATTEMPT_NOT_AT_GATEWAY',
   'PAYMENT_REFUNDED',
   'PAYMENT_SETTLED_OUT_OF_BAND',
   // Issue #1630 — a gateway refund the payment's refund ledger refuses, before
@@ -215,6 +216,7 @@ export const manifest = defineModuleManifest({
     // of `SHIPMENT_ALREADY_GENERATED`, issue #637).
     { code: paymentsErrorCodes.PAYMENT_ALREADY_PAID, tokens: ['retry', 'mark_failed'] },
     { code: paymentsErrorCodes.PAYMENT_ATTEMPT_ENDED },
+    { code: paymentsErrorCodes.PAYMENT_ATTEMPT_NOT_AT_GATEWAY },
     { code: paymentsErrorCodes.PAYMENT_REFUNDED },
     { code: paymentsErrorCodes.PAYMENT_SETTLED_OUT_OF_BAND },
     // Issue #1630 — `paymentRefundPort` refuses a gateway refund above what the

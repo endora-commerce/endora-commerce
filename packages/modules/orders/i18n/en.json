@@ -240,6 +240,7 @@
   "amountDue.overpaid": "The customer paid {paid}; {owed} is owed to them. Return it outside the platform.",
   "unmatchedPayments.intro": "The payment provider reported money that differs from the amount due, so it was not booked:",
   "unmatchedPayments.row": "{amount}, reported {at}",
+  "secondPayment.afterRefund": "{paid} came in after this order was refunded. {owed} is owed to the customer. Refund it at the payment provider, or return it another way and record that here.",
   "secondPayment.owed": "More than one payment came in for this order: {paid} in total, and {due} was to pay. {owed} is owed to the customer. Refund it at the payment provider, or return it another way and record that here.",
   "overpayment.amount": "Amount returned ({currency})",
   "overpayment.day": "Day it was returned",

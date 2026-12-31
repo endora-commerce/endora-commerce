@@ -362,7 +362,8 @@ export const orderAmountDueSchema = z.object({
 export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
 
 /**
- * Issue #3807 — an order that more than one payment paid: `paid` is what those payments came to, `due`
+ * Issue #3807 — an order that more than one payment paid, or that was paid again after its refund
+ * (`afterRefund`: then `paid` is what came in since, and nothing of it is due): `paid` is what those payments came to, `due`
  * what the order comes to after its returns, and `owed` what is still to be given back of the rest.
  * What a return lowered is `OrderAmountDue.overpaid`, never counted here as well.
  */
@@ -373,6 +374,7 @@ export const orderSecondPaymentSchema = z.object({
   owed: z.number().finite().positive().optional(),
   /** How much of the rest an operator recorded as given back by hand; absent when it is nothing. */
   returnedOutside: z.number().finite().positive().optional(),
+  afterRefund: z.literal(true).optional(),
   /** The records of the order, as `OrderAmountDue.overpaymentReturns` lists them. */
   returns: z
     .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))

@@ -230,6 +230,8 @@ export function registerModule(ctx: ModuleContext): void {
         () =>
           new PaymentAttemptCloseService({
             orderRead: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+            payments: lazyPort<PaymentReadPort>(ctx, 'paymentReadPort'),
+            methods: lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort'),
             orderLock: lazyPort<OrderPaymentStatusLockPort>(ctx, 'orderPaymentStatusLockPort'),
             commandBus: () => ctx.cradle<PaymentsCradle>().commandBus,
           }),

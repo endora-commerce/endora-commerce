@@ -9,7 +9,7 @@ interface AmountDueInput {
   readonly total: string | number;
   /** What an operator recorded as given back outside the payments (issue #3765), oldest first. */
   readonly returns?: NonNullable<OrderAmountDue['overpaymentReturns']>;
-  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand'>[];
+  readonly payments: readonly Pick<PaymentRecord, 'status' | 'amount' | 'refundedAmount' | 'reportedOfPaidByHand' | 'receivedAfterRefund'>[];
   readonly refunds: readonly Pick<OrderReturnRefund, 'resolutionType' | 'amount' | 'settlementState' | 'amountDueLowered' | 'creditDebtLowered' | 'payout'>[];
 }
 
@@ -41,10 +41,11 @@ export function amountDueOf(input: AmountDueInput): OrderAmountDue | null {
 /**
  * Issue #3807 — the rest of what the customer paid above the order, when more than one payment paid it:
  * the part `amountDueOf` leaves out. A record of money given back by hand covers what a return lowered
- * first, and this with what is left of it. An order marked as refunded had everything given back, so
- * nothing is owed on it. `null` for an order that at most one payment paid.
+ * first, and this with what is left of it. An order marked as refunded had everything given back that
+ * it had then: only a payment that arrived later is owed. `null` for an order that at most one payment paid.
  */
-export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus: string }): OrderSecondPayment | null {
+export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus: string; readonly returnedSince?: string }): OrderSecondPayment | null {
+  if (input.paymentStatus === 'refunded') return paidAfterRefund(input);
   if (input.payments.filter((payment) => CAPTURED.has(payment.status)).length < 2) return null;
   const { due, paid, over } = positionOf(input);
   const lowered = moneySum(input.refunds.map((refund) => refund.amountDueLowered ?? '0.00'));
@@ -52,11 +53,29 @@ export function secondPaymentOf(input: AmountDueInput & { readonly paymentStatus
   const rest = moneyDifference(atLeastZero(over), ofReturns);
   const recorded = atLeastZero(moneyDifference(moneySum((input.returns ?? []).map((row) => row.amount)), ofReturns));
   const returnedOutside = smaller(recorded, rest);
-  const owed = input.paymentStatus === 'refunded' ? '0.00' : moneyDifference(rest, returnedOutside);
+  const owed = moneyDifference(rest, returnedOutside);
   if (!positive(owed) && !input.returns?.length) return null;
   return {
     paid: Number(paid),
     due: Number(due),
+    ...(positive(owed) ? { owed: Number(owed) } : {}),
+    ...(positive(returnedOutside) ? { returnedOutside: Number(returnedOutside) } : {}),
+    ...(input.returns?.length ? { returns: [...input.returns] } : {}),
+  };
+}
+
+/** The payments that arrived after the order's refund. `returnedSince`: what was recorded as given back by hand after the first of them. */
+function paidAfterRefund(input: AmountDueInput & { readonly returnedSince?: string }): OrderSecondPayment | null {
+  const late = input.payments.filter((payment) => payment.receivedAfterRefund && CAPTURED.has(payment.status));
+  if (late.length === 0) return null;
+  const held = atLeastZero(moneyDifference(moneySum(late.map((payment) => payment.amount)), moneySum(late.map((payment) => payment.refundedAmount))));
+  const returnedOutside = smaller(input.returnedSince ?? '0.00', held);
+  const owed = moneyDifference(held, returnedOutside);
+  if (!positive(owed) && !input.returns?.length) return null;
+  return {
+    paid: Number(moneySum(late.map((payment) => payment.amount))),
+    due: 0,
+    afterRefund: true,
     ...(positive(owed) ? { owed: Number(owed) } : {}),
     ...(positive(returnedOutside) ? { returnedOutside: Number(returnedOutside) } : {}),
     ...(input.returns?.length ? { returns: [...input.returns] } : {}),

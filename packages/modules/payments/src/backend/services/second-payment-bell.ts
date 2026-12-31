@@ -4,35 +4,78 @@ import type { Payment } from '../entities/payment.entity.js';
 
 export const SECOND_PAYMENT_BELL_KIND = 'payments.second_payment';
 
-/** Tells the operators about a payment received for an order that had been paid already. */
-export type SecondPaymentBell = (em: EntityManager, payment: Payment) => Promise<void>;
+/** Why a payment that has just arrived needs a person. */
+export type UnexpectedPayment =
+  /** Another payment of the order holds money. */
+  | 'second'
+  /** The order was cancelled before. */
+  | 'cancelled'
+  /** The order was refunded before. */
+  | 'refunded'
+  /** An operator had marked the order as paid; the mark holds no sum. */
+  | 'marked_paid';
 
 /**
  * Issue #3807 — an order is never paid twice unnoticed. The entry is written in the transaction that
  * records the payment, so there is one for each such payment, and none for a repeated report of it.
- * It is for those who may record payments; with the bell off, the order's Payment tab still says so.
+ * It is for those who may record payments; with the bell off, the order's payment tab still says so.
  */
+export interface SecondPaymentBell {
+  /** The number the entry names the order by. Read before the settlement's transaction, on a connection of its own. */
+  orderNumber(orderId: string): Promise<string | null>;
+  ring(em: EntityManager, payment: Payment, why: UnexpectedPayment, orderNumber: string | null): void;
+}
+
+const TEXT: Record<UnexpectedPayment, { key: string; title: (order: string) => string; body: (amount: string) => string }> = {
+  second: {
+    key: 'notifications.secondPayment',
+    title: (order) => `Order ${order}: another payment received`,
+    body: (amount) => `${amount} arrived although the order was already paid. One payment is to be given back to the customer.`,
+  },
+  cancelled: {
+    key: 'notifications.paidAfterCancellation',
+    title: (order) => `Order ${order}: paid after the cancellation`,
+    body: (amount) => `${amount} arrived although the order is cancelled. It is to be given back to the customer.`,
+  },
+  refunded: {
+    key: 'notifications.paidAfterRefund',
+    title: (order) => `Order ${order}: paid after the refund`,
+    body: (amount) => `${amount} arrived although the order was already refunded. It is to be given back to the customer.`,
+  },
+  marked_paid: {
+    key: 'notifications.paidByHandToo',
+    title: (order) => `Order ${order}: marked as paid by hand and paid through the gateway`,
+    body: (amount) => `${amount} arrived although an operator had marked the order as paid. Check whether the customer paid twice.`,
+  },
+};
+
 export function createSecondPaymentBell(deps: {
   readonly isPresent: () => boolean;
   readonly orderRead: Pick<OrderReadPort, 'findById'>;
   readonly notifications: AdminNotificationRecordPort<EntityManager>;
 }): SecondPaymentBell {
-  return async (em, payment) => {
-    if (!deps.isPresent()) return;
-    const order = (await deps.orderRead.findById(payment.orderId))?.businessId ?? payment.orderId.slice(0, 8);
-    const amount = `${payment.amount} ${payment.currency}`;
-    deps.notifications.recordWithin(em, {
-      audience: 'all_admins',
-      requiredPermission: 'payments:write',
-      kind: SECOND_PAYMENT_BELL_KIND,
-      subjectType: 'order',
-      subjectId: payment.orderId,
-      sourceModuleId: 'payments',
-      title: `Order ${order}: another payment received`,
-      body: `${amount} arrived although the order was already paid. One payment is to be given back to the customer.`,
-      linkPath: `/orders/${payment.orderId}`,
-      titleMessage: { scope: 'payments', key: 'notifications.secondPayment.title', params: { order } },
-      bodyMessage: { scope: 'payments', key: 'notifications.secondPayment.body', params: { amount } },
-    });
+  return {
+    async orderNumber(orderId) {
+      return deps.isPresent() ? ((await deps.orderRead.findById(orderId))?.businessId ?? null) : null;
+    },
+    ring(em, payment, why, orderNumber) {
+      if (!deps.isPresent()) return;
+      const order = orderNumber ?? payment.orderId.slice(0, 8);
+      const amount = `${payment.amount} ${payment.currency}`;
+      const text = TEXT[why];
+      deps.notifications.recordWithin(em, {
+        audience: 'all_admins',
+        requiredPermission: 'payments:write',
+        kind: SECOND_PAYMENT_BELL_KIND,
+        subjectType: 'order',
+        subjectId: payment.orderId,
+        sourceModuleId: 'payments',
+        title: text.title(order),
+        body: text.body(amount),
+        linkPath: `/orders/${payment.orderId}`,
+        titleMessage: { scope: 'payments', key: `${text.key}.title`, params: { order } },
+        bodyMessage: { scope: 'payments', key: `${text.key}.body`, params: { amount } },
+      });
+    },
   };
 }

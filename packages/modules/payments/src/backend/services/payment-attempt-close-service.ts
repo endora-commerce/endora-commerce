@@ -1,5 +1,5 @@
 import { LockMode } from '@mikro-orm/core';
-import { ERROR_CODES, isUuidShape, type OrderReadPort } from '@endora-commerce/contracts';
+import { ERROR_CODES, isUuidShape, type OrderReadPort, type PaymentMethodReadPort, type PaymentReadPort } from '@endora-commerce/contracts';
 import type { Command, CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
@@ -21,6 +21,8 @@ export class PaymentAttemptCloseService {
   constructor(
     private readonly deps: {
       readonly orderRead: OrderReadPort;
+      readonly payments: Pick<PaymentReadPort, 'findById'>;
+      readonly methods: Pick<PaymentMethodReadPort, 'findById'>;
       readonly orderLock: OrderPaymentStatusLockPort;
       readonly commandBus: () => CommandBus;
     },
@@ -29,7 +31,17 @@ export class PaymentAttemptCloseService {
   async close(orderId: string, paymentId: string): Promise<Payment> {
     // The tenant boundary: `Payment` carries no organization, the order's read does.
     if (!(await this.deps.orderRead.findById(orderId))) throw orderNotFound();
-    if (!isUuidShape(paymentId)) throw paymentNotFound();
+    const attempt = isUuidShape(paymentId) ? await this.deps.payments.findById(paymentId) : null;
+    if (attempt?.orderId !== orderId) throw paymentNotFound();
+    // A transfer has no page to be stuck on: it simply waits, and the buyer has nothing to start again.
+    if ((await this.deps.methods.findById(attempt.paymentMethodId))?.kind !== 'gateway') {
+      throw new HttpError(
+        409,
+        paymentsErrorCodes.PAYMENT_ATTEMPT_NOT_AT_GATEWAY,
+        'Only a payment attempt at a gateway can be closed.',
+        { orderId, paymentId },
+      );
+    }
     return this.deps.commandBus().run(this.#command(orderId, paymentId));
   }
 
