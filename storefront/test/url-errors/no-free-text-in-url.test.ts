@@ -301,6 +301,7 @@ const CODE_IN_TEMPLATE = new Map<string, string>([
   ['lib/payments/post-payment-landing.ts:outcome=outcome', 'a `PaymentReturnOutcome`'],
   ['components/SocialLoginButtons.tsx:provider=provider', 'a `FederatedProvider`, the closed `mfaSocialProviderSchema` union (#1279)'],
   ['app/auth/federated/complete/route.ts:error=error', "`'sign_in_expired' | 'sign_in_failed'`, federated sign-in codes (#1279)"],
+  ['app/auth/impersonation/complete/route.ts:error=error', "`'IMPERSONATION_LINK_INVALID' | 'LOGIN_FAILED'`, support-session hand-off codes (#3912)"],
 ]);
 
 const files = SCANNED.flatMap((dir) => sources(join(ROOT, dir))).map((path) => relative(ROOT, path).split('\\').join('/'));
