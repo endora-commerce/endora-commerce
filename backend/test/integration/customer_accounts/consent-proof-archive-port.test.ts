@@ -214,6 +214,13 @@ describe('consentProofArchivePort (#3755)', () => {
     expect(await proofsOf(records.map((record) => record.proofId))).toEqual([]);
   });
 
+  it('refuses a reference to anything but an order, so that no proof names its customer, and writes nothing', async () => {
+    const named = newsletter({ reference: { kind: 'customer', id: randomUUID() } as unknown as CommunicationConsentProofRecord['reference'] });
+    const fine = newsletter();
+    await expect(inTransaction((em) => port.archive(em, [fine, named]))).rejects.toThrow(/order/);
+    expect(await proofsOf([fine.proofId, named.proofId])).toEqual([]);
+  });
+
   it('tells whether a newsletter proof can be kept', () => {
     expect(port.canArchiveNewsletterProofs()).toBe(true);
   });

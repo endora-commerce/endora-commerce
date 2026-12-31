@@ -147,6 +147,15 @@ describe('a lookup over both kinds', () => {
     expect(JSON.stringify(result)).not.toContain('S3755-ENVELOPE');
   });
 
+  it('names the shop of a newsletter proof whose sales channel is known, and no purpose label for it', async () => {
+    const channel = randomUUID();
+    const newsletter = proof('newsletter', { salesChannelId: channel });
+    const { proofs, names } = lookupOver([newsletter]);
+    const result = await inScope(() => proofs.lookup({ by: 'order', orderNumber: 'ORD-1', reason: REASON }, 'en'));
+    expect(result.proofs[0]).toMatchObject({ kind: 'newsletter', salesChannelId: channel, shopName: 'Shop A', label: null });
+    expect(names).toEqual(['marketing_email']);
+  });
+
   it('finds by an order the proofs of accounts only', async () => {
     const { proofs, wheres } = lookupOver([]);
     await inScope(() => proofs.lookup({ by: 'order', orderNumber: 'ORD-1', reason: REASON }, 'en'));
