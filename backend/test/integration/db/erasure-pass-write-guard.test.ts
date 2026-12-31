@@ -142,6 +142,7 @@ describe('the writes of an erasure pass (#3915)', () => {
     );
     expect(command[0]).toEqual(refusalOf('organizations', 'update'));
     expect((await asPass(() => em().execute(`delete from "audit_log_entries" where "object_id" = ?`, [form])))[0]).toEqual(refusalOf('audit_log_entries', 'delete'));
+    expect((await asPass(() => em().execute(`update "audit_log_entries" set "action" = 'x' where "object_id" = ?`, [form])))[0]).toEqual(refusalOf('audit_log_entries', 'update'));
     expect((await asPass(() => em().execute(`update "module_registrations" set "state" = 'disabled' where "module_id" = 'forms'`)))[0]).toEqual(
       refusalOf('module_registrations', 'update'),
     );
@@ -150,13 +151,77 @@ describe('the writes of an erasure pass (#3915)', () => {
 
   it('refuses what it cannot read, and the raw client', async () => {
     expect((await asPass(() => em().execute('do $$ begin perform 1; end $$')))[0]).toEqual(refusalOf('(not readable)', 'do'));
+    expect((await asPass(() => em().execute(`select 1; update "forms" set "name" = 'two' where "id" = ?`, [form])))[0]).toEqual(
+      refusalOf('(not readable)', 'more than one statement'),
+    );
     expect((await asPass(async () => em().getKysely()))[0]).toEqual(refusalOf('(raw connection)', 'getClient'));
+    expect(await formName()).toBe('own');
+  });
+
+  type Raw = { deleteFrom(table: string): { where(column: string, op: string, value: string): { execute(): Promise<unknown> } } };
+  const deleteByKysely = (on: EntityManager): Promise<unknown> =>
+    (on.getKysely() as unknown as Raw).deleteFrom('organizations').where('id', '=', organization).execute();
+
+  const IN_TRANSACTION: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
+    ['a transaction', () => em().transactional((tx) => renameForm('half done', tx).then(() => deleteByKysely(tx as EntityManager)))],
+    [
+      'a savepoint',
+      () => em().transactional((tx) => tx.transactional((inner) => renameForm('half done', inner as EntityManager).then(() => deleteByKysely(inner as EntityManager)))),
+    ],
+    [
+      'a Command',
+      () =>
+        h.container.resolve<CommandBus>('commandBus').run({
+          action: 'forms.guard_probe',
+          objectType: 'form',
+          objectId: form,
+          run: async ({ em: inner }) => ({ result: await deleteByKysely(inner), before: null, after: null }),
+        }),
+    ],
+  ];
+
+  it.each(IN_TRANSACTION)("refuses Kysely's own queries inside %s, which rolls back", async (_where, write) => {
+    const warned = await asPass(write);
+    expect(warned[0]).toEqual(refusalOf('(raw connection)', 'delete'));
+    expect(warned.at(-1)).toMatchObject({ failed: 1 });
+    expect(await legalName()).toBe('kept');
+    expect(await formName()).toBe('own');
+    // The connection went back to the pool as it was.
+    await em().transactional((tx) => deleteByKysely(tx as EntityManager));
+    expect(await legalName()).toBeUndefined();
+  });
+
+  it("refuses a Kysely instance taken before the run", async () => {
+    const outside = em();
+    const kysely = outside.getKysely() as unknown as Raw;
+    const warned = await asPass(() => kysely.deleteFrom('organizations').where('id', '=', organization).execute());
+    expect(warned[0]).toEqual(refusalOf('(raw connection)', 'delete'));
+    expect(await legalName()).toBe('kept');
+  });
+
+  it("does not read a user's text as SQL", async () => {
+    const text = `'; execute $$drop table "organizations"$$; delete from "organizations" -- /*`;
+    expect(await asPass(() => renameForm(text))).toEqual([]);
+    expect(await formName()).toBe(text);
   });
 
   it('counts an account as failed when the pass swallowed the refusal, and names no value in the log', async () => {
     const warned = await asPass(() => renameOrganization('a secret name').catch(() => undefined));
     expect(warned.at(-1)).toMatchObject({ failed: 1 });
     expect(JSON.stringify(log.warn.mock.calls)).not.toContain('a secret name');
+  });
+
+  it('commits nothing of a transaction in which the pass swallowed a refusal', async () => {
+    const warned = await asPass(() =>
+      em().transactional(async (tx) => {
+        await renameForm('half done', tx);
+        await tx.transactional((inner) => renameOrganization('gone', inner as EntityManager)).catch(() => undefined);
+        await renameForm('all done', tx);
+      }),
+    );
+    expect(warned).toHaveLength(3);
+    expect(await formName()).toBe('own');
+    expect(await legalName()).toBe('kept');
   });
 
   it('stays with work the pass started and did not await', async () => {
