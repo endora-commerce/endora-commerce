@@ -14,6 +14,7 @@ import type { AuditPort } from '@endora-commerce/platform/kernel';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
 import { lazyPort } from '@endora-commerce/platform/kernel';
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { shoppingListsModule, type ShoppingListsModuleOptions } from './plugin.js';
 import { ShoppingListService } from './services/shopping-list-service.js';
 import { createCartShoppingLists } from './services/cart-shopping-lists.js';
@@ -82,6 +83,8 @@ export interface ShoppingListsCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ shoppingListsCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   const permissions = lazyPort<OrganizationPermissionPort>(ctx, 'organizationPermissionPort');
   ctx.di.register({
     shoppingListServiceSink: ctx

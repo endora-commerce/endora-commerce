@@ -50,6 +50,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -184,6 +185,8 @@ export interface InventoryCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ inventoryCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // Spec 202 (T052) — `product_visibility_rules` is `degrades-without`: presence is decided here,
   // in front of the port; absent, the stock lists and the set-stock tool read with the system scope.
   const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');

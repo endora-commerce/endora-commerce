@@ -318,7 +318,8 @@ Issue #1436 (UX audit 2026-11-17, DS-02). Every admin page draws its one `h1` th
 />
 ```
 
-- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`). Give one only when it
+- **`description` is opt-in and one line**, clamped to it (`line-clamp-1`); on a phone it wraps, so
+  that its end is not lost. Give one only when it
   says something the screen does not already show — a code, a scope, a state — never a restatement
   of the title. The content rule (≤ 80 characters) is in `specs/conventions/module-i18n.md`.
 - **`help`** is where a longer explanation goes: a `HelpTip` (ⓘ) beside the title, named

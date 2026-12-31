@@ -30,6 +30,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | Module | Binding | What it means |
 | --- | --- | --- |
 | `auth` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `customer_accounts` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 
 ## Permissions

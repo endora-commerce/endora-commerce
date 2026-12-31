@@ -174,6 +174,18 @@ requirement the same way.
   one. A secret written by an earlier release keeps reading, and `mfa reencrypt-secrets` moves it to
   the current format.
 
+## When a customer is anonymised {#anonymised-customers}
+
+When a customer account is anonymised, its links to Google and Microsoft are deleted, with the e-mail
+address each provider gave, and so are its authenticator enrolments and recovery codes. A daily pass
+(queue `mfa.customer-erasure`) does the same for accounts anonymised earlier and for accounts that no
+longer exist. The audit history gets one entry per account, with the numbers of rows only.
+Administrators' links and enrolments are not touched.
+
+An account that is only deleted can still be restored, so its rows stay until it is anonymised. While
+this module is off nothing is deleted: see *Personal data in a switched-off module* in the *Module
+lifecycle* guide.
+
 ## When organizations are merged {#when-organizations-are-merged}
 
 The stricter policy wins: if the duplicate required a second factor and the organization that

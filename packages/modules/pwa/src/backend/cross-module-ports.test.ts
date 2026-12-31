@@ -431,6 +431,7 @@ describe('pwa — quote pushes arrive through customerPushPort, not through quot
       },
       asFunction: registration,
       asValue: registration,
+      erasureGrant: () => ({}),
       subscribe: (name: string) => {
         subscribed.push(name);
       },
@@ -446,10 +447,10 @@ describe('pwa — quote pushes arrive through customerPushPort, not through quot
     return { subscribed, ports };
   }
 
-  it('subscribes to no rfq.* event — the order status event is its only subscription', () => {
+  it('subscribes to no rfq.* event — only to the order status and the anonymisation of an account', () => {
     const { subscribed } = compose();
     expect(subscribed.filter((name) => name.startsWith('rfq.'))).toEqual([]);
-    expect(subscribed).toEqual(['order.status_changed.v1']);
+    expect(subscribed).toEqual(['customer_account.anonymized.v1', 'order.status_changed.v1']);
   });
 
   it('publishes customerPushPort', () => {

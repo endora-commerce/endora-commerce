@@ -290,9 +290,9 @@ export default function WebhooksPage(): ReactNode {
       </ListPage>
 
       <Card className="mt-6">
-        <CardHeader className="flex-row items-center justify-between">
+        <CardHeader className="flex-row flex-wrap items-center justify-between">
           <CardTitle>{t('webhooks.deliveries.title')}</CardTitle>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <InlineStatus {...statusProps} className="mr-1" />
             <Select
               className="w-auto"

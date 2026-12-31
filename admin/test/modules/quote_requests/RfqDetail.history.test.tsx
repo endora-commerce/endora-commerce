@@ -450,6 +450,15 @@ describe.each<Language>(['en', 'pl'])('RfqHistory — %s', (language) => {
     expect(container.querySelector('script, img')).toBeNull();
   });
 
+  it('names no recipient of a PDF once the contact was anonymised (#3914)', async () => {
+    const sent = FULL.entries.find((each) => each.kind === 'pdf_sent')!;
+    answerHistory({ ...FULL, entries: [{ ...sent, delivery: { ...sent.delivery!, recipients: [] } }] });
+    renderHistory(language);
+    await screen.findAllByText(tr(language, 'entry.pdf_sent'));
+    expect(screen.queryByText(tr(language, 'pdfSent.recipients', { recipients: '' }).trim())).toBeNull();
+    expect(screen.getByText(tr(language, 'pdfSent.template', { name: 'With discounts' }))).toBeTruthy();
+  });
+
   it('lists every change kind as a sentence, variants kept apart (FR-012, FR-015)', async () => {
     answerHistory(FULL);
     renderHistory(language);
