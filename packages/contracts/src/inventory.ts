@@ -1158,17 +1158,12 @@ export function resolveAllocations(input: ResolveAllocationsInput): AllocationOu
         .sort(
           (a, b) => a.available - b.available || a.warehouseCode.localeCompare(b.warehouseCode),
         );
-      return pickFirstWhole(quantity, candidates, backorderEnabled);
+      // Nobody has enough: a backorder goes where the most pieces are (issue #3917).
+      return pickFirstWhole(quantity, candidates.length > 0 ? candidates : sortByMostStock(candidateWarehouses), backorderEnabled);
     }
 
-    case 'highest_stock_first': {
-      const candidates = candidateWarehouses
-        .filter((w) => w.available >= quantity)
-        .sort(
-          (a, b) => b.available - a.available || a.warehouseCode.localeCompare(b.warehouseCode),
-        );
-      return pickFirstWhole(quantity, candidates, backorderEnabled);
-    }
+    case 'highest_stock_first':
+      return pickFirstWhole(quantity, sortByMostStock(candidateWarehouses), backorderEnabled);
 
     case 'defined_order': {
       const order = input.warehouseOrder ?? [];
@@ -1183,6 +1178,10 @@ export function resolveAllocations(input: ResolveAllocationsInput): AllocationOu
 
 function sortByCode(list: CandidateWarehouse[]): CandidateWarehouse[] {
   return [...list].sort((a, b) => a.warehouseCode.localeCompare(b.warehouseCode));
+}
+
+function sortByMostStock(list: CandidateWarehouse[]): CandidateWarehouse[] {
+  return [...list].sort((a, b) => b.available - a.available || a.warehouseCode.localeCompare(b.warehouseCode));
 }
 
 function pickFirstWhole(

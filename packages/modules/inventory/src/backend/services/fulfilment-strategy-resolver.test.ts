@@ -115,6 +115,34 @@ describe('resolveAllocations (T024) — five strategies + tie-break', () => {
     });
   });
 
+  describe.each(['lowest_stock_first', 'highest_stock_first'] as const)('%s, no warehouse with enough (#3917)', (strategy) => {
+    const cases: Array<[name: string, stock: [a: number, b: number, c: number], taken: string]> = [
+      ['the most pieces', [1, 4, 2], 'w-b'],
+      ['a tie: the first code', [1, 3, 3], 'w-b'],
+      ['none anywhere: the first code', [0, 0, 0], 'w-a'],
+      ['below zero everywhere: the least below', [-5, -4, -1], 'w-c'],
+    ];
+    const allocate = (stock: [number, number, number], backorderEnabled: boolean) =>
+      resolveAllocations({
+        quantity: 5,
+        strategy,
+        candidateWarehouses: [W('w-c', 'us-nyc', stock[2]), W('w-b', 'pl-krk', stock[1]), W('w-a', 'default', stock[0], true)],
+        backorderEnabled,
+      });
+
+    it.each(cases)('%s takes the whole line as a backorder', (_name, stock, taken) => {
+      expect(allocate(stock, true)).toEqual({ ok: true, allocations: [{ warehouseId: taken, quantity: 5, isBackorder: true }] });
+    });
+
+    it.each(cases)('%s: refused without backorder', (_name, stock) => {
+      expect(allocate(stock, false)).toEqual({ ok: false, reason: 'insufficient_stock' });
+    });
+
+    it('takes a warehouse with enough before a backorder', () => {
+      expect(allocate([1, 5, 2], true)).toEqual({ ok: true, allocations: [{ warehouseId: 'w-b', quantity: 5, isBackorder: false }] });
+    });
+  });
+
   describe('defined_order', () => {
     it('walks the configured warehouseOrder top-to-bottom', () => {
       const r = resolveAllocations({

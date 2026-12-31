@@ -60,6 +60,8 @@ interface Case {
   allowNegativeStock?: boolean;
   /** Per line: orderable, or how it is short. */
   expected: Array<null | 'out_of_stock' | 'insufficient_stock'>;
+  /** The warehouse the placed order takes its pieces from, by index. */
+  takenFrom?: number;
 }
 
 const OK = null;
@@ -179,6 +181,21 @@ const CASES: Case[] = [
     product: { backorder_enabled: true },
     expected: ['out_of_stock'],
   },
+  // Issue #3917 — these two left no warehouse to take such an order.
+  ...(['lowest_stock_first', 'highest_stock_first'] as const).map((strategy): Case => ({
+    name: `an order beyond the stock of every warehouse where it is allowed, ${strategy}`,
+    warehouses: 2,
+    rows: [
+      [null, 0, 2, 0],
+      [null, 1, 3, 0],
+    ],
+    lines: [{ quantity: 6 }],
+    product: { backorder_enabled: true },
+    organization: { fulfilment_strategy: strategy },
+    allowNegativeStock: true,
+    expected: [OK],
+    takenFrom: 1,
+  })),
   // Issue #3840 — the warehouses assigned to the organization bind its orders, so they bind its basket.
   {
     name: 'pieces only in a warehouse of the channel the organization is not assigned',
@@ -355,7 +372,7 @@ describe('the basket and the placement agree on what is in stock [integration]',
     if (h) await teardownBackendServer(h);
   });
 
-  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, assigned, allowNegativeStock, expected }) => {
+  it.each(CASES)('$name', async ({ variants = false, warehouses = 1, rows, lines, product: columns, organization, assigned, allowNegativeStock, expected, takenFrom }) => {
     const ids = await useWarehouses(warehouses);
     const product = await createProduct(variants);
     await stock(product, ids, rows);
@@ -377,6 +394,10 @@ describe('the basket and the placement agree on what is in stock [integration]',
       const first = expected.findIndex((reason) => reason !== null);
       if (first === -1) {
         expect(placed.statusCode, placed.body).toBe(201);
+        if (takenFrom !== undefined) {
+          const reserved = await sql(`select warehouse_id, reserved::int from stock_levels where product_id = ? and reserved <> 0`, [product.id]);
+          expect(reserved).toEqual([{ warehouse_id: ids[takenFrom], reserved: lines[0]!.quantity }]);
+        }
       } else {
         expect(placed.statusCode, placed.body).toBe(409);
         const { error } = placed.json() as { error: { code: string; details: Record<string, unknown> } };
