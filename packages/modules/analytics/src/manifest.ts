@@ -81,7 +81,12 @@ export const manifest = defineModuleManifest({
       },
     ],
   },
-  activation: { settingCode: 'analytics.enabled', default: true },
+  // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
+  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
+  // module is off waits for its next pass after it is switched on again.
+  activation: { settingCode: 'analytics.enabled', default: true, keepsPersonalDataWhileOff: true },
+  /** Issue #3942 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
+  erasureActions: ['analytics_event.erase_for_account'],
   /**
    * `specs/192-organization-merge/` T056 — in an Organization merge the loser's events move to the
    * survivor (OQ-12), as a trailing step of 500-row batches that does not hold the merge's
