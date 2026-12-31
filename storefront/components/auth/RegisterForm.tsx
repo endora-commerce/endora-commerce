@@ -134,7 +134,8 @@ export function RegisterForm({
   customFields?: RegistrationCustomFields;
 }): ReactNode {
   const t = useTranslator(locale);
-  const [state, formAction] = useActionState(action, initialState);
+  // Not `useFormStatus`: that would also read the registry lookup as the registration.
+  const [state, formAction, registering] = useActionState(action, initialState);
   const [company, setCompany] = useState<CompanyValues>(() => companyOf(initialState.values));
   const [lookup, setLookup] = useState<RegisterLookupState | null>(initialState.lookup);
   const [filled, setFilled] = useState<ReadonlySet<RegisterCompanyField>>(() => filledOf(initialState));
@@ -191,6 +192,7 @@ export function RegisterForm({
       runLookup();
       return;
     }
+    if (registering) return;
     const data = new FormData(event.currentTarget);
     data.set('intent', 'register');
     startTransition(() => formAction(data));
@@ -439,8 +441,16 @@ export function RegisterForm({
       ) : null}
       <input type="hidden" name="acceptedTermsVersion" value={termsVersion} />
       <div className="b2b-auth__actions">
-        <button type="submit" name="intent" value="register">
-          {t('auth.common.createAccount')}
+        <button
+          type="submit"
+          name="intent"
+          value="register"
+          disabled={registering}
+          aria-busy={registering || undefined}
+          aria-live="polite"
+        >
+          {registering ? <Spinner /> : null}
+          {t(registering ? 'auth.common.creatingAccount' : 'auth.common.createAccount')}
         </button>
       </div>
     </form>
