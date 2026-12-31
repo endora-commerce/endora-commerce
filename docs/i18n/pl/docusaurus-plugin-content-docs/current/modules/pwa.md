@@ -201,6 +201,18 @@ techniczna:
 4. Ustaw `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` w procesie wdrożenia.
 5. Przetestuj instalację i powiadomienia push przez HTTPS na urządzeniu.
 
+## Po anonimizacji klienta {#anonymised-customers}
+
+Po anonimizacji konta klienta usuwane są jego subskrypcje push wraz z doręczeniami oraz jego
+preferencje powiadomień. Codzienny przebieg (kolejka `pwa.customer-erasure`) robi to samo dla kont
+zanonimizowanych wcześniej i dla kont, które już nie istnieją. Historia audytu dostaje jeden wpis na
+konto, z samymi liczbami wierszy. Subskrypcja urządzenia, na którym nikt się nie zalogował, zostaje,
+podobnie jak wysłane wiadomości, które wskazują konto tylko przez jego identyfikator.
+
+Konto tylko usunięte można jeszcze przywrócić, więc jego wiersze zostają do anonimizacji. Gdy ten
+moduł jest wyłączony, nic nie jest usuwane: zobacz *Dane osobowe w wyłączonym module* w przewodniku
+*Cykl życia modułu*.
+
 ## Po scaleniu organizacji {#when-organizations-are-merged}
 
 Subskrypcje i preferencje powiadomień push członków duplikatu przechodzą do organizacji, która

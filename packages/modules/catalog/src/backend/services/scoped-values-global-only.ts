@@ -10,6 +10,7 @@ import {
   missingRequiredAttributeKeys,
   PRODUCT_SKU_MAX,
 } from './product-global-field-rules.js';
+import { assertDefinedOrderHasWarehouses } from './fulfilment-strategy-check.js';
 import { downloadProblem } from './product-request-fields.js';
 import { attributeSetDefinitionIds } from './scope-completeness.js';
 import type { PlannedCell, ScopedSavePlan } from './scoped-values-save.service.js';
@@ -115,6 +116,17 @@ export async function assertGlobalOnlyFields(
       throw invalid(missing.map((key) => ({ field: `attribute:${key}`, scope: GLOBAL, reason: 'required_empty' as const })));
     }
   }
+
+  const strategyCell = cell('fulfilmentStrategy');
+  const orderCell = cell('fulfilmentStrategyWarehouseOrder');
+  assertDefinedOrderHasWarehouses(
+    product,
+    {
+      ...(strategyCell ? { fulfilmentStrategy: setValue(strategyCell) as string | null } : {}),
+      ...(orderCell ? { fulfilmentStrategyWarehouseOrder: setValue(orderCell) as string[] | null } : {}),
+    },
+    'product.',
+  );
 
   // The virtual-product download rules (feature 002, T047) on the row the save leaves.
   const assetCell = cell('downloadAssetId');

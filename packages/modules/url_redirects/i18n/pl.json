@@ -180,10 +180,6 @@
   "list.empty.filtered": "Żadne przekierowanie nie pasuje do tych filtrów.",
   "list.scan.notice": "Wśród dotąd przeszukanych przekierowań nie ma dopasowań. Zostały jeszcze kolejne do przeszukania.",
   "list.scan.further": "Szukaj dalej",
-  "bulk.selected": "Zaznaczone: {count}",
-  "bulk.selectPage": "Zaznacz wszystkie przekierowania na tej stronie",
-  "bulk.selectRow": "Zaznacz przekierowanie z {source}",
-  "bulk.clear": "Wyczyść zaznaczenie",
   "bulk.enable": "Włącz",
   "bulk.disable": "Wyłącz",
   "bulk.delete": "Usuń",
@@ -427,5 +423,9 @@
   "tester.error.network": "Nie udało się połączyć ze sklepem.",
   "tester.error.invalid_location": "Przekierowanie wskazało nieprawidłowy adres.",
   "tester.error.request_limit": "Test osiągnął limit 50 000 żądań.",
-  "tester.error.not_an_address": "Ten wiersz nie jest adresem: nie zaczyna się od / ani od https://."
+  "tester.error.not_an_address": "Ten wiersz nie jest adresem: nie zaczyna się od / ani od https://.",
+  "settingRefusals.notFoundRetention": "Okres przechowywania dziennika nieznalezionych adresów musi być liczbą całkowitą dni od {min} do {max}.",
+  "settingRefusals.host.wildcard": "„{host}” to symbol wieloznaczny; wpisz każdy host dokładnie.",
+  "settingRefusals.host.ip": "„{host}” to adres IP; wpisuj tylko nazwy hostów.",
+  "settingRefusals.host.notAHost": "„{host}” nie jest nazwą hosta; wpisz sam host, bez protokołu, ścieżki i portu."
 }

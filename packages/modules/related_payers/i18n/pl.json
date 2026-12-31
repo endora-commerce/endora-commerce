@@ -193,5 +193,6 @@
   "transactionalEmails.related_payer_request_expired.description": "Wysyłany do członka, który wysłał prośbę lub zaproszenie, gdy wygaśnie bez decyzji (RP-20). Wycofanie prośby niczego nie wysyła.",
   "transactionalEmails.related_payer_link_revoked.name": "Cofnięcie powiązania z płatnikiem",
   "transactionalEmails.related_payer_link_revoked.description": "Wysyłany do drugiej strony, gdy powiązanie z płatnikiem zostanie cofnięte: do osób zarządzających płatnikami u kupującego, gdy cofnął je płatnik, do osób akceptujących u płatnika, gdy cofnął je kupujący, i do obu stron, gdy zrobił to operator lub integracja (FR-050).",
-  "module.description": "Pozwala organizacji kupującej składać zamówienia opłacane i fakturowane przez inną organizację sklepu: powiązania z płatnikami, proces ich akceptacji i wybór płatnika przy składaniu zamówienia."
+  "module.description": "Pozwala organizacji kupującej składać zamówienia opłacane i fakturowane przez inną organizację sklepu: powiązania z płatnikami, proces ich akceptacji i wybór płatnika przy składaniu zamówienia.",
+  "settingRefusals.timeZone": "Podaj strefę czasową nazwą IANA, na przykład Europe/Warsaw."
 }

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiBaseUrl, apiClient, cn, formatDateTime, formatMoney, invoiceEmailNotSentReason, issueInvoiceNotice, readReturnTo, statusBadgeStyle, useAuth, useDetailResource, useModulePresence, useUnsavedChangesPrompt } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, DetailSkeleton, FormField, PageHeader, RecordTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Section, Textarea, useInlineStatus } from '@endora-commerce/admin-kit/ui';
-import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog } from '@endora-commerce/admin-kit/components';
+import { CustomFieldValuesPanel, DetailHeaderActions, DetailSidebarLayout, RowActionMenuItem, StatusChangeControl, resolveCustomFieldLabel, useConfirmDialog, useViewportTier } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { DeferredInvoiceNotice } from '../components/DeferredInvoiceNotice.js';
@@ -286,6 +286,10 @@ export function OrderDetail(): ReactNode {
   const t = useTranslation('core');
   const tOrders = useTranslation('orders');
   const sectionSummaryText = useOrderSectionSummaryText();
+  // On a phone the columns beside the product stand under it as a list, so that
+  // the line's amount is on the screen (issue #3882).
+  const compactLines = useViewportTier() === 'mobile';
+  const lineLabelSpan = compactLines ? 1 : 4;
   // Feature 162 — the system note's sentences are this module's own.
   const { language } = useTranslationContext();
   const { hasPermission } = useAuth();
@@ -798,9 +802,13 @@ export function OrderDetail(): ReactNode {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t('orderDetail.columns.product')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.qty')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.unit')}</TableHead>
-                        <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                        {compactLines ? null : (
+                          <>
+                            <TableHead>{t('orderDetail.columns.qty')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.unit')}</TableHead>
+                            <TableHead>{t('orderDetail.columns.tax')}</TableHead>
+                          </>
+                        )}
                         <TableHead className="text-right">{t('orderDetail.columns.line')}</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -809,7 +817,7 @@ export function OrderDetail(): ReactNode {
                       <TableBody key={section.key} aria-label={section.heading ?? undefined}>
                         {section.heading !== null ? (
                           <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableHead colSpan={5} scope="colgroup" className="font-semibold text-foreground">
+                            <TableHead colSpan={lineLabelSpan + 1} scope="colgroup" className="font-semibold text-foreground">
                               {section.heading}
                             </TableHead>
                           </TableRow>
@@ -832,12 +840,32 @@ export function OrderDetail(): ReactNode {
                                   {it.variantCurrent ? tOrders('orderDetail.items.variantNow', it.variantCurrent) : tOrders('orderDetail.items.variantDeleted')}
                                 </div>
                               )}
+                              {compactLines ? (
+                                <dl className="mt-1 space-y-0.5 text-xs">
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.qty')}</dt>
+                                    <dd>{it.quantity}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.unit')}</dt>
+                                    <dd className="tabular-nums">{formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}</dd>
+                                  </div>
+                                  <div className="flex flex-wrap gap-x-2">
+                                    <dt className="text-muted-foreground">{t('orderDetail.columns.tax')}</dt>
+                                    <dd>{(it.taxRate * 100).toFixed(1)}%</dd>
+                                  </div>
+                                </dl>
+                              ) : null}
                             </TableCell>
-                            <TableCell>{it.quantity}</TableCell>
-                            <TableCell className="tabular-nums">
-                              {formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}
-                            </TableCell>
-                            <TableCell>{(it.taxRate * 100).toFixed(1)}%</TableCell>
+                            {compactLines ? null : (
+                              <>
+                                <TableCell>{it.quantity}</TableCell>
+                                <TableCell className="tabular-nums">
+                                  {formatMoney(it.unitPrice, order.currency, undefined, { unitPrice: true })}
+                                </TableCell>
+                                <TableCell>{(it.taxRate * 100).toFixed(1)}%</TableCell>
+                              </>
+                            )}
                             <TableCell className="tabular-nums text-right">
                               {formatMoney(it.lineTotal, order.currency)}
                             </TableCell>
@@ -845,7 +873,7 @@ export function OrderDetail(): ReactNode {
                         ))}
                         {section.heading !== null ? (
                           <TableRow>
-                            <TableCell colSpan={5}>
+                            <TableCell colSpan={lineLabelSpan + 1}>
                               <OrderSectionSummary
                                 text={sectionSummaryText(
                                   orderSectionTotals(
@@ -868,7 +896,7 @@ export function OrderDetail(): ReactNode {
                       }).map((row) => (
                         <tr key={row.key}>
                           <th
-                            colSpan={4}
+                            colSpan={lineLabelSpan}
                             className={cn('text-right', row.key === 'total' ? 'font-semibold' : 'font-medium text-muted-foreground')}
                           >
                             {row.label}
@@ -885,7 +913,7 @@ export function OrderDetail(): ReactNode {
                           </td>
                         </tr>
                       ))}
-                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} /> : null}
+                      {order.amountDue && OWES.has(order.paymentStatus) ? <AmountDueRows amountDue={order.amountDue} currency={order.currency} labelSpan={lineLabelSpan} /> : null}
                     </tfoot>
                   </Table>
                 </Section>

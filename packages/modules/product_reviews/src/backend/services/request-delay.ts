@@ -1,5 +1,5 @@
 import { ERROR_CODES, PRODUCT_REVIEWS_SETTING_CODES, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /** The longest delay between the order's status and the request an operator can set. */
 export const REQUEST_DELAY_MAX_DAYS = 90;
@@ -15,7 +15,10 @@ export function createRequestDelayValidator(): SettingWriteValidator {
     validate: async ({ proposedValue }): Promise<void> => {
       if (Number.isInteger(proposedValue) && (proposedValue as number) >= 0 && (proposedValue as number) <= REQUEST_DELAY_MAX_DAYS) return;
       const issue = `The delay must be a whole number of days from 0 to ${REQUEST_DELAY_MAX_DAYS}.`;
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path: 'value', issue }]);
+      throw localizableError(
+        new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue, [{ path: 'value', issue }]),
+        { moduleId: 'product_reviews', key: 'settingRefusals.requestDelay', params: { max: REQUEST_DELAY_MAX_DAYS } },
+      );
     },
   };
 }

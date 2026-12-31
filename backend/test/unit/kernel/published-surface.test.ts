@@ -708,6 +708,8 @@ const PUBLISHED_COMMANDS_SURFACE: Readonly<Record<string, readonly string[]>> = 
 /** `src/http/index.ts` — the `./http` subpath, as MR !880 built it. */
 const PUBLISHED_HTTP_SURFACE: readonly string[] = [
   'HttpError',
+  'localizableError',
+  'LocalizableMessageRef',
   'productAudienceOf',
   'markPersonalisedPricing',
   'StorefrontRevalidator',

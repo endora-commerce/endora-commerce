@@ -514,7 +514,7 @@ describe('the tree itself', () => {
       ['search', 'const defaultHeartbeat'],
       ['blog'],
       ['cms'],
-      ['inventory'],
+      ['inventory', 'WarehouseChannelReconciler'],
       // `pim_ergonode` was the ninth, and left for the paid repository with its
       // boot hook (feature 134); the eight that stay still exercise the rule.
       ['product_feeds'],

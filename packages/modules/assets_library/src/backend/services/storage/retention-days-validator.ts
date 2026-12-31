@@ -1,5 +1,5 @@
 import { ERROR_CODES, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { SOFT_DELETE_RETENTION_DAYS_BOUNDS } from './settings-view.js';
 
 /**
@@ -23,11 +23,14 @@ export function createRetentionDaysValidator(): SettingWriteValidator {
       ) {
         return;
       }
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        `Soft-delete retention must be a whole number of days from ${min} to ${max}.`,
-        [{ path: 'value', issue: `Expected an integer from ${min} to ${max}` }],
+      throw localizableError(
+        new HttpError(
+          422,
+          ERROR_CODES.VALIDATION_FAILED,
+          `Soft-delete retention must be a whole number of days from ${min} to ${max}.`,
+          [{ path: 'value', issue: `Expected an integer from ${min} to ${max}` }],
+        ),
+        { moduleId: 'assets_library', key: 'settingRefusals.retentionDays', params: { min, max } },
       );
     },
   };

@@ -25,7 +25,9 @@ import type {
   OrderReadPort,
   OrganizationRestrictionPort,
   PromptActionToolRegistryPort,
+  SettingWriteValidatorRegistryPort,
 } from '@endora-commerce/contracts';
+import { createDefinedOrderValidator } from './services/defined-order-validator.js';
 import { readAllowNegativeStock } from './services/allow-negative-stock.js';
 import { resolveAllocations, resolveEffectiveFulfilmentStrategy } from '@endora-commerce/contracts';
 import type { AuditReferenceRegistryPort } from '@endora-commerce/contracts';
@@ -48,6 +50,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import type { SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import type { SettingsReadPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
+import { registerCustomerErasure } from './customer-erasure.js';
 import { inventoryModule, type InventoryModuleOptions } from './plugin.js';
 import type { AdjustedPayload } from './services/availability-worker.js';
 import type { SettingsValueChangedPayload } from './services/threshold-settings-mirror.js';
@@ -182,6 +185,8 @@ export interface InventoryCradle {
 }
 
 export function registerModule(ctx: ModuleContext): void {
+  ctx.di.register({ inventoryCustomerErasure: ctx.asFunction(registerCustomerErasure(ctx)).singleton() });
+
   // Spec 202 (T052) — `product_visibility_rules` is `degrades-without`: presence is decided here,
   // in front of the port; absent, the stock lists and the set-stock tool read with the system scope.
   const productVisibilityPort = lazyPort<AdminProductVisibilityPort>(ctx, 'adminProductVisibilityPort');
@@ -651,6 +656,13 @@ export function registerModule(ctx: ModuleContext): void {
     defaults.register('low_stock_digest', LOW_STOCK_DIGEST_DEFAULT, 'inventory');
     defaults.register('stock_sync_variants', STOCK_SYNC_VARIANTS_DEFAULT, 'inventory');
     defaults.register('availability_back_in_stock', AVAILABILITY_BACK_IN_STOCK_DEFAULT, 'inventory');
+  });
+
+  /** Issue #3920 — `defined_order` is not saved without its list of warehouses. */
+  ctx.onBoot(() => {
+    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
+      createDefinedOrderValidator(lazyPort<SettingsReadPort>(ctx, 'settingsReadPort')),
+    );
   });
 
   /**

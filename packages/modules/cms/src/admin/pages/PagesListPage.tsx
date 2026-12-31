@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { FileText, Plus } from 'lucide-react';
 import type { CmsPageStatus, CmsPageSummary } from '@endora-commerce/contracts';
 import {
@@ -20,6 +20,7 @@ import {
   RowActionMenu,
   RowActionMenuItem,
   RowActionMenuSeparator,
+  useBreadcrumbTrail,
   useConfirmDialog,
   useDebouncedValue,
   useRemovalFocus,
@@ -58,6 +59,9 @@ const rowId = (row: { id: string }): string => row.id;
  */
 export function PagesListPage(): ReactNode {
   const t = useTranslation('cms');
+  // The bare `/cms` opens this list too, and no sidebar row covers it (issue #3882).
+  const { pathname } = useLocation();
+  useBreadcrumbTrail(pathname.startsWith('/cms/pages') ? [] : [{ label: t('pagesList.title') }]);
   const { hasPermission } = useAuth();
   // The create route this screen links to takes the **write** code (feature
   // 091, batch 16), so the button is gated on the same one: a link whose

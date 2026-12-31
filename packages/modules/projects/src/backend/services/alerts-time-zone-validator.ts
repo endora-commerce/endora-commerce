@@ -1,5 +1,5 @@
 import { ERROR_CODES, isIanaTimeZone, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 import { PROJECTS_ALERTS_TIME_ZONE_SETTING } from './project-read-service.js';
 
 /**
@@ -19,10 +19,13 @@ export function createAlertsTimeZoneValidator(): SettingWriteValidator {
     codes: [PROJECTS_ALERTS_TIME_ZONE_SETTING],
     validate: async (input) => {
       if (!isKnownTimeZone(input.proposedValue)) {
-        throw new HttpError(
-          422,
-          ERROR_CODES.VALIDATION_FAILED,
-          'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+        throw localizableError(
+          new HttpError(
+            422,
+            ERROR_CODES.VALIDATION_FAILED,
+            'The time zone must be an IANA time zone name, such as Europe/Warsaw.',
+          ),
+          { moduleId: 'projects', key: 'settingRefusals.timeZone' },
         );
       }
     },

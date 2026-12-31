@@ -330,8 +330,8 @@ describe('ReturnsList — saved views on the kit control (#312)', () => {
 describe('ReturnsList — selection checkboxes (#1475)', () => {
   it('names them in words, never by a developer id', async () => {
     await renderList();
-    expect(screen.getByRole('checkbox', { name: 'Select return RMA-1' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Select all returns on this page' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select RMA-1' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select all rows on this page' })).toBeInTheDocument();
     expect(developerIdLabels(document.body)).toEqual([]);
   });
 });

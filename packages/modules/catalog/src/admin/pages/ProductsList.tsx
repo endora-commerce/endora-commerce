@@ -41,6 +41,7 @@ import {
   SavedViewsControl,
   useConfirmDialog,
   useListPagination,
+  useViewportTier,
 } from '@endora-commerce/admin-kit/components';
 import {
   Alert,
@@ -233,6 +234,8 @@ function isTypeFilter(value: unknown): value is TypeFilter {
 
 export function ProductsList(): ReactNode {
   const t = useTranslation('catalog');
+  const tc = useTranslation('core');
+  const tier = useViewportTier();
   const { language } = useTranslationContext();
   const { confirm, confirmDialog } = useConfirmDialog();
   const navigate = useNavigate();
@@ -691,6 +694,9 @@ export function ProductsList(): ReactNode {
     />
   );
 
+  // Cards have no header to hold the page's box, so the bar holds it from before
+  // the first tick (issue #3869), in one place, so that ticking it keeps its focus.
+  const showPageBox = tier !== 'desktop' && filtered.length > 0;
   const pageCheckbox = (
     <Checkbox
       aria-label={t('productsList.selection.selectPage')}
@@ -954,68 +960,84 @@ export function ProductsList(): ReactNode {
             ) : null}
 
             {/* The bulk bar is the results card's header row (the sales lists' pattern). */}
-            {selectedCount > 0 ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-muted px-3 py-2 text-sm">
-                {pageCheckbox}
-                <span className="font-medium" data-testid="selection-summary">
-                  {t('productsList.selection.selected', { count: selectedCount })}{' '}
-                  {selection.mode === 'collection'
-                    ? t('productsList.selection.scopeCollection')
-                    : t('productsList.selection.scopePage')}
-                </span>
-                <div className="ml-auto flex flex-wrap gap-1.5">
-                  {/* On the Archived tab the one thing a selection is for is bringing it
-                      back, so Restore leads as the primary and Bulk edit steps down (Von
-                      Restorff), and Delete stays last (owner P-4 → B). */}
-                  {restoreFromBar ? (
+            {selectedCount > 0 || showPageBox ? (
+              <div
+                data-testid="selection-bar"
+                className={`flex flex-wrap items-center gap-3 rounded-md border px-3 py-2 text-sm ${
+                  selectedCount > 0 ? 'border-border bg-muted' : 'border-transparent'
+                }`}
+              >
+                {showPageBox ? (
+                  <label className="inline-flex min-h-11 shrink-0 items-center gap-2 pr-1">
+                    {pageCheckbox}
+                    <span className="font-medium">{tc('common.rowSelection.selectAllShort')}</span>
+                  </label>
+                ) : (
+                  pageCheckbox
+                )}
+                {selectedCount > 0 ? (
+                  <>
+                    <span className="font-medium" data-testid="selection-summary">
+                      {t('productsList.selection.selected', { count: selectedCount })}{' '}
+                      {selection.mode === 'collection'
+                        ? t('productsList.selection.scopeCollection')
+                        : t('productsList.selection.scopePage')}
+                    </span>
+                    <div className="ml-auto flex flex-wrap gap-1.5">
+                      {/* On the Archived tab the one thing a selection is for is bringing it
+                          back, so Restore leads as the primary and Bulk edit steps down (Von
+                          Restorff), and Delete stays last (owner P-4 → B). */}
+                      {restoreFromBar ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={resolvingSelection}
+                          onClick={(): void => {
+                            void openBulkEdit('confirmArchive');
+                          }}
+                        >
+                          <ArchiveRestore aria-hidden="true" /> {t('productsList.bulk.restore')}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={restoreFromBar ? 'outline' : 'default'}
+                        disabled={resolvingSelection}
+                        aria-busy={resolvingSelection || undefined}
+                        onClick={(): void => {
+                          void openBulkEdit();
+                        }}
+                      >
+                        <PenSquare aria-hidden="true" />{' '}
+                        {resolvingSelection ? t('productsList.selection.resolving') : t('productsList.bulk.edit')}
+                      </Button>
+                      {/* Outline, in the destructive colour: it asks first, and a filled red button
+                          would compete with the primary (Von Restorff). */}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="text-destructive hover:text-destructive"
+                        disabled={deleting || resolvingSelection}
+                        aria-busy={deleting || undefined}
+                        onClick={(): void => void handleBulkDelete()}
+                      >
+                        <Trash2 aria-hidden="true" /> {deleting ? '…' : t('productsList.bulk.delete')}
+                      </Button>
+                    </div>
                     <Button
                       type="button"
-                      size="sm"
-                      disabled={resolvingSelection}
-                      onClick={(): void => {
-                        void openBulkEdit('confirmArchive');
-                      }}
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 max-lg:size-11"
+                      aria-label={t('productsList.selection.clear')}
+                      onClick={clearSelection}
                     >
-                      <ArchiveRestore aria-hidden="true" /> {t('productsList.bulk.restore')}
+                      <X aria-hidden="true" />
                     </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={restoreFromBar ? 'outline' : 'default'}
-                    disabled={resolvingSelection}
-                    aria-busy={resolvingSelection || undefined}
-                    onClick={(): void => {
-                      void openBulkEdit();
-                    }}
-                  >
-                    <PenSquare aria-hidden="true" />{' '}
-                    {resolvingSelection ? t('productsList.selection.resolving') : t('productsList.bulk.edit')}
-                  </Button>
-                  {/* Outline, in the destructive colour: it asks first, and a filled red button
-                      would compete with the primary (Von Restorff). */}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive hover:text-destructive"
-                    disabled={deleting || resolvingSelection}
-                    aria-busy={deleting || undefined}
-                    onClick={(): void => void handleBulkDelete()}
-                  >
-                    <Trash2 aria-hidden="true" /> {deleting ? '…' : t('productsList.bulk.delete')}
-                  </Button>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 max-lg:size-11"
-                  aria-label={t('productsList.selection.clear')}
-                  onClick={clearSelection}
-                >
-                  <X aria-hidden="true" />
-                </Button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </>

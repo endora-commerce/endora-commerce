@@ -69,6 +69,7 @@ import { resolveCaseParties } from './case-parties.js';
 import { resolveAuthorizers } from './authorizer-names.js';
 import { refundPayoutOf } from './return-refund-payout-service.js';
 import { nothingComesBack, reimbursementDueAt } from '../domain/reimbursement-deadline.js';
+import { settlesWithoutReceipt } from '../domain/settlement-source.js';
 import { nothingIsOwed, ordersOwingNothing } from './money-owed.js';
 import { ReturnRefundReadService } from './return-refund-read-service.js';
 import { goodsNeverSent, orderHoldsReturnedGoods, type GoodsExpectationDeps } from './goods-expectation.js';
@@ -1729,6 +1730,8 @@ export class ReturnCaseService {
       ...(opts.customerView && rc.consumerWithdrawal === true && !rc.resolutionType && !graph.isTerminal(rc.statusCode) && nothingComesBack(rc)
         ? { nothingToSendBack: true as const }
         : {}),
+      // Issue #3824 — settled from `authorized`: nothing is to be received.
+      ...(!opts.customerView && settlesWithoutReceipt(rc, graph) ? { settlesWithoutGoods: true as const } : {}),
       ...(orderToCancel ? { orderToCancel: true as const } : {}),
       // Issues #3777, #3896 — where to send the goods back, read now, and who pays, as stated at filing.
       ...(await this.returnShipping(rc, opts.customerView && !rc.resolutionType && !graph.isTerminal(rc.statusCode))),

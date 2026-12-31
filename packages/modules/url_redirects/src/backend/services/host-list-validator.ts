@@ -1,6 +1,6 @@
 import { domainToASCII } from 'node:url';
 import { ERROR_CODES, isIpLiteral, type SettingWriteValidator } from '@endora-commerce/contracts';
-import { HttpError } from '@endora-commerce/platform/http';
+import { HttpError, localizableError } from '@endora-commerce/platform/http';
 
 /** The settings of `url_redirects` a write validator answers for (research R-17). */
 export const URL_REDIRECT_SETTING_CODES = {
@@ -59,6 +59,12 @@ const HOST_SENTENCES: Record<'wildcard' | 'ip' | 'not_a_host', string> = {
   not_a_host: 'is not a host name; write only the host, without scheme, path or port',
 };
 
+const HOST_KEYS: Record<keyof typeof HOST_SENTENCES, string> = {
+  wildcard: 'settingRefusals.host.wildcard',
+  ip: 'settingRefusals.host.ip',
+  not_a_host: 'settingRefusals.host.notAHost',
+};
+
 /**
  * The write rules of `url_redirects`' settings, contributed to the `settings` module's validator
  * registry (research R-17, the `seo` crawler-text precedent): the two host lists hold exact host
@@ -76,11 +82,14 @@ export function createUrlRedirectSettingsValidator(): SettingWriteValidator {
           proposedValue < RETENTION.min ||
           proposedValue > RETENTION.max
         ) {
-          throw new HttpError(
-            422,
-            ERROR_CODES.VALIDATION_FAILED,
-            `The not-found log retention must be a whole number of days from ${RETENTION.min} to ${RETENTION.max}.`,
-            { settingCode: code, min: RETENTION.min, max: RETENTION.max },
+          throw localizableError(
+            new HttpError(
+              422,
+              ERROR_CODES.VALIDATION_FAILED,
+              `The not-found log retention must be a whole number of days from ${RETENTION.min} to ${RETENTION.max}.`,
+              { settingCode: code, min: RETENTION.min, max: RETENTION.max },
+            ),
+            { moduleId: 'url_redirects', key: 'settingRefusals.notFoundRetention', params: { min: RETENTION.min, max: RETENTION.max } },
           );
         }
         return;
@@ -89,11 +98,14 @@ export function createUrlRedirectSettingsValidator(): SettingWriteValidator {
       if (typeof proposedValue !== 'string') return;
       const parsed = parseHostList(proposedValue);
       if (parsed.ok) return;
-      throw new HttpError(
-        422,
-        ERROR_CODES.VALIDATION_FAILED,
-        `"${parsed.host}" ${HOST_SENTENCES[parsed.reason]}.`,
-        { settingCode: code, host: parsed.host, reason: parsed.reason },
+      throw localizableError(
+        new HttpError(
+          422,
+          ERROR_CODES.VALIDATION_FAILED,
+          `"${parsed.host}" ${HOST_SENTENCES[parsed.reason]}.`,
+          { settingCode: code, host: parsed.host, reason: parsed.reason },
+        ),
+        { moduleId: 'url_redirects', key: HOST_KEYS[parsed.reason], params: { host: parsed.host } },
       );
     },
   };

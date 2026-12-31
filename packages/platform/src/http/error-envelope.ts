@@ -5,7 +5,7 @@ import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
 import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
 import { carriesNul } from './refused-character.js';
-import { localizableMessageRef } from './localizable-detail.js';
+import { localizableDetail, localizableMessageRef } from './localizable-detail.js';
 import { installResponseLanguage } from './response-language.js';
 import { installResponseMessages, type ResponseMessageRef } from './response-messages.js';
 
@@ -157,7 +157,9 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
   installResponseMessages(app, (request, ref) => bundleSentence(options, ref, request));
   app.addHook('preSerialization', async (request, reply, payload) => {
     if (!options.translateErrorMessage || !isErrorEnvelope(payload)) return payload;
-    const target = options.errorTranslationTargets?.[payload.error.code];
+    // A refusal marked with its own sentence (`localizableError`) names it; any
+    // other is answered with the sentence registered for its code.
+    const target = localizableMessageRef(payload.error) ?? options.errorTranslationTargets?.[payload.error.code];
     if (!target) return payload;
     try {
       return await localizeErrorEnvelope(options, target, payload, request, reply, responseLanguage);
@@ -284,6 +286,8 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
           requestId,
         },
       };
+      const ownSentence = localizableMessageRef(error);
+      if (ownSentence) localizableDetail(envelope.error, ownSentence);
       for (const [name, value] of Object.entries(error.headers ?? {})) {
         reply.header(name, value);
       }
@@ -538,7 +542,9 @@ async function localizeErrorEnvelope(
   // message is human prose safe to localize wholesale — replacing this one
   // with the generic localized string would destroy the token that API
   // consumers (and contract tests) depend on. Leave its message verbatim.
-  if (payload.error.code === ERROR_CODES.VALIDATION_FAILED) return payload;
+  // One that marks its sentence (`localizableError`, issue #3869) has said it is prose.
+  const own = localizableMessageRef(payload.error);
+  if (own === undefined && payload.error.code === ERROR_CODES.VALIDATION_FAILED) return payload;
   // The same phenomenon one code lower, written down somewhere else (issue
   // #65). A code such as `FORBIDDEN` is shared by every permission failure in
   // the tree, so its sentence has to be generic — "You do not have permission
@@ -575,8 +581,8 @@ async function localizeErrorEnvelope(
   // token above is read from — already on the wire, already surviving this
   // replacement — so a thrower that wants its refusal named says so once, in
   // the place a client can branch on too.
-  const params = messageParams(payload.error.details);
-  const token = refusalToken(payload.error.details);
+  const params = own ? own.params && { ...own.params } : messageParams(payload.error.details);
+  const token = own ? null : refusalToken(payload.error.details);
   const language = await responseLanguage(request);
   const translated = await options.translateErrorMessage({
     moduleId: target.moduleId,
