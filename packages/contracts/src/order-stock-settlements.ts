@@ -19,9 +19,8 @@ export const StockSettlementOutcomeSchema = z.enum(['consume', 'free', 'left_to_
 export type StockSettlementOutcome = z.infer<typeof StockSettlementOutcomeSchema>;
 
 /**
- * Why. `inventory` may add a reason; a screen shows one it does not know as listed, by its code.
- *
- * @extensible unknown values: show as listed
+ * Why. An open code, not a closed set: `inventory` may add a reason, and a screen shows one it
+ * does not know as listed, by its code. The reasons this release knows are below.
  */
 export const StockSettlementReasonSchema = z.string().min(1).max(64);
 export type StockSettlementReason = z.infer<typeof StockSettlementReasonSchema>;
