@@ -46,7 +46,7 @@ export interface EraseCustomerTextsInput {
  * (issue #3914): the note of a request, the notes of its lines, their copies in the revisions and
  * on the requests made from it, and the reason of a decline on the request and in its history. A
  * text is the customer's when `customer-text-authorship.ts` says so; a colleague's and an
- * operator's stay. On the requests whose contact the customer is, the *PDF sent* entries also lose
+ * operator's stay, unless it contains the whole of the customer's. On the requests whose contact the customer is, the *PDF sent* entries also lose
  * the addresses the PDF went to: one an operator typed cannot be told from the customer's.
  *
  * Each text becomes `null`, which every reader reads as "none given". The requests, lines, prices,
@@ -90,7 +90,7 @@ async function eraseTexts(
   );
   const inFamily = { quoteRequestId: { $in: quotes.map((quote) => quote.id) } };
   const read = { disableIdentityMap: true } as const;
-  const items = await em.find(QuoteRequestItem, inFamily, { ...read, fields: ['id', 'quoteRequestId', 'lineNote'] });
+  const items = await em.find(QuoteRequestItem, inFamily, { ...read, fields: ['id', 'quoteRequestId', 'productId', 'variantId', 'lineNote'] });
   const revisions = await em.find(QuoteRequestRevision, inFamily, {
     ...read,
     fields: ['id', 'quoteRequestId', 'revisionNumber', 'createdByCustomerAccountId', 'headerNoteSnapshot', 'itemsSnapshot'],
@@ -106,7 +106,8 @@ async function eraseTexts(
       sourceId: quote.baseQuoteRequestId ?? null,
       customerAccountId: quote.customerAccountId,
       createdByAdminUserId: quote.createdByAdminUserId ?? null,
-      texts: [quote.headerNote, ...items.filter((item) => item.quoteRequestId === quote.id).map((item) => item.lineNote)],
+      headerNote: quote.headerNote ?? null,
+      lines: items.filter((item) => item.quoteRequestId === quote.id),
       revisions: revisions.filter((revision) => revision.quoteRequestId === quote.id),
     })),
     customerAccountId,

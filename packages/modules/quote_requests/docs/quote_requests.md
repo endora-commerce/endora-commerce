@@ -895,6 +895,8 @@ The request, its lines, prices, statuses and dates stay.
 - the reason the customer gave when declining an offer, on the request and in its history;
 - copies of those texts on requests made from the customer's: *Submit again* and quotes based on
   another one, also when a colleague or an administrator made them;
+- a later text in the same place, the note on the request or the same line, that contains the whole
+  of the customer's, whoever wrote it. A text rewritten in other words stays;
 - on requests whose contact is the customer, the e-mail addresses in the *PDF sent* entries of the
   history. An address an administrator typed goes too, because it cannot be told from the customer's.
 

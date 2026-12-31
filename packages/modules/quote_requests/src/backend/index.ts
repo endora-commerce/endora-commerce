@@ -859,6 +859,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             auditRedaction: auditRedactionService,
             erasure,
+            log: ctx.log,
           }),
       )
       .singleton(),

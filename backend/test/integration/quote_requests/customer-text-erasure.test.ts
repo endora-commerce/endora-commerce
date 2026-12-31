@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, type CustomerAccountAnonymizedEventV1 } from '@endora-commerce/contracts';
 import { enterSystemScope } from '@endora-commerce/platform/kernel';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
@@ -288,6 +288,43 @@ describe('quote_requests — the texts of an anonymised customer', () => {
     await sql(`update "quote_request_customer_erasures" set "rules_version" = 0 where "customer_account_id" = ?`, [earlier]);
     await reconcile();
     expect((await read(old)).header_note).toBeNull();
+  });
+
+  it('one account that fails does not stop the pass, and is taken up by the next one', async () => {
+    const people = [await account(), await account(), await account()].sort();
+    const ids: string[] = [];
+    for (const me of people) ids.push(await quote({ contact: me, headerNote: 'mine', revisions: [{ by: me, header: 'mine', lines: [] }] }));
+    const bus = h.container.resolve<{ run: (command: { action: string; objectId: string }, ...rest: unknown[]) => Promise<unknown> }>('commandBus');
+    const run = bus.run.bind(bus);
+    const spy = vi
+      .spyOn(bus, 'run')
+      .mockImplementation((command, ...rest) =>
+        command.action === ACTION && command.objectId === people[1] ? Promise.reject(new Error('broken')) : run(command, ...rest),
+      );
+    const notes = async () => Promise.all(ids.map(async (id) => (await read(id)).header_note));
+    try {
+      await reconcile();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await notes()).toEqual([null, 'mine', null]);
+    await reconcile();
+    expect(await notes()).toEqual([null, null, null]);
+  });
+
+  it('an operator’s text that carries the person’s along goes with it', async () => {
+    const me = await account();
+    const id = await quote({
+      contact: me,
+      headerNote: 'call 600 100 200 (called back)',
+      lineNotes: ['reworded'],
+      revisions: [
+        { by: me, header: 'call 600 100 200', lines: ['mine'] },
+        { by: null, header: 'call 600 100 200 (called back)', lines: ['reworded'] },
+      ],
+    });
+    await announce(me);
+    expect(await read(id)).toMatchObject({ header_note: null, lines: ['reworded'], revisions: [[null, null], [null, 'reworded']] });
   });
 
   it('an account anonymised while the module is off is done by the next pass', async () => {

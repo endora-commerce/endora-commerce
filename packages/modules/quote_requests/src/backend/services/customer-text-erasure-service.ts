@@ -1,7 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CustomerAccountReadPort } from '@endora-commerce/contracts';
 import type { CommandBus, ErasureGrant } from '@endora-commerce/platform/commands';
-import type { AuditRedactionPort } from '@endora-commerce/platform/kernel';
+import { rethrowIfModuleDisabled, type AuditRedactionPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import { CUSTOMER_TEXT_ERASURE_RULES_VERSION, makeEraseCustomerTextsCommand } from '../commands/erase-customer-texts.command.js';
 import { QUOTE_REQUEST_AUDIT_REDACTION_KEEP_KEYS } from './quote-request-audit-state.js';
@@ -20,6 +20,7 @@ export interface CustomerTextErasureServiceDeps {
   readonly auditRedaction: Pick<AuditRedactionPort, 'redact'>;
   /** The grant `ctx.erasureGrant` gave this module for the Command. */
   readonly erasure: ErasureGrant;
+  readonly log: { warn(fields: Record<string, unknown>, message: string): void };
 }
 
 /** Every account with something on a quote request: the contact, whoever recorded a revision, whoever acted. */
@@ -58,7 +59,10 @@ export class CustomerTextErasureService {
     return row?.any === true;
   }
 
-  /** One pass, inside the scope the tick entered. Answers how many accounts it finished. */
+  /**
+   * One pass, inside the scope the tick entered. Answers how many accounts it finished. An account
+   * that fails is logged and left for the next pass; the ones after it are done.
+   */
   async reconcile(): Promise<number> {
     let finished = 0;
     let after = '00000000-0000-0000-0000-000000000000';
@@ -74,8 +78,16 @@ export class CustomerTextErasureService {
       const accounts = await this.deps.customerAccounts.findByIds(page);
       for (const account of accounts) {
         if (account.anonymizedAt == null) continue;
-        await this.#erase(account.id);
-        finished += 1;
+        try {
+          await this.#erase(account.id);
+          finished += 1;
+        } catch (error) {
+          rethrowIfModuleDisabled(error);
+          this.deps.log.warn(
+            { customerAccountId: account.id, error: error instanceof Error ? error.message : String(error) },
+            'quote_requests: removing the texts of an anonymised customer failed; the next pass retries',
+          );
+        }
       }
       if (page.length < CUSTOMER_TEXT_RECONCILE_PAGE) return finished;
     }
