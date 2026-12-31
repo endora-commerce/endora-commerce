@@ -34,8 +34,9 @@ export const OPPORTUNITY_TEXT_ERASURE_REASON = 'crm: erase the texts of an anony
 const FIRST_ID = '00000000-0000-0000-0000-000000000000';
 const marks = (count: number): string => Array.from({ length: count }, () => '?').join(', ');
 
-/** Opportunities the current rules have not been applied to. */
+/** Opportunities the current rules have not been applied to; the ones done but for the bell are taken while the bell is there. */
 const NOT_DONE = `coalesce("personal_texts_erased_version", 0) < ${PERSONAL_TEXT_ERASURE_RULES_VERSION}`;
+const stillDue = (bellPresent: boolean): string => (bellPresent ? `(${NOT_DONE} or "personal_texts_in_bell")` : NOT_DONE);
 /** Status changes that may hold the words of whoever ended the quote. */
 const DECLINE = `h."cause" = 'quote_trigger' and h."cause_trigger" in (${marks(TYPED_REASON_TRIGGERS.length)})
   and h."reason" is not null and h."cause_quote_request_id" is not null`;
@@ -94,7 +95,7 @@ export class OpportunityTextErasureService {
    */
   async hasWork(): Promise<boolean> {
     const [row] = await this.#query<{ any: boolean }>(
-      `select (exists (select 1 from "crm_opportunities" where ${NOT_DONE})
+      `select (exists (select 1 from "crm_opportunities" where ${stillDue(this.deps.reminderNames.isPresent())})
          or exists (select 1 from "crm_opportunity_status_history" h where ${DECLINE})) as "any"`,
       [...TYPED_REASON_TRIGGERS],
     );
@@ -111,7 +112,7 @@ export class OpportunityTextErasureService {
       const page = (
         await this.#query<{ id: string }>(
           `select distinct "organization_id" as "id" from "crm_opportunities"
-           where "organization_id" > ? and ${NOT_DONE} order by "organization_id" limit ${TEXT_ERASURE_PAGE}`,
+           where "organization_id" > ? and ${stillDue(this.deps.reminderNames.isPresent())} order by "organization_id" limit ${TEXT_ERASURE_PAGE}`,
           [after],
         )
       ).map((row) => row.id);
@@ -144,33 +145,34 @@ export class OpportunityTextErasureService {
     const { eventName, triggerSentences } = await this.#words();
     let after = FIRST_ID;
     for (;;) {
-      const page = (
-        await this.#query<{ id: string }>(
-          `select "id" from "crm_opportunities" where "organization_id" = ? and "id" > ? and ${NOT_DONE}
-           order by "id" limit ${PERSONAL_TEXT_ERASURE_BATCH}`,
-          [organizationId, after],
-        )
-      ).map((row) => row.id);
+      // Off, its entries keep the names: the Opportunities with an Event are marked, and only the bell is done later.
+      const bellPresent = this.deps.reminderNames.isPresent();
+      const rows = await this.#query<{ id: string; not_done: boolean }>(
+        `select "id", ${NOT_DONE} as "not_done" from "crm_opportunities"
+          where "organization_id" = ? and "id" > ? and ${stillDue(bellPresent)}
+          order by "id" limit ${PERSONAL_TEXT_ERASURE_BATCH}`,
+        [organizationId, after],
+      );
+      const page = rows.map((row) => row.id);
       if (page.length === 0) return;
       after = page[page.length - 1]!;
-      const [due] = await this.deps.customerAccounts.listFullyAnonymizedOrganizations([organizationId]);
-      if (due === undefined) return;
-      const { documentNumbers, unfinishedIds } = await this.#documentNumbers(page);
+      const [anonymized] = await this.deps.customerAccounts.listFullyAnonymizedOrganizations([organizationId]);
+      if (anonymized === undefined) return;
+      const notDone = rows.filter((row) => row.not_done).map((row) => row.id);
+      const { documentNumbers, unfinishedIds } = await this.#documentNumbers(notDone);
       // Entries say names and counts since issue #470; one written before may quote a text (issue #844's rule).
       // First, so a run that stops in between does both again.
-      await this.deps.auditRedaction.redact({
+      if (notDone.length > 0) await this.deps.auditRedaction.redact({
         reason: 'anonymization',
-        subject: { objectType: 'customer_account', objectId: due.customerAccountId },
-        targets: [{ objectType: 'crm_opportunity', objectIds: page, keepKeys: CRM_AUDIT_REDACTION_KEEP_KEYS }],
+        subject: { objectType: 'customer_account', objectId: anonymized.customerAccountId },
+        targets: [{ objectType: 'crm_opportunity', objectIds: notDone, keepKeys: CRM_AUDIT_REDACTION_KEEP_KEYS }],
       });
-      // Off, its entries keep the names, and the Opportunities stay due.
-      const bellPresent = this.deps.reminderNames.isPresent();
       const erased = await this.deps.commandBus.run(
         makeErasePersonalOpportunityTextsCommand({
           organizationId,
           opportunityIds: page,
           documentNumbers,
-          unfinishedIds: bellPresent ? unfinishedIds : page,
+          unfinishedIds,
           eraseReminderNames: bellPresent ? this.deps.reminderNames.eraseWithin : null,
           eventName,
           triggerSentences,
@@ -192,6 +194,7 @@ export class OpportunityTextErasureService {
   async #documentNumbers(
     opportunityIds: readonly string[],
   ): Promise<{ documentNumbers: Map<string, string[]>; unfinishedIds: string[] }> {
+    if (opportunityIds.length === 0) return { documentNumbers: new Map(), unfinishedIds: [] };
     const ids = marks(opportunityIds.length);
     const links = await this.#query<{ opportunity_id: string; kind: string; document_id: string; number: string | null }>(
       `select l."opportunity_id", l."document_kind" as "kind", l."document_id", p."quote_business_id" as "number"

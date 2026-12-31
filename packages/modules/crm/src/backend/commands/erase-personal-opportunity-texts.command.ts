@@ -31,6 +31,9 @@ interface Batch {
   readonly triggerSentences: ReadonlySet<string>;
 }
 
+/** The one place outside this module: `admin_notifications` keeps it, and may be off. */
+const BELL_PLACE = 'event_reminders';
+
 interface Place {
   readonly place: string;
   /** Removes the texts of one place; answers how many rows it changed. */
@@ -75,7 +78,7 @@ export const PERSONAL_TEXT_PLACES: readonly Place[] = [
       )) + (await eraseValues(em, batch, 'eventName', () => null)),
   },
   {
-    place: 'event_reminders',
+    place: BELL_PLACE,
     erase: async (em, batch) => {
       if (batch.eraseReminderNames === null) return 0;
       let changed = 0;
@@ -156,9 +159,24 @@ export async function eraseReasons(
   return rows.length + values;
 }
 
+/** The ones that have or had an Event, by the Event or by the change history: one deleted since may still be in the bell. */
+async function withAnEvent(em: EntityManager, rows: ReadonlyArray<Pick<CrmOpportunity, 'id'>>): Promise<Set<string>> {
+  if (rows.length === 0) return new Set();
+  const ids = rows.map((row) => row.id);
+  const marks = ids.map(() => '?').join(', ');
+  const found = await em.execute<Array<{ id: string }>>(
+    `select "opportunity_id" as "id" from "crm_opportunity_events" where "opportunity_id" in (${marks})
+     union
+     select "opportunity_id" from "crm_opportunity_value_changes"
+      where "opportunity_id" in (${marks}) and (jsonb_exists("before", 'eventName') or jsonb_exists("after", 'eventName'))`,
+    [...ids, ...ids],
+  );
+  return new Set(found.map((row) => row.id));
+}
+
 export interface ErasePersonalOpportunityTextsInput extends Omit<Batch, 'opportunities'> {
   readonly organizationId: string;
-  /** The ones a module that is off keeps something of: erased as far as possible, and taken up again later. */
+  /** The ones whose documents' numbers could not all be read: erased, and taken up again later. */
   readonly unfinishedIds: readonly string[];
   /**
    * Whether the Organization is a person's — asked in the transaction, holding its row, so a
@@ -203,15 +221,25 @@ export function makeErasePersonalOpportunityTextsCommand(
         { orderBy: { id: 'asc' }, lockMode: LockMode.PESSIMISTIC_WRITE, disableIdentityMap: true },
       );
       if (locked.length === 0) return { result: null, skipAudit: true };
-      const batch: Batch = { ...input, opportunityIds: locked.map((row) => row.id), opportunities: locked };
+      const batchOf = (rows: CrmOpportunity[]): Batch => ({ ...input, opportunityIds: rows.map((row) => row.id), opportunities: rows });
+      const isDone = (row: CrmOpportunity): boolean =>
+        (row.personalTextsErasedVersion ?? 0) >= PERSONAL_TEXT_ERASURE_RULES_VERSION;
+      const due = locked.filter((row) => !isDone(row));
+      const inBell = locked.filter((row) => isDone(row) && row.personalTextsInBell);
       const changed: Record<string, number> = {};
       for (const { place, erase } of PERSONAL_TEXT_PLACES) {
-        const count = await erase(em, batch);
+        const rows = place === BELL_PLACE ? [...due, ...inBell] : due;
+        const count = rows.length === 0 ? 0 : await erase(em, batchOf(rows));
         if (count > 0) changed[place] = count;
       }
       const wasChanged = Object.keys(changed).length > 0;
+      const bellErased = input.eraseReminderNames !== null;
+      if (bellErased && inBell.length > 0) {
+        await em.nativeUpdate(CrmOpportunity, { id: { $in: inBell.map((row) => row.id) } }, { personalTextsInBell: false });
+      }
+      const mayBeInBell = bellErased ? new Set<string>() : await withAnEvent(em, due);
       const unfinished = new Set(input.unfinishedIds);
-      for (const row of locked) {
+      for (const row of due) {
         const done = !unfinished.has(row.id);
         if (!wasChanged && !done) continue;
         await em.nativeUpdate(
@@ -220,6 +248,7 @@ export function makeErasePersonalOpportunityTextsCommand(
           {
             version: wasChanged ? row.version + 1 : row.version,
             personalTextsErasedVersion: done ? PERSONAL_TEXT_ERASURE_RULES_VERSION : (row.personalTextsErasedVersion ?? null),
+            personalTextsInBell: mayBeInBell.has(row.id),
           },
         );
       }

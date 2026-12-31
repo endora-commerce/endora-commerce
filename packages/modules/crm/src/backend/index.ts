@@ -492,7 +492,7 @@ export function registerModule(ctx: ModuleContext): void {
     crmNotifier: ctx
       .asFunction(() =>
         createCrmNotifier(
-          lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort'),
+          lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
           undefined,
           crmOpportunityLinkTarget,
         ),

@@ -48,6 +48,7 @@ export class CrmOpportunity {
     | 'createdByAdminUserId'
     | 'payerOrganizationId'
     | 'personalTextsErasedVersion'
+    | 'personalTextsInBell'
     | 'version'
     | 'createdAt'
     | 'updatedAt';
@@ -142,6 +143,10 @@ export class CrmOpportunity {
    */
   @Property({ type: 'integer', nullable: true })
   personalTextsErasedVersion?: number | null;
+
+  /** The bell was off when they were removed: reminders there may still name an Event, and only that is left to do. */
+  @Property({ type: 'boolean', default: false })
+  personalTextsInBell: boolean = false;
 
   /** Optimistic concurrency on PATCH (`If-Match`). */
   @Property({ type: 'integer' })

@@ -344,7 +344,7 @@ export class EventReminderService {
           opportunityId: claim.opportunityId,
           eventId: claim.id,
           ...crmNotificationText.eventReminder({ name, when, number: claim.number, allDay: claim.allDay }),
-        });
+        }, tx);
       });
       if (bell === null) {
         withdrawn = true;

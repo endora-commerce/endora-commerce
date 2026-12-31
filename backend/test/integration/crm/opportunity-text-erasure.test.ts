@@ -191,6 +191,14 @@ describe('crm — texts after an anonymisation', () => {
     }
   });
 
+  it('leaves an Organization without any account alone', async () => {
+    const organizationId = await seedCrmOrganization(h.em(), 'nobody');
+    await sql(`update "organizations" set "is_personal" = true, "tax_id" = null where "id" = ?`, [organizationId]);
+    const { id } = await createCrmOpportunity(h, { organizationId, title: 'Nobody', description: 'a private description' });
+    await reconcile();
+    expect((await opportunity(id)).description).toBe('a private description');
+  });
+
   it('cuts an automatic title to the document number, in the change history too; one typed by hand stays', async () => {
     const who = await person('anonymized');
     const order = await seedCrmOrder(h.em(), { organizationId: who.organizationId });
@@ -327,12 +335,38 @@ describe('crm — texts after an anonymisation', () => {
     const entries = (kind: string) =>
       sql<{ title: string; title_message: { params: object }; link_path: string }>(`select * from "admin_notifications" where "subject_id" = ? and "kind" = ?`, [id, kind]);
 
-    // With the bell off its rows are not CRM's to reach: the opportunity stays due.
-    await withModuleOff('admin_notifications', 'deactivated', () => announce(who));
+    const plain = await createCrmOpportunity(h, { organizationId: who.organizationId, title: 'No event', description: 'a private description' });
+
+    // With the bell off its rows are not CRM's to reach: that part of the opportunity with an event stays due.
+    await withModuleOff('admin_notifications', 'deactivated', async () => {
+      await announce(who);
+      const marks = await sql<{ id: string; bell: boolean; done: number | null }>(
+        `select "id", "personal_texts_in_bell" as "bell", "personal_texts_erased_version" as "done" from "crm_opportunities" where "organization_id" = ?`,
+        [who.organizationId],
+      );
+      expect(new Map(marks.map((row) => [row.id, [row.bell, row.done]]))).toEqual(new Map([[id, [true, 1]], [plain.id, [false, 1]]]));
+
+      // A second pass has nothing to do for either.
+      const redact = vi.spyOn(h.container.resolve<{ redact: (...args: unknown[]) => Promise<unknown> }>('auditRedactionService'), 'redact');
+      const run = vi.spyOn(h.container.resolve<{ run: (command: { objectId: string }) => Promise<unknown> }>('commandBus'), 'run');
+      try {
+        await reconcile();
+        expect(JSON.stringify(redact.mock.calls)).not.toMatch(new RegExp(`${id}|${plain.id}`));
+        expect(run.mock.calls.filter(([command]) => command.objectId === who.organizationId)).toEqual([]);
+      } finally {
+        redact.mockRestore();
+        run.mockRestore();
+      }
+    });
     expect((await opportunity(id)).description).toBeNull();
+    const { version } = await opportunity(id);
     expect((await entries('crm.opportunity.event_reminder'))[0]!.title).toContain('a private event');
 
+    // Deleted meanwhile: the entry in the bell is still there.
+    await sql(`delete from "crm_opportunity_events" where "opportunity_id" = ?`, [id]);
+    expect(await erasure().hasWork()).toBe(true);
     await reconcile();
+    expect((await opportunity(id)).version).toBe(version);
     const reworded = await entries('crm.opportunity.event_reminder');
     expect(reworded).toHaveLength(2);
     for (const entry of reworded) {
@@ -341,12 +375,14 @@ describe('crm — texts after an anonymisation', () => {
       expect(entry.link_path).toBe('/somewhere');
     }
     expect((await entries('crm.opportunity.assigned'))[0]!.title).toContain('a private event');
-    expect((await audit(PERSONAL, who.organizationId)).at(-1)!.state_after).toMatchObject({ changed: { event_reminders: 2 } });
+    expect((await audit(PERSONAL, who.organizationId)).at(-1)!.state_after).toEqual({ opportunityCount: 1, changed: { event_reminders: 2 } });
   });
 
   it('asks about the accounts of many Organizations in one read', async () => {
     const accounts = h.container.resolve<CustomerAccountReadPort>('customerAccountReadPort');
     for (let n = 0; n < 5; n += 1) await createCrmOpportunity(h, { organizationId: (await person('live')).organizationId, title: 'Live' });
+    // What earlier tests left is done first.
+    await reconcile();
     const spies = [
       vi.spyOn(accounts, 'listFullyAnonymizedOrganizations'),
       vi.spyOn(accounts, 'listByOrganization'),

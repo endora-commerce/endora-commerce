@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
-import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind } from '@endora-commerce/contracts';
+import type { AdminNotificationMessage, AdminNotificationRecordPort, OpportunityDocumentKind, RecordAdminNotificationInput } from '@endora-commerce/contracts';
 import { effectiveState, rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import type { OpportunityLinkTargetOf, OpportunityQuoteTarget } from './opportunity-link-target.js';
 
@@ -225,7 +225,8 @@ export function createCrmReminderNames(
 }
 
 export interface CrmNotifier {
-  notify(notification: CrmNotification): Promise<CrmNotificationOutcome>;
+  /** With `em` an entry about an Opportunity is written on the caller's transaction, and commits with it. */
+  notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome>;
 }
 
 /**
@@ -286,14 +287,14 @@ export function bellTitle(sentence: string): string {
  * port through the value.
  */
 export function createCrmNotifier(
-  adminNotifications: AdminNotificationRecordPort,
+  adminNotifications: AdminNotificationRecordPort<EntityManager>,
   /** Whether a module is present — the platform's effective state; a test's own. */
   isPresent: (moduleId: string) => boolean = (moduleId) => effectiveState.isPresent(moduleId),
   /** `specs/209-quote-led-crm/` R-13 — where a link leads for the entry's recipient; absent, the CRM's page. */
   linkTarget: OpportunityLinkTargetOf = async () => null,
 ): CrmNotifier {
   return {
-    async notify(notification: CrmNotification): Promise<CrmNotificationOutcome> {
+    async notify(notification: CrmNotification, em?: EntityManager): Promise<CrmNotificationOutcome> {
       if (!isPresent('admin_notifications')) return 'not-present';
       const text = {
         title: bellTitle(notification.title),
@@ -326,7 +327,7 @@ export function createCrmNotifier(
         });
         return 'recorded';
       }
-      await adminNotifications.record({
+      const entry: RecordAdminNotificationInput = {
         audience: 'admin_user',
         targetAdminUserId: notification.targetAdminUserId,
         kind: notification.kind,
@@ -338,7 +339,9 @@ export function createCrmNotifier(
           notification.eventId ? { eventId: notification.eventId } : {},
           await linkTarget(notification.opportunityId, notification.targetAdminUserId),
         ),
-      });
+      };
+      if (em) adminNotifications.recordWithin(em, entry);
+      else await adminNotifications.record(entry);
       return 'recorded';
     },
   };
