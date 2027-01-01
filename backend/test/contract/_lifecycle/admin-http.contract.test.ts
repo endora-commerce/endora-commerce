@@ -119,7 +119,7 @@ async function buildTestApp(opts: {
 
 const NONE = { completedAt: null, failedAt: null };
 const STANDINGS: Standings = async () =>
-  new Map([['blog', { completedAt: new Date('2027-01-01T03:10:00Z'), failedAt: null }], ['auth', NONE], ['newsletter', NONE]]);
+  new Map<string, { completedAt: Date | null; failedAt: Date | null }>([['blog', { completedAt: new Date('2027-01-01T03:10:00Z'), failedAt: null }], ['auth', NONE], ['newsletter', NONE]]);
 
 describe('GET /api/v1/admin/modules — admin HTTP contract (E-1)', () => {
   let allowedApp: FastifyInstance;
