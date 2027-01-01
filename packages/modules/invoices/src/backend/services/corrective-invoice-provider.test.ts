@@ -784,3 +784,106 @@ describe('CorrectiveInvoiceProvider — the correction reason and cause (issue #
     });
   });
 });
+
+describe('correction wording follows the original invoice channel (#2444, FR-008 c)', () => {
+  const scoped: InvoicesTranslate = async (key, language, params, options) => {
+    const scope = options?.channel === undefined ? 'ambient-admin' : options.channel ?? 'instance';
+    const source = bundle(language === 'pl' ? 'pl' : 'en')[key] ?? `invoices.${key}`;
+    return fillPlaceholders(`${scope} ${language}: ${source}`, params);
+  };
+
+  const returned = (extra: Partial<CorrectiveInvoiceInput> = {}): CorrectiveInvoiceInput => ({
+    orderId: ORDER_ID,
+    lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 12.32, basis: 'returned_goods' }],
+    total: 12.32,
+    currency: 'PLN',
+    caseReference: 'RMA-2026-0002',
+    returnedOn: '2026-12-11',
+    ...extra,
+  });
+
+  it.each(['ch-original', null] as const)('stores both languages of multiple line kinds and the document reason for channel %s', async (channel) => {
+    const store = fakeStore();
+    store.invoices[0]!.salesChannelId = channel;
+    store.invoices[0]!.primaryLanguage = 'pl-PL';
+    store.invoices[0]!.secondaryLanguage = 'en-US';
+    store.lines[0]!.secondaryName = 'Saved English bolt';
+    const originalLines = store.lines.map((l) => ({ ...l }));
+    const { p, events } = provider(store, 'pl', scoped);
+    const result = await p.createCorrection(returned({
+      reductionAgreedOn: '2026-12-10',
+      lines: [
+        { orderItemId: 'A', productName: 'Changed product', quantity: 1, amount: 6.15, basis: 'price_reduction' },
+        { orderItemId: 'B', productName: 'Washer', quantity: 1, amount: 5.39, basis: 'returned_goods' },
+      ],
+      total: 11.54,
+    }));
+    const correction = store.invoices.find((i) => i.id === (result as { invoiceId: string }).invoiceId)!;
+    const scope = channel ?? 'instance';
+    const lines = linesOf(store, correction.id as string);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.name).toContain(`${scope} pl: Uznana reklamacja`);
+    expect(lines[0]!.name).toContain('Bolt');
+    expect(lines[0]!.secondaryName).toContain(`${scope} en: Accepted complaint`);
+    expect(lines[0]!.secondaryName).toContain('Saved English bolt');
+    expect(lines[1]!.name).toContain(`${scope} pl: Zwrot towaru`);
+    expect(lines[1]!.secondaryName).toContain(`${scope} en: Returned goods`);
+    expect(correction.correctionReason).toContain(`${scope} pl: Uznana reklamacja`);
+    expect(correction.correctionReason).toContain(`${scope} pl: Zwrot towaru`);
+    expect(correction.secondaryCorrectionReason).toContain(`${scope} en: Accepted complaint`);
+    expect(correction.secondaryCorrectionReason).toContain(`${scope} en: Returned goods`);
+    expect(correction.issuedLabels).toMatchObject({
+      primary: { 'pdf.label.seller': `${scope} pl: ${bundle('pl')['pdf.label.seller']}` },
+      secondary: { 'pdf.label.seller': `${scope} en: ${bundle('en')['pdf.label.seller']}` },
+    });
+    expect(events[0]!.payload).toMatchObject({ correctionReason: correction.correctionReason });
+    expect(store.lines.filter((l) => l.invoiceId === 'inv-1')).toEqual(originalLines);
+    expect(JSON.stringify(correction)).not.toContain('ambient-admin');
+  });
+
+  it('shortens translated complaint reasons without dropping record scope or admitting a typed fee reason', async () => {
+    const store = fakeStore();
+    store.invoices[0]!.salesChannelId = 'ch-short';
+    const typed = 'Operator fee explanation';
+    const complaints = Array.from({ length: 6 }, (_, i) => ({ caseReference: `RMA-2026-00${10 + i}`, agreedOn: `2026-12-0${i + 1}` }));
+    const { p } = provider(store, 'en', scoped);
+    const result = await p.createCorrection(returned({
+      lines: [{ orderItemId: 'A', productName: 'Bolt', quantity: 1, amount: 10.32, basis: 'returned_goods', fee: { amount: 2, reason: typed }, includedComplaints: complaints }],
+      total: 10.32,
+    }));
+    const correction = store.invoices.find((i) => i.id === (result as { invoiceId: string }).invoiceId)!;
+    const [line] = linesOf(store, correction.id as string);
+    expect(line!.name).toContain(typed);
+    expect(line!.name).toContain('ch-short en: Returned goods');
+    expect(line!.name).toContain('ch-short en: RMA-2026-0010 agreed');
+    expect(correction.correctionReason).toContain('ch-short en: Returned goods');
+    expect(correction.correctionReason).toContain('return RMA-2026-0002 of 2026-12-11');
+    expect(correction.correctionReason).toContain('…');
+    expect((correction.correctionReason as string).length).toBeLessThanOrEqual(256);
+    expect(correction.correctionReason).not.toContain(typed);
+    expect(correction.correctionReason).not.toContain('ambient-admin');
+  });
+
+  it('keeps stored product and charge names while giving a charge-only correction a channel-scoped reason', async () => {
+    const store = fakeStore();
+    store.invoices[0]!.salesChannelId = 'ch-charges';
+    store.lines.push({ invoiceId: 'inv-1', ordinal: 4, name: 'Stored delivery', unit: 'svc', quantity: '1.000', unitNetPrice: '15.0000', taxRate: '0.0000', netValue: '15.00', grossValue: '15.00', orderItemId: null, lineKind: 'delivery' });
+    const { p } = provider(store, 'en', scoped);
+    const result = await p.createCorrection(returned({ lines: [], total: 15, charges: { delivery: 15 } }));
+    const correction = store.invoices.find((i) => i.id === (result as { invoiceId: string }).invoiceId)!;
+    expect(correction.correctionReason).toContain('ch-charges en: Returned goods');
+    expect(linesOf(store, correction.id as string).map((l) => l.name)).toEqual(['Stored delivery']);
+  });
+
+  it('keeps channel wording isolated across corrections using the same translator', async () => {
+    const issue = async (channel: string) => {
+      const store = fakeStore();
+      store.invoices[0]!.salesChannelId = channel;
+      const { p } = provider(store, 'en', scoped);
+      const result = await p.createCorrection(returned());
+      return store.invoices.find((i) => i.id === (result as { invoiceId: string }).invoiceId)!.correctionReason;
+    };
+    expect(await issue('ch-one')).toContain('ch-one en: Returned goods');
+    expect(await issue('ch-two')).toContain('ch-two en: Returned goods');
+  });
+});
