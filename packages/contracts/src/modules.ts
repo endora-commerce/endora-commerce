@@ -2900,9 +2900,10 @@ export const ModuleListItemSchema = z.object({
   keepsPersonalDataWhileOff: z.boolean().optional(),
   /**
    * When the module's erasure of anonymised customers' data last ran to the end (issue #3966); of several
-   * passes, the oldest. Absent for a module that registers none, and until each has run to the end once.
+   * passes, the oldest. `null` until each has run to the end once; absent for a module that registers none,
+   * that is not installed, or whose runs could not be read.
    */
-  erasureCompletedAt: z.iso.datetime().optional(),
+  erasureCompletedAt: z.iso.datetime().nullable().optional(),
   /** When its last run failed or left an account behind. Absent once the next one runs to the end. */
   erasureFailedAt: z.iso.datetime().optional(),
   version: z.object({

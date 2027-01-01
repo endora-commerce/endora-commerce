@@ -518,7 +518,7 @@ describe('how a run ended, for the modules screen (#3966)', () => {
   it('is noted on both clocks: a complete run moves the time, one account that fails keeps it, the next one clears that', async () => {
     const erase = vi.fn(async (): Promise<unknown> => undefined);
     const { registry, handles, standing } = noted({ rows: { erase, accounts: offering('a', 'b') } });
-    expect(await standing()).toBeUndefined();
+    expect(await standing()).toEqual({ completedAt: null, failedAt: null });
     presence();
     await handles[0]!.runOnce();
     expect(await standing()).toEqual({ completedAt: minute(1), failedAt: null });
@@ -546,7 +546,7 @@ describe('how a run ended, for the modules screen (#3966)', () => {
     const erase = vi.fn(async (): Promise<unknown> => undefined);
     const { handles, notes, standing } = noted({ rows: {}, files: { erase } });
     await handles[0]!.runOnce();
-    expect(await standing()).toBeUndefined();
+    expect(await standing()).toEqual({ completedAt: null, failedAt: null });
     await handles[1]!.runOnce();
     await handles[0]!.runOnce();
     expect(await standing()).toEqual({ completedAt: minute(2), failedAt: null });
@@ -561,9 +561,13 @@ describe('how a run ended, for the modules screen (#3966)', () => {
   it('is not noted by a run another process holds, nor by one its module left by a switch', async () => {
     presence();
     let go!: () => void;
-    const first = noted({ rows: { erase: () => new Promise<void>((resolve) => (go = resolve)) } });
+    let work = true;
+    const first = noted({ rows: { hasWork: async () => work, erase: () => new Promise<void>((resolve) => (go = resolve)) } });
     const running = first.handles[0]!.runOnce();
     await vi.waitFor(() => expect(go).toBeDefined());
+    expect(await first.handles[0]!.runOnce()).toBe('busy');
+    // Nor by one that would have found nothing to do: the one at work may still fail.
+    work = false;
     expect(await first.handles[0]!.runOnce()).toBe('busy');
     expect(first.notes.size).toBe(0);
     go();

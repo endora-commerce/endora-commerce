@@ -305,8 +305,8 @@ export class ErasurePassRegistry {
   }
 
   /**
-   * How the erasure of each module stands. A module none of whose passes has ended a run yet is left out, and a
-   * note of a pass that is no longer registered counts for nothing.
+   * How the erasure of each module that registers a pass stands, also of one with neither time yet. A note of a
+   * pass that is no longer registered counts for nothing.
    */
   async standings(): Promise<ReadonlyMap<string, ErasureStanding>> {
     const notes = (await this.#runsOf()?.all()) ?? [];
@@ -316,11 +316,10 @@ export class ErasurePassRegistry {
       const own = passes.map(({ pass }) => notes.find((note) => note.moduleId === moduleId && note.passId === pass.id));
       const completed = own.map((note) => note?.completedAt?.getTime() ?? null);
       const failed = own.flatMap((note) => (note?.failedAt ? [note.failedAt.getTime()] : []));
-      const standing = {
+      standings.set(moduleId, {
         completedAt: completed.includes(null) ? null : new Date(Math.min(...(completed as number[]))),
         failedAt: failed.length === 0 ? null : new Date(Math.max(...failed)),
-      };
-      if (standing.completedAt !== null || standing.failedAt !== null) standings.set(moduleId, standing);
+      });
     }
     return standings;
   }
@@ -416,24 +415,16 @@ export class ErasurePassRegistry {
     const { moduleId, pass, log } = entry;
     const wasPresent = effectiveState.isPresent(moduleId);
 
-    let hasWork = true;
-    try {
-      hasWork = await this.#judged(entry, () => pass.hasWork(now));
-    } catch (error) {
-      rethrowIfModuleDisabled(error);
-      // A question that cannot be answered counts as yes.
-    }
-    if (!hasWork) {
-      await this.#note(entry, 'completed');
-      return 'idle';
-    }
-
     let failed = 0;
     let unanswered = 0;
     let release: (() => Promise<void>) | null = null;
     try {
       release = await this.#lockOf().acquire(`b2b:erasure-pass:${moduleId}:${pass.id}`);
       if (release === null) return 'busy';
+      if (!(await this.#hasWork(entry, now))) {
+        await this.#note(entry, 'completed');
+        return 'idle';
+      }
       await enterSystemScope(
         pass.scopeReason,
         async () => {
@@ -475,6 +466,16 @@ export class ErasurePassRegistry {
       return 'failed';
     } finally {
       await release?.();
+    }
+  }
+
+  /** A question that cannot be answered counts as yes. */
+  async #hasWork(entry: Registered, now: Date): Promise<boolean> {
+    try {
+      return await this.#judged(entry, () => entry.pass.hasWork(now));
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+      return true;
     }
   }
 

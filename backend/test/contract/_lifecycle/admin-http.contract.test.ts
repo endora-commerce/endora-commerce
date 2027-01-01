@@ -71,10 +71,14 @@ function buildOrchestratorStub(
   } as unknown as ModuleLifecycleOrchestrator;
 }
 
+type Standings = NonNullable<Parameters<typeof registerLifecycleAdminRoutes>[1]['erasures']>['standings'];
+
 async function buildTestApp(opts: {
   orchestrator: ModuleLifecycleOrchestrator;
   authorize: boolean;
   permission?: string;
+  /** `null`: a host that wires none. */
+  standings?: Standings | null;
   translate?: (moduleId: string, key: string, language: string) => Promise<string>;
 }): Promise<FastifyInstance> {
   const app = Fastify();
@@ -106,12 +110,16 @@ async function buildTestApp(opts: {
   await registerLifecycleAdminRoutes(app, {
     orchestrator: opts.orchestrator,
     requireAdmin: requireAdmin as never,
-    erasures: { standings: async () => new Map([['blog', { completedAt: new Date('2027-01-01T03:10:00Z'), failedAt: null }]]) },
+    ...(opts.standings === null ? {} : { erasures: { standings: opts.standings ?? STANDINGS } }),
     ...(opts.translate ? { translate: opts.translate } : {}),
   });
   await app.ready();
   return app;
 }
+
+const NONE = { completedAt: null, failedAt: null };
+const STANDINGS: Standings = async () =>
+  new Map([['blog', { completedAt: new Date('2027-01-01T03:10:00Z'), failedAt: null }], ['auth', NONE], ['newsletter', NONE]]);
 
 describe('GET /api/v1/admin/modules — admin HTTP contract (E-1)', () => {
   let allowedApp: FastifyInstance;
@@ -145,7 +153,28 @@ describe('GET /api/v1/admin/modules — admin HTTP contract (E-1)', () => {
     const blog = modules.find((entry) => entry.id === 'blog')!;
     expect(blog.erasureCompletedAt).toBe('2027-01-01T03:10:00.000Z');
     expect(blog).not.toHaveProperty('erasureFailedAt');
+    // Registers a pass, and no run of it has been noted.
+    expect(modules.find((entry) => entry.id === 'auth')!.erasureCompletedAt).toBeNull();
+    expect(modules.find((entry) => entry.id === 'old_promotions')).not.toHaveProperty('erasureCompletedAt');
+  });
+
+  it('says nothing of a module that is not installed, which nothing is erased from', async () => {
+    const rows = sampleModules.map((entry) => (entry.id === 'auth' ? { ...entry, state: 'uninstalled' as const } : entry));
+    const app = await buildTestApp({ orchestrator: buildOrchestratorStub(rows), authorize: true });
+    const { modules } = ModuleListResponseSchema.parse((await app.inject({ method: 'GET', url: '/api/v1/admin/modules' })).json());
+    await app.close();
     expect(modules.find((entry) => entry.id === 'auth')).not.toHaveProperty('erasureCompletedAt');
+  });
+
+  it.each([
+    ['cannot be read', () => Promise.reject(new Error('relation "erasure_pass_runs" does not exist'))],
+    ['are not wired', null],
+  ])('answers the list without them when they %s', async (_case, standings) => {
+    const app = await buildTestApp({ orchestrator: buildOrchestratorStub(sampleModules), authorize: true, standings });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/admin/modules' });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    expect(ModuleListResponseSchema.parse(res.json()).modules).toEqual(sampleModules);
   });
 
   it('filters by ?state=installed (excludes disabled)', async () => {

@@ -25,6 +25,11 @@ import { orchestratorFor, type OperatorRuntime } from './operator-runtime.js';
  *   - 77  refused: the module declares itself non-deactivatable (D-69)
  */
 
+/** Said of a module that declares `keepsPersonalDataWhileOff`; `docs/docs/modules/lifecycle.md` says it too. */
+const PERSONAL_DATA_KEPT =
+  `The module's tables keep customers' personal data, and nothing erases it until the module is installed again,\n` +
+  `not even for a customer who is anonymised meanwhile.\n`;
+
 const UninstallArgsSchema = z.object({
   id: z.string().regex(/^_?[a-z][a-z0-9_]*$/),
   hard: z.boolean().default(false),
@@ -159,6 +164,10 @@ export async function runUninstallCommand(
     migrationOwnership ? { migrationOwnership } : {},
   );
 
+  const activation = registry.modules.get(args.id)?.manifest.activation;
+  const keepsPersonalData =
+    activation !== undefined && 'keepsPersonalDataWhileOff' in activation && activation.keepsPersonalDataWhileOff === true;
+
   try {
     const result = await orchestrator.uninstall(args.id, { hard: args.hard });
     if (args.json) {
@@ -181,7 +190,8 @@ export async function runUninstallCommand(
           `  ✓ registry updated: state=uninstalled\n` +
           `re-installing re-uses the applied migrations, but not the configuration:\n` +
           `the settings above are gone; a re-install recreates them from the manifest defaults.\n` +
-          `Use module:disable to pause a module without losing its configuration.\n`,
+          `Use module:disable to pause a module without losing its configuration.\n` +
+          (keepsPersonalData ? PERSONAL_DATA_KEPT : ''),
       );
     }
     return 0;

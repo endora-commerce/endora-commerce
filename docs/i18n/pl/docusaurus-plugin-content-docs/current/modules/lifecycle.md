@@ -201,9 +201,12 @@ Przebieg wymaga procesu roboczego, jak każde zadanie cykliczne. Dziennik serwer
 **Ekran Platforma → Moduły pokazuje, jak przebiega usuwanie danych**, pod nazwą każdego modułu, który przechowuje dane osobowe, włączonego lub nie:
 
 - kiedy ostatnio przebieg dotarł do końca. Przebieg, który nie ma czego usuwać, też się liczy. Moduł z kilkoma przebiegami pokazuje najstarszy z ich czasów, a dopóki każdy z nich nie dotrze do końca choć raz, nie pokazuje żadnego;
-- że ostatni przebieg się nie powiódł albo pominął jakieś konto, i kiedy. Informacja znika po następnym pełnym przebiegu.
+- że ostatni przebieg nie został dokończony, bo się nie powiódł albo pominął jakieś konto, i kiedy. Informacja znika po następnym pełnym przebiegu;
+- że nie odnotowano jeszcze pełnego przebiegu, na przykład po aktualizacji lub instalacji. Jeśli ta informacja jest tam po dobie, przebieg się nie odbył: sprawdź proces roboczy.
 
-Przed pierwszym przebiegiem po aktualizacji lub instalacji nic nie jest pokazywane. Czas sprzed kilku dni oznacza, że przebieg się nie odbywa: sprawdź proces roboczy.
+Pełny przebieg nie obejmuje tego, co dla danego modułu przechowuje inny moduł, dopóki ten inny jest odinstalowany. Ta część zostanie usunięta w pierwszym przebiegu po jego ponownym zainstalowaniu.
+
+Czas sprzed kilku dni oznacza, że przebieg się nie odbywa: sprawdź proces roboczy.
 
 **Do ponownego włączenia modułu nadal czekają:**
 
@@ -214,7 +217,7 @@ Przed pierwszym przebiegiem po aktualizacji lub instalacji nic nie jest pokazywa
 **Czego to nie obejmuje:**
 
 - dane konta, które **nie ma żadnego rekordu**, na przykład po imporcie albo po częściowym odtworzeniu bazy. Większość modułów ich nie rusza; te, które usuwały je dotychczas, robią to nadal;
-- moduł **odinstalowany** zachowuje swoje tabele i nic nie usuwa z nich danych osobowych.
+- moduł **odinstalowany** zachowuje swoje tabele i do ponownego zainstalowania nic nie usuwa z nich danych osobowych. Mówi o tym `module:uninstall`.
 
 Usunięte konto klienta jest anonimizowane w terminie także przy wyłączonym module **Klienci**.
 

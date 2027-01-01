@@ -389,14 +389,17 @@ function lockedReasonOf(
 
 /**
  * How the erasure of anonymised customers' data stands in a module that keeps some (issue #3966): when it last
- * ran to the end, and that the last run did not. Nothing for a module the server says nothing of.
+ * ran to the end, that the last run did not, or that none has been noted. Nothing for a module the server says nothing of.
  */
 function ErasureLines({ item, t }: { item: ModuleListItem; t: Translate }): ReactNode {
   const { language } = useTranslationContext();
   const { erasureCompletedAt, erasureFailedAt } = item;
   return (
     <>
-      {erasureCompletedAt !== undefined && (
+      {erasureCompletedAt === null && erasureFailedAt === undefined && (
+        <div className="max-w-md text-xs text-muted-foreground">{t('platform.modules.erasure.none')}</div>
+      )}
+      {erasureCompletedAt && (
         <div className="text-xs text-muted-foreground">
           {t('platform.modules.erasure.completed', { date: formatDateTime(erasureCompletedAt, language) })}
         </div>

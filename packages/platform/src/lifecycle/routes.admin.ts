@@ -92,16 +92,17 @@ export interface LifecycleAdminDeps {
    * reason in the reader's language. Absent: the manifests' English.
    */
   translate?: ModuleBundleTranslate;
-  /** Issue #3966 — how the erasure of each module that registers a pass stands. */
-  erasures: Pick<ErasurePassRegistry, 'standings'>;
+  /** Issue #3966 — how the erasure of each module that registers a pass stands. Absent: the list does not say. */
+  erasures?: Pick<ErasurePassRegistry, 'standings'>;
 }
 
-/** The item with how its module's erasure stands; a field that has nothing to say is left out. */
+/** The item with how its module's erasure stands. One that is not installed is not erased from, so it says nothing. */
 function withErasure(item: ModuleListItem, standing: ErasureStanding | undefined): ModuleListItem {
+  if (standing === undefined || (item.state !== 'installed' && item.state !== 'disabled')) return item;
   return {
     ...item,
-    ...(standing?.completedAt ? { erasureCompletedAt: standing.completedAt.toISOString() } : {}),
-    ...(standing?.failedAt ? { erasureFailedAt: standing.failedAt.toISOString() } : {}),
+    erasureCompletedAt: standing.completedAt?.toISOString() ?? null,
+    ...(standing.failedAt ? { erasureFailedAt: standing.failedAt.toISOString() } : {}),
   };
 }
 
@@ -129,10 +130,14 @@ export async function registerLifecycleAdminRoutes(
         modules = modules.filter((m) => m.flags.includes(query.flag!));
       }
       const language = await request.responseLanguage();
-      const erasures = await deps.erasures.standings();
+      // The switches are on this screen, so it does not fail over what it only shows.
+      const erasures = await deps.erasures?.standings().catch((error: unknown) => {
+        request.log.warn({ err: error }, 'modules: how the erasures stand could not be read; the list goes without it');
+        return undefined;
+      });
       return {
         modules: await Promise.all(
-          modules.map((m) => localizeModuleListItem(withErasure(m, erasures.get(m.id)), language, deps.translate)),
+          modules.map((m) => localizeModuleListItem(withErasure(m, erasures?.get(m.id)), language, deps.translate)),
         ),
       };
     },

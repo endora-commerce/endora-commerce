@@ -1,8 +1,9 @@
 import { Migration } from '@mikro-orm/migrations';
 
 /**
- * Issue #3966 — how the erasure passes of the modules ended, for the modules screen: one row a pass, which the
- * run itself writes. It names no account and holds no error text.
+ * Issue #3966 — how the erasure passes of the modules ended, for the modules screen: one row for each
+ * pass that has ended a run, which the run itself writes. A row of a pass that no longer exists stays and is
+ * ignored. It names no account and holds no error text.
  *
  * No foreign key to `module_registrations`: a soft uninstall keeps the registration, and the row goes with both
  * kinds (`ModuleLifecycleOrchestrator.uninstall`).

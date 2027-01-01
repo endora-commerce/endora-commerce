@@ -116,8 +116,13 @@ describe('the notes of the erasure passes (#3966)', () => {
     await aProcess().handle.runOnce();
     await aProcess(undefined, 'files').handle.runOnce();
     expect(await rows()).toHaveLength(2);
+    let hold = false;
     let go!: () => void;
-    const running = aProcess(() => new Promise<void>((resolve) => (go = resolve)));
+    const running = aProcess(() => (hold ? new Promise<void>((resolve) => (go = resolve)) : Promise.resolve()), 'held');
+    // The same run does write its row before the uninstall.
+    await running.handle.runOnce();
+    expect(await rows()).toHaveLength(3);
+    hold = true;
     const outcome = running.handle.runOnce();
     await vi.waitFor(() => expect(go).toBeDefined());
 
@@ -126,10 +131,15 @@ describe('the notes of the erasure passes (#3966)', () => {
     go();
     expect(await outcome).toBe('done');
     expect(await rows()).toEqual([]);
+    // None because of the uninstall, not because the statement failed.
+    expect(log.warn).not.toHaveBeenCalled();
   }, 30_000);
 
   it('a run that ends during an uninstall waits for it, and writes none either', async () => {
     const { handle } = aProcess();
+    await handle.runOnce();
+    expect(await rows()).toHaveLength(1);
+    await em().nativeDelete(ErasurePassRunRecord, { moduleId: MODULE });
     let outcome!: Promise<unknown>;
     await em().transactional(async (uninstall) => {
       await uninstall.execute(`update "module_registrations" set "state" = 'uninstalled' where "module_id" = ?`, [MODULE]);
@@ -143,5 +153,7 @@ describe('the notes of the erasure passes (#3966)', () => {
     });
     expect(await outcome).toBe('done');
     expect(await rows()).toEqual([]);
+    // None because of the uninstall, not because the statement failed.
+    expect(log.warn).not.toHaveBeenCalled();
   });
 });
