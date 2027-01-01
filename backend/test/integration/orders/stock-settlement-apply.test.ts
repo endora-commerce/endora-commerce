@@ -852,6 +852,63 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
     expect(after.onHand - after.reserved).toBe(before.onHand - before.reserved);
   });
 
+  it('takes a row down to zero: each consume of a batch is weighed against what the ones before it left', async () => {
+    // One batch.
+    const whole = await stocked(6);
+    const orders = [await sentOrder(whole.productId, 2), await sentOrder(whole.productId, 2), await sentOrder(whole.productId, 2)];
+    const id = await prepare();
+    await cli('--apply', `--settlement=${id}`);
+    for (const orderId of orders) expect(await stateOf(id, orderId)).toEqual(['done']);
+    expect(await row(whole.productId)).toEqual({ onHand: 0, reserved: 0 });
+
+    // Two batches of two orders: the second starts from what the first left.
+    const split = await stocked(8);
+    const more: string[] = [];
+    for (let n = 0; n < 4; n += 1) more.push(await sentOrder(split.productId, 2));
+    const next = await prepare();
+    const result = await inScope(() => applyOf(2).apply(next));
+    expect(result).toMatchObject({ status: 'finished', differsFromPreview: false, changedSincePreview: { allocations: 0, units: 0 } });
+    for (const orderId of more) expect(await stateOf(next, orderId)).toEqual(['done']);
+    expect(await row(split.productId)).toEqual({ onHand: 0, reserved: 0 });
+  });
+
+  it('takes a variant`s own row down to zero, for a product counted per variant', async () => {
+    const warehouseId = await f.warehouse();
+    const product = await f.product(2);
+    const variantId = product.variants[0]!;
+    await f.sql(`insert into "inventory_per_variant_products" ("product_id") values (?) on conflict do nothing`, [product.id]);
+    for (const variant of product.variants) await f.setOnHand(product.id, variant, warehouseId, 6);
+    const orders: string[] = [];
+    for (let n = 0; n < 3; n += 1) {
+      const orderId = await f.place(product.id, [{ variantId, quantity: 2 }]);
+      made.push(orderId);
+      orders.push(orderId);
+      await f.sql(`update "orders" set "status" = 'shipment_sent', "sent_at" = null where "id" = ?`, [orderId]);
+      await f.audit({ action: 'order.status_transition', objectType: 'order', objectId: orderId, stateAfter: { status: 'shipment_sent' }, actedAt: new Date(Date.now() - 60 * MINUTE) });
+    }
+    const id = await prepare();
+
+    await cli('--apply', `--settlement=${id}`);
+    for (const orderId of orders) expect(await stateOf(id, orderId)).toEqual(['done']);
+    const levels = await f.levels(product.id);
+    expect(levels.find((level) => level.variant_id === variantId)).toMatchObject({ on_hand: 0, reserved: 0 });
+    expect(levels.find((level) => level.variant_id === product.variants[1])).toMatchObject({ on_hand: 6, reserved: 0 });
+  });
+
+  it('leaves the consumes a row lowered after the preview no longer holds, within one batch, and never goes below zero', async () => {
+    const lowered = await stocked(6);
+    const orders = [await sentOrder(lowered.productId, 2), await sentOrder(lowered.productId, 2), await sentOrder(lowered.productId, 2)];
+    const id = await prepare();
+    // No count is recorded, so only the figure on the row tells.
+    await f.setOnHand(lowered.productId, null, lowered.warehouseId, 3);
+
+    await cli('--apply', `--settlement=${id}`);
+    const states: string[] = [];
+    for (const orderId of orders) states.push(...(await stateOf(id, orderId)));
+    expect(states.sort()).toEqual(['changed_since_preview', 'changed_since_preview', 'done']);
+    expect(await row(lowered.productId)).toEqual({ onHand: 1, reserved: 4 });
+  });
+
   it('refuses while the switch or inventory is off, and pauses before the next batch when either turns off', async () => {
     const products = [];
     for (let n = 0; n < 2; n += 1) {
