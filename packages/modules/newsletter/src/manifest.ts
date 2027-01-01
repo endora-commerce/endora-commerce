@@ -129,6 +129,28 @@ export const manifest = defineModuleManifest({
     'settings',
     'transactional_emails',
   ],
+  /**
+   * Issue #3755 — a deleted subscriber's consents are kept as proof in `customer_accounts`' archive of
+   * e-mail consents, on the deletion's own transaction. `refuses-without`, not `dependencies`: the erasure
+   * reads `consentProofArchivePort` through `lazyPort` with no fallback, so without the owner it stops
+   * rather than delete consents unarchived. Binding on the owner would change nothing an operator can do:
+   * `customer_accounts` declares `activation.nonDeactivatable`, and `customers` above already reaches it
+   * for every order the lifecycle and the migrations take from `dependencies`. It is no claim on this
+   * module's own switch either, which `keepsPersonalDataWhileOff` below describes.
+   */
+  nonBindingDependencies: [
+    {
+      moduleId: 'customer_accounts',
+      name: 'consentProofArchivePort',
+      kind: 'refuses-without',
+      whenAbsent:
+        'a newsletter subscriber can be deleted neither by an operator nor with the anonymisation of their account, since the proof of their consents could not be kept',
+      reason:
+        'Issue #3755 — both erasure Commands hand every consent of the subscribers they delete to the archive, ' +
+        'through a `lazyPort` on a `di.providePort` name resolved inside the Command, with no fallback and no ' +
+        '`catch`. `customer_accounts` is non-deactivatable, so the refusal is never met in practice.',
+    },
+  ],
   settings: newsletterSettingsManifest,
   transactionalEmails: [
     {
@@ -140,6 +162,19 @@ export const manifest = defineModuleManifest({
           key: 'confirmUrl',
           label: 'Confirmation link',
           sampleValue: 'https://shop.example/api/v1/newsletter/confirm?token=sample',
+        },
+      ],
+    },
+    {
+      // Issue #3755 — the one notice an erased subscriber's address gets.
+      code: 'newsletter_erasure_notice',
+      name: 'Newsletter subscriber deleted',
+      group: 'newsletter',
+      variables: [
+        {
+          key: 'keptUntil',
+          label: 'Proof of consent kept until',
+          sampleValue: '1 January 2033',
         },
       ],
     },
@@ -248,7 +283,7 @@ export const manifest = defineModuleManifest({
    */
   erasureActions: ['newsletter_subscriber.erase_for_account'],
   // Issue #3915 — the erasure pass asks whether another account has verified an address since.
-  erasurePorts: { uses: ['customerAccountReadPort'] },
+  erasurePorts: { uses: ['consentProofArchivePort', 'customerAccountReadPort'] },
   /**
    * Feature 163 (US7, FR-029, research R-17) — the sign-up block that
    * subscribes through this module. Declared here, by the module whose data it

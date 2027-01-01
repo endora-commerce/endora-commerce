@@ -77,7 +77,6 @@ An operator switches this module on and off on **/platform/modules**. The choice
 
 | Code | Name | Type |
 | --- | --- | --- |
-| `returns.default_cost_bearer_outside_window` | Return cost bearer outside the free-return window | `string` |
 | `returns.enabled` | Returns enabled | `boolean` |
 | `returns.free_return_days` | Free-return window (days) | `number` |
 | `returns.guest_complaints_enabled` | Complaints from guests | `boolean` |
@@ -85,6 +84,8 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `returns.new_case_recipients` | New-case recipients | `string_list` |
 | `returns.off_platform_complaints_enabled` | Complaints without a platform order | `boolean` |
 | `returns.proof_of_purchase_required` | Proof of purchase required | `boolean` |
+| `returns.return_address` | Return address | `json` |
+| `returns.return_shipping_cost_bearer` | Who pays for sending the goods back | `string` |
 | `returns.rma_number_prefix` | RMA number prefix | `string` |
 | `returns.rma_number_suffix` | RMA number suffix | `string` |
 | `returns.time_zone` | Time zone of the return windows | `string` |

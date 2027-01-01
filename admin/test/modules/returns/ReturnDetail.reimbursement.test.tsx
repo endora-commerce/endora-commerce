@@ -232,7 +232,7 @@ describe('ReturnDetail — the refund deadline of a consumer withdrawal (#905)',
 describe('ReturnDetail — a difference a late payment left owed (#3887)', () => {
   it('says what is owed and from which payment the days count, and offers no earlier date received', async () => {
     await render({ state: 'overdue', pastDue: true, differenceOwed: 60, differencePaidAt: '2026-12-02T10:00:00.000Z' });
-    const said = await screen.findByText(/^A payment was received on Dec 2, 2026.* after the return lowered the amount to pay\. 60,00.zł is owed to the consumer\.$/);
+    const said = await screen.findByText(/^A payment was received on Dec 2, 2026.* after the return lowered the amount to pay\. PLN.60\.00 is owed to the consumer\.$/);
     const card = said.closest<HTMLElement>('[data-reimbursement-card]')!;
     expect(within(card).getByText(/The consumer had to be refunded by/)).toBeTruthy();
     expect(within(card).queryByRole('button', { name: text('reimbursement.setReceived') })).toBeNull();

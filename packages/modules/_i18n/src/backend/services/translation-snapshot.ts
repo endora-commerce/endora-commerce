@@ -111,6 +111,7 @@ export class TranslationSnapshotStore {
   private overlayMerge: ReturnType<typeof mergeOverlayOverrides> | null = null;
   private subscriber: TranslationChangeSubscriber | null = null;
   private subscribed = false;
+  private closed = false;
   /** Tells this process's own messages apart from another's. */
   private readonly origin = randomUUID();
   private readonly now: () => number;
@@ -198,6 +199,15 @@ export class TranslationSnapshotStore {
   }
 
   /**
+   * The composition is being disposed: a message or a reconnect that still
+   * arrives does nothing. The shared connection outlives this store for a
+   * moment, and the EventBus it would announce on is gone.
+   */
+  close(): void {
+    this.closed = true;
+  }
+
+  /**
    * After a commit: drop this process's entry and tell every other process.
    * A publish failure is swallowed — the TTL keeps the others eventually right.
    */
@@ -227,14 +237,16 @@ export class TranslationSnapshotStore {
     // A pub/sub callback has no caller to inherit a scope from, so it opens its
     // own around the drop; nothing here reads a tenant-scoped row.
     redisSubscriber.on('message', (channel: string, message: string) => {
-      if (channel !== TRANSLATIONS_CHANGED_CHANNEL) return;
+      if (channel !== TRANSLATIONS_CHANGED_CHANNEL || this.closed) return;
       void enterSystemScope('i18n: translations changed', () => this.handleMessage(message), {
         entryPoint: 'message',
-      }).catch(() => this.invalidateAll());
+      }).catch(() => {
+        if (!this.closed) this.invalidateAll();
+      });
     });
     // A reconnect may have missed messages: start again from the table.
     redisSubscriber.on('ready', () => {
-      if (this.subscribed) this.invalidateAll();
+      if (this.subscribed && !this.closed) this.invalidateAll();
     });
     // Issue #1096 — never SUBSCRIBE mid-handshake.
     await subscribeWhenReady(redisSubscriber, TRANSLATIONS_CHANGED_CHANNEL);
@@ -243,6 +255,7 @@ export class TranslationSnapshotStore {
 
   /** Apply one message. A message this store cannot read drops everything. */
   handleMessage(message: string): void {
+    if (this.closed) return;
     let parsed: Record<string, unknown>;
     try {
       parsed = JSON.parse(message) as Record<string, unknown>;

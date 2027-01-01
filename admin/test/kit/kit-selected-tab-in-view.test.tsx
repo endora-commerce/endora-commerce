@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { useState, type ReactNode } from 'react';
@@ -104,5 +106,14 @@ describe('the open tab is in view (#3630)', () => {
       Element.prototype.scrollIntoView = original;
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the strip on a phone', () => {
+  it('takes no margin above or below it, so the gap its parent gives stays', () => {
+    const css = readFileSync(resolve(process.cwd(), '../packages/admin-kit/theme.css'), 'utf8');
+    const rules = [...css.matchAll(/\.b2b-tabs-scroll \{([^}]*)\}/g)].map((rule) => rule[1]!);
+    expect(rules.some((rule) => rule.includes('margin-inline: -4px'))).toBe(true);
+    for (const rule of rules) expect(rule).not.toMatch(/\bmargin:|margin-(block|top|bottom)/);
   });
 });

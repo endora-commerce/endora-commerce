@@ -57,6 +57,10 @@ module.
    `foreign-module-link` there is no instance in which such a link resolves, so
    an entry could only license one. It landed at zero, the eight links then
    standing in six module packages repaired with it.
+1c. **A placeholder goes in backticks.** The site renders every page as MDX, so a bare
+   `{language}` in prose is a JavaScript expression and the build stops at that page. Write
+   it as code, or as `\{language}`. `bare-brace-in-prose` is the finding, over every
+   rendered page in every locale, with **no ledger**.
 2. **Front matter is Docusaurus's own and nothing this repository invented** — `title`
    (required), `description` (one sentence naming the capability; it is the module map's
    summary column and the page's meta description), and optionally `sidebar_label` and

@@ -217,17 +217,17 @@ export default function CartDetail(): ReactNode {
       <Card className="mb-4">
         <CardContent className="space-y-2">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4 text-sm">
-            <div><Label>{t('carts.column.status')}</Label><Badge>{cartStatusLabels.label(t, cart.status)}</Badge></div>
-            <div><Label>{t('carts.column.approval')}</Label><Badge>{cartApprovalStatusLabels.label(t, cart.approvalStatus)}</Badge></div>
-            <div><Label>{t('carts.column.owner')}</Label><span>{cart.ownerDisplayName ?? t('carts.owner.anonymous')}</span></div>
-            <div><Label>{t('carts.column.org')}</Label><span>{cart.organizationDisplayName ?? '—'}</span></div>
-            <div><Label>{t('carts.column.lastActivity')}</Label><span>{formatDateTime(cart.lastActivityAt, language)}</span></div>
-            <div><Label>{t('carts.column.created')}</Label><span>{formatDateTime(cart.createdAt, language)}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.status')}</Label><Badge>{cartStatusLabels.label(t, cart.status)}</Badge></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.approval')}</Label><Badge>{cartApprovalStatusLabels.label(t, cart.approvalStatus)}</Badge></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.owner')}</Label><span>{cart.ownerDisplayName ?? t('carts.owner.anonymous')}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.org')}</Label><span>{cart.organizationDisplayName ?? '—'}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.lastActivity')}</Label><span>{formatDateTime(cart.lastActivityAt, language)}</span></div>
+            <div className="grid justify-items-start gap-1"><Label>{t('carts.column.created')}</Label><span>{formatDateTime(cart.createdAt, language)}</span></div>
             {cart.appliedPromotionCode ? (
-              <div><Label>{t('carts.column.coupon')}</Label><Badge variant="secondary">{cart.appliedPromotionCode}</Badge></div>
+              <div className="grid justify-items-start gap-1"><Label>{t('carts.column.coupon')}</Label><Badge variant="secondary">{cart.appliedPromotionCode}</Badge></div>
             ) : null}
             {cart.convertedToQuoteRequestId ? (
-              <div><Label>{t('carts.column.convertedToQr')}</Label><span className="font-mono text-xs">{cart.convertedToQuoteRequestId.slice(0, 8)}</span></div>
+              <div className="grid justify-items-start gap-1"><Label>{t('carts.column.convertedToQr')}</Label><span className="font-mono text-xs">{cart.convertedToQuoteRequestId.slice(0, 8)}</span></div>
             ) : null}
             {cart.rejectedReason ? (
               <div
@@ -255,8 +255,8 @@ export default function CartDetail(): ReactNode {
               <TableRow>
                 <TableHead>{t('carts.column.product')}</TableHead>
                 <TableHead>{t('carts.column.qty')}</TableHead>
-                <TableHead>{t('carts.column.unit')}</TableHead>
-                <TableHead>{t('carts.column.line')}</TableHead>
+                <TableHead className="text-right">{t('carts.column.unit')}</TableHead>
+                <TableHead className="text-right">{t('carts.column.line')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -264,8 +264,8 @@ export default function CartDetail(): ReactNode {
                 <TableRow key={it.id}>
                   <TableCell>{it.productName}</TableCell>
                   <TableCell className="tabular-nums">{it.quantity}</TableCell>
-                  <TableCell className="tabular-nums">{formatMoney(it.unitPrice.amount, it.unitPrice.currency, undefined, { unitPrice: true })}</TableCell>
-                  <TableCell className="tabular-nums">{formatMoney(it.lineTotal.amount, it.lineTotal.currency)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.unitPrice.amount, it.unitPrice.currency, language, { unitPrice: true })}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.lineTotal.amount, it.lineTotal.currency, language)}</TableCell>
                 </TableRow>
               ))}
               {cart.discount && cart.discount.amount > 0 ? (
@@ -273,20 +273,20 @@ export default function CartDetail(): ReactNode {
                   <TableCell colSpan={3} className="text-right text-muted-foreground">
                     {t('carts.column.discount')}
                   </TableCell>
-                  <TableCell className="tabular-nums text-ok">
-                    −{formatMoney(cart.discount.amount, cart.discount.currency)}
+                  <TableCell className="text-right tabular-nums text-ok">
+                    {formatMoney(-cart.discount.amount, cart.discount.currency, language)}
                   </TableCell>
                 </TableRow>
               ) : null}
               <TableRow>
                 <TableCell colSpan={3} className="text-right">{t('carts.detail.netTotal')}</TableCell>
-                <TableCell className="tabular-nums">{formatMoney(cart.total.amount, cart.total.currency)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatMoney(cart.total.amount, cart.total.currency, language)}</TableCell>
               </TableRow>
               {cart.totalGross ? (
                 <TableRow>
                   <TableCell colSpan={3} className="text-right font-semibold">{t('carts.detail.grossTotal')}</TableCell>
-                  <TableCell className="tabular-nums font-semibold">
-                    {formatMoney(cart.totalGross.amount, cart.totalGross.currency)}
+                  <TableCell className="text-right tabular-nums font-semibold">
+                    {formatMoney(cart.totalGross.amount, cart.totalGross.currency, language)}
                   </TableCell>
                 </TableRow>
               ) : null}

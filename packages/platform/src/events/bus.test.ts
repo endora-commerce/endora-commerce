@@ -385,6 +385,41 @@ describe('EventBus.drain — shutdown', () => {
     expect(log).toEqual(['first:start', 'first:done', 'second']);
   });
 
+  it('waits for work a handler left running after it returned, a failing one included', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const late = [gate(), gate()];
+    bus.on('ping', () => {
+      bus.waitFor(late[0]!.released, { eventName: 'ping', subscriber: 'first' });
+      const failing = late[1]!.released.then(() => Promise.reject(new Error('the work is the caller’s to handle')));
+      failing.catch(() => undefined);
+      bus.waitFor(failing, { eventName: 'ping', subscriber: 'second' });
+    });
+    bus.emit('ping', ping(1));
+
+    const drained = bus.drain();
+    let settled = false;
+    void drained.then(() => (settled = true));
+    late[0]!.release();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(settled).toBe(false);
+
+    late[1]!.release();
+    await expect(drained).resolves.toEqual({ drained: true, stillRunning: [] });
+  });
+
+  it('names the work still running when the bound is hit', async () => {
+    const bus = new EventBus<{ ping: Ping }>();
+    const warnings = captureWarnings();
+    try {
+      const left = { eventName: 'an order, read again', subscriber: 'crm' };
+      bus.waitFor(new Promise(() => undefined), left);
+      await expect(bus.drain({ timeoutMs: 10 })).resolves.toEqual({ drained: false, stillRunning: [left] });
+      expect(warnings.lines).toEqual([expect.objectContaining({ timeoutMs: 10, handlers: [left] })]);
+    } finally {
+      warnings.restore();
+    }
+  });
+
   it('does not run a dispatch that starts after the drain began, and logs it', async () => {
     const warnings = captureWarnings();
     try {

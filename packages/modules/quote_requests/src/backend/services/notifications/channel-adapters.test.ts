@@ -186,6 +186,7 @@ function deps(overrides: Partial<ChannelAdapterDeps> = {}) {
         return { id: 'bell-1' } as never;
       }),
       removeBySubjectWithin: vi.fn(async () => 0),
+      rewordBySubjectWithin: vi.fn(async () => 0),
       markReadBySubjectWithin: vi.fn(async () => 0),
     },
     centre: {

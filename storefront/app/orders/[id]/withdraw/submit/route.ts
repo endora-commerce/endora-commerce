@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isUuidShape } from '@endora-commerce/contracts';
-import { StorefrontApiError } from '../../../../../lib/api/client';
-import { getWithdrawalAvailability, submitWithdrawal } from '../../../../../lib/api/returns';
+import { StorefrontApiError, type RequestContext } from '../../../../../lib/api/client';
+import { getMyReturn, getWithdrawalAvailability, listMyReturns, submitWithdrawal } from '../../../../../lib/api/returns';
 import { localizePath } from '../../../../../lib/i18n/locale-path';
 import {
   WITHDRAWAL_DRAFT_AT_COOKIE,
@@ -96,6 +96,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   } catch (error) {
     const known = error instanceof StorefrontApiError ? error : null;
     if (known?.status === 401) return keep(`/login?next=${encodeURIComponent(form)}`, draft);
+    // Issue #3802 — the whole order was withdrawn in another tab: the receipt of that statement,
+    // not a form that says there is nothing left.
+    if (known?.code === 'RETURN_WITHDRAWAL_UNAVAILABLE' && draft.scope === 'whole_order') {
+      const filed = (known.details as { reason?: unknown } | undefined)?.reason === 'nothing_to_withdraw'
+        ? await wholeOrderCase(session, id, ctx)
+        : null;
+      if (filed) return seeOther(`${form}/received?case=${filed}`, cookie('', 0));
+    }
     // The form says itself why it is not available any more, and whose order it is not.
     if (known?.code === 'RETURN_WITHDRAWAL_UNAVAILABLE' || known?.status === 404) return seeOther(form, cookie('', 0));
     // The key belongs to a withdrawal cancelled since: a new statement gets a new one.
@@ -117,6 +125,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // Nobody knows whether it arrived: the same id is sent again, and names the same statement.
     return keep(`${form}/review#${WITHDRAWAL_ERRORS_ID}`, { ...draft, errors: ['failed'] });
   }
+}
+
+/** The live case of the whole-order statement already made for this order; `null` when there is none, or it cannot be read. */
+async function wholeOrderCase(session: string, orderId: string, ctx: RequestContext): Promise<string | null> {
+  try {
+    const cases = (await listMyReturns(session, ctx)).filter(
+      (c) => c.orderId === orderId && c.kind === 'return' && c.statusCode !== 'cancelled',
+    );
+    for (const { id } of cases) {
+      const statement = (await getMyReturn(session, id, ctx)).withdrawalStatement;
+      if (statement?.orderId === orderId && statement.scope === 'whole_order') return id;
+    }
+  } catch {
+    // The form then says how the order stands.
+  }
+  return null;
 }
 
 /** One cookie of the request, as sent. */

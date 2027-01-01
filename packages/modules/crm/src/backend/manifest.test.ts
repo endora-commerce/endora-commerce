@@ -5,7 +5,7 @@ import { manifest } from '../manifest.js';
 describe('crm manifest', () => {
   it('is an operator-toggleable module, on by default', () => {
     expect(manifest.id).toBe('crm');
-    expect(manifest.activation).toEqual({ settingCode: 'crm.enabled', default: true });
+    expect(manifest.activation).toEqual({ settingCode: 'crm.enabled', default: true, keepsPersonalDataWhileOff: true });
   });
 
   it('declares its activation control as a boolean setting of its own group', () => {

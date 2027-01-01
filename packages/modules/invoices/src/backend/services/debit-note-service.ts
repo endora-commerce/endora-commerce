@@ -116,13 +116,14 @@ export class DebitNoteService implements DebitNotePort {
       : ((await this.deps.languages?.forOrder(order)) ?? languagePair(INVOICE_RENDER_LANGUAGE, null));
     const products = await this.#productNames(em, invoice, input.orderId, languages, lines);
     const prose = proseLanguages(languages);
-    const names = await this.#lineNames(input, lines, this.deps.lineProse?.language ?? prose.primary, products.map((p) => p.primary));
+    const channel = order.salesChannelId ?? null;
+    const names = await this.#lineNames(input, lines, this.deps.lineProse?.language ?? prose.primary, products.map((p) => p.primary), channel);
     const secondNames =
       prose.secondary === null
         ? null
-        : await this.#lineNames(input, lines, prose.secondary, products.map((p) => p.secondary ?? p.primary));
+        : await this.#lineNames(input, lines, prose.secondary, products.map((p) => p.secondary ?? p.primary), channel);
 
-    const issuedLabels = await labelsAtIssue(this.deps.lineProse?.translate, prose, DEBIT_NOTE_LABEL_KEYS);
+    const issuedLabels = await labelsAtIssue(this.deps.lineProse?.translate, prose, DEBIT_NOTE_LABEL_KEYS, { channel });
 
     const debitNoteId = randomUUID();
     const { issuedAt, issuedOn } = await momentOfIssue(this.deps.timeZone, order.salesChannelId);
@@ -223,6 +224,7 @@ export class DebitNoteService implements DebitNotePort {
     lines: DebitNoteInput['lines'],
     language: TranslationLanguage,
     products: readonly string[],
+    channel: string | null,
   ): Promise<string[]> {
     const translate = this.deps.lineProse?.translate;
     const rma = input.rmaNumber;
@@ -236,8 +238,8 @@ export class DebitNoteService implements DebitNotePort {
     const names: string[] = [];
     for (const [i, line] of lines.entries()) {
       // A reason erased with the customer's data before a retry: the generic wording.
-      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}) : line.reason;
-      const text = await invoicesProse(translate, key, language, { reason, product: products[i]!, ...(rma ? { rma } : {}) });
+      const reason = line.reason.trim() === '' ? await invoicesProse(translate, 'debitNote.reasonGeneric', language, {}, { channel }) : line.reason;
+      const text = await invoicesProse(translate, key, language, { reason, product: products[i]!, ...(rma ? { rma } : {}) }, { channel });
       // The column's width.
       names.push(text.slice(0, 512));
     }

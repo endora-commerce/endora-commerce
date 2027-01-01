@@ -134,7 +134,8 @@ describe('newsletter subscriber writes are Commands (issue #1381)', () => {
     expect(entries[0]!.stateAfter).toMatchObject({ source: 'api' });
     expect(entries[1]!.stateAfter).toEqual({ status: 'deactivated' });
     expect(entries[2]!.stateBefore).toEqual({ status: 'deactivated', consentRecordCount: 0 });
-    expect(entries[2]!.stateAfter ?? null).toBeNull();
+    // Issue #3755 — a delete says what the archive of e-mail consents answered; this one had no consent.
+    expect(entries[2]!.stateAfter).toEqual({ archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, notices: 0 });
     expect(JSON.stringify(entries.map((entry) => [entry.stateBefore, entry.stateAfter]))).not.toContain(email);
   });
 });

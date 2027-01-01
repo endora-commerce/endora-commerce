@@ -23,6 +23,10 @@ import { NewsletterErasureService } from './services/erasure.service.js';
  */
 const ERASURE = { action: NEWSLETTER_ERASE_FOR_ACCOUNT_ACTION, moduleId: 'newsletter' } as const;
 const ACCOUNT_ID = '00000000-0000-4000-8000-00000000e189';
+/** Issue #3755 — the proof archive the erasure hands its subscribers to; never reached here. */
+const PROOFS = {
+  archiveBeforeDelete: async () => ({ archived: 0, alreadyArchived: 0, notArchived: 0, reason: null, noticeIds: [] }),
+};
 
 /** A bus that binds `grants`; refusals come before any transaction, so the ORM is never reached. */
 function erasureBus(grants: ReturnType<typeof sealedErasureGrants>): CommandBus {
@@ -51,7 +55,7 @@ describe('newsletter — the erasure grant (189 D-296.13, #2189)', () => {
   it('carries the grant on the Command it builds; without it the bus refuses COMMAND_ERASURE_UNBOUND', async () => {
     const grants = sealedErasureGrants([ERASURE]);
     const grant = grants.grantOf(ERASURE.action);
-    const { erasure, ...unbound } = makeEraseSubscribersForAccountCommand({ customerAccountId: ACCOUNT_ID, erasure: grant });
+    const { erasure, ...unbound } = makeEraseSubscribersForAccountCommand({ customerAccountId: ACCOUNT_ID, erasure: grant, archive: PROOFS });
     expect(erasure).toBe(grant);
     const bus = erasureBus(grants);
     await expect(enterSystemScope('test', () => bus.run(unbound))).rejects.toMatchObject({ code: 'COMMAND_ERASURE_UNBOUND' });
@@ -60,18 +64,23 @@ describe('newsletter — the erasure grant (189 D-296.13, #2189)', () => {
   it('runs the erasure from the event with the grant it was given', async () => {
     const grant = sealedErasureGrants([ERASURE]).grantOf(ERASURE.action);
     const ran: Command<unknown>[] = [];
+    const dispatched: string[] = [];
     const service = new NewsletterErasureService({
       emFactory: () => ({}) as EntityManager,
       commandBus: {
         run: async (command: Command<unknown>) => {
           ran.push(command);
-          return { deletedSubscribers: 1, deletedConsentRecords: 0 };
+          return { deletedSubscribers: 1, deletedConsentRecords: 0, noticeIds: ['n-1'] };
         },
       } as unknown as CommandBus,
       links: { releaseHeldByAnother: async () => new Set() },
       erasure: grant,
+      proofs: PROOFS,
+      notices: { dispatch: async (ids) => void dispatched.push(...ids), queue: async () => undefined },
     });
     await expect(service.eraseForAccount(ACCOUNT_ID)).resolves.toBe(1);
     expect(ran.map((command) => [command.action, command.objectId, command.erasure])).toEqual([[ERASURE.action, ACCOUNT_ID, grant]]);
+    // Issue #3755 — the notices the erasure queued go out once it has committed.
+    expect(dispatched).toEqual(['n-1']);
   });
 });

@@ -14,7 +14,7 @@ import {
   RecordTabs,
 } from '@endora-commerce/admin-kit/ui';
 import { DetailSidebarLayout, ModalDialog, useBreadcrumbTrail } from '@endora-commerce/admin-kit/components';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { AdminZone, useAdminZone, useRecordTabZone } from '@endora-commerce/admin-kit/zones';
 import { projectsApi } from '../api.js';
 import { DeleteProjectDialog } from '../components/DeleteProjectDialog.js';
@@ -73,6 +73,7 @@ function MetaSeparator(): ReactNode {
  */
 export function ProjectDetail(): ReactNode {
   const { id = '' } = useParams<{ id: string }>();
+  const { language } = useTranslationContext();
   const t = useTranslation('projects');
   const tCore = useTranslation('core');
   const [project, setProject] = useState<ProjectDetailData | null>(null);
@@ -286,7 +287,7 @@ export function ProjectDetail(): ReactNode {
                 : project.organizations.map((organization) => organization.name).join(', ')}
             </span>
             <MetaSeparator />
-            <span className="tabular-nums">{project.value ? valueLabel(project.value) : t('detail.noValue')}</span>
+            <span className="tabular-nums">{project.value ? valueLabel(project.value, language) : t('detail.noValue')}</span>
           </>
         }
         back={back}

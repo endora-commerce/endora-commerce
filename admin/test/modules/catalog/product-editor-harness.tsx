@@ -114,6 +114,8 @@ export function renderEditor(
     present?: readonly string[];
     /** The operator's language; the shipped catalog and core bundles of it are served. */
     language?: 'en' | 'pl';
+    /** The operator's role code (`sales_representative` sees only the customers assigned to them). */
+    roleCode?: string;
   } = {},
 ): RenderResult {
   return render(
@@ -141,7 +143,10 @@ export function renderEditor(
             </Routes>
           </MemoryRouter>,
           {
-            session: adminSession({ permissions: options.permissions ?? ['catalog:read', 'catalog:write'] }),
+            session: adminSession({
+              permissions: options.permissions ?? ['catalog:read', 'catalog:write'],
+              ...(options.roleCode ? { roleCode: options.roleCode } : {}),
+            }),
             presence: modulePresence({
               present: [...everyDeclaredModule(), ...(options.present ?? [])].filter((id) => !(options.absent ?? []).includes(id)),
               absent: [...(options.absent ?? [])],

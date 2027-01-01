@@ -46,6 +46,19 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.withdrawn': 'Your consent is withdrawn.',
     'communicationConsents.list.loadError': "We couldn't load your consents.",
     'communicationConsents.list.retry': 'Try again',
+    'communicationConsents.list.proofKept.address':
+      'If your account is deleted, the shop keeps a record of these consents: their wording, their dates and your e-mail address in encrypted form.',
+    'communicationConsents.list.proofKept.noAddress':
+      'If your account is deleted, the shop keeps a record of these consents: their wording and their dates.',
+    'communicationConsents.list.proofKept.period.one':
+      'It is kept for {count} year, counted from the end of the year in which the consent ended or the last e-mail was sent.',
+    'communicationConsents.list.proofKept.period.few':
+      'It is kept for {count} years, counted from the end of the year in which the consent ended or the last e-mail was sent.',
+    'communicationConsents.list.proofKept.period.many':
+      'It is kept for {count} years, counted from the end of the year in which the consent ended or the last e-mail was sent.',
+    'communicationConsents.list.proofKept.period.other':
+      'It is kept for {count} years, counted from the end of the year in which the consent ended or the last e-mail was sent.',
+    'communicationConsents.list.proofKept.access': 'Only authorised staff can see it, and no e-mail is sent from it.',
   },
   'pl-PL': {
     'communicationConsents.privacyPolicy': 'Polityka prywatności (otwiera się w nowej karcie)',
@@ -85,5 +98,19 @@ export const communicationConsents = defineMessages({
     'communicationConsents.list.withdrawn': 'Zgoda została wycofana.',
     'communicationConsents.list.loadError': 'Nie udało się wczytać Twoich zgód.',
     'communicationConsents.list.retry': 'Spróbuj ponownie',
+    'communicationConsents.list.proofKept.address':
+      'Jeśli Twoje konto zostanie usunięte, sklep zachowa zapis tych zgód: ich treść, daty i Twój adres e-mail w postaci zaszyfrowanej.',
+    'communicationConsents.list.proofKept.noAddress':
+      'Jeśli Twoje konto zostanie usunięte, sklep zachowa zapis tych zgód: ich treść i daty.',
+    'communicationConsents.list.proofKept.period.one':
+      'Zapis jest przechowywany przez {count} rok od końca roku, w którym zgoda wygasła lub wysłano ostatnią wiadomość.',
+    'communicationConsents.list.proofKept.period.few':
+      'Zapis jest przechowywany przez {count} lata od końca roku, w którym zgoda wygasła lub wysłano ostatnią wiadomość.',
+    'communicationConsents.list.proofKept.period.many':
+      'Zapis jest przechowywany przez {count} lat od końca roku, w którym zgoda wygasła lub wysłano ostatnią wiadomość.',
+    'communicationConsents.list.proofKept.period.other':
+      'Zapis jest przechowywany przez {count} roku od końca roku, w którym zgoda wygasła lub wysłano ostatnią wiadomość.',
+    'communicationConsents.list.proofKept.access':
+      'Widzą go tylko upoważnieni pracownicy i nie są z niego wysyłane żadne wiadomości.',
   },
 });

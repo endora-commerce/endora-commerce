@@ -4,6 +4,7 @@ import {
   type CustomerAccountReadPort,
   type EmailDeliveryAnonymizationPort,
   type EmailDeliveryErasurePort,
+  type EmailDeliveryMessageErasurePort,
   type EmailSentAbout,
 } from '@endora-commerce/contracts';
 import type { AuditPort } from '@endora-commerce/platform/kernel';
@@ -37,8 +38,12 @@ interface AnonymizeOnly {
  *
  * Not reached: a record of an account anonymised before this step existed —
  * its address is gone from the account, so nothing names it any more.
+ *
+ * Issue #3755 — {@link anonymizeForMessage} does the same for the records of
+ * one message id (`emailDeliveryMessageErasurePort`): a message sent to an
+ * address after it was erased, whose other records are not the sender's.
  */
-export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymizationPort {
+export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymizationPort, EmailDeliveryMessageErasurePort {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly auditLog: AuditPort,
@@ -50,20 +55,32 @@ export class EmailDeliveryAnonymizationService implements EmailDeliveryAnonymiza
     // The marker is every anonymised record's recipient: asking for it would
     // re-scrub and re-audit them all.
     if (address === '' || address === ANONYMIZED_EMAIL_RECIPIENT) return 0;
+    if (only === undefined) return this.#scrub(`lower("recipient") = ?`, [address]);
+    const ids = ['null', ...only.ids.map(() => '?')].join(', ');
+    return this.#scrub(
+      `lower("recipient") = ? and ("context" ->> 'customerAccountId' = ? or "context" ->> ? in (${ids}))`,
+      [address, only.customerAccountId, only.field, ...only.ids],
+    );
+  }
+
+  async anonymizeForMessage(messageId: string): Promise<number> {
+    if (messageId === '') return 0;
+    // A record already scrubbed holds the marker: it is not changed, nor audited, again.
+    return this.#scrub(`"message_id" = ? and "recipient" <> ?`, [messageId, ANONYMIZED_EMAIL_RECIPIENT]);
+  }
+
+  async #scrub(where: string, params: readonly string[]): Promise<number> {
     return this.emFactory().transactional(async (em) => {
-      // command-coverage-ignore: the retention sweep's system-initiated scrub
-      // of transport bookkeeping, audited below with the null actor that fact
+      // command-coverage-ignore: the system-initiated scrub of transport
+      // bookkeeping — the retention sweep's, or a sender's after a message to
+      // an erased address — audited below with the null actor that fact
       // deserves.
       const changed = (await em.execute(
         `update "email_deliveries"
             set "recipient" = ?, "subject" = null, "context" = null, "detail" = null, "updated_at" = now()
-          where lower("recipient") = ?${
-            only === undefined
-              ? ''
-              : ` and ("context" ->> 'customerAccountId' = ? or "context" ->> ? in (${['null', ...only.ids.map(() => '?')].join(', ')}))`
-          }
+          where ${where}
           returning "id"`,
-        [ANONYMIZED_EMAIL_RECIPIENT, address, ...(only === undefined ? [] : [only.customerAccountId, only.field, ...only.ids])],
+        [ANONYMIZED_EMAIL_RECIPIENT, ...params],
       )) as Array<{ id: string }>;
       for (const { id } of changed) {
         this.auditLog.recordWithin(em, {

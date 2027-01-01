@@ -473,7 +473,8 @@ Deleting a subscriber deletes its consent records with it; the address stays on
 the suppression list, so it is not e-mailed again. When a customer account is
 anonymised, the subscribers it owns are deleted the same way, with their
 records, and their addresses stay suppressed. A subscriber that belongs to no
-account is not touched, even with the same address.
+account is not touched, even with the same address. Before the records go, a
+proof of each is kept: see [The proof of consent after a deletion](#consent-proof-after-deletion).
 
 A subscriber belongs to an account only once the customer has verified the
 address (see [The customer account](#customer-account)). **Before you anonymise a
@@ -524,6 +525,58 @@ a legal hold; the subscribers then stay until the rule lets it through.
 
 When organizations are merged, a subscriber that moves keeps its consent
 records unchanged: a record belongs to its subscriber, not to an organization.
+
+### The proof of consent after a deletion {#consent-proof-after-deletion}
+
+Whenever a subscriber is deleted — by an operator, or because the customer account it
+belonged to was anonymised — each of its consent records is kept as a proof in the
+archive of e-mail consents, the same archive that keeps the consents of anonymised
+customer accounts (see *Proofs of e-mail consents* in the Customer accounts module).
+
+- **What is kept:** the consent's code and type, the wording as it was shown, when it
+  was given, where (the source and the sales channel), in which language, when the
+  double opt-in was confirmed if there was one, when it ended and how (unsubscribed,
+  subscriber deleted, or account anonymised), when the last newsletter e-mail went out,
+  and the address, encrypted. Nothing else about the subscriber is kept: no tags, no
+  custom fields.
+- **For how long:** six years after the end of the calendar year in which the consent
+  ended or, if later, the last e-mail was sent. The proof is then deleted by itself.
+- **Who can see it:** only staff holding `communication_consent_proofs:read`, by a search
+  on the *Proofs of e-mail consents* screen with a reason, and every search is in the
+  audit log. Nothing is ever sent from a proof.
+- **Without the key:** the address is encrypted with `SETTINGS_SECRET_ENCRYPTION_KEY`.
+  When that key is not set, or cannot be used, no proof of a subscriber is kept: the
+  subscriber is still deleted, and the audit entry says how many consents were not kept
+  and why.
+- **The delete dialog says it beforehand**, for the subscriber you are deleting: that a
+  proof is kept and the address gets one e-mail; that a proof is kept and no e-mail is
+  sent (a sign-up nobody confirmed, or an address that hard-bounced); that no proof is
+  kept, for want of the key, and no e-mail is sent; or that the subscriber has no consent
+  records, so nothing is kept and no e-mail is sent.
+- **The address is told once.** After the deletion, the address gets one e-mail,
+  *Newsletter subscriber deleted*: it is off the list, no more marketing e-mail follows,
+  and a record of the consent is kept in a separate archive until the date the archive
+  stored, seen only by authorised staff. It is sent from the subscriber's sales channel,
+  in their language. It is sent although the address is on the suppression list for
+  newsletters, but not to an address that hard-bounced, not for a sign-up nobody
+  confirmed, and not when no proof was kept. An address whose subscriber is deleted twice
+  at once — by an operator while the daily check runs — gets it once, and it is never sent
+  twice: a message whose sending was interrupted is not sent again. When a notice for the
+  address is still waiting, it is not added again; the waiting one gives the later date. Reword it under
+  *Transactional e-mails*; it cannot be switched off.
+- **The notice leaves no address behind.** It waits in the newsletter's queue of notices
+  only until it is sent or given up; then it is removed from there, and its entries in the
+  e-mail delivery log keep no address, subject or error text.
+
+An operator's delete of a subscriber whose customer account still exists keeps the
+proof of the subscriber's consents only; the account's own consents stay on the account.
+
+**Name the archive in your privacy policy.** Say that the record of a newsletter consent
+is kept after unsubscribing or deletion, for how long, and why — the policy is the place
+for that, not this guide.
+
+**Upgrading:** subscribers deleted before this version have no proof. Their consent records
+were deleted with them and cannot be restored.
 
 ## Delivery
 
@@ -857,7 +910,11 @@ customer makes on a subscriber still to be linked to their account is marked
 `byAddressHolder`.
 Deleting the subscribers of an anonymised customer account is one entry,
 `newsletter_subscriber.erase_for_account`, filed under the account with the
-numbers of subscribers and records deleted. The address is on the subscriber, the
+numbers of subscribers and records deleted. Both that entry and a
+`newsletter_subscriber.delete` say what the archive of e-mail consents answered:
+how many consents were kept (`archived`), had been kept already (`alreadyArchived`)
+or were not kept (`notArchived`), why not (`reason`: `no_encryption_key` or
+`encryption_key_unusable`), and how many notices were queued (`notices`). The address is on the subscriber, the
 reason on the subscriber and its suppression. Entries recorded before this change
 keep what they were written with.
 

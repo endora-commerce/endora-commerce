@@ -10,7 +10,7 @@ import type {
 import type { ChartColors } from '@endora-commerce/admin-kit/components';
 import { useAuth } from '@endora-commerce/admin-kit/lib';
 import { Button, Label, Select, TableCaption } from '@endora-commerce/admin-kit/ui';
-import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAppLanguage, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { NO_VALUE, moneyLabel, workflowStatusLabel } from '../../lib/labels.js';
 
 /**
@@ -151,6 +151,7 @@ export function SetThresholdsLink(): ReactNode {
  * figure's note says so instead.
  */
 export function StallValues({ values }: { values: readonly OpportunityStallValue[] }): ReactNode {
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const count = useCountLabel();
   if (values.length === 0) return NO_VALUE;
@@ -159,10 +160,10 @@ export function StallValues({ values }: { values: readonly OpportunityStallValue
     <ul className="space-y-1">
       {values.map((value) => (
         <li key={value.currency} className="whitespace-nowrap">
-          <span className="block">{moneyLabel(value.total, value.currency)}</span>
+          <span className="block">{moneyLabel(value.total, value.currency, language)}</span>
           {value.weighted !== null ? (
             <span className="block text-xs text-muted-foreground">
-              {t('analytics.stall.weighted', { amount: moneyLabel(value.weighted, value.currency) })}
+              {t('analytics.stall.weighted', { amount: moneyLabel(value.weighted, value.currency, language) })}
             </span>
           ) : null}
           {someWeighted && value.unweightedCount > 0 ? (

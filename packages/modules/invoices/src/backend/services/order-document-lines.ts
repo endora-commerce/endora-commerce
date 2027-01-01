@@ -52,12 +52,12 @@ export interface DocumentTexts {
   itemUnit(item: OrderItemRecord): NamePair;
 }
 
-export async function documentTexts(source: LineProseSource, languages: InvoiceLanguages): Promise<DocumentTexts> {
+export async function documentTexts(source: LineProseSource, languages: InvoiceLanguages, channel: string | null): Promise<DocumentTexts> {
   const both = proseLanguages(languages);
   const prose = { ...both, primary: source.language ?? both.primary };
-  const names = await invoicesProseTable(source.translate, INVOICE_LINE_NAME_KEYS, prose.primary);
+  const names = await invoicesProseTable(source.translate, INVOICE_LINE_NAME_KEYS, prose.primary, { channel });
   const secondNames =
-    prose.secondary === null ? null : await invoicesProseTable(source.translate, INVOICE_LINE_NAME_KEYS, prose.secondary);
+    prose.secondary === null ? null : await invoicesProseTable(source.translate, INVOICE_LINE_NAME_KEYS, prose.secondary, { channel });
   const own: DocumentTexts['own'] = (key) => ({
     primary: names[key],
     secondary: secondText(names[key], secondNames?.[key]),

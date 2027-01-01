@@ -172,7 +172,7 @@ describe('CartDetail', () => {
     // in the grand-total row. Assert at least one is present. PLN renders in
     // its pl-PL currency style ("39,98 zł") with a non-breaking space before
     // the symbol, so match tolerantly.
-    expect(screen.getAllByText(/39,98\s*zł/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/PLN\s39\.98/).length).toBeGreaterThanOrEqual(1);
   });
 
   /** Issue #1396 — the net total row, and the gross total row when the detail knows it. */
@@ -185,7 +185,7 @@ describe('CartDetail', () => {
       expect(screen.getByText('carts.detail.grossTotal')).toBeInTheDocument();
     });
     expect(screen.getByText('carts.detail.netTotal')).toBeInTheDocument();
-    expect(screen.getByText(/49,18\s*zł/)).toBeInTheDocument();
+    expect(screen.getByText(/PLN\s49\.18/)).toBeInTheDocument();
     unmount();
 
     getSpy

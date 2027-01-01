@@ -293,6 +293,33 @@ describe('the case page of an order’s return before it is settled (issue #3800
     expect(polish).toMatch(/42,40.* minus 10,00.* rozliczone już w reklamacjach RMA-4, RMA-5/);
   });
 
+  it('says where to send the goods back and who pays, each only when the case says it (#3777, #3896)', async () => {
+    const address = { name: 'Returns desk', company: 'Acme', street: 'Magazynowa 1', postalCode: '00-002', city: 'Kraków', countryCode: 'PL' };
+    detail = { ...OPEN, returnShipping: { address, costBearer: 'customer' } };
+    let text = visibleText(await render()).replace(/\s+/g, ' ');
+    expect(text).toContain('Send the goods back to:');
+    expect(text).toMatch(/Returns desk.*Acme.*Magazynowa 1.*00-002 Kraków.*Poland/);
+    expect(text).toContain('You pay for sending the goods back.');
+
+    detail = { ...OPEN, returnShipping: { costBearer: 'shop' } };
+    text = visibleText(await render());
+    expect(text).toContain('The shop pays for sending the goods back.');
+    expect(text).not.toContain('Send the goods back to');
+
+    locale = 'pl-PL';
+    detail = { ...OPEN, returnShipping: { address, costBearer: 'shop' } };
+    text = visibleText(await render()).replace(/\s+/g, ' ');
+    expect(text).toContain('Odeślij towar na adres:');
+    expect(text).toContain('Polska');
+    expect(text).toContain('Koszt odesłania towaru pokrywa sklep.');
+
+    locale = 'en-US';
+    detail = OPEN;
+    text = visibleText(await render());
+    expect(text).not.toContain('Send the goods back to');
+    expect(text).not.toMatch(/for sending the goods back/);
+  });
+
   it('gives no amount for a case that ended without a settlement', async () => {
     detail = { ...OPEN, statusCode: 'rejected', statusLabel: 'Rejected' };
     const text = visibleText(await render());

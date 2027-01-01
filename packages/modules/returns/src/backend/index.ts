@@ -88,6 +88,7 @@ import { ReturnStoredFileService } from './services/return-stored-file-service.j
 import { ReturnCorrectiveInvoiceService } from './services/return-corrective-invoice-service.js';
 import { withdrawalPeriod, withdrawalPeriodAnchor } from './domain/withdrawal-period.js';
 import { createReturnsTimeZoneResolver, createReturnsTimeZoneValidator } from './services/time-zone-validator.js';
+import { createReturnAddressReader, createReturnAddressValidator } from './services/return-shipping.js';
 import { createAwaitingFirstInvoiceReader, createFirstInvoiceReader, createVatInvoiceIssuerReader } from './services/order-invoiced.js';
 import {
   createCaseLanguageResolver,
@@ -335,6 +336,11 @@ export function registerModule(ctx: ModuleContext): void {
                 await cradle().returnsStorefrontOrigin(rc.salesChannelId, language),
                 cradle().returnsGuestLinks.trackingToken(rc.id, trackingVersion),
               ),
+            // Issue #3777 — where the goods go back to, read when the e-mail is sent.
+            returnAddress: createReturnAddressReader(
+              lazyPort<ReturnsModuleOptions['settingsService']>(ctx, 'settingsReadPort'),
+              (message, context) => ctx.log.warn(context, message),
+            ),
           },
         );
         return returnsModule({
@@ -568,6 +574,8 @@ export function registerModule(ctx: ModuleContext): void {
             lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate('returns', key, language),
           storefrontOrigin: returnsStorefrontOrigin,
           shopContact: createShopContactReader(settings),
+          // Issue #3777 — where the goods go back to, read when the acknowledgement is sent.
+          returnAddress: createReturnAddressReader(settings, (message, context) => ctx.log.warn(context, message)),
           adminBaseUrl: configuredAdminBaseUrl(),
           log: (message, context) => ctx.log.warn(context, message),
         });
@@ -967,9 +975,10 @@ export function registerModule(ctx: ModuleContext): void {
    * contributors by presence when it is read, so the hook carries no probe.
    */
   ctx.onBoot(() => {
-    lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry').register(
-      createReturnsTimeZoneValidator(),
-    );
+    const validators = lazyPort<SettingWriteValidatorRegistryPort>(ctx, 'settingWriteValidatorRegistry');
+    validators.register(createReturnsTimeZoneValidator());
+    // Issue #3777 — a return address that is no address is refused when it is saved, naming the field.
+    validators.register(createReturnAddressValidator());
   });
   /**
    * `specs/192-organization-merge/` T050 — this module's part of an
