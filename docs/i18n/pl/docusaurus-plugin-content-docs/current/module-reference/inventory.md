@@ -61,6 +61,7 @@ Operator włącza i wyłącza ten moduł na **/platform/modules**. Decyduje o ty
 | `open-low-stock` | `/inventory/low-stock` | `inventory:read` |
 | `open-stock-notifications` | `/inventory/notifications` | `inventory:read` |
 | `open-warehouses` | `/warehouses` | `inventory:read` |
+| `stock-settlement` | `/orders/stock-settlement` | `inventory:write` |
 
 ## Ustawienia
 
