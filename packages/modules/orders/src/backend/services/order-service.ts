@@ -723,7 +723,9 @@ export class OrderService {
   private readonly paymentAdaptersAccessor:
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
-  private readonly statusGraph: (() => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>) | undefined;
+  private readonly statusGraph:
+    | ((options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>)
+    | undefined;
   private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
   private readonly shippingAdaptersAccessor:
     | (() => ShippingAdapterRegistryPort | null)
@@ -868,9 +870,10 @@ export class OrderService {
       /**
        * The lifecycle: the status of an order placed with nothing to pay (issue
        * #3575), and whether the pending status a payment method names exists
-       * (issue #3976).
+       * (issue #3976). `reload` reads the graph past the per-process cache,
+       * which nothing invalidates across processes.
        */
-      statusGraph?: () => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>;
+      statusGraph?: (options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>;
       /** Whether an organization has credit at all, for the same order. */
       creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
@@ -1309,10 +1312,18 @@ export class OrderService {
    * method pending in one fell back to `new` — and kept every seeded status the
    * shop deleted. Without a graph wired (a hand-built placement rig) the
    * reference is taken as it is, as it was without a registry.
+   *
+   * A status the cached graph lacks is looked for once more past the cache
+   * before the order falls back to `new`: the graph is cached per process and
+   * another process may have just added it.
    */
   private async resolvePendingStatus(ref: string | undefined): Promise<Order['status'] | undefined> {
     if (!ref) return undefined;
-    if (this.statusGraph && !(await this.statusGraph()).has(ref)) return undefined;
+    if (this.statusGraph) {
+      const known =
+        (await this.statusGraph()).has(ref) || (await this.statusGraph({ reload: true })).has(ref);
+      if (!known) return undefined;
+    }
     return ref as Order['status'];
   }
 

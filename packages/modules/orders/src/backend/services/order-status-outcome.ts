@@ -33,6 +33,12 @@ import type { OrderTransitionService } from './order-transition-service.js';
  * is decided before anything is written, so a refusal moves and audits
  * nothing, and `already_there` records nothing either.
  *
+ * **A stale graph is read again before a refusal** (issue #3976): the graph is
+ * cached per process and nothing invalidates it across processes, so a status
+ * or an edge the cached graph lacks is looked for once more
+ * (`OrderStatusGraphService.reloadGraph`) before `unknown_status` or
+ * `not_permitted` is answered.
+ *
  * **One refusal leaves a note** (issue #3976): an `unknown_status` or
  * `not_permitted` asked by a payment or a shipment (`caller.source`) writes the
  * internal system note of `automatic-status-note.ts`, on a transaction of its
@@ -44,7 +50,7 @@ import type { OrderTransitionService } from './order-transition-service.js';
 export interface OrderStatusOutcomeDeps {
   readonly emFactory: () => EntityManager;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
-  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
+  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph' | 'reloadGraph'>;
   /** Where a note that could not be written is reported; absent, nowhere. */
   readonly log?: { warn(details: object, message: string): void };
 }
@@ -75,7 +81,11 @@ export async function applyStatusAsOutcome(
   const from = order.status;
   if (from === to) return { applied: false, reason: 'already_there', from };
 
-  const graph = await deps.graph().loadGraph();
+  // The cached graph may predate a status or an edge another process added
+  // (issue #3976): read it again, once, before refusing — a refusal here writes
+  // a note that stays on the order.
+  let graph = await deps.graph().loadGraph();
+  if (!graph.has(to) || !graph.canTransition(from, to)) graph = await deps.graph().reloadGraph();
   if (!graph.has(to)) {
     await noteRefusal(deps, graph, input, 'unknown_status', from);
     return { applied: false, reason: 'unknown_status', from, detail: `"${to}" is not a configured order status.` };
@@ -125,6 +135,10 @@ async function noteRefusal(
 ): Promise<void> {
   const source = input.caller?.source;
   if (!isAutomaticStatusSource(source)) return;
+  // A terminal `from` counts as moved past, so a payment recorded on a
+  // cancelled order gets no note here — deliberately: issue #3956 rings the
+  // bell for money on a cancelled order, and both order tabs say it. Do not
+  // add a second signal for it here.
   if (graph.hasMovedPast(from, input.to)) return;
   try {
     await deps

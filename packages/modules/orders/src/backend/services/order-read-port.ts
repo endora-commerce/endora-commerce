@@ -72,11 +72,12 @@ export class OrderReadService implements OrderReadPort {
     private readonly emFactory: () => EntityManager,
     organizationPermissions: OrganizationPermissionPort,
     /**
-     * The configured lifecycle, for {@link isTerminal} — resolved per call,
-     * because the graph service is built in the plugin body and is cached and
-     * invalidated by the instance that writes it.
+     * The configured lifecycle, for {@link isTerminal} and
+     * {@link listStatusDefinitions} — resolved per call, because the graph
+     * service is built in the plugin body and is cached and invalidated by the
+     * instance that writes it.
      */
-    private readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>,
+    private readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph' | 'reloadGraph'>,
     /** The kernel's `entityExtensionReads`; absent in a hand-built service, which has no loader to offer. */
     private readonly extensionReads: EntityExtensionReads = lazyEntityExtensionReads(() => undefined),
     /** Issue #3841 — `orders.stock.sent_status` and `completed`, read per call. The seeded pair when absent. */
@@ -299,9 +300,17 @@ export class OrderReadService implements OrderReadPort {
    * Issue #3976 — the configured statuses in lifecycle order, read off the
    * graph the transitions themselves are judged against, so a method is offered
    * exactly the statuses an order can be in.
+   *
+   * **Read past the per-process cache, every time** (`reloadGraph`): what this
+   * answers is what a payment or delivery method's save is refused against,
+   * and the graph is invalidated by nothing across processes, so a cached copy
+   * could refuse a status an operator added in another process a moment ago.
+   * Its callers are two admin screens' loads and saves — two queries each,
+   * never a hot path — and the fresh graph it reads replaces this process's
+   * cached one.
    */
   async listStatusDefinitions(): Promise<OrderStatusDefinitionRecord[]> {
-    return (await this.graph().loadGraph()).statuses.map(toStatusDefinitionRecord);
+    return (await this.graph().reloadGraph()).statuses.map(toStatusDefinitionRecord);
   }
 
   async listItems(orderId: string): Promise<OrderItemRecord[]> {

@@ -567,7 +567,10 @@ export function commerceModule(options: OrdersModuleOptions) {
         resolveTaxRate: options.resolveTaxRate,
         transitionEffects: options.transitionEffects,
         commandBus: options.commandBus,
-        statusGraph: () => orderStatusGraphService.loadGraph(),
+        // Issue #3976 — `reload` reads past the per-process cache, for a pending
+        // status the cached graph lacks (another process may have added it).
+        statusGraph: (graphOptions?: { reload?: boolean }) =>
+          graphOptions?.reload ? orderStatusGraphService.reloadGraph() : orderStatusGraphService.loadGraph(),
         ...(options.creditAvailability ? { creditAvailability: options.creditAvailability } : {}),
         ...(options.log ? { log: options.log } : {}),
         ...(options.translate ? { translate: options.translate } : {}),

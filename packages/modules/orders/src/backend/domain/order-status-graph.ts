@@ -228,6 +228,10 @@ export class OrderStatusGraph {
    * a delayed webhook must not report an order an operator already advanced.
    */
   hasMovedPast(current: string, target: string): boolean {
+    // Terminal counts as moved past — so money recorded on a cancelled order
+    // leaves no automatic-status note. That stays so: issue #3956 rings the
+    // bell for money on a cancelled order and both order tabs say it; a note
+    // here would be a second signal for the same fact.
     if (this.isTerminal(current)) return true;
     if (!this.byCode.has(target) || current === ORDER_STATUS_ON_HOLD || target === ORDER_STATUS_ON_HOLD) return false;
     const seen = new Set<string>([target]);

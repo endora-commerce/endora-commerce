@@ -62,7 +62,7 @@ export interface OrderCommandServiceDeps {
   readonly emFactory: () => EntityManager;
   readonly commandBus: Pick<CommandBus, 'run'>;
   readonly transitions: () => Pick<OrderTransitionService, 'apply'>;
-  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph'>;
+  readonly graph: () => Pick<OrderStatusGraphService, 'loadGraph' | 'reloadGraph'>;
   readonly orders: () => Pick<
     OrderService,
     'transitionPaymentStatus' | 'placeOrder' | 'previewTotal' | 'discardRefusedWorkingBasket'
